@@ -1,4 +1,5 @@
 use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
 use vnetwork_consensus::{
     proposer_for_round, sign_consensus_support_with_provider, EquivocationStore,
     RoundChangeTracker, SignerMembership,
@@ -38,11 +39,15 @@ fn fixture() -> (
     (genesis, state, membership, keys)
 }
 
+static TEMP_STORE_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
 fn temp_store_dir() -> std::path::PathBuf {
+    let sequence = TEMP_STORE_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!(
-        "vnetwork-round-change-{}-{}",
+        "vnetwork-round-change-{}-{}-{}",
         std::process::id(),
-        now_ms()
+        now_ms(),
+        sequence
     ))
 }
 
