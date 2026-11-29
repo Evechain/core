@@ -304,7 +304,7 @@ pub fn recover_state_from_disk(
             if path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .map_or(false, |s| s.ends_with("_committed.marker"))
+                .is_some_and(|s| s.ends_with("_committed.marker"))
             {
                 let raw =
                     fs::read_to_string(&path).map_err(|e| VNetworkError::Storage(e.to_string()))?;
@@ -367,7 +367,7 @@ pub fn recover_state_from_disk(
     let cert_ckpt = load_certified_checkpoint(data_dir, expected_genesis)?;
     let (mut state, recovered_from_snapshot) = match cert_ckpt {
         Some(ckpt) => {
-            if invalidated_min_height.map_or(false, |min_h| ckpt.height >= min_h) {
+            if invalidated_min_height.is_some_and(|min_h| ckpt.height >= min_h) {
                 if let Some(q) = quarantine_artifact(
                     data_dir,
                     &data_dir.join(crate::snapshots::CERTIFIED_CHECKPOINT_FILE),

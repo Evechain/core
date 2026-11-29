@@ -188,7 +188,7 @@ impl QuorumTracker {
         }
 
         let bps = membership.quorum_threshold_bps();
-        if bps < DEFAULT_BFT_QUORUM_BPS || bps > 10_000 {
+        if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&bps) {
             return Err(VNetworkError::Consensus(format!(
                 "invalid quorum_threshold_bps `{bps}`"
             )));

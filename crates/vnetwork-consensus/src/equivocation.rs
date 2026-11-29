@@ -8,6 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vnetwork_types::*;
 
+type VerifiedEquivocationDiskState = (
+    BTreeMap<String, PersistedVoteRecord>,
+    Vec<EquivocationEvidence>,
+    Vec<SigningConflictIncident>,
+);
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct VoteSlotKey {
     pub network_id: String,
@@ -467,11 +473,7 @@ impl EquivocationStore {
         votes_wal_path: &Path,
         evidence_wal_path: &Path,
         incidents_wal_path: &Path,
-    ) -> VResult<(
-        BTreeMap<String, PersistedVoteRecord>,
-        Vec<EquivocationEvidence>,
-        Vec<SigningConflictIncident>,
-    )> {
+    ) -> VResult<VerifiedEquivocationDiskState> {
         let mut slots: BTreeMap<String, PersistedVoteRecord> = BTreeMap::new();
         if votes_wal_path.exists() {
             let file = File::open(votes_wal_path).map_err(|e| {

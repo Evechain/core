@@ -66,7 +66,7 @@ impl ValidatorMembership {
         };
         self.validators.values().find(|v| {
             canonical_ed25519_pubkey_bytes(&v.validator_pubkey_hex)
-                .map_or(false, |b| b == target_bytes)
+                .is_ok_and(|b| b == target_bytes)
         })
     }
 
