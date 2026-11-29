@@ -175,8 +175,10 @@ kubectl rollout status statefulset/vnetwork-bootstrap -n vnetwork
 kubectl rollout status statefulset/vnetwork-validator -n vnetwork
 ```
 
-Replace the placeholder `rpc.your-domain.tld` in the production overlay patches
-with your real RPC DNS name before applying. Protect Kubernetes Secrets with
+Replace `rpc.your-domain.tld` in `deploy/kubernetes/production/ingress.yaml`,
+`bootstrap-statefulset.yaml`, and `validator-statefulset.yaml` with your real
+RPC DNS name before applying. The production directory is self-contained so
+Kustomize can build it with the default path restrictions. Protect Kubernetes Secrets with
 encryption at rest, least-privilege RBAC, audit logging and an external secrets
 manager. The manifest uses per-pod secrets and persistent volumes, but does not
 configure your cloud provider's KMS or independent failure domains.
