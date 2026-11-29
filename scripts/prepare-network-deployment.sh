@@ -128,7 +128,7 @@ path = pathlib.Path(raw)
 if ".." in path.parts:
     raise SystemExit("Refusing output paths containing '..' segments.")
 root_path = pathlib.Path(root).resolve()
-if path.exists() and path.is_symlink():
+if path.is_symlink():
     raise SystemExit("Refusing a symlinked output directory.")
 parent = path.parent.resolve(strict=True)
 resolved = parent / path.name
