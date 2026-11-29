@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vnetwork-validator-pdb
+  namespace: vnetwork
+spec:
+  minAvailable: 3
+  selector:
+    matchLabels:
+      app: vnetwork-validator
