@@ -1,17 +1,17 @@
-# Single-host PRODUCTION deployment example.
-# For production, place validators in separate fault domains/regions (prefer Kubernetes
+# Single-host LIVE deployment example.
+# For live, place signers in separate fault domains/regions (prefer Kubernetes
 # or independently managed hosts). Provision keys + genesis first:
-#   scripts/prepare-network-deployment.sh --profile PRODUCTION --network-id vector-main \
-#     --output-dir deploy/production --rpc-domain rpc.your-domain.tld --public-host p2p.your-domain.tld
-#   scripts/production-preflight.sh deploy/production
-#   docker compose --env-file deploy/production/compose.env -f deploy/docker-compose.public.yml up -d
+#   scripts/prepare-network-deployment.sh --profile LIVE --network-id vector-main \
+#     --output-dir deploy/live --rpc-domain rpc.your-domain.tld --public-host p2p.your-domain.tld
+#   scripts/live-preflight.sh deploy/live
+#   docker compose --env-file deploy/live/compose.env -f deploy/docker-compose.public.yml up -d
 #
 # The generated key/passphrase files are mounted read-only and must remain outside Git.
-x-validator-environment: &validator-environment
-  NETWORK_PROFILE: PRODUCTION
-  NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
-  NETWORK_NAME: Vector Network Production
-  NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
+x-signer-environment: &signer-environment
+  NETWORK_PROFILE: LIVE
+  NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
+  NETWORK_NAME: Vector Network Live
+  NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
   NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
   NETWORK_NODE_KIND: VALIDATOR_NODE
   NETWORK_ENABLE_VALIDATOR: "true"
@@ -22,7 +22,7 @@ x-validator-environment: &validator-environment
   NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
   NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
   NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-  NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+  NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
   NETWORK_BOOTSTRAP_PEERS: /dns4/bootstrap-seed/tcp/9000
   NETWORK_QUORUM_THRESHOLD_BPS: "6667"
   NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
@@ -34,7 +34,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-production-bootstrap
+    container_name: vnetwork-live-bootstrap
     restart: unless-stopped
     init: true
     read_only: true
@@ -45,10 +45,10 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      NETWORK_PROFILE: PRODUCTION
-      NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
-      NETWORK_NAME: Vector Network Production
-      NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
+      NETWORK_PROFILE: LIVE
+      NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
+      NETWORK_NAME: Vector Network Live
+      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: BOOTSTRAP_SEED
       NETWORK_ENABLE_VALIDATOR: "false"
@@ -68,9 +68,9 @@ services:
       - "9000:9000"
     volumes:
       - bootstrap_data:/var/lib/vnetwork
-      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./production/bootstrap-seed-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./production/bootstrap-seed-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./live/bootstrap-seed-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./live/bootstrap-seed-1/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -82,7 +82,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-production-validator-1
+    container_name: vnetwork-live-signer-1
     restart: unless-stopped
     init: true
     read_only: true
@@ -96,18 +96,18 @@ services:
       bootstrap-seed:
         condition: service_healthy
     environment:
-      <<: *validator-environment
+      <<: *signer-environment
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
     ports:
       - "9001:9001"
     volumes:
-      - validator1_data:/var/lib/vnetwork
-      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./production/validator-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./production/validator-1/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
-      - ./production/validator-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer1_data:/var/lib/vnetwork
+      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./live/signer-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./live/signer-1/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
+      - ./live/signer-1/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -119,7 +119,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-production-validator-2
+    container_name: vnetwork-live-signer-2
     restart: unless-stopped
     init: true
     read_only: true
@@ -133,18 +133,18 @@ services:
       bootstrap-seed:
         condition: service_healthy
     environment:
-      <<: *validator-environment
+      <<: *signer-environment
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9002
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
     ports:
       - "9002:9002"
     volumes:
-      - validator2_data:/var/lib/vnetwork
-      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./production/validator-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./production/validator-2/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
-      - ./production/validator-2/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer2_data:/var/lib/vnetwork
+      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./live/signer-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./live/signer-2/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
+      - ./live/signer-2/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -156,7 +156,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-production-validator-3
+    container_name: vnetwork-live-signer-3
     restart: unless-stopped
     init: true
     read_only: true
@@ -170,18 +170,18 @@ services:
       bootstrap-seed:
         condition: service_healthy
     environment:
-      <<: *validator-environment
+      <<: *signer-environment
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9003
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
     ports:
       - "9003:9003"
     volumes:
-      - validator3_data:/var/lib/vnetwork
-      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./production/validator-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./production/validator-3/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
-      - ./production/validator-3/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer3_data:/var/lib/vnetwork
+      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./live/signer-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./live/signer-3/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
+      - ./live/signer-3/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -193,7 +193,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-production-validator-4
+    container_name: vnetwork-live-signer-4
     restart: unless-stopped
     init: true
     read_only: true
@@ -207,18 +207,18 @@ services:
       bootstrap-seed:
         condition: service_healthy
     environment:
-      <<: *validator-environment
+      <<: *signer-environment
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9004
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
     ports:
       - "9004:9004"
     volumes:
-      - validator4_data:/var/lib/vnetwork
-      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./production/validator-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./production/validator-4/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
-      - ./production/validator-4/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer4_data:/var/lib/vnetwork
+      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./live/signer-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./live/signer-4/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
+      - ./live/signer-4/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -260,9 +260,9 @@ services:
 
 volumes:
   bootstrap_data:
-  validator1_data:
-  validator2_data:
-  validator3_data:
-  validator4_data:
+  signer1_data:
+  signer2_data:
+  signer3_data:
+  signer4_data:
   caddy_data:
   caddy_config:
