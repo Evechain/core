@@ -245,7 +245,9 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         make_validator(3, "node-3", 100),
         make_validator(4, "node-4", 100),
     ];
-    assert!(make_genesis(duplicate_node).validate_production_safety().is_err());
+    assert!(make_genesis(duplicate_node)
+        .validate_production_safety()
+        .is_err());
 
     let concentrated_weight = vec![
         make_validator(1, "node-1", 200),
@@ -253,7 +255,9 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         make_validator(3, "node-3", 100),
         make_validator(4, "node-4", 100),
     ];
-    assert!(make_genesis(concentrated_weight).validate_production_safety().is_err());
+    assert!(make_genesis(concentrated_weight)
+        .validate_production_safety()
+        .is_err());
 
     let balanced = vec![
         make_validator(1, "node-1", 100),
