@@ -204,21 +204,33 @@ jobs:
           cache: false
       - name: Build node key-provisioning binary
         run: cargo build --release -p vnetwork-node
+      - name: Create disposable CI-only drain policy fixture
+        run: |
+          cat > "$RUNNER_TEMP/ci-drain-policy.json" <<'JSON'
+          {
+            "policy_version": 1,
+            "same_wallet": {"status": "CONFIGURED_BPS", "bps": 0},
+            "different_wallets_same_region": {"status": "CONFIGURED_BPS", "bps": 0},
+            "different_regions_same_space": {"status": "CONFIGURED_BPS", "bps": 0},
+            "different_spaces": {"status": "CONFIGURED_BPS", "bps": 0}
+          }
+          JSON
       - name: Generate throwaway TESTNET and PRODUCTION genesis/key sets
         run: |
-          scripts/prepare-network-deployment.sh \\
-            --profile TESTNET \\
-            --network-id vector-ci-testnet-\${{ github.run_id }} \\
-            --output-dir deploy/testnet \\
-            --bootstrap-seeds 0 \\
+          scripts/prepare-network-deployment.sh \
+            --profile TESTNET \
+            --network-id vector-ci-testnet-${{ github.run_id }} \
+            --output-dir deploy/testnet \
+            --bootstrap-seeds 0 \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
-          scripts/prepare-network-deployment.sh \\
-            --profile PRODUCTION \\
-            --network-id vector-ci-mainnet-\${{ github.run_id }} \\
-            --output-dir deploy/production \\
-            --bootstrap-seeds 1 \\
-            --rpc-domain rpc.ci.vectornetwork.org \\
-            --public-host p2p.ci.vectornetwork.org \\
+          scripts/prepare-network-deployment.sh \
+            --profile PRODUCTION \
+            --network-id vector-ci-mainnet-${{ github.run_id }} \
+            --output-dir deploy/production \
+            --bootstrap-seeds 1 \
+            --rpc-domain rpc.ci.vectornetwork.org \
+            --public-host p2p.ci.vectornetwork.org \
+            --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
       - name: Verify production genesis, key encryption and secret file modes
         run: scripts/production-preflight.sh deploy/production
