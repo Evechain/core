@@ -1,11 +1,14 @@
 # Local/disposable multi-node BETA. Provision keys + shared genesis first:
 #   scripts/prepare-network-deployment.sh --profile BETA --output-dir deploy/beta
-#   docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml up -d
+#   docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml up --build -d
 #
 # Do not use a single-host Compose deployment as a live fault-domain design.
 services:
   node-1:
     build:
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-beta-node-1
@@ -54,6 +57,9 @@ services:
 
   node-2:
     build:
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-beta-node-2
@@ -106,6 +112,9 @@ services:
 
   node-3:
     build:
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-beta-node-3
@@ -158,6 +167,9 @@ services:
 
   node-4:
     build:
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-beta-node-4
