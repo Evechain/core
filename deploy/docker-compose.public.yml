@@ -10,7 +10,7 @@
 x-validator-environment: &validator-environment
   NETWORK_PROFILE: PRODUCTION
   NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
-  NETWORK_NAME: Vector Network
+  NETWORK_NAME: Vector Network Production
   NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
   NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
   NETWORK_NODE_KIND: VALIDATOR_NODE
@@ -39,7 +39,7 @@ services:
     environment:
       NETWORK_PROFILE: PRODUCTION
       NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
-      NETWORK_NAME: Vector Network
+      NETWORK_NAME: Vector Network Production
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: BOOTSTRAP_SEED
