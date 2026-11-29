@@ -239,7 +239,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
     };
 
     assert!(make_genesis(vec![make_validator(1, "node-1", 100)])
-        .validate()
+        .validate_production_safety()
         .is_err());
 
     let duplicate_node = vec![
@@ -264,7 +264,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         make_validator(3, "node-3", 100),
         make_validator(4, "node-4", 100),
     ];
-    assert!(make_genesis(balanced).validate().is_ok());
+    assert!(make_genesis(balanced).validate_production_safety().is_ok());
 }
 
 fn test_peer_dial_multiaddr_ssrf_guard() {
