@@ -237,8 +237,32 @@ jobs:
         run: scripts/production-preflight.sh deploy/production
       - name: Start and gracefully stop every generated production identity
         run: |
+          NODE_BIN="$GITHUB_WORKSPACE/target/release/vnetwork-node"
+          run_node_identity() {
+            local label="$1"
+            shift
+            local log="$RUNNER_TEMP/${label}.log"
+            local status=0
+            timeout --signal=INT --kill-after=5s 15s env "$@" "$NODE_BIN" run >"$log" 2>&1 || status=$?
+            if [[ "$status" -ne 124 ]]; then
+              cat "$log"
+              echo "$label did not stop through the expected interrupt (exit=$status)." >&2
+              return 1
+            fi
+            if ! grep -q "recovered durable node state" "$log"; then
+              cat "$log"
+              echo "$label never completed durable state recovery/startup." >&2
+              return 1
+            fi
+            if ! grep -q "shutting down node loop" "$log"; then
+              cat "$log"
+              echo "$label did not log graceful node-loop shutdown." >&2
+              return 1
+            fi
+            echo "$label loaded its genesis and encrypted keys, recovered storage, and shut down cleanly."
+          }
           for i in 1 2 3 4; do
-            timeout --signal=INT --kill-after=5s 15s env \
+            run_node_identity "validator-$i" \
               NETWORK_PROFILE=PRODUCTION \
               NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
               NETWORK_NAME="Vector Network Production" \
@@ -251,11 +275,10 @@ jobs:
               NETWORK_VALIDATOR_KEY_PATH="$GITHUB_WORKSPACE/deploy/production/validator-$i/validator-key.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/validator-$i/key-passphrase" \
               NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-validator-$i" \
-              NETWORK_QUORUM_THRESHOLD_BPS=6667 \
-              "$GITHUB_WORKSPACE/target/release/vnetwork-node" run
+              NETWORK_QUORUM_THRESHOLD_BPS=6667
           done
           for i in 1 2; do
-            timeout --signal=INT --kill-after=5s 15s env \
+            run_node_identity "bootstrap-$i" \
               NETWORK_PROFILE=PRODUCTION \
               NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
               NETWORK_NAME="Vector Network Production" \
@@ -266,8 +289,7 @@ jobs:
               NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/production/genesis.json" \
               NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/node-identity.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-bootstrap-$i" \
-              "$GITHUB_WORKSPACE/target/release/vnetwork-node" run
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-bootstrap-$i"
           done
       - name: Render both Docker Compose deployments
         run: |
