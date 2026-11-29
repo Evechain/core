@@ -141,18 +141,39 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} must mount its bounded writable temporary directory")
     volumes = template.get("volumes", [])
     require(any(v.get("secret", {}).get("secretName") == secret_name for v in volumes),
-            f"{workload['metadata']['name']} must mount {secret_name}")
+            f"{workload['metadata']['name']} must define {secret_name}")
+    require(any(v.get("emptyDir", {}).get("medium") == "Memory" and v.get("name") == "key-material" for v in volumes),
+            f"{workload['metadata']['name']} must stage key material in a memory-backed volume")
     require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
             f"{workload['metadata']['name']} must mount the shared vnetwork-genesis ConfigMap")
     require(any(m.get("name") == "data" and m.get("mountPath") == "/var/lib/vnetwork" for m in mounts),
             f"{workload['metadata']['name']} must mount its persistent volume at /var/lib/vnetwork")
+    require(any(m.get("name") == "key-material" and m.get("mountPath") == "/etc/vnetwork/keys" and m.get("readOnly") is True for m in mounts),
+            f"{workload['metadata']['name']} must mount prepared key material read-only")
     claims = workload["spec"].get("volumeClaimTemplates", [])
     require(any(claim.get("metadata", {}).get("name") == "data" for claim in claims),
             f"{workload['metadata']['name']} must declare a data PersistentVolumeClaim template")
-    subpaths = [m.get("subPathExpr", "") for m in mounts]
+    init_containers = template.get("initContainers", [])
+    require(len(init_containers) == 1 and init_containers[0].get("name") == "prepare-node-keys",
+            f"{workload['metadata']['name']} must prepare private key files before node startup")
+    init = init_containers[0]
+    init_security = init.get("securityContext", {})
+    require(init_security.get("runAsUser") == 0 and "CHOWN" in init_security.get("capabilities", {}).get("add", []),
+            f"{workload['metadata']['name']} key preparation init container must have only the ownership capability")
+    init_mounts = init.get("volumeMounts", [])
+    require(any(m.get("name") == secret_name and m.get("mountPath") == "/source" and m.get("readOnly") is True for m in init_mounts),
+            f"{workload['metadata']['name']} init container must read the pod's Secret volume read-only")
+    require(any(m.get("name") == "key-material" and m.get("mountPath") == "/key-material" for m in init_mounts),
+            f"{workload['metadata']['name']} init container must write to the private key-material volume")
+    args = "\\n".join(init.get("args", []))
+    require("chmod 0600" in args and "chown 10001:10001" in args,
+            f"{workload['metadata']['name']} init container must restore strict key permissions and non-root ownership")
     for required in required_files:
-        require(any(required in value and "$(POD_NAME)" in value for value in subpaths),
-                f"{workload['metadata']['name']} must select per-pod {required} with subPathExpr")
+        require(f"${{POD_NAME}}-{required}" in args,
+                f"{workload['metadata']['name']} init container must select per-pod {required} by stable pod name")
+    node_env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
+    require(node_env.get("NETWORK_KEY_PASSPHRASE_FILE") == "/etc/vnetwork/keys/key-passphrase",
+            f"{workload['metadata']['name']} node must read the prepared strict-permission passphrase file")
 
 services = [d for d in docs.values() if d.get("kind") == "Service"]
 require(any(s.get("metadata", {}).get("name") == "vnetwork-validator" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
