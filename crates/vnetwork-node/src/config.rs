@@ -74,7 +74,7 @@ pub struct NodeConfig {
     pub node_kind: NodeKind,
     pub enable_p2p: bool,
     pub enable_public_api: bool,
-    pub enable_validator: bool,
+    pub enable_signer: bool,
     pub enable_relay_server: bool,
     pub p2p_listen_addresses: Vec<String>,
     pub advertised_addresses: Vec<String>,
@@ -84,9 +84,9 @@ pub struct NodeConfig {
     pub public_api_url: String,
     pub storage_path: PathBuf,
     pub node_identity_path: PathBuf,
-    pub validator_key_path: Option<PathBuf>,
-    pub validator_id: Option<String>,
-    pub genesis_validators: Vec<ConsensusValidator>,
+    pub signer_key_path: Option<PathBuf>,
+    pub signer_id: Option<String>,
+    pub genesis_signers: Vec<ConsensusSigner>,
     pub quorum_threshold_bps: u16,
     pub allow_bootstrap_atlas: Option<bool>,
     pub genesis_file: Option<PathBuf>,
@@ -105,15 +105,15 @@ fn default_passphrase_env() -> String {
 impl Default for NodeConfig {
     fn default() -> Self {
         Self {
-            network_id: "vector-devnet-1".to_string(),
-            network_name: "Vector Development Network".to_string(),
-            profile: NetworkProfile::Development,
+            network_id: "vector-sandbox-1".to_string(),
+            network_name: "Vector Sandbox Network".to_string(),
+            profile: NetworkProfile::Sandbox,
             protocol_version: PROTOCOL_VERSION.to_string(),
             node_name: "vn-node-1".to_string(),
             node_kind: NodeKind::FullNode,
             enable_p2p: true,
             enable_public_api: true,
-            enable_validator: false,
+            enable_signer: false,
             enable_relay_server: false,
             p2p_listen_addresses: vec!["/ip4/127.0.0.1/tcp/7001".to_string()],
             advertised_addresses: Vec::new(),
@@ -123,9 +123,9 @@ impl Default for NodeConfig {
             public_api_url: "http://127.0.0.1:8080".to_string(),
             storage_path: PathBuf::from("./data/node1"),
             node_identity_path: PathBuf::from("./data/node1/node.key.json"),
-            validator_key_path: None,
-            validator_id: None,
-            genesis_validators: Vec::new(),
+            signer_key_path: None,
+            signer_id: None,
+            genesis_signers: Vec::new(),
             quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
             allow_bootstrap_atlas: None,
             genesis_file: None,
@@ -172,7 +172,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_PROFILE") {
             let p = NetworkProfile::parse(&v).ok_or_else(|| {
                 VNetworkError::Validation(format!(
-                    "invalid NETWORK_PROFILE `{}`; expected DEVELOPMENT, TESTNET, or PRODUCTION",
+                    "invalid NETWORK_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
                     v.trim()
                 ))
             })?;
@@ -248,7 +248,7 @@ impl NodeConfig {
                     "NETWORK_VALIDATOR_KEY_PATH cannot be empty when set".to_string(),
                 ));
             }
-            self.validator_key_path = Some(PathBuf::from(trimmed));
+            self.signer_key_path = Some(PathBuf::from(trimmed));
         }
         if let Ok(v) = std::env::var("NETWORK_VALIDATOR_ID") {
             let trimmed = v.trim();
@@ -257,7 +257,7 @@ impl NodeConfig {
                     "NETWORK_VALIDATOR_ID cannot be empty when set".to_string(),
                 ));
             }
-            self.validator_id = Some(trimmed.to_string());
+            self.signer_id = Some(trimmed.to_string());
         }
         if let Ok(v) = std::env::var("NETWORK_STORAGE_PATH") {
             let trimmed = v.trim();
@@ -308,7 +308,7 @@ impl NodeConfig {
         let mut explicit_node_kind: Option<NodeKind> = None;
         if let Ok(v) = std::env::var("NETWORK_NODE_KIND") {
             let kind = match v.trim().to_ascii_uppercase().as_str() {
-                "VALIDATOR" | "VALIDATOR_NODE" | "VALIDATORNODE" => NodeKind::ValidatorNode,
+                "VALIDATOR" | "VALIDATOR_NODE" | "VALIDATORNODE" => NodeKind::SignerNode,
                 "BOOTSTRAP" | "BOOTSTRAP_SEED" | "BOOTSTRAPSEED" | "BOOTSTRAP_NODE" => {
                     NodeKind::BootstrapSeed
                 }
@@ -324,31 +324,31 @@ impl NodeConfig {
                 }
             };
             self.node_kind = kind;
-            if kind == NodeKind::ValidatorNode {
-                self.enable_validator = true;
+            if kind == NodeKind::SignerNode {
+                self.enable_signer = true;
             }
             explicit_node_kind = Some(kind);
         }
         if let Ok(v) = std::env::var("NETWORK_ENABLE_VALIDATOR") {
             let enabled = parse_strict_bool(&v, "NETWORK_ENABLE_VALIDATOR")?;
             if let Some(kind) = explicit_node_kind {
-                if enabled && kind != NodeKind::ValidatorNode {
+                if enabled && kind != NodeKind::SignerNode {
                     return Err(VNetworkError::Validation(format!(
                         "conflicting env configuration: NETWORK_ENABLE_VALIDATOR=true conflicts with NETWORK_NODE_KIND={:?}",
                         kind
                     )));
                 }
-                if !enabled && kind == NodeKind::ValidatorNode {
+                if !enabled && kind == NodeKind::SignerNode {
                     return Err(VNetworkError::Validation(
                         "conflicting env configuration: NETWORK_ENABLE_VALIDATOR=false conflicts with NETWORK_NODE_KIND=VALIDATOR_NODE".to_string(),
                     ));
                 }
             } else if enabled {
-                self.node_kind = NodeKind::ValidatorNode;
-            } else if self.node_kind == NodeKind::ValidatorNode {
+                self.node_kind = NodeKind::SignerNode;
+            } else if self.node_kind == NodeKind::SignerNode {
                 self.node_kind = NodeKind::FullNode;
             }
-            self.enable_validator = enabled;
+            self.enable_signer = enabled;
         }
         if let Ok(v) = std::env::var("NETWORK_ALLOW_BOOTSTRAP_ATLAS") {
             self.allow_bootstrap_atlas =
@@ -439,15 +439,15 @@ impl NodeConfig {
         }
         validate_discovery_mode(&self.discovery_mode)?;
 
-        if self.enable_validator && self.node_kind != NodeKind::ValidatorNode {
+        if self.enable_signer && self.node_kind != NodeKind::SignerNode {
             return Err(VNetworkError::Validation(format!(
-                "enable_validator=true conflicts with node_kind `{:?}`",
+                "enable_signer=true conflicts with node_kind `{:?}`",
                 self.node_kind
             )));
         }
-        if !self.enable_validator && self.node_kind == NodeKind::ValidatorNode {
+        if !self.enable_signer && self.node_kind == NodeKind::SignerNode {
             return Err(VNetworkError::Validation(
-                "node_kind=VALIDATOR_NODE requires enable_validator=true".to_string(),
+                "node_kind=VALIDATOR_NODE requires enable_signer=true".to_string(),
             ));
         }
 
@@ -489,24 +489,24 @@ impl NodeConfig {
         self.tls.validate()?;
         self.drain_policy.validate()?;
 
-        if !self.genesis_validators.is_empty() {
-            validate_validator_set(&self.genesis_validators)?;
+        if !self.genesis_signers.is_empty() {
+            validate_signer_set(&self.genesis_signers)?;
         }
 
-        if self.profile == NetworkProfile::Production {
+        if self.profile == NetworkProfile::Live {
             if self.allow_plaintext_key_fallback {
                 return Err(VNetworkError::Authorization(
-                    "allow_plaintext_key_fallback is forbidden in PRODUCTION profile".to_string(),
+                    "allow_plaintext_key_fallback is forbidden in LIVE profile".to_string(),
                 ));
             }
             if self.allow_bootstrap_atlas == Some(true) {
                 return Err(VNetworkError::Authorization(
-                    "allow_bootstrap_atlas=true is forbidden in PRODUCTION profile".to_string(),
+                    "allow_bootstrap_atlas=true is forbidden in LIVE profile".to_string(),
                 ));
             }
-            if self.network_id.to_ascii_lowercase().contains("devnet") {
+            if self.network_id.to_ascii_lowercase().contains("sandbox") {
                 return Err(VNetworkError::ProfileMismatch(
-                    "PRODUCTION profile cannot use a devnet network_id".to_string(),
+                    "LIVE profile cannot use a sandbox network_id".to_string(),
                 ));
             }
             if let Some(sock) = parsed_api_bind {
@@ -515,7 +515,7 @@ impl NodeConfig {
                     && !self.tls.terminated_by_reverse_proxy
                 {
                     return Err(VNetworkError::Authorization(format!(
-                        "PRODUCTION public_api_bind `{}` exposes plaintext HTTP/WS on non-loopback interface without tls.enabled=true or tls.terminated_by_reverse_proxy=true",
+                        "LIVE public_api_bind `{}` exposes plaintext HTTP/WS on non-loopback interface without tls.enabled=true or tls.terminated_by_reverse_proxy=true",
                         self.public_api_bind
                     )));
                 }
@@ -526,7 +526,7 @@ impl NodeConfig {
                     && !url_lower.starts_with("http://[::1]")
                 {
                     return Err(VNetworkError::Authorization(format!(
-                        "PRODUCTION public_api_url `{}` must use https:// for non-loopback endpoints",
+                        "LIVE public_api_url `{}` must use https:// for non-loopback endpoints",
                         self.public_api_url
                     )));
                 }
@@ -539,8 +539,8 @@ impl NodeConfig {
     pub fn validate_against_genesis(&self, genesis: &GenesisConfig) -> VResult<()> {
         self.validate()?;
         genesis.validate()?;
-        if self.profile == NetworkProfile::Production {
-            genesis.validate_production_safety()?;
+        if self.profile == NetworkProfile::Live {
+            genesis.validate_live_safety()?;
         }
 
         if self.network_id != genesis.network_id {
@@ -573,11 +573,11 @@ impl NodeConfig {
                 self.quorum_threshold_bps, genesis.consensus_parameters.quorum_threshold_bps
             )));
         }
-        if !self.genesis_validators.is_empty()
-            && self.genesis_validators != genesis.initial_validators
+        if !self.genesis_signers.is_empty()
+            && self.genesis_signers != genesis.initial_signers
         {
             return Err(VNetworkError::ProfileMismatch(
-                "config genesis_validators list conflicts with genesis initial_validators"
+                "config genesis_signers list conflicts with genesis initial_signers"
                     .to_string(),
             ));
         }
@@ -588,9 +588,9 @@ impl NodeConfig {
                 "config drain_policy conflicts with genesis drain_policy".to_string(),
             ));
         }
-        if self.profile == NetworkProfile::Production && genesis.allow_bootstrap_atlas {
+        if self.profile == NetworkProfile::Live && genesis.allow_bootstrap_atlas {
             return Err(VNetworkError::Authorization(
-                "genesis.allow_bootstrap_atlas is forbidden in PRODUCTION profile".to_string(),
+                "genesis.allow_bootstrap_atlas is forbidden in LIVE profile".to_string(),
             ));
         }
         if let Some(local_allow) = self.allow_bootstrap_atlas {
@@ -669,7 +669,7 @@ pub fn validate_peer_dial_multiaddr(
     profile: NetworkProfile,
     allow_local_p2p: bool,
 ) -> VResult<()> {
-    let permit_local = profile == NetworkProfile::Development || allow_local_p2p;
+    let permit_local = profile == NetworkProfile::Sandbox || allow_local_p2p;
     let mut has_host_proto = false;
 
     for proto in ma.iter() {

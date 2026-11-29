@@ -19,7 +19,7 @@ pub struct NodeIdentityLoadOptions {
     pub kdf_params: Option<KeyKdfParams>,
     pub allow_plaintext_key_fallback: bool,
     pub external_node_signer: Option<ExternalSignerProvider>,
-    pub external_validator_signer: Option<ExternalSignerProvider>,
+    pub external_signer_signer: Option<ExternalSignerProvider>,
     pub transport_key_path: Option<PathBuf>,
 }
 
@@ -41,9 +41,9 @@ impl fmt::Debug for NodeIdentityLoadOptions {
                 &self.external_node_signer.as_ref().map(|s| &s.backend_name),
             )
             .field(
-                "external_validator_signer",
+                "external_signer_signer",
                 &self
-                    .external_validator_signer
+                    .external_signer_signer
                     .as_ref()
                     .map(|s| &s.backend_name),
             )
@@ -55,12 +55,12 @@ impl fmt::Debug for NodeIdentityLoadOptions {
 impl Default for NodeIdentityLoadOptions {
     fn default() -> Self {
         Self {
-            profile: NetworkProfile::Development,
+            profile: NetworkProfile::Sandbox,
             passphrase: None,
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_validator_signer: None,
+            external_signer_signer: None,
             transport_key_path: None,
         }
     }
@@ -73,9 +73,9 @@ pub struct NodeIdentity {
     pub node_id: String,
     pub libp2p_keypair: p2p_id::Keypair,
     pub libp2p_peer_id: libp2p::PeerId,
-    pub validator_signer: Option<Arc<dyn SigningProvider>>,
-    pub validator_metadata: Option<NodeIdentityMetadata>,
-    pub validator_id: Option<String>,
+    pub signer_signer: Option<Arc<dyn SigningProvider>>,
+    pub signer_metadata: Option<NodeIdentityMetadata>,
+    pub signer_id: Option<String>,
     pub storage_security_mode: String,
 }
 
@@ -85,8 +85,8 @@ impl fmt::Debug for NodeIdentity {
             .field("node_id", &self.node_id)
             .field("node_metadata", &self.node_metadata)
             .field("libp2p_peer_id", &self.libp2p_peer_id.to_string())
-            .field("validator_id", &self.validator_id)
-            .field("validator_metadata", &self.validator_metadata)
+            .field("signer_id", &self.signer_id)
+            .field("signer_metadata", &self.signer_metadata)
             .field("storage_security_mode", &self.storage_security_mode)
             .finish()
     }
@@ -100,16 +100,16 @@ struct LegacyPlaintextKeyFile {
 }
 
 impl NodeIdentity {
-    /// Loads or creates encrypted node/validator identities.
+    /// Loads or creates encrypted node/signer identities.
     /// Supported signing providers:
-    /// - Local Argon2id + AES-256-GCM encrypted key envelopes (default for both node and validator)
-    /// - `external_validator_signer`: HSM/remote consensus validator signer
+    /// - Local Argon2id + AES-256-GCM encrypted key envelopes (default for both node and signer)
+    /// - `external_signer_signer`: HSM/remote consensus signer signer
     /// - `external_node_signer`: requires an explicit `transport_key_path` for the local libp2p Noise transport keypair
     pub fn load_or_create_secure(
         node_key_path: &Path,
-        validator_key_path: Option<&Path>,
-        explicit_validator_id: Option<&str>,
-        enable_validator: bool,
+        signer_key_path: Option<&Path>,
+        explicit_signer_id: Option<&str>,
+        enable_signer: bool,
         options: &NodeIdentityLoadOptions,
     ) -> VResult<Self> {
         let (node_signer, node_metadata, transport_protected) = if let Some(ext) =
@@ -140,23 +140,23 @@ impl NodeIdentity {
         let libp2p_keypair = to_libp2p_ed25519(&transport_protected)?;
         let libp2p_peer_id = libp2p::PeerId::from(libp2p_keypair.public());
 
-        let (validator_signer, validator_metadata, validator_id, storage_security_mode) =
-            if enable_validator {
-                let (v_signer, v_meta) = if let Some(ext_val) = &options.external_validator_signer {
+        let (signer_signer, signer_metadata, signer_id, storage_security_mode) =
+            if enable_signer {
+                let (v_signer, v_meta) = if let Some(ext_val) = &options.external_signer_signer {
                     let meta = ext_val.metadata.clone();
                     let provider: Arc<dyn SigningProvider> = Arc::new(ext_val.clone());
                     (provider, meta)
                 } else {
-                    let vpath = validator_key_path
+                    let vpath = signer_key_path
                         .map(|p| p.to_path_buf())
                         .unwrap_or_else(|| {
                             node_key_path
                                 .parent()
                                 .unwrap_or_else(|| Path::new("."))
-                                .join("validator.key.json")
+                                .join("signer.key.json")
                         });
                     let (vsk, vmeta) =
-                        load_or_generate_encrypted_key(&vpath, "validator", options)?;
+                        load_or_generate_encrypted_key(&vpath, "signer", options)?;
                     let provider: Arc<dyn SigningProvider> =
                         Arc::new(LocalEncryptedSigningProvider::new(vsk, &vmeta.storage_mode));
                     (provider, vmeta)
@@ -166,14 +166,14 @@ impl NodeIdentity {
                 let val_pk = canonical_ed25519_pubkey_bytes(&v_meta.public_key_hex)?;
                 if node_pk == val_pk {
                     return Err(VNetworkError::Authorization(
-                        "validator key must remain distinct from node identity key".to_string(),
+                        "signer key must remain distinct from node identity key".to_string(),
                     ));
                 }
-                let vid = explicit_validator_id
+                let vid = explicit_signer_id
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| format!("val_{}", &v_meta.public_key_hex[..16]));
                 let mode = format!(
-                    "node:{};validator:{}",
+                    "node:{};signer:{}",
                     node_metadata.storage_mode, v_meta.storage_mode
                 );
                 (Some(v_signer), Some(v_meta), Some(vid), mode)
@@ -187,37 +187,37 @@ impl NodeIdentity {
             node_id,
             libp2p_keypair,
             libp2p_peer_id,
-            validator_signer,
-            validator_metadata,
-            validator_id,
+            signer_signer,
+            signer_metadata,
+            signer_id,
             storage_security_mode,
         })
     }
 
     pub fn load_or_create(
         node_key_path: &Path,
-        validator_key_path: Option<&Path>,
-        explicit_validator_id: Option<&str>,
-        enable_validator: bool,
+        signer_key_path: Option<&Path>,
+        explicit_signer_id: Option<&str>,
+        enable_signer: bool,
     ) -> VResult<Self> {
         let passphrase = std::env::var("NETWORK_KEY_PASSPHRASE")
             .ok()
             .filter(|s| !s.is_empty())
             .map(Zeroizing::new);
         let opts = NodeIdentityLoadOptions {
-            profile: NetworkProfile::Production,
+            profile: NetworkProfile::Live,
             passphrase,
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_validator_signer: None,
+            external_signer_signer: None,
             transport_key_path: None,
         };
         Self::load_or_create_secure(
             node_key_path,
-            validator_key_path,
-            explicit_validator_id,
-            enable_validator,
+            signer_key_path,
+            explicit_signer_id,
+            enable_signer,
             &opts,
         )
     }
@@ -228,9 +228,9 @@ pub fn load_or_generate_encrypted_key(
     role: &str,
     options: &NodeIdentityLoadOptions,
 ) -> VResult<(ProtectedSigningKey, NodeIdentityMetadata)> {
-    if options.profile == NetworkProfile::Production && options.allow_plaintext_key_fallback {
+    if options.profile == NetworkProfile::Live && options.allow_plaintext_key_fallback {
         return Err(VNetworkError::Authorization(
-            "plaintext private key fallback is forbidden in PRODUCTION profile; use offline key migration"
+            "plaintext private key fallback is forbidden in LIVE profile; use offline key migration"
                 .to_string(),
         ));
     }
@@ -265,7 +265,7 @@ pub fn load_or_generate_encrypted_key(
         }
 
         if val.get("private_key_hex").is_some() {
-            if options.profile == NetworkProfile::Production
+            if options.profile == NetworkProfile::Live
                 || !options.allow_plaintext_key_fallback
             {
                 return Err(VNetworkError::Authorization(format!(

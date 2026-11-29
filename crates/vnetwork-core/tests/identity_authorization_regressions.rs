@@ -4,15 +4,15 @@ use vnetwork_core::state::NetworkLedgerState;
 use vnetwork_types::*;
 
 fn state_with_participants() -> (NetworkLedgerState, String, String, String) {
-    let validator = KeypairMaterial::generate("validator");
+    let signer = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
+        NetworkProfile::Sandbox,
         "identity-authorization-regression",
         "Identity authorization regression",
-        vec![ConsensusValidator {
-            validator_id: "validator-1".to_string(),
-            node_id: "node-validator-1".to_string(),
-            validator_pubkey_hex: validator.public_key_hex.clone(),
+        vec![ConsensusSigner {
+            signer_id: "signer-1".to_string(),
+            node_id: "node-signer-1".to_string(),
+            signer_pubkey_hex: signer.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -80,7 +80,7 @@ fn insert_participant(
     let mut scope = ParticipationScope {
         levels: Default::default(),
         grants,
-        validator_eligible: false,
+        signer_eligible: false,
     };
     scope.recompute_levels(10);
     let participant = ParticipantRecord {
@@ -104,7 +104,7 @@ fn insert_participant(
         protocol_version: PROTOCOL_VERSION.to_string(),
         sync_height: state.height,
         healthy: true,
-        validator_eligible: false,
+        signer_eligible: false,
         scopes: scope.levels.into_iter().collect(),
         last_seen_ms: 1,
     };
@@ -273,7 +273,7 @@ fn targeted_revoke_preserves_unscoped_legacy_baseline_grant() {
 }
 
 #[test]
-fn validators_and_unknown_or_revoked_authorities_cannot_delegate_network_scope() {
+fn signers_and_unknown_or_revoked_authorities_cannot_delegate_network_scope() {
     let (mut state, _, _, outsider) = state_with_participants();
     let target_id = state.participants.keys().next().unwrap().clone();
     assert!(matches!(

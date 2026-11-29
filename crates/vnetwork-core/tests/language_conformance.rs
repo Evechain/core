@@ -16,7 +16,7 @@ fn single_val_qc(
     _qc_id: &str,
     ts: u64,
 ) -> QuorumCertificate {
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
         proposal_digest: prop.proposal_digest.clone(),
         network_id: prop.network_id.clone(),
@@ -25,21 +25,21 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: "val_1".to_string(),
-        validator_pubkey_hex: val_kp.public_key_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: "val_1".to_string(),
+        signer_pubkey_hex: val_kp.public_key_hex.clone(),
         approve: true,
         timestamp_ms: ts,
         signature: String::new(),
     };
-    let bytes = vote.canonical_signing_bytes().unwrap();
-    vote.signature = val_kp.sign(&bytes).unwrap();
+    let bytes = support.canonical_signing_bytes().unwrap();
+    support.signature = val_kp.sign(&bytes).unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
         proposal_id: prop.proposal_id.clone(),
@@ -50,19 +50,19 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: prop.ordered_event_ids(),
         event_hashes: prop.ordered_event_hashes(),
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote],
+        supports: vec![support],
         finalized_at_ms: ts,
     };
     qc.finalize_certificate_id().unwrap();
@@ -100,7 +100,7 @@ fn signed_scope_auth(
         scopes,
         target_id: None,
         expires_at_ms: None,
-        authorization_basis: "genesis_validator_delegation".to_string(),
+        authorization_basis: "genesis_signer_delegation".to_string(),
         signature: String::new(),
     };
     let bytes = auth.canonical_signing_bytes(network_id).unwrap();
@@ -114,15 +114,15 @@ fn make_dev_engine() -> (
     KeypairMaterial,
     KeypairMaterial,
 ) {
-    let val_kp = KeypairMaterial::generate("validator");
+    let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
-        "vector-devnet-1",
+        NetworkProfile::Sandbox,
+        "vector-sandbox-1",
         "Dev Network",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -151,11 +151,11 @@ fn make_dev_engine() -> (
     )
     .unwrap();
     let governance_auth =
-        signed_genesis_governance_auth(&val_kp, &participant_kp.public_key_hex, "vector-devnet-1");
+        signed_genesis_governance_auth(&val_kp, &participant_kp.public_key_hex, "vector-sandbox-1");
     let scope_auth = signed_scope_auth(
         &val_kp,
         &participant_kp.public_key_hex,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         vec![
             ParticipationLevel::Space,
             ParticipationLevel::Region,
@@ -360,7 +360,7 @@ transfer "NONEXISTENT" from "PartialWallet" to "MissingWallet" amount 999;
         failing_prog,
         BTreeMap::new(),
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         1,
         "req_fail_1",
     );
@@ -397,7 +397,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         ok_prog,
         BTreeMap::new(),
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         2,
         "req_ok_2",
     );
@@ -406,14 +406,14 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         .unwrap()
         .unwrap();
     let qc = single_val_qc(&staged.proposal, &val_kp, "qc_ok", 2_101);
-    vnetwork_core::language::validator_verify_program_bundle(
+    vnetwork_core::language::signer_verify_program_bundle(
         &engine.state,
         &engine.genesis,
         staged.proposal.program_source_bundle.as_ref().unwrap(),
         &staged.proposal,
         &actor_kp.public_key_hex,
     )
-    .expect("validator verification of .vx source & execution should succeed");
+    .expect("signer verification of .vx source & execution should succeed");
 
     // The proposer signature does not replace the actor's authorization of
     // the program submission. Tampering with the carried actor signature must
@@ -427,7 +427,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         staged.proposal.proposal_digest
     );
     assert!(
-        vnetwork_core::language::validator_verify_program_bundle(
+        vnetwork_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             &tampered_bundle,
@@ -435,13 +435,13 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
             &actor_kp.public_key_hex,
         )
         .is_err(),
-        "validators must reject program bundles without a valid submitter signature"
+        "signers must reject program bundles without a valid submitter signature"
     );
 
     let mut missing_signature_bundle = staged.proposal.program_source_bundle.clone().unwrap();
     missing_signature_bundle.submitter_signature = None;
     assert!(
-        vnetwork_core::language::validator_verify_program_bundle(
+        vnetwork_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             &missing_signature_bundle,
@@ -449,13 +449,13 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
             &actor_kp.public_key_hex,
         )
         .is_err(),
-        "validators must reject program bundles with no submitter signature"
+        "signers must reject program bundles with no submitter signature"
     );
 
     let mut wrong_program_id_proposal = staged.proposal.clone();
     wrong_program_id_proposal.program_id = Some("prg_forged".to_string());
     assert!(
-        vnetwork_core::language::validator_verify_program_bundle(
+        vnetwork_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             staged.proposal.program_source_bundle.as_ref().unwrap(),
@@ -463,7 +463,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
             &actor_kp.public_key_hex,
         )
         .is_err(),
-        "validators must reject non-canonical program and transaction identities"
+        "signers must reject non-canonical program and transaction identities"
     );
 
     engine
@@ -478,7 +478,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         ok_prog,
         BTreeMap::new(),
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         2,
         "req_ok_replay",
     );
@@ -536,7 +536,7 @@ fn test_open_join_cannot_self_escalate_scope() {
         create_space,
         BTreeMap::new(),
         &rogue_p,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         1,
         "req_rogue_1",
     );
@@ -558,7 +558,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         visibility: "public".to_string(),
         ghost: false,
     };
-    let env1 = sign_operation(&actor_kp, "vector-devnet-1", 1, "op_1", 4_000, &space_op);
+    let env1 = sign_operation(&actor_kp, "vector-sandbox-1", 1, "op_1", 4_000, &space_op);
     let b1 = engine
         .stage_signed_operation(&env1, &space_op, "val_1", |b| val_kp.sign(b), 4_000)
         .unwrap();
@@ -577,7 +577,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         section: 1,
         ghost: false,
     };
-    let env2 = sign_operation(&actor_kp, "vector-devnet-1", 2, "op_2", 4_002, &reg_op);
+    let env2 = sign_operation(&actor_kp, "vector-sandbox-1", 2, "op_2", 4_002, &reg_op);
     let b2 = engine
         .stage_signed_operation(&env2, &reg_op, "val_1", |b| val_kp.sign(b), 4_002)
         .unwrap();
@@ -594,7 +594,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         ghost: false,
         approval_threshold: Some(2),
     };
-    let env3 = sign_operation(&actor_kp, "vector-devnet-1", 3, "op_3", 4_004, &w_a);
+    let env3 = sign_operation(&actor_kp, "vector-sandbox-1", 3, "op_3", 4_004, &w_a);
     let b3 = engine
         .stage_signed_operation(&env3, &w_a, "val_1", |b| val_kp.sign(b), 4_004)
         .unwrap();
@@ -610,7 +610,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         ghost: false,
         approval_threshold: Some(1),
     };
-    let env4 = sign_operation(&actor_kp, "vector-devnet-1", 4, "op_4", 4_006, &w_b);
+    let env4 = sign_operation(&actor_kp, "vector-sandbox-1", 4, "op_4", 4_006, &w_b);
     let b4 = engine
         .stage_signed_operation(&env4, &w_b, "val_1", |b| val_kp.sign(b), 4_006)
         .unwrap();
@@ -635,7 +635,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     };
     let env_bad = sign_operation(
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         5,
         "op_5_bad",
         4_008,
@@ -647,7 +647,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
 
     let p_id = derive_participant_id(&actor_kp.public_key_hex);
     let pop_bytes = canonical_wallet_pop_bytes(
-        "vector-devnet-1",
+        "vector-sandbox-1",
         &vault_id,
         &p_id,
         &cosigner_kp.public_key_hex,
@@ -670,7 +670,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         pop_signature: Some(pop_sig),
         participant_identity: Some(p_id),
     };
-    let env5 = sign_operation(&actor_kp, "vector-devnet-1", 5, "op_5", 4_009, &good_auth);
+    let env5 = sign_operation(&actor_kp, "vector-sandbox-1", 5, "op_5", 4_009, &good_auth);
     let b5 = engine
         .stage_signed_operation(&env5, &good_auth, "val_1", |b| val_kp.sign(b), 4_009)
         .unwrap();
@@ -694,7 +694,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         external_monetary_value: "None".to_string(),
         ghost: false,
     };
-    let env6 = sign_operation(&actor_kp, "vector-devnet-1", 6, "op_6", 4_011, &tok_op);
+    let env6 = sign_operation(&actor_kp, "vector-sandbox-1", 6, "op_6", 4_011, &tok_op);
     let b6 = engine
         .stage_signed_operation(&env6, &tok_op, "val_1", |b| val_kp.sign(b), 4_011)
         .unwrap();
@@ -713,7 +713,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     };
     let env_solo = sign_operation(
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         7,
         "op_7_solo",
         4_013,
@@ -724,7 +724,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         .is_err());
 
     let approval_bytes = canonical_transfer_approval_bytes(
-        "vector-devnet-1",
+        "vector-sandbox-1",
         PROTOCOL_VERSION,
         &token_id,
         &vault_id,
@@ -740,7 +740,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         amount: 5_000,
         cosignatures: vec![(cosigner_kp.public_key_hex.clone(), cosig)],
     };
-    let env7 = sign_operation(&actor_kp, "vector-devnet-1", 7, "op_7", 4_014, &multi_xfer);
+    let env7 = sign_operation(&actor_kp, "vector-sandbox-1", 7, "op_7", 4_014, &multi_xfer);
     let b7 = engine
         .stage_signed_operation(&env7, &multi_xfer, "val_1", |b| val_kp.sign(b), 4_014)
         .unwrap();
@@ -768,7 +768,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         interest_bps: 0,
         maturity_at_ms: None,
     };
-    let env8 = sign_operation(&actor_kp, "vector-devnet-1", 8, "op_8", 4_016, &loan_op);
+    let env8 = sign_operation(&actor_kp, "vector-sandbox-1", 8, "op_8", 4_016, &loan_op);
     let b8 = engine
         .stage_signed_operation(&env8, &loan_op, "val_1", |b| val_kp.sign(b), 4_016)
         .unwrap();
@@ -789,16 +789,16 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
 }
 
 #[test]
-fn test_production_profile_disallows_atlas_bootstrap() {
-    let val_kp = KeypairMaterial::generate("validator");
+fn test_live_profile_disallows_atlas_bootstrap() {
+    let val_kp = KeypairMaterial::generate("signer");
     let prod_genesis = GenesisConfig::for_profile(
-        NetworkProfile::Production,
+        NetworkProfile::Live,
         "vector-main",
-        "Mainnet",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        "Live",
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -885,7 +885,7 @@ drain "GhostTokNet" by 250;
         ghost_src,
         BTreeMap::new(),
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         1,
         "req_ghost_cert_1",
     );
@@ -941,7 +941,7 @@ drain "GhostTokNet" by 250;
 fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
     // Exercise the same committed state transition sequence as scripts/test-network.sh:
     // first bootstrap ATLAS, then compile and stage the real imported .vx/.vdx workflow.
-    let (mut engine, validator_kp, actor_kp, _) = make_dev_engine();
+    let (mut engine, signer_kp, actor_kp, _) = make_dev_engine();
 
     let atlas_source = include_str!("../../../examples/vector-language/bootstrap-atlas.vx");
     let atlas_req = sign_program_req(
@@ -949,7 +949,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         atlas_source,
         BTreeMap::new(),
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         1,
         "req_language_conformance_atlas",
     );
@@ -958,7 +958,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
             &atlas_req,
             None,
             "val_1",
-            |bytes| validator_kp.sign(bytes),
+            |bytes| signer_kp.sign(bytes),
             2_000,
         )
         .unwrap()
@@ -971,7 +971,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         });
     let atlas_qc = single_val_qc(
         &atlas_staged.proposal,
-        &validator_kp,
+        &signer_kp,
         "qc_atlas_workflow",
         2_001,
     );
@@ -994,7 +994,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         source,
         modules,
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         2,
         "req_language_conformance_complete_workflow",
     );
@@ -1004,7 +1004,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
             &workflow_req,
             None,
             "val_1",
-            |bytes| validator_kp.sign(bytes),
+            |bytes| signer_kp.sign(bytes),
             2_100,
         )
         .unwrap()
@@ -1017,7 +1017,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         });
     let workflow_qc = single_val_qc(
         &workflow_staged.proposal,
-        &validator_kp,
+        &signer_kp,
         "qc_complete_workflow",
         2_101,
     );

@@ -1,4 +1,4 @@
-use crate::consensus_gate::{replay_validator_epoch_history, verify_quorum_certificate_strict};
+use crate::consensus_gate::{replay_signer_epoch_history, verify_quorum_certificate_strict};
 use crate::events::verify_event_chain;
 use crate::ghost::inspect_ghost_entities;
 use crate::state::{GenesisConfig, NetworkLedgerState};
@@ -20,7 +20,7 @@ pub struct CertificateVerificationSummary {
     pub quorum_threshold_bps: u16,
     pub approving_weight: u64,
     pub total_weight: u64,
-    pub valid_vote_count: usize,
+    pub valid_support_count: usize,
     pub ordered_event_ids: Vec<String>,
     pub event_hashes: Vec<String>,
     pub post_state_root: String,
@@ -278,11 +278,11 @@ pub fn build_verified_ledger_proof_report(
                 ));
             }
             let ctx = g.consensus_context()?;
-            replay_validator_epoch_history(
-                &g.initial_validators,
+            replay_signer_epoch_history(
+                &g.initial_signers,
                 g.genesis_epoch,
                 &ctx,
-                &state.validator_membership_history,
+                &state.signer_membership_history,
             )
             .map(|(_, _, map)| map)
         }) {
@@ -342,7 +342,7 @@ pub fn build_verified_ledger_proof_report(
                 (
                     VerificationStatus::Invalid,
                     Some(format!(
-                        "certificate references unproven validator epoch {}",
+                        "certificate references unproven signer epoch {}",
                         cert.epoch
                     )),
                 )
@@ -369,7 +369,7 @@ pub fn build_verified_ledger_proof_report(
             quorum_threshold_bps: cert.quorum_threshold_bps,
             approving_weight: cert.approving_weight,
             total_weight: cert.total_weight,
-            valid_vote_count: cert.votes.iter().filter(|v| v.approve).count(),
+            valid_support_count: cert.supports.iter().filter(|v| v.approve).count(),
             ordered_event_ids: cert.ordered_event_ids.clone(),
             event_hashes: cert.event_hashes.clone(),
             post_state_root: cert.post_state_root.clone(),
@@ -437,15 +437,15 @@ mod hierarchy_commitment_regressions {
     use vnetwork_types::*;
 
     fn empty_state() -> NetworkLedgerState {
-        let validator = KeypairMaterial::generate("hierarchy-commitment-test");
+        let signer = KeypairMaterial::generate("hierarchy-commitment-test");
         let genesis = GenesisConfig::for_profile(
-            NetworkProfile::Development,
+            NetworkProfile::Sandbox,
             "hierarchy-commitment-regression",
             "Hierarchy commitment regression",
-            vec![ConsensusValidator {
-                validator_id: "validator-1".to_string(),
+            vec![ConsensusSigner {
+                signer_id: "signer-1".to_string(),
                 node_id: "node-1".to_string(),
-                validator_pubkey_hex: validator.public_key_hex.clone(),
+                signer_pubkey_hex: signer.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,

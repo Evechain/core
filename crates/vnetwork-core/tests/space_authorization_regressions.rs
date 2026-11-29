@@ -5,15 +5,15 @@ use vnetwork_core::transition::apply_network_operation_with_policy;
 use vnetwork_types::*;
 
 fn state_with_participant(basis: &str) -> (NetworkLedgerState, KeypairMaterial) {
-    let validator = KeypairMaterial::generate("space-test-validator");
+    let signer = KeypairMaterial::generate("space-test-signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
+        NetworkProfile::Sandbox,
         "space-authorization-regression",
         "Space authorization regression",
-        vec![ConsensusValidator {
-            validator_id: "validator-1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "signer-1".to_string(),
             node_id: "node-1".to_string(),
-            validator_pubkey_hex: validator.public_key_hex.clone(),
+            signer_pubkey_hex: signer.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -32,7 +32,7 @@ fn state_with_participant(basis: &str) -> (NetworkLedgerState, KeypairMaterial) 
             authorization_basis: basis.to_string(),
             revoked: false,
         }],
-        validator_eligible: false,
+        signer_eligible: false,
     };
     scope.recompute_levels(2);
     let participant_id = derive_participant_id(&actor.public_key_hex);

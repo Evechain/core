@@ -17,7 +17,7 @@ use vnetwork_core::wallet::canonical_wallet_pop_bytes;
 use vnetwork_types::*;
 
 fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> QuorumCertificate {
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
         proposal_digest: prop.proposal_digest.clone(),
         network_id: prop.network_id.clone(),
@@ -26,21 +26,21 @@ fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> Quoru
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: "val_1".to_string(),
-        validator_pubkey_hex: val_kp.public_key_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: "val_1".to_string(),
+        signer_pubkey_hex: val_kp.public_key_hex.clone(),
         approve: true,
         timestamp_ms: ts,
         signature: String::new(),
     };
-    vote.signature = val_kp
-        .sign(&vote.canonical_signing_bytes().unwrap())
+    support.signature = val_kp
+        .sign(&support.canonical_signing_bytes().unwrap())
         .unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
@@ -52,19 +52,19 @@ fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> Quoru
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: prop.ordered_event_ids(),
         event_hashes: prop.ordered_event_hashes(),
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote],
+        supports: vec![support],
         finalized_at_ms: ts,
     };
     qc.finalize_certificate_id().unwrap();
@@ -104,7 +104,7 @@ fn sign_envelope(
 
 fn commit_operation(
     engine: &mut ProtocolEngine,
-    validator: &KeypairMaterial,
+    signer: &KeypairMaterial,
     actor: &KeypairMaterial,
     nonce: &mut u64,
     timestamp_ms: &mut u64,
@@ -121,7 +121,7 @@ fn commit_operation(
     let request_id = format!("{request_prefix}_{current_nonce}");
     let envelope = sign_envelope(
         actor,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         current_nonce,
         &request_id,
         current_timestamp,
@@ -132,11 +132,11 @@ fn commit_operation(
             &envelope,
             &operation,
             "val_1",
-            |bytes| validator.sign(bytes),
+            |bytes| signer.sign(bytes),
             current_timestamp,
         )
         .expect("signed test operation should stage");
-    let certificate = sign_qc(&staged.proposal, validator, current_timestamp);
+    let certificate = sign_qc(&staged.proposal, signer, current_timestamp);
     engine
         .commit_proposal_with_qc(&staged.proposal, &certificate, current_timestamp)
         .expect("signed test operation should commit");
@@ -148,7 +148,7 @@ fn commit_operation(
 }
 
 fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
-    let val_kp = KeypairMaterial::generate("validator");
+    let val_kp = KeypairMaterial::generate("signer");
     let policy = DrainPolicy::new(
         ScopeDrainRate::ConfiguredBps(0),
         ScopeDrainRate::ConfiguredBps(10),
@@ -157,13 +157,13 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
     )
     .unwrap();
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
-        "vector-devnet-invariants",
+        NetworkProfile::Sandbox,
+        "vector-sandbox-invariants",
         "Invariant Test Network",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -200,13 +200,13 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
         ],
         target_id: None,
         expires_at_ms: None,
-        authorization_basis: "genesis_validator_delegation".to_string(),
+        authorization_basis: "genesis_signer_delegation".to_string(),
         signature: String::new(),
     };
     auth.signature = val_kp
         .sign(
             &auth
-                .canonical_signing_bytes("vector-devnet-invariants")
+                .canonical_signing_bytes("vector-sandbox-invariants")
                 .unwrap(),
         )
         .unwrap();
@@ -223,7 +223,7 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
     governance_auth.signature = val_kp
         .sign(
             &governance_auth
-                .canonical_signing_bytes("vector-devnet-invariants")
+                .canonical_signing_bytes("vector-sandbox-invariants")
                 .unwrap(),
         )
         .unwrap();
@@ -257,22 +257,22 @@ fn test_genesis_commitment_covers_all_consensus_critical_fields() {
     let v1 = KeypairMaterial::generate("v1");
     let v2 = KeypairMaterial::generate("v2");
     let base = GenesisConfig::for_profile(
-        NetworkProfile::Testnet,
-        "vector-testnet-1",
-        "Vector Testnet",
+        NetworkProfile::Beta,
+        "vector-beta-1",
+        "Vector Beta",
         vec![
-            ConsensusValidator {
-                validator_id: "val_1".to_string(),
+            ConsensusSigner {
+                signer_id: "val_1".to_string(),
                 node_id: "nod_1".to_string(),
-                validator_pubkey_hex: v1.public_key_hex.clone(),
+                signer_pubkey_hex: v1.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
             },
-            ConsensusValidator {
-                validator_id: "val_2".to_string(),
+            ConsensusSigner {
+                signer_id: "val_2".to_string(),
                 node_id: "nod_2".to_string(),
-                validator_pubkey_hex: v2.public_key_hex.clone(),
+                signer_pubkey_hex: v2.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
@@ -286,11 +286,11 @@ fn test_genesis_commitment_covers_all_consensus_critical_fields() {
     assert_ne!(diff_quorum.commitment_hash().unwrap(), h_base);
 
     let mut diff_fault = base.clone();
-    diff_fault.consensus_parameters.validator_fault_assumption = "BFT_CUSTOM_QUORUM".to_string();
+    diff_fault.consensus_parameters.signer_fault_assumption = "BFT_CUSTOM_QUORUM".to_string();
     assert_ne!(diff_fault.commitment_hash().unwrap(), h_base);
 
     let mut diff_weight = base.clone();
-    diff_weight.initial_validators[0].weight = 200;
+    diff_weight.initial_signers[0].weight = 200;
     assert_ne!(diff_weight.commitment_hash().unwrap(), h_base);
 
     let mut diff_drain = base.clone();
@@ -476,7 +476,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     };
     let bad_env = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         9,
         "req_over",
         209,
@@ -592,7 +592,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     // Authorize limited signer with PoP, max_amount_per_op=100, expiry=2_000, allowed_token=[tok]
     let signer_kp = KeypairMaterial::generate("signer");
     let pop_bytes = canonical_wallet_pop_bytes(
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         &w_ms,
         &derive_participant_id(&owner_kp.public_key_hex),
         &signer_kp.public_key_hex,
@@ -628,7 +628,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     // Reusing same PoP nonce MUST fail
     let env_dup = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         nonce,
         "req_pop_dup",
         ts,
@@ -648,7 +648,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     };
     let env_no_cosig = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         nonce,
         "req_no_cosig",
         ts,
@@ -660,7 +660,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 
     // Cosign with signer_kp -> succeeds when within limit and expiry
     let approval_bytes = canonical_transfer_approval_bytes(
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         PROTOCOL_VERSION,
         &tok,
         &w_ms,
@@ -693,7 +693,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
     let env_exp = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         nonce,
         "req_expired_cosig",
         2_500,
@@ -705,7 +705,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 
     // Cosign exceeding max_amount_per_op (101 > 100) MUST fail before expiry too
     let ab_over = canonical_transfer_approval_bytes(
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         PROTOCOL_VERSION,
         &tok,
         &w_ms,
@@ -725,7 +725,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     };
     let env_lim = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         nonce,
         "req_over_lim",
         600,
@@ -750,7 +750,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     );
     let env_rev = sign_envelope(
         &owner_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         nonce,
         "req_revoked",
         601,
@@ -769,7 +769,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     };
     let env_ghost = sign_envelope(
         &outsider,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         1,
         "req_ghost_outsider",
         602,
@@ -905,7 +905,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 }
 
 #[test]
-fn test_validator_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
+fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
     let mut nonce = 1u64;
     let mut ts = 1_000u64;
@@ -980,24 +980,24 @@ fn test_validator_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
         },
     );
 
-    // Validator is NOT token authority and MUST be rejected adjusting dimensions
+    // Signer is NOT token authority and MUST be rejected adjusting dimensions
     let dim_err = apply_adjust_non_transferable_dimensions(
         &mut engine.state,
         &tok,
         &w,
         Some(9_999),
         None,
-        "validator override attempt",
+        "signer override attempt",
         &val_kp.public_key_hex,
         1_100,
     )
     .unwrap_err();
     assert!(matches!(dim_err, VNetworkError::Authorization(_)));
 
-    // Validator cannot create entities in owner's space without explicit participant Space scope
+    // Signer cannot create entities in owner's space without explicit participant Space scope
     let unauth_region = NetworkOperation::CreateRegion {
         space_id: s,
-        name: "ValidatorInjected".to_string(),
+        name: "SignerInjected".to_string(),
         prefix: Some("VI".to_string()),
         title: None,
         visibility: "public".to_string(),
@@ -1006,7 +1006,7 @@ fn test_validator_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
     };
     let env_val = sign_envelope(
         &val_kp,
-        "vector-devnet-invariants",
+        "vector-sandbox-invariants",
         1,
         "req_val_bypass",
         1_101,

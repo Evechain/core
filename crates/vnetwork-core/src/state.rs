@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use vnetwork_types::*;
 
-fn default_validator_epoch() -> u64 {
+fn default_signer_epoch() -> u64 {
     1
 }
 
@@ -13,9 +13,9 @@ pub struct GenesisConfig {
     pub profile: NetworkProfile,
     pub protocol_version: String,
     pub genesis_timestamp_ms: u64,
-    #[serde(default = "default_validator_epoch")]
+    #[serde(default = "default_signer_epoch")]
     pub genesis_epoch: u64,
-    pub initial_validators: Vec<ConsensusValidator>,
+    pub initial_signers: Vec<ConsensusSigner>,
     pub allow_bootstrap_atlas: bool,
     #[serde(default)]
     pub drain_policy: DrainPolicy,
@@ -28,7 +28,7 @@ impl GenesisConfig {
         profile: NetworkProfile,
         network_id: impl Into<String>,
         network_name: impl Into<String>,
-        validators: Vec<ConsensusValidator>,
+        signers: Vec<ConsensusSigner>,
     ) -> Self {
         Self {
             network_id: network_id.into(),
@@ -37,7 +37,7 @@ impl GenesisConfig {
             protocol_version: PROTOCOL_VERSION.to_string(),
             genesis_timestamp_ms: 1_764_150_000_000,
             genesis_epoch: 1,
-            initial_validators: validators,
+            initial_signers: signers,
             allow_bootstrap_atlas: profile.allows_dev_atlas_fixture(),
             drain_policy: DrainPolicy::unconfigured(),
             consensus_parameters: NetworkConsensusParameters::default(),
@@ -93,63 +93,63 @@ impl GenesisConfig {
         }
         self.drain_policy.validate()?;
         self.consensus_parameters.validate()?;
-        if !self.initial_validators.is_empty() {
-            validate_validator_set(&self.initial_validators)?;
+        if !self.initial_signers.is_empty() {
+            validate_signer_set(&self.initial_signers)?;
         }
         Ok(())
     }
 
-    /// Enforce the minimum independent voting set needed for the declared
-    /// one-third Byzantine fault assumption in production genesis.
-    pub fn validate_production_safety(&self) -> VResult<()> {
-        if self.profile != NetworkProfile::Production {
+    /// Enforce the minimum independent supporting set needed for the declared
+    /// one-third Byzantine fault assumption in live genesis.
+    pub fn validate_live_safety(&self) -> VResult<()> {
+        if self.profile != NetworkProfile::Live {
             return Ok(());
         }
-        const MIN_PRODUCTION_VALIDATORS: usize = 4;
-        if self.initial_validators.is_empty() {
+        const MIN_LIVE_VALIDATORS: usize = 4;
+        if self.initial_signers.is_empty() {
             return Err(VNetworkError::Consensus(
-                "PRODUCTION genesis requires an explicit initial validator set".to_string(),
+                "LIVE genesis requires an explicit initial signer set".to_string(),
             ));
         }
-        validate_validator_set(&self.initial_validators)?;
-        let active: Vec<&ConsensusValidator> = self
-            .initial_validators
+        validate_signer_set(&self.initial_signers)?;
+        let active: Vec<&ConsensusSigner> = self
+            .initial_signers
             .iter()
-            .filter(|validator| validator.active)
+            .filter(|signer| signer.active)
             .collect();
-        if active.len() < MIN_PRODUCTION_VALIDATORS {
+        if active.len() < MIN_LIVE_VALIDATORS {
             return Err(VNetworkError::Consensus(format!(
-                "PRODUCTION genesis requires at least {} active validators; found {}",
-                MIN_PRODUCTION_VALIDATORS,
+                "LIVE genesis requires at least {} active signers; found {}",
+                MIN_LIVE_VALIDATORS,
                 active.len()
             )));
         }
 
         let mut seen_node_ids = BTreeSet::new();
-        for validator in &self.initial_validators {
-            if !seen_node_ids.insert(validator.node_id.as_str()) {
+        for signer in &self.initial_signers {
+            if !seen_node_ids.insert(signer.node_id.as_str()) {
                 return Err(VNetworkError::Consensus(format!(
-                    "PRODUCTION genesis reuses node identity {} across validators",
-                    validator.node_id
+                    "LIVE genesis reuses node identity {} across signers",
+                    signer.node_id
                 )));
             }
         }
 
-        let total_weight = active.iter().try_fold(0u64, |sum, validator| {
-            sum.checked_add(validator.weight).ok_or_else(|| {
-                VNetworkError::Consensus("PRODUCTION validator weight overflow".to_string())
+        let total_weight = active.iter().try_fold(0u64, |sum, signer| {
+            sum.checked_add(signer.weight).ok_or_else(|| {
+                VNetworkError::Consensus("LIVE signer weight overflow".to_string())
             })
         })?;
         if total_weight == 0 {
             return Err(VNetworkError::Consensus(
-                "PRODUCTION genesis requires positive active validator weight".to_string(),
+                "LIVE genesis requires positive active signer weight".to_string(),
             ));
         }
-        for validator in active {
-            if (validator.weight as u128) * 3 > total_weight as u128 {
+        for signer in active {
+            if (signer.weight as u128) * 3 > total_weight as u128 {
                 return Err(VNetworkError::Consensus(format!(
-                    "PRODUCTION validator {} exceeds one-third of active voting weight",
-                    validator.validator_id
+                    "LIVE signer {} exceeds one-third of active supporting weight",
+                    signer.signer_id
                 )));
             }
         }
@@ -157,15 +157,15 @@ impl GenesisConfig {
     }
 
     pub fn commitment_hash(&self) -> VResult<String> {
-        let mut sorted_validators = self.initial_validators.clone();
-        sorted_validators.sort_by(|a, b| a.validator_id.cmp(&b.validator_id));
+        let mut sorted_signers = self.initial_signers.clone();
+        sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let obj = serde_json::json!({
             "allow_bootstrap_atlas": self.allow_bootstrap_atlas,
             "consensus_parameters": self.consensus_parameters,
             "drain_policy": self.drain_policy,
             "genesis_epoch": self.genesis_epoch,
             "genesis_timestamp_ms": self.genesis_timestamp_ms,
-            "initial_validators": sorted_validators,
+            "initial_signers": sorted_signers,
             "network_id": self.network_id,
             "network_name": self.network_name,
             "profile": self.profile,
@@ -176,34 +176,34 @@ impl GenesisConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ValidatorEpochTransition {
-    #[serde(default = "default_validator_epoch")]
+pub struct SignerEpochTransition {
+    #[serde(default = "default_signer_epoch")]
     pub prev_epoch: u64,
     pub epoch: u64,
     pub height: u64,
-    pub prev_validator_set_hash: String,
-    pub new_validator_set_hash: String,
+    pub prev_signer_set_hash: String,
+    pub new_signer_set_hash: String,
     #[serde(default)]
     pub consensus_parameters_hash: String,
     #[serde(default)]
     pub transition_payload_digest: String,
-    pub new_validators: Vec<ConsensusValidator>,
+    pub new_signers: Vec<ConsensusSigner>,
     pub transition_certificate: QuorumCertificate,
 }
 
-impl ValidatorEpochTransition {
+impl SignerEpochTransition {
     pub fn compute_transition_payload_digest(&self) -> VResult<String> {
-        let mut sorted_validators = self.new_validators.clone();
-        sorted_validators.sort_by(|a, b| a.validator_id.cmp(&b.validator_id));
+        let mut sorted_signers = self.new_signers.clone();
+        sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let obj = serde_json::json!({
             "consensus_parameters_hash": self.consensus_parameters_hash,
             "domain": DOM_EPOCH_TRANSITION_V1,
             "epoch": self.epoch,
             "height": self.height,
-            "new_validator_set_hash": self.new_validator_set_hash,
-            "new_validators": sorted_validators,
+            "new_signer_set_hash": self.new_signer_set_hash,
+            "new_signers": sorted_signers,
             "prev_epoch": self.prev_epoch,
-            "prev_validator_set_hash": self.prev_validator_set_hash,
+            "prev_signer_set_hash": self.prev_signer_set_hash,
         });
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
@@ -234,12 +234,12 @@ pub struct NetworkLedgerState {
     pub genesis_commitment: String,
     pub height: u64,
     pub logical_clock: u64,
-    #[serde(default = "default_validator_epoch")]
-    pub validator_epoch: u64,
+    #[serde(default = "default_signer_epoch")]
+    pub signer_epoch: u64,
     #[serde(default)]
-    pub validators: Vec<ConsensusValidator>,
+    pub signers: Vec<ConsensusSigner>,
     #[serde(default)]
-    pub validator_membership_history: Vec<ValidatorEpochTransition>,
+    pub signer_membership_history: Vec<SignerEpochTransition>,
     #[serde(default)]
     pub drain_policy: DrainPolicy,
     #[serde(default)]
@@ -301,9 +301,9 @@ impl NetworkLedgerState {
             genesis_commitment: genesis_commitment.clone(),
             height: 0,
             logical_clock: 0,
-            validator_epoch: genesis.genesis_epoch,
-            validators: genesis.initial_validators.clone(),
-            validator_membership_history: Vec::new(),
+            signer_epoch: genesis.genesis_epoch,
+            signers: genesis.initial_signers.clone(),
+            signer_membership_history: Vec::new(),
             drain_policy: genesis.drain_policy.clone(),
             consensus_parameters: genesis.consensus_parameters.clone(),
             consensus_parameters_hash,
@@ -335,7 +335,7 @@ impl NetworkLedgerState {
             self.network_id.clone(),
             self.genesis_commitment.clone(),
             self.protocol_version.clone(),
-            Some(self.validator_epoch),
+            Some(self.signer_epoch),
             self.consensus_parameters.clone(),
         )?;
         if !self.consensus_parameters_hash.is_empty()
@@ -389,8 +389,8 @@ impl NetworkLedgerState {
     }
 
     pub fn compute_state_root(&self) -> VResult<String> {
-        let mut sorted_validators = self.validators.clone();
-        sorted_validators.sort_by(|a, b| a.validator_id.cmp(&b.validator_id));
+        let mut sorted_signers = self.signers.clone();
+        sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let root_obj = serde_json::json!({
             "actor_nonces": self.actor_nonces,
             "balances": self.balances,
@@ -412,9 +412,9 @@ impl NetworkLedgerState {
             "spaces": self.spaces,
             "tokens": self.tokens,
             "used_wallet_pop_nonces": self.used_wallet_pop_nonces,
-            "validator_epoch": self.validator_epoch,
-            "validator_membership_history": self.validator_membership_history,
-            "validators": sorted_validators,
+            "signer_epoch": self.signer_epoch,
+            "signer_membership_history": self.signer_membership_history,
+            "signers": sorted_signers,
             "wallets": self.wallets,
         });
         let bytes = canonical_json_bytes(&root_obj)?;

@@ -14,7 +14,7 @@ fn single_val_qc(
     _qc_id: &str,
     ts: u64,
 ) -> QuorumCertificate {
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
         proposal_digest: prop.proposal_digest.clone(),
         network_id: prop.network_id.clone(),
@@ -23,21 +23,21 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: "val_1".to_string(),
-        validator_pubkey_hex: val_kp.public_key_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: "val_1".to_string(),
+        signer_pubkey_hex: val_kp.public_key_hex.clone(),
         approve: true,
         timestamp_ms: ts,
         signature: String::new(),
     };
-    vote.signature = val_kp
-        .sign(&vote.canonical_signing_bytes().unwrap())
+    support.signature = val_kp
+        .sign(&support.canonical_signing_bytes().unwrap())
         .unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
@@ -49,19 +49,19 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: prop.ordered_event_ids(),
         event_hashes: prop.ordered_event_hashes(),
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote],
+        supports: vec![support],
         finalized_at_ms: ts,
     };
     qc.finalize_certificate_id().unwrap();
@@ -100,15 +100,15 @@ fn sign_operation(
 }
 
 fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
-    let val_kp = KeypairMaterial::generate("validator");
+    let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
-        "vector-devnet-1",
+        NetworkProfile::Sandbox,
+        "vector-sandbox-1",
         "Drain Test",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -141,7 +141,7 @@ fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, Ke
         signature: String::new(),
     };
     auth.signature = val_kp
-        .sign(&auth.canonical_signing_bytes("vector-devnet-1").unwrap())
+        .sign(&auth.canonical_signing_bytes("vector-sandbox-1").unwrap())
         .unwrap();
 
     let (_, _, prop, _) = engine
@@ -246,7 +246,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
     let commit_op = |engine: &mut ProtocolEngine, nonce: u64, op: NetworkOperation| -> String {
         let env = sign_operation(
             &actor_kp,
-            "vector-devnet-1",
+            "vector-sandbox-1",
             nonce,
             &format!("req_{nonce}"),
             200 + nonce,
@@ -357,7 +357,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
     };
     let env_f = sign_operation(
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         8,
         "req_frozen",
         300,
@@ -379,7 +379,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
     );
     let env_r = sign_operation(
         &actor_kp,
-        "vector-devnet-1",
+        "vector-sandbox-1",
         9,
         "req_restricted",
         301,

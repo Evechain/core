@@ -2,7 +2,7 @@ use crate::consensus_gate::{
     verify_membership_chain_from_genesis, verify_quorum_certificate_strict,
 };
 use crate::events::verify_event_chain;
-use crate::state::{GenesisConfig, NetworkLedgerState, StateSnapshot, ValidatorEpochTransition};
+use crate::state::{GenesisConfig, NetworkLedgerState, StateSnapshot, SignerEpochTransition};
 use crate::supply::verify_token_supply_conservation;
 use serde::{Deserialize, Serialize};
 use vnetwork_types::*;
@@ -47,11 +47,11 @@ pub struct CertifiedCheckpoint {
     pub parent_commitment: String,
     pub state_root: String,
     pub event_history_root: String,
-    pub validator_set_epoch: u64,
-    pub validator_set_hash: String,
+    pub signer_set_epoch: u64,
+    pub signer_set_hash: String,
     pub quorum_certificate: QuorumCertificate,
     #[serde(default)]
-    pub validator_epoch_chain: Vec<ValidatorEpochTransition>,
+    pub signer_epoch_chain: Vec<SignerEpochTransition>,
     pub state: NetworkLedgerState,
     pub created_at_ms: u64,
 }
@@ -68,8 +68,8 @@ impl CertifiedCheckpoint {
         parent_commitment: &str,
         state_root: &str,
         event_history_root: &str,
-        validator_set_epoch: u64,
-        validator_set_hash: &str,
+        signer_set_epoch: u64,
+        signer_set_hash: &str,
         qc_id: &str,
     ) -> VResult<String> {
         let checkpoint_seed = serde_json::json!({
@@ -85,8 +85,8 @@ impl CertifiedCheckpoint {
             "protocol_version": protocol_version,
             "qc_id": qc_id,
             "state_root": state_root,
-            "validator_set_epoch": validator_set_epoch,
-            "validator_set_hash": validator_set_hash,
+            "signer_set_epoch": signer_set_epoch,
+            "signer_set_hash": signer_set_hash,
         });
         let digest = blake3_hex(&canonical_json_bytes(&checkpoint_seed)?);
         Ok(format!("ckpt_{}_{}", height, digest))
@@ -115,7 +115,7 @@ impl CertifiedCheckpoint {
         }
         let state_root = state.compute_state_root()?;
         let event_history_root = state.compute_event_history_root();
-        let validator_set_hash = validate_validator_set(&state.validators)?;
+        let signer_set_hash = validate_signer_set(&state.signers)?;
         let checkpoint_id = Self::compute_checkpoint_seed_id(
             &state.network_id,
             &state.genesis_commitment,
@@ -126,8 +126,8 @@ impl CertifiedCheckpoint {
             parent_commitment,
             &state_root,
             &event_history_root,
-            state.validator_epoch,
-            &validator_set_hash,
+            state.signer_epoch,
+            &signer_set_hash,
             &latest_qc.certificate_id,
         )?;
         Ok(Self {
@@ -143,10 +143,10 @@ impl CertifiedCheckpoint {
             parent_commitment: parent_commitment.to_string(),
             state_root,
             event_history_root,
-            validator_set_epoch: state.validator_epoch,
-            validator_set_hash,
+            signer_set_epoch: state.signer_epoch,
+            signer_set_hash,
             quorum_certificate: latest_qc.clone(),
-            validator_epoch_chain: state.validator_membership_history.clone(),
+            signer_epoch_chain: state.signer_membership_history.clone(),
             state: state.clone(),
             created_at_ms: timestamp_ms,
         })
@@ -215,8 +215,8 @@ impl CertifiedCheckpoint {
             &self.parent_commitment,
             &self.state_root,
             &self.event_history_root,
-            self.validator_set_epoch,
-            &self.validator_set_hash,
+            self.signer_set_epoch,
+            &self.signer_set_hash,
             &self.quorum_certificate.certificate_id,
         )?;
         if self.checkpoint_id != expected_ckpt_id {
@@ -226,36 +226,36 @@ impl CertifiedCheckpoint {
             )));
         }
 
-        let ctx = genesis.consensus_context_for_epoch(self.validator_set_epoch)?;
-        if self.validator_epoch_chain != self.state.validator_membership_history {
+        let ctx = genesis.consensus_context_for_epoch(self.signer_set_epoch)?;
+        if self.signer_epoch_chain != self.state.signer_membership_history {
             return Err(VNetworkError::Consensus(
-                "checkpoint validator_epoch_chain diverges from embedded ledger membership history"
+                "checkpoint signer_epoch_chain diverges from embedded ledger membership history"
                     .to_string(),
             ));
         }
 
-        // Verify genesis-rooted validator membership chain up to checkpoint epoch
-        let proven_validators = verify_membership_chain_from_genesis(
-            &genesis.initial_validators,
+        // Verify genesis-rooted signer membership chain up to checkpoint epoch
+        let proven_signers = verify_membership_chain_from_genesis(
+            &genesis.initial_signers,
             genesis.genesis_epoch,
             &ctx,
-            &self.validator_epoch_chain,
-            self.validator_set_epoch,
-            &self.validator_set_hash,
-            &self.state.validators,
+            &self.signer_epoch_chain,
+            self.signer_set_epoch,
+            &self.signer_set_hash,
+            &self.state.signers,
         )?;
 
-        // Verify QuorumCertificate against proven epoch validators and checkpoint commitments
-        verify_quorum_certificate_strict(&self.quorum_certificate, &proven_validators, &ctx)?;
+        // Verify QuorumCertificate against proven epoch signers and checkpoint commitments
+        verify_quorum_certificate_strict(&self.quorum_certificate, &proven_signers, &ctx)?;
 
         let qc = &self.quorum_certificate;
         if qc.height != self.height
             || qc.proposal_digest != self.proposal_digest
             || qc.parent_commitment != self.parent_commitment
             || qc.post_state_root != self.state_root
-            || qc.validator_set_hash != self.validator_set_hash
+            || qc.signer_set_hash != self.signer_set_hash
             || qc.consensus_parameters_hash != self.consensus_parameters_hash
-            || qc.epoch != self.validator_set_epoch
+            || qc.epoch != self.signer_set_epoch
         {
             return Err(VNetworkError::Consensus(
                 "checkpoint quorum certificate does not match checkpoint commitments".to_string(),

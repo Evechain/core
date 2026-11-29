@@ -12,7 +12,7 @@ pub mod replication;
 pub mod shutdown;
 pub mod synchronization;
 pub mod transport;
-pub mod validator;
+pub mod signer;
 
 pub use bootstrap::*;
 pub use config::*;
@@ -28,4 +28,4 @@ pub use replication::*;
 pub use shutdown::*;
 pub use synchronization::*;
 pub use transport::*;
-pub use validator::*;
+pub use signer::*;

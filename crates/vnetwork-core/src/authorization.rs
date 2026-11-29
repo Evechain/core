@@ -63,8 +63,8 @@ pub fn validate_signed_envelope(
 }
 
 /// Bind the original actor-signed operation to the proposal event stream.
-/// Validators use this intent event to re-run authorization and semantic
-/// preconditions from the exact pre-state before voting on the result.
+/// Signers use this intent event to re-run authorization and semantic
+/// preconditions from the exact pre-state before supporting on the result.
 pub fn commit_signed_operation_intent_event(
     state: &mut NetworkLedgerState,
     envelope: &SignedRequestEnvelope,
