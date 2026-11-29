@@ -64,6 +64,7 @@ for scope in (
 
 validators = genesis.get("initial_validators") or []
 require(len(validators) == 4, "the supplied production deployment manifests require exactly four initial validators")
+require(all(v.get("active") is True for v in validators), "all four initial production validators must be active")
 ids = [v.get("validator_id") for v in validators]
 nodes = [v.get("node_id") for v in validators]
 pubkeys = [v.get("validator_pubkey_hex") for v in validators]
@@ -117,15 +118,27 @@ for i, validator in enumerate(validators, 1):
 
 seed_dirs = sorted(root.glob("bootstrap-seed-*"))
 require(seed_dirs, "at least one separately provisioned bootstrap seed is required")
+validator_node_ids = set(nodes)
+bootstrap_node_ids = set()
 for seed in seed_dirs:
     secure_file(seed / "node-identity.json")
     secure_file(seed / "key-passphrase")
+    secure_file(seed / "init.json")
+    require((seed / "key-passphrase").read_text(encoding="utf-8").strip(),
+            f"{seed.name} passphrase is empty")
     metadata = json.loads((seed / "init.json").read_text(encoding="utf-8"))
     require(bool(metadata.get("peer_id")) and bool(metadata.get("node_id")),
             f"{seed.name} has incomplete public node metadata")
     envelope = json.loads((seed / "node-identity.json").read_text(encoding="utf-8"))
     require(envelope.get("cipher") == "AES-256-GCM" and envelope.get("kdf") == "Argon2id",
             f"{seed.name} node identity is not encrypted")
+    require(envelope.get("key_role") == "node", f"{seed.name} key has an unexpected role")
+    require(envelope.get("public_key_hex") == (metadata.get("node_metadata") or {}).get("public_key_hex"),
+            f"{seed.name} encrypted key does not match public identity metadata")
+    bootstrap_node_ids.add(metadata["node_id"])
+require(len(bootstrap_node_ids) == len(seed_dirs), "bootstrap node identities must be unique")
+require(not (bootstrap_node_ids & validator_node_ids),
+        "bootstrap node identities must be distinct from validator node identities")
 
 for key in ("RPC_DOMAIN", "PUBLIC_HOST"):
     host = env.get(key, "")
