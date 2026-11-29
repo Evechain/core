@@ -30,10 +30,10 @@ pub async fn run_program_submit(
             .error_message
             .as_deref()
             .unwrap_or("no additional execution or consensus error detail");
-        return Err(format!(
+        return Err(std::io::Error::other(format!(
             "program submission did not commit (status={:?}): {detail}",
             sub.status
-        )
+        ))
         .into());
     }
     Ok(())
