@@ -28,6 +28,21 @@ pub struct NodeConnectHttpRequest {
     pub multiaddr: String,
 }
 
+/// A bounded page of the append-only ledger event stream.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LedgerEventPage {
+    pub network_id: String,
+    pub height: u64,
+    pub count: usize,
+    pub total: usize,
+    pub offset: usize,
+    pub limit: usize,
+    pub has_more: bool,
+    pub next_offset: Option<usize>,
+    pub event_history_root: String,
+    pub events: Vec<LedgerEvent>,
+}
+
 #[async_trait]
 pub trait NetworkNodeBackend: Send + Sync {
     async fn health_report(&self) -> serde_json::Value;
