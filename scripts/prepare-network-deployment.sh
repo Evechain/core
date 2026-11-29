@@ -62,8 +62,8 @@ if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
   echo "Invalid NETWORK_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
   exit 2
 fi
-if ! [[ "$VALIDATORS" =~ ^[0-9]+$ ]] || ((VALIDATORS < 4 || VALIDATORS > 64)); then
-  echo "Validator count must be between 4 and 64." >&2
+if ! [[ "$VALIDATORS" =~ ^[0-9]+$ ]] || ((VALIDATORS != 4)); then
+  echo "The supplied Compose and Kubernetes deployment manifests currently require exactly four validators." >&2
   exit 2
 fi
 if [[ -z "$BOOTSTRAP_SEEDS" ]]; then
