@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !genesis.initial_signers.iter().any(|genesis_signer| {
         genesis_signer.active
             && genesis_signer.joined_epoch == genesis.genesis_epoch
-            && genesis_signer.public_key_hex == signer.public_key_hex
+            && genesis_signer.signer_pubkey_hex == signer.public_key_hex
     }) {
         return Err(invalid_input(
             "the decrypted key does not belong to an active genesis signer in the initial epoch",
