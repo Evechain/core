@@ -130,7 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_signer_signer: None,
+            external_signer_provider: None,
             transport_key_path: None,
         };
         let id = NodeIdentity::load_or_create_secure(
