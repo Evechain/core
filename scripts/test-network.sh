@@ -431,7 +431,7 @@ echo "=================================================================="
 # scheduled proposer, commit one ordinary transition through that signer,
 # then wait until every node has reset to round 1 at the same height/root.
 cat > "$SANDBOX_DIR/failover-round-reset.vx" <<'VX'
-Space FailoverRoundReset { name = "Failover Round Reset"; visibility = "public"; }
+space create FailoverRoundReset { name = "Failover Round Reset"; visibility = "public"; }
 VX
 python3 - <<'PY' > "$SANDBOX_DIR/failover-reset-endpoint"
 import json
