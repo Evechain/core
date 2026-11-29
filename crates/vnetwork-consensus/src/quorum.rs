@@ -86,6 +86,11 @@ impl QuorumTracker {
         durable_store: Option<&mut EquivocationStore>,
         timestamp_ms: u64,
     ) -> VResult<Option<QuorumCertificate>> {
+        if support.support_phase == SupportPhase::RoundChange {
+            return Err(VNetworkError::Consensus(
+                "round-change supports cannot be recorded as proposal supports".to_string(),
+            ));
+        }
         let _signer = verify_consensus_support(membership, &support)?;
         let expected_params_hash = membership.consensus_parameters_hash()?;
         if support.consensus_parameters_hash != expected_params_hash {

@@ -1,4 +1,4 @@
-use crate::eligibility::verify_proposer_eligibility;
+use crate::eligibility::{proposer_for_round, verify_proposer_eligibility};
 use crate::membership::SignerMembership;
 use vnetwork_core::authorization::{
     commit_request_nonce_event, commit_signed_operation_intent_event, validate_signed_envelope,
@@ -79,6 +79,13 @@ pub fn validate_proposal_against_state(
     }
 
     let proposer = verify_proposer_eligibility(membership, &proposal.proposer_signer_id)?;
+    let scheduled_proposer = proposer_for_round(membership, proposal.round)?;
+    if proposer.signer_id != scheduled_proposer.signer_id {
+        return Err(VNetworkError::Consensus(format!(
+            "proposal proposer `{}` is not the scheduled signer `{}` for round {}",
+            proposer.signer_id, scheduled_proposer.signer_id, proposal.round
+        )));
+    }
     proposal.verify_proposer_signature(&proposer)?;
 
     if proposal.height != state.height + 1 {

@@ -639,6 +639,34 @@ impl EquivocationStore {
         self.slots.len()
     }
 
+    /// Returns durable round-change supports for one network height, allowing
+    /// nodes to reconstruct their current view after restart or peer reconnect.
+    pub fn round_change_supports(
+        &self,
+        network_id: &str,
+        genesis_commitment: &str,
+        height: u64,
+    ) -> Vec<ConsensusSupport> {
+        let mut supports: Vec<ConsensusSupport> = self
+            .slots
+            .values()
+            .filter(|record| {
+                record.status == PersistedSupportStatus::Signed
+                    && record.slot.network_id == network_id
+                    && record.slot.genesis_commitment == genesis_commitment
+                    && record.slot.height == height
+                    && record.slot.support_phase == SupportPhase::RoundChange
+            })
+            .filter_map(|record| record.signed_support.clone())
+            .collect();
+        supports.sort_by(|a, b| {
+            a.round
+                .cmp(&b.round)
+                .then_with(|| a.signer_id.cmp(&b.signer_id))
+        });
+        supports
+    }
+
     fn append_support_record_fsync(&self, record: &PersistedSupportRecord) -> VResult<()> {
         let mut file = OpenOptions::new()
             .create(true)
@@ -872,7 +900,7 @@ impl EquivocationStore {
         };
         let bytes = support.canonical_signing_bytes()?;
         support.signature = signer.sign(&bytes)?;
-        support.verify(signer)?;
+        support.verify(consensus_signer)?;
 
         let mut signed_rec = PersistedSupportRecord {
             slot_id: slot_id.clone(),

@@ -16,6 +16,13 @@ pub fn verify_quorum_certificate_strict(
     signers: &[ConsensusSigner],
     ctx: &ConsensusVerificationContext,
 ) -> VResult<()> {
+    // Round-change supports advance proposer selection but never certify ledger finality.
+    if qc.support_phase == SupportPhase::RoundChange {
+        return Err(VNetworkError::Consensus(
+            "round-change supports cannot form a ledger finality certificate".to_string(),
+        ));
+    }
+
     // 0. Validate verification context & network consensus parameters
     ctx.consensus_parameters.validate()?;
     let expected_params_hash = ctx.consensus_parameters.parameters_hash()?;

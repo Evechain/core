@@ -1,6 +1,29 @@
 use crate::membership::SignerMembership;
 use vnetwork_types::*;
 
+
+/// Selects the sole authorized proposer for a consensus round. Active signers are
+/// ordered by their canonical signer_id, so every node derives the same leader.
+pub fn proposer_for_round(
+    membership: &SignerMembership,
+    round: u64,
+) -> VResult<ConsensusSigner> {
+    if round == 0 {
+        return Err(VNetworkError::Consensus(
+            "consensus round must be >= 1".to_string(),
+        ));
+    }
+    let signers = membership.active_signers();
+    if signers.is_empty() {
+        return Err(VNetworkError::Consensus(
+            "cannot select a proposer without active signers".to_string(),
+        ));
+    }
+    let index = usize::try_from((round - 1) % signers.len() as u64)
+        .map_err(|_| VNetworkError::Consensus("proposer index overflow".to_string()))?;
+    Ok(signers[index].clone())
+}
+
 pub fn verify_proposer_eligibility(
     membership: &SignerMembership,
     signer_id: &str,

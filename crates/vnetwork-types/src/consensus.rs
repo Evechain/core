@@ -198,6 +198,7 @@ pub enum SupportPhase {
     PreCommit,
     #[default]
     Commit,
+    RoundChange,
 }
 
 impl SupportPhase {
@@ -206,6 +207,7 @@ impl SupportPhase {
             SupportPhase::Prepare => "PREPARE",
             SupportPhase::PreCommit => "PRE_COMMIT",
             SupportPhase::Commit => "COMMIT",
+            SupportPhase::RoundChange => "ROUND_CHANGE",
         }
     }
 }

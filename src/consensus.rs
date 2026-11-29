@@ -85,9 +85,7 @@ pub fn verify_attestation(
     if !signer.active {
         return Err(KernelXError::Rejected("signer is inactive".to_string()));
     }
-    if attestation.signer_id != signer.node_id
-        || attestation.signer_pubkey != signer.public_key_hex
-    {
+    if attestation.signer_id != signer.node_id || attestation.signer_pubkey != signer.public_key_hex {
         return Err(KernelXError::Signature);
     }
     let bytes = canonical_attestation_bytes(
@@ -98,11 +96,7 @@ pub fn verify_attestation(
         &attestation.state_root_hash,
         attestation.timestamp_ms,
     );
-    verify_signature(
-        &attestation.signer_pubkey,
-        &bytes,
-        &attestation.signature,
-    )
+    verify_signature(&attestation.signer_pubkey, &bytes, &attestation.signature)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -181,10 +175,7 @@ impl QuorumConsensusState {
             .attestations
             .entry(attestation.event_hash.clone())
             .or_default();
-        if let Some(existing) = list
-            .iter()
-            .find(|a| a.signer_id == attestation.signer_id)
-        {
+        if let Some(existing) = list.iter().find(|a| a.signer_id == attestation.signer_id) {
             if existing.support_accept != attestation.support_accept
                 || existing.state_root_hash != attestation.state_root_hash
             {
