@@ -597,7 +597,7 @@ pub async fn start_node_runtime(
         kdf_params: None,
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     let identity = NodeIdentity::load_or_create_secure(
@@ -922,17 +922,17 @@ async fn run_node_loop(
                         let _ = reply.send(Ok(ch));
                     }
                     NodeCommand::JoinParticipant { req, reply } => {
-                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
+                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
-                                "NOT_VALIDATOR",
+                                "NOT_SIGNER",
                                 "join must be submitted to an active signer endpoint",
                             )));
                             continue;
                         };
-                        match engine.stage_participant_join(&req, val_id, |b| val_signer.sign(b), now) {
+                        match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
                             Ok((participant, node, proposal, receipt)) => {
                                 if let Err(e) = quorum_tracker.register_proposal(proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
@@ -984,17 +984,17 @@ async fn run_node_loop(
                         }
                     }
                     NodeCommand::SubmitProgram { req, reply } => {
-                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
+                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
-                                "NOT_VALIDATOR",
+                                "NOT_SIGNER",
                                 "program submission requires an active signer proposer endpoint",
                             )));
                             continue;
                         };
-                        match engine.stage_program_submission(&req, None, val_id, |b| val_signer.sign(b), now) {
+                        match engine.stage_program_submission(&req, None, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(Ok(staged)) => {
                                 if let Err(e) = quorum_tracker.register_proposal(staged.proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
@@ -1068,17 +1068,17 @@ async fn run_node_loop(
                                 continue;
                             }
                         };
-                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
+                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
-                                "NOT_VALIDATOR",
+                                "NOT_SIGNER",
                                 "transaction requires an active signer proposer endpoint",
                             )));
                             continue;
                         };
-                        match engine.stage_signed_operation(&env, &req.operation, val_id, |b| val_signer.sign(b), now) {
+                        match engine.stage_signed_operation(&env, &req.operation, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(staged) => {
                                 if let Err(e) = quorum_tracker.register_proposal(staged.proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
@@ -1413,7 +1413,7 @@ async fn process_new_proposal(
     );
 
     // Self-support if local node is an active signer, ALWAYS through durable EquivocationStore
-    if let (Some(val_id), Some(val_signer)) = (&identity.signer_id, &identity.signer_signer) {
+    if let (Some(signer_id), Some(signer_provider)) = (&identity.signer_id, &identity.signer_provider) {
         let membership = shared_membership.read().await.clone();
         match evaluate_and_sign_proposal(
             ProposalValidationContext {
@@ -1422,8 +1422,8 @@ async fn process_new_proposal(
                 membership: &membership,
             },
             &proposal,
-            val_id,
-            val_signer.as_ref(),
+            signer_id,
+            signer_provider.as_ref(),
             equivocation_store,
             now,
         ) {
@@ -1533,8 +1533,8 @@ async fn handle_gossip_or_relay_message(
             }
             pending_proposals.insert(proposal.proposal_id.clone(), proposal.clone());
 
-            if let (Some(val_id), Some(val_signer)) =
-                (&identity.signer_id, &identity.signer_signer)
+            if let (Some(signer_id), Some(signer_provider)) =
+                (&identity.signer_id, &identity.signer_provider)
             {
                 match evaluate_and_sign_proposal(
                     ProposalValidationContext {
@@ -1543,8 +1543,8 @@ async fn handle_gossip_or_relay_message(
                         membership: &membership,
                     },
                     &proposal,
-                    val_id,
-                    val_signer.as_ref(),
+                    signer_id,
+                    signer_provider.as_ref(),
                     equivocation_store,
                     now,
                 ) {

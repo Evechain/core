@@ -12,17 +12,17 @@ pub fn evaluate_and_sign_proposal(
     context: ProposalValidationContext<'_>,
     proposal: &ConsensusProposal,
     signer_id: &str,
-    signer_signer: &dyn SigningProvider,
+    signer_provider: &dyn SigningProvider,
     equivocation_store: &mut EquivocationStore,
     timestamp_ms: u64,
 ) -> VResult<ConsensusSupport> {
     validate_proposal_against_state(context.state, context.genesis, context.membership, proposal)?;
-    let val = context.membership.get(signer_id).ok_or_else(|| {
+    let consensus_signer = context.membership.get(signer_id).ok_or_else(|| {
         VNetworkError::Consensus(format!("local signer `{signer_id}` not in set"))
     })?;
     equivocation_store.sign_support_safely(
-        val,
-        signer_signer,
+        consensus_signer,
+        signer_provider,
         proposal,
         true,
         SupportPhase::Commit,

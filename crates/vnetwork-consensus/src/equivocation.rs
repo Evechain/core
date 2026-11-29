@@ -710,7 +710,7 @@ impl EquivocationStore {
     /// 6. Persist & fsync `Signed` record BEFORE returning the support for broadcast
     pub fn sign_support_safely(
         &mut self,
-        signer: &ConsensusSigner,
+        consensus_signer: &ConsensusSigner,
         signer: &dyn SigningProvider,
         proposal: &ConsensusProposal,
         approve: bool,
@@ -718,7 +718,7 @@ impl EquivocationStore {
         timestamp_ms: u64,
     ) -> VResult<ConsensusSupport> {
         self.sign_support_safely_with_failpoint(
-            signer,
+            consensus_signer,
             signer,
             proposal,
             approve,
@@ -731,7 +731,7 @@ impl EquivocationStore {
     #[allow(clippy::too_many_arguments)]
     pub fn sign_support_safely_with_failpoint(
         &mut self,
-        signer: &ConsensusSigner,
+        consensus_signer: &ConsensusSigner,
         signer: &dyn SigningProvider,
         proposal: &ConsensusProposal,
         approve: bool,
@@ -739,13 +739,13 @@ impl EquivocationStore {
         timestamp_ms: u64,
         fail_after_intent_before_sign: bool,
     ) -> VResult<ConsensusSupport> {
-        if !signer.active || signer.weight == 0 {
+        if !consensus_signer.active || consensus_signer.weight == 0 {
             return Err(VNetworkError::Consensus(format!(
                 "signer `{}` is inactive or zero-weight",
-                signer.signer_id
+                consensus_signer.signer_id
             )));
         }
-        let val_pk = signer.canonical_pubkey_bytes()?;
+        let val_pk = consensus_signer.canonical_pubkey_bytes()?;
         let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
         if val_pk != signer_pk {
             return Err(VNetworkError::Authorization(
@@ -755,7 +755,7 @@ impl EquivocationStore {
 
         proposal.verify_digest_and_metadata()?;
 
-        let slot = SupportSlotKey::from_proposal(proposal, signer, support_phase)?;
+        let slot = SupportSlotKey::from_proposal(proposal, consensus_signer, support_phase)?;
         let slot_id = slot.slot_id()?;
 
         let mut need_intent_write = true;
@@ -781,7 +781,7 @@ impl EquivocationStore {
                     network_id: proposal.network_id.clone(),
                     genesis_commitment: proposal.genesis_commitment.clone(),
                     protocol_version: proposal.protocol_version.clone(),
-                    signer_id: signer.signer_id.clone(),
+                    signer_id: consensus_signer.signer_id.clone(),
                     pubkey_fingerprint: slot.pubkey_fingerprint.clone(),
                     epoch: proposal.epoch,
                     height: proposal.height,
@@ -801,7 +801,7 @@ impl EquivocationStore {
                 self.append_incident_fsync(incident)?;
                 return Err(VNetworkError::Consensus(format!(
                     "equivocation refused: signer `{}` already committed slot (epoch={}, height={}, round={}, phase={}) to proposal `{}` (digest {})",
-                    signer.signer_id,
+                    consensus_signer.signer_id,
                     proposal.epoch,
                     proposal.height,
                     proposal.round,
@@ -864,8 +864,8 @@ impl EquivocationStore {
             post_state_root: proposal.post_state_root.clone(),
             operation_scope: proposal.operation_scope.clone(),
             support_phase,
-            signer_id: signer.signer_id.clone(),
-            signer_pubkey_hex: signer.signer_pubkey_hex.clone(),
+            signer_id: consensus_signer.signer_id.clone(),
+            signer_pubkey_hex: consensus_signer.signer_pubkey_hex.clone(),
             approve,
             timestamp_ms,
             signature: String::new(),

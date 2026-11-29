@@ -3,19 +3,19 @@ use vnetwork_types::*;
 
 pub fn sign_consensus_support_with_provider(
     proposal: &ConsensusProposal,
-    signer: &ConsensusSigner,
+    consensus_signer: &ConsensusSigner,
     signer: &dyn SigningProvider,
     approve: bool,
     support_phase: SupportPhase,
     timestamp_ms: u64,
 ) -> VResult<ConsensusSupport> {
-    if !signer.active || signer.weight == 0 {
+    if !consensus_signer.active || consensus_signer.weight == 0 {
         return Err(VNetworkError::Consensus(format!(
             "signer `{}` is inactive or zero-weight",
-            signer.signer_id
+            consensus_signer.signer_id
         )));
     }
-    let val_pk = signer.canonical_pubkey_bytes()?;
+    let val_pk = consensus_signer.canonical_pubkey_bytes()?;
     let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
     if val_pk != signer_pk {
         return Err(VNetworkError::Authorization(
@@ -40,8 +40,8 @@ pub fn sign_consensus_support_with_provider(
         post_state_root: proposal.post_state_root.clone(),
         operation_scope: proposal.operation_scope.clone(),
         support_phase,
-        signer_id: signer.signer_id.clone(),
-        signer_pubkey_hex: signer.signer_pubkey_hex.clone(),
+        signer_id: consensus_signer.signer_id.clone(),
+        signer_pubkey_hex: consensus_signer.signer_pubkey_hex.clone(),
         approve,
         timestamp_ms,
         signature: String::new(),

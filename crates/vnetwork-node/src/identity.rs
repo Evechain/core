@@ -19,7 +19,7 @@ pub struct NodeIdentityLoadOptions {
     pub kdf_params: Option<KeyKdfParams>,
     pub allow_plaintext_key_fallback: bool,
     pub external_node_signer: Option<ExternalSignerProvider>,
-    pub external_signer_signer: Option<ExternalSignerProvider>,
+    pub external_signer_provider: Option<ExternalSignerProvider>,
     pub transport_key_path: Option<PathBuf>,
 }
 
@@ -41,9 +41,9 @@ impl fmt::Debug for NodeIdentityLoadOptions {
                 &self.external_node_signer.as_ref().map(|s| &s.backend_name),
             )
             .field(
-                "external_signer_signer",
+                "external_signer_provider",
                 &self
-                    .external_signer_signer
+                    .external_signer_provider
                     .as_ref()
                     .map(|s| &s.backend_name),
             )
@@ -60,7 +60,7 @@ impl Default for NodeIdentityLoadOptions {
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_signer_signer: None,
+            external_signer_provider: None,
             transport_key_path: None,
         }
     }
@@ -73,7 +73,7 @@ pub struct NodeIdentity {
     pub node_id: String,
     pub libp2p_keypair: p2p_id::Keypair,
     pub libp2p_peer_id: libp2p::PeerId,
-    pub signer_signer: Option<Arc<dyn SigningProvider>>,
+    pub signer_provider: Option<Arc<dyn SigningProvider>>,
     pub signer_metadata: Option<NodeIdentityMetadata>,
     pub signer_id: Option<String>,
     pub storage_security_mode: String,
@@ -103,7 +103,7 @@ impl NodeIdentity {
     /// Loads or creates encrypted node/signer identities.
     /// Supported signing providers:
     /// - Local Argon2id + AES-256-GCM encrypted key envelopes (default for both node and signer)
-    /// - `external_signer_signer`: HSM/remote consensus signer signer
+    /// - `external_signer_provider`: HSM/remote consensus signer signer
     /// - `external_node_signer`: requires an explicit `transport_key_path` for the local libp2p Noise transport keypair
     pub fn load_or_create_secure(
         node_key_path: &Path,
@@ -140,14 +140,14 @@ impl NodeIdentity {
         let libp2p_keypair = to_libp2p_ed25519(&transport_protected)?;
         let libp2p_peer_id = libp2p::PeerId::from(libp2p_keypair.public());
 
-        let (signer_signer, signer_metadata, signer_id, storage_security_mode) =
+        let (signer_provider, signer_metadata, signer_id, storage_security_mode) =
             if enable_signer {
-                let (v_signer, v_meta) = if let Some(ext_val) = &options.external_signer_signer {
+                let (signer_provider, signer_meta) = if let Some(ext_val) = &options.external_signer_provider {
                     let meta = ext_val.metadata.clone();
                     let provider: Arc<dyn SigningProvider> = Arc::new(ext_val.clone());
                     (provider, meta)
                 } else {
-                    let vpath = signer_key_path
+                    let signer_path = signer_key_path
                         .map(|p| p.to_path_buf())
                         .unwrap_or_else(|| {
                             node_key_path
@@ -155,28 +155,28 @@ impl NodeIdentity {
                                 .unwrap_or_else(|| Path::new("."))
                                 .join("signer.key.json")
                         });
-                    let (vsk, vmeta) =
-                        load_or_generate_encrypted_key(&vpath, "signer", options)?;
+                    let (signer_key_material, vmeta) =
+                        load_or_generate_encrypted_key(&signer_path, "signer", options)?;
                     let provider: Arc<dyn SigningProvider> =
-                        Arc::new(LocalEncryptedSigningProvider::new(vsk, &vmeta.storage_mode));
+                        Arc::new(LocalEncryptedSigningProvider::new(signer_key_material, &vmeta.storage_mode));
                     (provider, vmeta)
                 };
 
                 let node_pk = canonical_ed25519_pubkey_bytes(&node_metadata.public_key_hex)?;
-                let val_pk = canonical_ed25519_pubkey_bytes(&v_meta.public_key_hex)?;
-                if node_pk == val_pk {
+                let consensus_signer_pk = canonical_ed25519_pubkey_bytes(&signer_meta.public_key_hex)?;
+                if node_pk == consensus_signer_pk {
                     return Err(VNetworkError::Authorization(
                         "signer key must remain distinct from node identity key".to_string(),
                     ));
                 }
                 let vid = explicit_signer_id
                     .map(|s| s.to_string())
-                    .unwrap_or_else(|| format!("val_{}", &v_meta.public_key_hex[..16]));
+                    .unwrap_or_else(|| format!("val_{}", &signer_meta.public_key_hex[..16]));
                 let mode = format!(
                     "node:{};signer:{}",
-                    node_metadata.storage_mode, v_meta.storage_mode
+                    node_metadata.storage_mode, signer_meta.storage_mode
                 );
-                (Some(v_signer), Some(v_meta), Some(vid), mode)
+                (Some(signer_provider), Some(signer_meta), Some(vid), mode)
             } else {
                 (None, None, None, node_metadata.storage_mode.clone())
             };
@@ -187,7 +187,7 @@ impl NodeIdentity {
             node_id,
             libp2p_keypair,
             libp2p_peer_id,
-            signer_signer,
+            signer_provider,
             signer_metadata,
             signer_id,
             storage_security_mode,
@@ -210,7 +210,7 @@ impl NodeIdentity {
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_signer_signer: None,
+            external_signer_provider: None,
             transport_key_path: None,
         };
         Self::load_or_create_secure(
