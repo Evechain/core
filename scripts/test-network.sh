@@ -470,7 +470,27 @@ print("Three remaining signers reached round 2 and elected signer_2.")
 PY
 
 FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
-HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" > "$FAILOVER_COMMIT"
+set +e
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+  > "$FAILOVER_COMMIT" \
+  2> "$SANDBOX_DIR/signer-failover-commit.stderr"
+FAILOVER_COMMIT_EXIT=$?
+set -e
+if [[ "$FAILOVER_COMMIT_EXIT" -ne 0 ]]; then
+  echo "Round-2 failover submission failed (exit=$FAILOVER_COMMIT_EXIT); collecting signer diagnostics before cleanup." >&2
+  for i in 2 3 4; do
+    echo "----- signer_$i consensus/status -----" >&2
+    curl -fsS "http://127.0.0.1:$((18080+i))/v1/consensus/status" >&2 || true
+    echo >&2
+    echo "----- signer_$i recent node log -----" >&2
+    tail -n 180 "$SANDBOX_DIR/node$i/node.log" >&2 || true
+  done
+  echo "----- failover CLI stderr -----" >&2
+  cat "$SANDBOX_DIR/signer-failover-commit.stderr" >&2
+  echo "----- failover CLI stdout -----" >&2
+  cat "$FAILOVER_COMMIT" >&2
+  exit "$FAILOVER_COMMIT_EXIT"
+fi
 python3 - "$FAILOVER_COMMIT" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
