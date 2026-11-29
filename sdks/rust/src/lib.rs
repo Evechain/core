@@ -251,7 +251,7 @@ fn reserve_sdk_nonce_file(
                 if stored.get("version").and_then(|v| v.as_u64()) != Some(1)
                     || stored.get("network_id").and_then(|v| v.as_str()) != Some(network_id)
                     || stored.get("actor_pubkey").and_then(|v| v.as_str()) != Some(actor_pubkey)
-                    || stored_nonce.map_or(true, |value| value == 0)
+                    || stored_nonce.is_none_or(|value| value == 0)
                 {
                     return Err(VNetworkError::Storage(
                         "durable nonce state does not match network/participant or is invalid"
