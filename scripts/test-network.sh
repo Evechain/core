@@ -425,7 +425,110 @@ PY
 echo "=================================================================="
 echo "STEP 10: Round-change failover when the scheduled signer is offline"
 echo "=================================================================="
-# Signer 1 is the deterministic proposer for round 1. Stop it before the
+# The 2-of-4 refusal scenario above may legitimately advance the view
+# while waiting for a proposal timeout. Normalize the test onto a fresh
+# committed height before testing proposer failover: discover the current
+# scheduled proposer, commit one ordinary transition through that signer,
+# then wait until every node has reset to round 1 at the same height/root.
+cat > "$SANDBOX_DIR/failover-round-reset.vx" <<'VX'
+Space FailoverRoundReset { name = "Failover Round Reset"; visibility = "public"; }
+VX
+python3 - <<'PY' > "$SANDBOX_DIR/failover-reset-endpoint"
+import json
+import time
+import urllib.request
+
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 45
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        views = {(v["height"], v["round"], v["proposer"]) for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if len(views) == 1 and len(roots) == 1:
+            height, round_number, proposer = next(iter(views))
+            if proposer in {"signer_1", "signer_2", "signer_3", "signer_4"}:
+                index = int(proposer.rsplit("_", 1)[1])
+                print(base[index])
+                print(
+                    f"Before failover baseline: height={height}, round={round_number}, "
+                    f"scheduled_proposer={proposer}",
+                    file=__import__("sys").stderr,
+                )
+                break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"four nodes did not converge to one consensus view before failover: {last!r}")
+PY
+RESET_ENDPOINT="$(cat "$SANDBOX_DIR/failover-reset-endpoint")"
+HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$RESET_ENDPOINT" >/dev/null
+ROUND_RESET_COMMIT="$SANDBOX_DIR/failover-round-reset-commit.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/failover-round-reset.vx" > "$ROUND_RESET_COMMIT"
+python3 - "$ROUND_RESET_COMMIT" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "could not establish fresh failover test height: " + repr(submission)
+assert submission.get("consensus_certificate"), "round-reset transition missing quorum certificate"
+print("Committed fresh-height round reset with a verified quorum certificate.")
+PY
+python3 - <<'PY'
+import json, time, urllib.request
+
+urls = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 45
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in urls.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        heights = {v["height"] for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if (
+            len(heights) == 1
+            and len(roots) == 1
+            and all(v["round"] == 1 and v["proposer"] == "signer_1" for v in last.values())
+        ):
+            print(
+                f"Fresh failover baseline converged at height {next(iter(heights))}, round 1."
+            )
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"four nodes did not reset to round 1 after the preparation commit: {last!r}")
+PY
+
+# Signer 1 is now deterministically scheduled for round 1. Stop it before the
 # next proposal, then submit to signer 2 to trigger the bounded round-change
 # timer on the live cluster.
 stop_verified_node 1
