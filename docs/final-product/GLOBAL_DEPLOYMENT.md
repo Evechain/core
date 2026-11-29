@@ -14,6 +14,10 @@ The deployment tree contains:
   StatefulSet DNS, headless P2P services, persistent volumes and ingress.
 - `deploy/kubernetes/production`: PRODUCTION profile, network ID and TLS
   ingress overlay.
+- The tag-triggered release workflow builds and publishes version-matched
+  `ghcr.io/vnetworkx/vnetwork-node` and `ghcr.io/vnetworkx/vnetwork-api`
+  images. The Kubernetes node image tag is checked against the root Cargo
+  package version by deployment CI.
 
 ## Shared genesis and identity provisioning
 
