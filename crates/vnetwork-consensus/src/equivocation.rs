@@ -351,74 +351,79 @@ struct EquivocationLockGuard {
 impl EquivocationLockGuard {
     fn acquire(dir: &Path) -> VResult<Self> {
         let lock_path = dir.join("equivocation_store.lock");
-        let mut attempts = 0u8;
-        loop {
-            attempts += 1;
-            let open_res = {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .open(&lock_path)
-                }
-                #[cfg(not(unix))]
-                {
-                    OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&lock_path)
-                }
-            };
-            match open_res {
-                Ok(mut f) => {
-                    let meta = StoreLockMetadata {
-                        pid: std::process::id(),
-                        created_at_ms: now_ms(),
-                    };
-                    let bytes = serde_json::to_vec(&meta)
-                        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
-                    f.write_all(&bytes).map_err(|e| {
-                        VNetworkError::Storage(format!("write equivocation lock failed: {e}"))
-                    })?;
-                    f.sync_all().map_err(|e| {
-                        VNetworkError::Storage(format!("fsync equivocation lock failed: {e}"))
-                    })?;
-                    return Ok(Self { lock_path });
-                }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    // Only reclaim an orphaned lock from a different PID that is verifiably dead on Linux.
-                    // Same-PID concurrent opens MUST always fail closed.
-                    #[cfg(target_os = "linux")]
-                    if attempts == 1 {
-                        if let Ok(raw) = fs::read_to_string(&lock_path) {
-                            if let Ok(existing) = serde_json::from_str::<StoreLockMetadata>(&raw) {
-                                if existing.pid != std::process::id()
-                                    && Path::new("/proc").exists()
-                                    && !Path::new(&format!("/proc/{}", existing.pid)).exists()
-                                {
-                                    let _ = fs::remove_file(&lock_path);
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    let _ = attempts;
-                    return Err(VNetworkError::Storage(format!(
-                        "equivocation store `{:?}` is already locked by an active writer",
-                        lock_path
-                    )));
-                }
-                Err(e) => {
-                    return Err(VNetworkError::Storage(format!(
-                        "acquire equivocation store lock `{:?}` failed: {e}",
-                        lock_path
-                    )));
-                }
+        let open_lock = || {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&lock_path)
+            }
+            #[cfg(not(unix))]
+            {
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&lock_path)
+            }
+        };
+
+        let mut open_res = open_lock();
+
+        // Only Linux can verify an orphaned process lock through /proc. Keep
+        // this as a single explicit retry so non-Linux targets never compile
+        // a loop that cannot repeat.
+        #[cfg(target_os = "linux")]
+        {
+            let is_orphaned_lock = matches!(
+                &open_res,
+                Err(error) if error.kind() == ErrorKind::AlreadyExists
+            ) && fs::read_to_string(&lock_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<StoreLockMetadata>(&raw).ok())
+                .is_some_and(|existing| {
+                    existing.pid != std::process::id()
+                        && Path::new("/proc").exists()
+                        && !Path::new(&format!("/proc/{}", existing.pid)).exists()
+                });
+
+            if is_orphaned_lock && fs::remove_file(&lock_path).is_ok() {
+                open_res = open_lock();
             }
         }
+
+        let mut file = match open_res {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                return Err(VNetworkError::Storage(format!(
+                    "equivocation store `{:?}` is already locked by an active writer",
+                    lock_path
+                )));
+            }
+            Err(error) => {
+                return Err(VNetworkError::Storage(format!(
+                    "acquire equivocation store lock `{:?}` failed: {error}",
+                    lock_path
+                )));
+            }
+        };
+
+        let meta = StoreLockMetadata {
+            pid: std::process::id(),
+            created_at_ms: now_ms(),
+        };
+        let bytes = serde_json::to_vec(&meta)
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+        file.write_all(&bytes).map_err(|error| {
+            VNetworkError::Storage(format!("write equivocation lock failed: {error}"))
+        })?;
+        file.sync_all().map_err(|error| {
+            VNetworkError::Storage(format!("fsync equivocation lock failed: {error}"))
+        })?;
+
+        Ok(Self { lock_path })
     }
 }
 
