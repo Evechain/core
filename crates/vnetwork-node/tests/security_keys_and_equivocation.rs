@@ -411,15 +411,36 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     let mut reopened = EquivocationStore::open(&dir).unwrap();
     let signer_provider = LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted");
     assert!(reopened
-        .sign_support_safely(&signer, &signer_provider, &prop_b, true, SupportPhase::Commit, 1002)
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_b,
+            true,
+            SupportPhase::Commit,
+            1002
+        )
         .is_err());
 
     // Exact retry for prop_a completes and is idempotent
     let support_1 = reopened
-        .sign_support_safely(&signer, &signer_provider, &prop_a, true, SupportPhase::Commit, 1003)
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_a,
+            true,
+            SupportPhase::Commit,
+            1003,
+        )
         .unwrap();
     let support_2 = reopened
-        .sign_support_safely(&signer, &signer_provider, &prop_a, true, SupportPhase::Commit, 1004)
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_a,
+            true,
+            SupportPhase::Commit,
+            1004,
+        )
         .unwrap();
     assert_eq!(support_1, support_2);
     reopened.check_health().unwrap();
