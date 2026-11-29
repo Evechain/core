@@ -135,6 +135,23 @@ kubectl create configmap vnetwork-genesis -n vnetwork \
   --from-file=genesis.json=deploy/production/genesis.json
 ```
 
+The StatefulSets use the versioned node images published by the release workflow.
+Create a namespace-scoped read-only GHCR pull secret (use a machine account or
+fine-grained credential with package read access; do not use an account password):
+
+```bash
+read -rsp "GHCR read:packages token: " GHCR_READ_TOKEN
+echo
+kubectl create secret docker-registry ghcr-pull -n vnetwork \
+  --docker-server=ghcr.io \
+  --docker-username="$GHCR_USERNAME" \
+  --docker-password="$GHCR_READ_TOKEN"
+unset GHCR_READ_TOKEN
+```
+
+Alternatively, make both GHCR packages public and remove the `imagePullSecrets`
+references from the StatefulSets.
+
 Create the validator secret. The StatefulSet selects one secret key per pod
 using its stable name (`vnetwork-validator-0` through `vnetwork-validator-3`):
 
