@@ -10,6 +10,14 @@ services:
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-1
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       NETWORK_PROFILE: TESTNET
       NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
@@ -50,6 +58,14 @@ services:
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-2
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
@@ -94,6 +110,14 @@ services:
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-3
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
@@ -138,6 +162,14 @@ services:
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-4
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
