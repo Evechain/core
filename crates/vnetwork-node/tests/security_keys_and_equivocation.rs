@@ -33,7 +33,7 @@ fn test_encrypted_key_envelope_and_aad_protection() {
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
 
@@ -72,7 +72,7 @@ fn test_encrypted_key_envelope_and_aad_protection() {
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     assert!(NodeIdentity::load_or_create_secure(
@@ -213,7 +213,7 @@ fn test_plaintext_key_refused_in_live_and_offline_migration_succeeds() {
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     let (loaded, meta) =
@@ -248,7 +248,7 @@ fn test_external_node_signer_with_separate_transport_key() {
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: Some(ext_provider.clone()),
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     assert!(
@@ -263,7 +263,7 @@ fn test_external_node_signer_with_separate_transport_key() {
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: Some(ext_provider),
-        external_signer_signer: None,
+        external_signer_provider: None,
         transport_key_path: Some(transport_key.clone()),
     };
     let id =
@@ -409,17 +409,17 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
 
     // After restart, conflicting proposal on same slot MUST be refused even though IntentPending never returned a signature
     let mut reopened = EquivocationStore::open(&dir).unwrap();
-    let signer = LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted");
+    let signer_provider = LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted");
     assert!(reopened
-        .sign_support_safely(&signer, &signer, &prop_b, true, SupportPhase::Commit, 1002)
+        .sign_support_safely(&signer, &signer_provider, &prop_b, true, SupportPhase::Commit, 1002)
         .is_err());
 
     // Exact retry for prop_a completes and is idempotent
     let support_1 = reopened
-        .sign_support_safely(&signer, &signer, &prop_a, true, SupportPhase::Commit, 1003)
+        .sign_support_safely(&signer, &signer_provider, &prop_a, true, SupportPhase::Commit, 1003)
         .unwrap();
     let support_2 = reopened
-        .sign_support_safely(&signer, &signer, &prop_a, true, SupportPhase::Commit, 1004)
+        .sign_support_safely(&signer, &signer_provider, &prop_a, true, SupportPhase::Commit, 1004)
         .unwrap();
     assert_eq!(support_1, support_2);
     reopened.check_health().unwrap();
