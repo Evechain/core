@@ -9,7 +9,7 @@ use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::synchronization::reconcile_sync_commits;
 use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
-use crate::validator::evaluate_and_sign_proposal;
+use crate::validator::{evaluate_and_sign_proposal, ProposalValidationContext};
 use async_trait::async_trait;
 use futures::StreamExt;
 use libp2p::{
@@ -76,9 +76,9 @@ struct PendingWaiter {
 
 enum PendingKind {
     Join {
-        participant: ParticipantRecord,
+        participant: Box<ParticipantRecord>,
         node: NodeRecord,
-        receipt: TransactionReceipt,
+        receipt: Box<TransactionReceipt>,
         reply: oneshot::Sender<Result<serde_json::Value, ApiError>>,
     },
     Program {
@@ -945,9 +945,9 @@ async fn run_node_loop(
                                     PendingWaiter {
                                         _proposal_id: pid.clone(),
                                         kind: PendingKind::Join {
-                                            participant,
+                                            participant: Box::new(participant),
                                             node,
-                                            receipt,
+                                            receipt: Box::new(receipt),
                                             reply,
                                         },
                                         deadline_ms: now + consensus_timeout_ms(),
@@ -1408,17 +1408,19 @@ async fn process_new_proposal(
         swarm,
         topic,
         connected_peers,
-        P2pGossipMessage::Proposal(proposal.clone()),
-        P2pSyncRequest::RelayProposal(proposal.clone()),
+        P2pGossipMessage::Proposal(Box::new(proposal.clone())),
+        P2pSyncRequest::RelayProposal(Box::new(proposal.clone())),
     );
 
     // Self-vote if local node is an active validator, ALWAYS through durable EquivocationStore
     if let (Some(val_id), Some(val_signer)) = (&identity.validator_id, &identity.validator_signer) {
         let membership = shared_membership.read().await.clone();
         match evaluate_and_sign_proposal(
-            &engine.state,
-            genesis,
-            &membership,
+            ProposalValidationContext {
+                state: &engine.state,
+                genesis,
+                membership: &membership,
+            },
             &proposal,
             val_id,
             val_signer.as_ref(),
@@ -1508,6 +1510,7 @@ async fn handle_gossip_or_relay_message(
 ) {
     match msg {
         P2pGossipMessage::Proposal(proposal) => {
+            let proposal = *proposal;
             if proposal.network_id != cfg.network_id || proposal.height <= engine.state.height {
                 return;
             }
@@ -1534,9 +1537,11 @@ async fn handle_gossip_or_relay_message(
                 (&identity.validator_id, &identity.validator_signer)
             {
                 match evaluate_and_sign_proposal(
-                    &engine.state,
-                    genesis,
-                    &membership,
+                    ProposalValidationContext {
+                        state: &engine.state,
+                        genesis,
+                        membership: &membership,
+                    },
                     &proposal,
                     val_id,
                     val_signer.as_ref(),
@@ -1786,9 +1791,10 @@ async fn finalize_proposal_everywhere(
                     PendingKind::Join {
                         participant,
                         node,
-                        mut receipt,
+                        receipt,
                         reply,
                     } => {
+                        let mut receipt = *receipt;
                         receipt.status = ProgramLifecycleStatus::Committed;
                         receipt.certificate_id = Some(qc.certificate_id.clone());
                         receipt.state_root = post_root.clone();
