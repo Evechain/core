@@ -180,8 +180,7 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
         signers.clone(),
     );
     let state = NetworkLedgerState::try_new(&genesis).unwrap();
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     let pre_root = state.compute_state_root().unwrap();
     let vset_hash = membership.signer_set_hash().unwrap();
     let params_hash = genesis.consensus_parameters.parameters_hash().unwrap();
@@ -432,8 +431,7 @@ fn ordinary_signed_operation_is_reexecuted_before_signer_support() {
         "Semantic Validation Test",
         signers.clone(),
     );
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
 
     // Enroll a normal member through the real signed challenge path. Open
@@ -557,8 +555,7 @@ fn signer_reexecutes_and_accepts_a_valid_signed_participant_join() {
         "Join Validation Test",
         signers.clone(),
     );
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     let mut engine = ProtocolEngine::new(genesis.clone());
     let actor = KeypairMaterial::generate("join-member");
     let node = KeypairMaterial::generate("join-node");
@@ -608,8 +605,7 @@ fn unbound_proposal_cannot_inject_participant_scope() {
         "Unbound proposal regression",
         signers.clone(),
     );
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     let state = NetworkLedgerState::try_new(&genesis).unwrap();
     let pre_state_root = state.compute_state_root().unwrap();
 

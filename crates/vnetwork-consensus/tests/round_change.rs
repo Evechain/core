@@ -168,8 +168,7 @@ fn round_change_rejects_supports_for_an_unrelated_phase() {
     let (_genesis, state, membership, keys) = fixture();
     let directory = temp_store_dir();
     let mut store = EquivocationStore::open(&directory).unwrap();
-    let proposal =
-        RoundChangeTracker::round_change_proposal(&state, &membership, 2).unwrap();
+    let proposal = RoundChangeTracker::round_change_proposal(&state, &membership, 2).unwrap();
     let provider = keys[0].to_signing_provider().unwrap();
     let ordinary_support = sign_consensus_support_with_provider(
         &proposal,
