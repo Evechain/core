@@ -35,6 +35,12 @@ impl RoundChangeTracker {
         self.current_round
     }
 
+    /// Drops per-height support accumulation after a block commits while
+    /// preserving the next-round number for the next height.
+    pub fn clear_supports(&mut self) {
+        self.supports.clear();
+    }
+
     pub fn expected_proposer_signer_id(
         &self,
         membership: &SignerMembership,
@@ -167,7 +173,8 @@ impl RoundChangeTracker {
             timestamp_ms,
         )?;
 
-        let supports = self.supports.entry(support.round).or_default();
+        let support_round = support.round;
+        let supports = self.supports.entry(support_round).or_default();
         if let Some(existing) = supports.get(&support.signer_id) {
             if existing != &support {
                 return Err(VNetworkError::Consensus(format!(
@@ -200,7 +207,7 @@ impl RoundChangeTracker {
                 })
             })?;
 
-        if support.round == next_round && approving_weight >= membership.required_weight()? {
+        if support_round == next_round && approving_weight >= membership.required_weight()? {
             self.current_round = next_round;
             return Ok(Some(next_round));
         }

@@ -85,7 +85,8 @@ pub fn verify_attestation(
     if !signer.active {
         return Err(KernelXError::Rejected("signer is inactive".to_string()));
     }
-    if attestation.signer_id != signer.node_id || attestation.signer_pubkey != signer.public_key_hex {
+    if attestation.signer_id != signer.node_id || attestation.signer_pubkey != signer.public_key_hex
+    {
         return Err(KernelXError::Signature);
     }
     let bytes = canonical_attestation_bytes(

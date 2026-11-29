@@ -1125,6 +1125,7 @@ async fn run_node_loop(
                                     &consensus_topic,
                                     &connected_peer_ids,
                                     &mut quorum_tracker,
+                                    &mut round_tracker,
                                     &mut pending_proposals,
                                     &mut pending_waiters,
                                     &mut round_deadline_ms,
@@ -1192,6 +1193,7 @@ async fn run_node_loop(
                                     &consensus_topic,
                                     &connected_peer_ids,
                                     &mut quorum_tracker,
+                                    &mut round_tracker,
                                     &mut pending_proposals,
                                     &mut pending_waiters,
                                     &mut round_deadline_ms,
@@ -1270,8 +1272,10 @@ async fn run_node_loop(
                                     &consensus_topic,
                                     &connected_peer_ids,
                                     &mut quorum_tracker,
+                                    &mut round_tracker,
                                     &mut pending_proposals,
                                     &mut pending_waiters,
+                                    &mut round_deadline_ms,
                                     staged.proposal,
                                     now,
                                 )
@@ -1615,6 +1619,7 @@ async fn process_new_proposal(
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     quorum_tracker: &mut QuorumTracker,
+    round_tracker: &mut RoundChangeTracker,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
     round_deadline_ms: &mut Option<u64>,
@@ -1679,6 +1684,7 @@ async fn process_new_proposal(
                             connected_peers,
                             pending_proposals,
                             pending_waiters,
+                            round_tracker,
                             round_deadline_ms,
                             &proposal.proposal_id,
                             qc,
@@ -1815,6 +1821,8 @@ async fn handle_gossip_or_relay_message(
                                     connected_peers,
                                     pending_proposals,
                                     pending_waiters,
+                                    round_tracker,
+                                    round_deadline_ms,
                                     &proposal.proposal_id,
                                     qc,
                                     now,
@@ -1902,6 +1910,7 @@ async fn handle_gossip_or_relay_message(
                         connected_peers,
                         pending_proposals,
                         pending_waiters,
+                        round_tracker,
                         round_deadline_ms,
                         &support.proposal_id,
                         qc,
@@ -1943,6 +1952,7 @@ async fn handle_gossip_or_relay_message(
                     connected_peers,
                     pending_proposals,
                     pending_waiters,
+                    round_tracker,
                     round_deadline_ms,
                     &proposal_id,
                     certificate,
@@ -1994,6 +2004,7 @@ async fn finalize_proposal_everywhere(
     connected_peers: &BTreeSet<PeerId>,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
+    round_tracker: &mut RoundChangeTracker,
     round_deadline_ms: &mut Option<u64>,
     proposal_id: &str,
     qc: QuorumCertificate,
@@ -2032,6 +2043,7 @@ async fn finalize_proposal_everywhere(
             }
             storage_healthy.store(true, Ordering::Relaxed);
             *engine = staged_engine;
+            round_tracker.clear_supports();
             *shared_state.write().await = engine.state.clone();
             metrics.proposals_committed.fetch_add(1, Ordering::Relaxed);
 
