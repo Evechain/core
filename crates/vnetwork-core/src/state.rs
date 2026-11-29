@@ -111,6 +111,7 @@ impl GenesisConfig {
                 "PRODUCTION genesis requires an explicit initial validator set".to_string(),
             ));
         }
+        validate_validator_set(&self.initial_validators)?;
         let active: Vec<&ConsensusValidator> = self
             .initial_validators
             .iter()
