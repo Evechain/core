@@ -1036,7 +1036,7 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         .state
         .wallets
         .values()
-        .any(|wallet| wallet.name == "SharedCounterparty Wallet"));
+        .any(|wallet| wallet.name == "Shared Counterparty Wallet"));
     assert!(engine.verify_replay().unwrap().valid);
     assert!(
         engine
