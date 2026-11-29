@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=builder /app/target/release/vnetwork-node /usr/local/bin/vnetwork-node
 COPY --from=builder /app/target/release/vn /usr/local/bin/vn
 COPY config /etc/vnetwork/config
-RUN mkdir -p /var/lib/vnetwork
+RUN mkdir -p /var/lib/vnetwork /etc/vnetwork/keys /run/vnetwork
 ENV NETWORK_STORAGE_PATH=/var/lib/vnetwork/data \
     NETWORK_IDENTITY_PATH=/var/lib/vnetwork/node-identity.json \
     NETWORK_API_LISTEN_ADDR=0.0.0.0:8080 \
