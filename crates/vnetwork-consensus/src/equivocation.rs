@@ -370,13 +370,12 @@ impl EquivocationLockGuard {
             }
         };
 
-        let mut open_res = open_lock();
-
         // Only Linux can verify an orphaned process lock through /proc. Keep
         // this as a single explicit retry so non-Linux targets never compile
         // a loop that cannot repeat.
         #[cfg(target_os = "linux")]
-        {
+        let open_res = {
+            let mut open_res = open_lock();
             let is_orphaned_lock = matches!(
                 &open_res,
                 Err(error) if error.kind() == ErrorKind::AlreadyExists
@@ -392,7 +391,10 @@ impl EquivocationLockGuard {
             if is_orphaned_lock && fs::remove_file(&lock_path).is_ok() {
                 open_res = open_lock();
             }
-        }
+            open_res
+        };
+        #[cfg(not(target_os = "linux"))]
+        let open_res = open_lock();
 
         let mut file = match open_res {
             Ok(file) => file,
