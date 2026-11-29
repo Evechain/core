@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: vnetwork-bootstrap
+  name: vnetwork-signer
   namespace: vnetwork
 spec:
-  serviceName: vnetwork-bootstrap
-  replicas: 2
+  serviceName: vnetwork-signer
+  replicas: 4
   podManagementPolicy: Parallel
   selector:
     matchLabels:
-      app: vnetwork-bootstrap
+      app: vnetwork-signer
   template:
     metadata:
       labels:
-        app: vnetwork-bootstrap
+        app: vnetwork-signer
     spec:
       securityContext:
         runAsNonRoot: true
@@ -22,14 +22,20 @@ spec:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: vnetwork-signer
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app: vnetwork-bootstrap
+              app: vnetwork-signer
       imagePullSecrets:
         - name: ghcr-pull
       initContainers:
@@ -42,6 +48,7 @@ spec:
               set -eu
               umask 077
               cp "/source/${POD_NAME}-node-identity.json" /key-material/node-identity.json
+              cp "/source/${POD_NAME}-signer-key.json" /key-material/signer-key.json
               cp "/source/${POD_NAME}-passphrase" /key-material/key-passphrase
               chmod 0600 /key-material/*
           env:
@@ -59,7 +66,7 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           volumeMounts:
-            - name: identity-secrets
+            - name: signer-secrets
               mountPath: /source
               readOnly: true
             - name: key-material
@@ -81,19 +88,19 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             - name: NETWORK_PROFILE
-              value: PRODUCTION
+              value: LIVE
             - name: NETWORK_NAME
-              value: Vector Network Production
+              value: Vector Network Live
             - name: NETWORK_ID
               value: vector-main
             - name: NETWORK_PROTOCOL_VERSION
-              value: vector-network/1.0.0
+              value: vector-network/2.0.0
             - name: NETWORK_GENESIS_FILE
               value: /etc/vnetwork/genesis/genesis.json
             - name: NETWORK_NODE_KIND
-              value: BOOTSTRAP_SEED
+              value: VALIDATOR_NODE
             - name: NETWORK_ENABLE_VALIDATOR
-              value: "false"
+              value: "true"
             - name: NETWORK_ENABLE_PUBLIC_API
               value: "true"
             - name: NETWORK_PUBLIC_API_BIND
@@ -104,18 +111,22 @@ spec:
               value: https://rpc.your-domain.tld
             - name: NETWORK_TLS_CONFIGURATION
               value: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+            - name: NETWORK_BOOTSTRAP_PEERS
+              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
             - name: NETWORK_ADVERTISED_ADDRS
-              value: /dns4/$(POD_NAME).vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
-            - name: NETWORK_BOOTSTRAP_PEERS
-              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
+              value: /dns4/$(POD_NAME).vnetwork-signer.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_NODE_IDENTITY
               value: /etc/vnetwork/keys/node-identity.json
+            - name: NETWORK_VALIDATOR_KEY_PATH
+              value: /etc/vnetwork/keys/signer-key.json
             - name: NETWORK_KEY_PASSPHRASE_FILE
               value: /etc/vnetwork/keys/key-passphrase
             - name: NETWORK_STORAGE_PATH
               value: /var/lib/vnetwork/data
+            - name: NETWORK_QUORUM_THRESHOLD_BPS
+              value: "6667"
             - name: NETWORK_ALLOW_BOOTSTRAP_ATLAS
               value: "false"
             - name: NETWORK_ALLOW_LOCAL_P2P
@@ -145,11 +156,11 @@ spec:
             failureThreshold: 6
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
+              cpu: 500m
+              memory: 1Gi
             limits:
-              cpu: "2"
-              memory: 2Gi
+              cpu: "4"
+              memory: 4Gi
           volumeMounts:
             - name: data
               mountPath: /var/lib/vnetwork
@@ -173,9 +184,9 @@ spec:
         - name: genesis
           configMap:
             name: vnetwork-genesis
-        - name: identity-secrets
+        - name: signer-secrets
           secret:
-            secretName: vnetwork-bootstrap-identities
+            secretName: vnetwork-signer-identities
             defaultMode: 0440
   volumeClaimTemplates:
     - metadata:
@@ -184,4 +195,4 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 20Gi
+            storage: 50Gi
