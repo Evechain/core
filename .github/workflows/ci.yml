@@ -243,10 +243,10 @@ jobs:
             shift
             local log="$RUNNER_TEMP/${label}.log"
             local status=0
-            timeout --signal=INT --kill-after=5s 15s env "$@" "$NODE_BIN" run >"$log" 2>&1 || status=$?
+            timeout --signal=TERM --kill-after=5s 15s env "$@" "$NODE_BIN" run >"$log" 2>&1 || status=$?
             if [[ "$status" -ne 124 ]]; then
               cat "$log"
-              echo "$label did not stop through the expected interrupt (exit=$status)." >&2
+              echo "$label did not stop gracefully after SIGTERM (exit=$status)." >&2
               return 1
             fi
             if ! grep -q "recovered durable node state" "$log"; then
