@@ -99,17 +99,61 @@ if [[ "$N1_PEERS" -lt 3 ]]; then
 fi
 
 echo "=================================================================="
-echo "STEP 5: CLI join + ATLAS bootstrap + complete .vx/.vdx workflow"
+echo "STEP 5: CLI join + authorized ATLAS bootstrap + complete .vx/.vdx workflow"
 echo "=================================================================="
 HOME="$CLI_HOME" "$VN_BIN" identity create --name "cli-acceptance-user" >/dev/null
+CLI_PARTICIPANT_PUBKEY="$(
+  HOME="$CLI_HOME" "$VN_BIN" identity show |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["participant_pubkey"])'
+)"
+if [[ -z "$CLI_PARTICIPANT_PUBKEY" ]]; then
+  echo "CLI identity metadata did not contain participant_pubkey." >&2
+  exit 1
+fi
+
+CLI_AUTH_FILE="$DEVNET_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
+NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+  cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p vnetwork-core \
+    --example genesis_join_authorizations -- \
+    "$DEVNET_DIR/genesis.json" \
+    "$DEVNET_DIR/node1/validator.key.json" \
+    "$CLI_PARTICIPANT_PUBKEY" \
+    "$CLI_AUTH_FILE"
+
 HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint http://127.0.0.1:18081 >/dev/null
-HOME="$CLI_HOME" "$VN_BIN" join --scope NETWORK >/dev/null
-HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/bootstrap-atlas.vx" >/dev/null
-HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" >/dev/null
+HOME="$CLI_HOME" "$VN_BIN" join \
+  --scope NETWORK --scope SPACE --scope REGION --scope WALLET --scope TOKEN \
+  --auth-file "$CLI_AUTH_FILE" >/dev/null
+
+BOOTSTRAP_SUBMISSION="$DEVNET_DIR/bootstrap-atlas-submission.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/bootstrap-atlas.vx" > "$BOOTSTRAP_SUBMISSION"
+python3 - "$BOOTSTRAP_SUBMISSION" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "ATLAS bootstrap did not commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "ATLAS bootstrap missing quorum certificate"
+assert submission.get("final_state_root"), "ATLAS bootstrap missing final state root"
+assert submission.get("resulting_event_ids"), "ATLAS bootstrap missing committed event IDs"
+print("ATLAS bootstrap committed with a verified quorum certificate:", submission["program_id"])
+PY
+
+WORKFLOW_SUBMISSION="$DEVNET_DIR/complete-workflow-submission.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" > "$WORKFLOW_SUBMISSION"
+python3 - "$WORKFLOW_SUBMISSION" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "complete .vx/.vdx workflow did not commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "complete workflow missing quorum certificate"
+assert submission.get("final_state_root"), "complete workflow missing final state root"
+assert submission.get("resulting_event_ids"), "complete workflow missing committed event IDs"
+print("Complete .vx/.vdx workflow committed:", submission["program_id"])
+PY
+
 HOME="$CLI_HOME" "$VN_BIN" ledger verify | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["chain_valid"] is True; print("CLI ledger proof verified:", d["event_count"], "events, state_root=", d["state_root"])'
 HOME="$CLI_HOME" "$VN_BIN" ledger replay | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["valid"] is True; print("CLI ledger replay verified:", d["replayed_state_root"])'
 
-echo "=================================================================="
 echo "STEP 6: Run ALL 5 live SDKs (Rust, JS, TS, Python, Go)"
 echo "=================================================================="
 VNETWORK_ENDPOINT=http://127.0.0.1:18081 \
@@ -141,114 +185,185 @@ PY
 echo "=================================================================="
 echo "STEP 7: Atomic rollback + hostile security rejection checks"
 echo "=================================================================="
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" python3 - <<'PY'
-import json, os, sys, urllib.request, urllib.error
+VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
+python3 - "$CLI_HOME" "$VN_BIN" "$DEVNET_DIR" <<'PY'
+import json, os, pathlib, subprocess, sys, urllib.error, urllib.request
+
+cli_home, vn_bin, devnet_dir = sys.argv[1:4]
+endpoint = os.environ["VNETWORK_ENDPOINT"]
+network_id = os.environ["VNETWORK_NETWORK_ID"]
+
+def get_json(path):
+    with urllib.request.urlopen(endpoint + path, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+before = get_json("/v1/network/status")
+rollback_source = """\
+space create AtomicRollbackSpace { name = "Atomic Rollback Candidate"; visibility = "public"; }
+region create AtomicRollbackRegion in "MISSING_ROLLBACK_SPACE" {
+    name = "Atomic Rollback Region";
+    prefix = "RBK";
+    title = "Must not be committed";
+    visibility = "public";
+    section = 1;
+}
+"""
+source_path = pathlib.Path(devnet_dir) / "acceptance-atomic-rollback.vx"
+source_path.write_text(rollback_source, encoding="utf-8")
+
+env = os.environ.copy()
+env["HOME"] = cli_home
+result = subprocess.run(
+    [vn_bin, "program", "submit", str(source_path)],
+    capture_output=True,
+    text=True,
+    env=env,
+    check=False,
+)
+try:
+    submission = json.loads(result.stdout)
+except json.JSONDecodeError as error:
+    raise AssertionError(
+        "CLI did not return its machine-readable failed-program report. "
+        "exit=" + str(result.returncode)
+        + ", stdout=" + repr(result.stdout)
+        + ", stderr=" + repr(result.stderr)
+    ) from error
+
+assert submission.get("status") == "FAILED", (
+    "operation 0 must execute in staged state and operation 1 must fail as FAILED, "
+    "not be rejected before execution: " + repr(submission)
+)
+assert submission.get("failed_operation_index") == 1, (
+    "expected operation index 1 to fail after the first staged operation: " + repr(submission)
+)
+assert result.returncode != 0, "vn program submit must return non-zero for a non-COMMITTED program"
+assert "did not commit" in result.stderr.lower(), "missing CLI non-commit diagnostic: " + repr(result.stderr)
+
+after = get_json("/v1/network/status")
+assert after["height"] == before["height"], (
+    "failed program changed committed height from " + str(before["height"]) + " to " + str(after["height"])
+)
+assert after["state_root"] == before["state_root"], (
+    "failed program changed committed state root from " + str(before["state_root"]) + " to " + str(after["state_root"])
+)
+print(
+    "Verified atomic rollback: first operation staged, second failed, CLI exited non-zero, "
+    "and height/state_root remained unchanged."
+)
+
+ident_payload = {
+    "file_name": "tamper.vx",
+    "source_bytes": 'space create TamperSpace { visibility = "public" }',
+    "modules": {},
+    "actor_pubkey": "",
+    "network_id": network_id,
+    "request_id": "req_tamper_001",
+    "nonce": 999,
+    "signature": "00" * 64,
+    "execution_params": {},
+}
 sys.path.insert(0, "sdks/python")
 from vnetwork_sdk import ClientIdentity, VectorNetworkClient
 
-ep = os.environ["VNETWORK_ENDPOINT"]
-net_id = os.environ["VNETWORK_NETWORK_ID"]
-
 ident = ClientIdentity.generate("security-verifier")
-c = VectorNetworkClient(ep, ident, expected_network_id=net_id)
-c.connect()
-c.join(["NETWORK"])
+client = VectorNetworkClient(endpoint, ident, expected_network_id=network_id)
+client.connect()
+client.join(["NETWORK"])
+ident_payload["actor_pubkey"] = ident.participant_key.public_key_hex
 
-before = json.loads(urllib.request.urlopen(f"{ep}/v1/network/status").read().decode())
-
-failing_vx = '''
-space create ShouldRollbackSpace { visibility = "public" }
-region create ShouldRollbackRegion in "ShouldRollbackSpace" { prefix = "RBK"; visibility = "public"; section = 1; }
-wallet create ShouldRollbackWallet in "ShouldRollbackRegion" { name = "Rollback Wallet"; }
-transfer "NONEXISTENT_TOK" from "ShouldRollbackWallet" to "MissingDst" amount 500;
-'''
-sub = c.submit_program("should_rollback.vx", failing_vx)
-assert sub["status"] in ("FAILED", "REJECTED"), f"Expected FAILED/REJECTED, got {sub}"
-after = json.loads(urllib.request.urlopen(f"{ep}/v1/network/status").read().decode())
-assert after["height"] == before["height"]
-assert after["spaces"] == before["spaces"]
-assert after["state_root"] == before["state_root"]
-print("Verified atomic rollback: status=", sub["status"], "state_root unchanged.")
-
+request = urllib.request.Request(
+    endpoint + "/v1/programs/submit",
+    data=json.dumps(ident_payload).encode("utf-8"),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
 try:
-    req_data = urllib.request.Request(
-        f"{ep}/v1/programs/submit",
-        data=json.dumps({
-            "file_name": "tamper.vx",
-            "source_bytes": "space create TamperSpace { visibility = \"public\" }",
-            "modules": {},
-            "actor_pubkey": ident.participant_key.public_key_hex,
-            "network_id": net_id,
-            "request_id": "req_tamper_001",
-            "nonce": 999,
-            "signature": "00" * 64,
-            "execution_params": {},
-        }).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    urllib.request.urlopen(req_data)
-    raise AssertionError("Tampered signature should have been rejected!")
-except urllib.error.HTTPError as e:
-    assert e.code in (400, 401, 403), f"Unexpected HTTP status {e.code}"
-    print("Verified tampered signature rejected with HTTP", e.code)
+    urllib.request.urlopen(request, timeout=15)
+    raise AssertionError("tampered program signature was accepted")
+except urllib.error.HTTPError as error:
+    assert error.code in (400, 401, 403), "unexpected HTTP status for tampered signature: " + str(error.code)
+    print("Verified tampered program signature rejected with HTTP", error.code)
 PY
 
-echo "=================================================================="
-echo "STEP 8: BFT Fault Tolerance (3/4 succeeds, 2/4 rejects quorum)"
+echo "STEP 8: BFT Fault Tolerance (3/4 commits, 2/4 cannot commit)"
 echo "=================================================================="
 stop_verified_node 4
 
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
-  node - <<'JS'
-import { ClientIdentity, VectorNetworkClient } from "./sdks/javascript/index.js";
-const id = ClientIdentity.generate("bft-3of4-tester");
-const client = new VectorNetworkClient(process.env.VNETWORK_ENDPOINT, id, process.env.VNETWORK_NETWORK_ID);
-await client.connect();
-await client.join(["NETWORK"]);
-const sub = await client.submitProgram("bft_3of4.vx", `
-space create BftSurvivesSpace { visibility = "public" }
-region create BftSurvivesRegion in "BftSurvivesSpace" { prefix = "BFT"; visibility = "public"; section = 1; }
-wallet create BftWallet in "BftSurvivesRegion" { name = "BFT Wallet"; }
-`);
-if (sub.status !== "COMMITTED") throw new Error("3/4 quorum should have committed!");
-console.log("3/4 BFT quorum succeeded cleanly: program_id=", sub.program_id);
-JS
+cat > "$DEVNET_DIR/bft-3-of-4.vx" <<'VX'
+space create BftSurvivesSpace { name = "BFT With 3 of 4"; visibility = "public"; }
+VX
+BFT_SUCCESS_JSON="$DEVNET_DIR/bft-3-of-4.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
+python3 - "$BFT_SUCCESS_JSON" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "3/4 voting weight should commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "3/4 commit missing quorum certificate"
+assert submission.get("final_state_root"), "3/4 commit missing final state root"
+assert submission.get("resulting_event_ids"), "3/4 commit missing committed event IDs"
+print("3/4 BFT quorum committed an authorized state transition:", submission["program_id"])
+PY
 
 stop_verified_node 3
 
 PRE_FAULT_STATE="$(curl -fsS http://127.0.0.1:18081/v1/network/status)"
 PRE_FAULT_CONS="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status)"
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
-  node - <<'JS'
-import { ClientIdentity, VectorNetworkClient } from "./sdks/javascript/index.js";
-const id = ClientIdentity.generate("bft-2of4-tester");
-const client = new VectorNetworkClient(process.env.VNETWORK_ENDPOINT, id, process.env.VNETWORK_NETWORK_ID);
-await client.connect();
-let failed = false;
-try {
-  await client.submitProgram("bft_2of4_must_reject.vx", `
-space create MinorityMustFail { visibility = "public" }
-`);
-} catch (err) {
-  failed = true;
-  console.log("2/4 minority correctly rejected state-changing op:", err.message);
-}
-if (!failed) throw new Error("2/4 minority should NOT reach finality!");
-JS
+
+cat > "$DEVNET_DIR/bft-2-of-4-must-reject.vx" <<'VX'
+space create MinorityMustNotCommit { name = "BFT Without Quorum"; visibility = "public"; }
+VX
+BFT_FAILURE_JSON="$DEVNET_DIR/bft-2-of-4.json"
+set +e
+HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-2-of-4-must-reject.vx" > "$BFT_FAILURE_JSON" 2> "$DEVNET_DIR/bft-2-of-4.stderr"
+BFT_EXIT=$?
+set -e
+
+python3 - "$BFT_FAILURE_JSON" "$DEVNET_DIR/bft-2-of-4.stderr" "$BFT_EXIT" <<'PY'
+import json, pathlib, re, sys
+report_path, stderr_path, exit_code = sys.argv[1], sys.argv[2], int(sys.argv[3])
+stdout = pathlib.Path(report_path).read_text(encoding="utf-8")
+stderr = pathlib.Path(stderr_path).read_text(encoding="utf-8")
+try:
+    submission = json.loads(stdout)
+except json.JSONDecodeError:
+    submission = None
+
+if submission is not None:
+    status = submission.get("status", "")
+    detail = str(submission.get("error_message") or "")
+    assert status != "COMMITTED", "2/4 minority unexpectedly committed: " + repr(submission)
+    assert not submission.get("consensus_certificate"), "2/4 minority received a quorum certificate"
+    if status != "AWAITING_CONSENSUS":
+        assert re.search(
+            r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+            detail,
+            re.I,
+        ), "2/4 request failed for a non-consensus reason: " + repr(submission)
+else:
+    detail = stdout + "\n" + stderr
+    assert re.search(
+        r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+        detail,
+        re.I,
+    ), "2/4 request failed without a quorum/finality diagnostic"
+
+assert exit_code != 0, "vn program submit must fail when 2/4 cannot produce a quorum certificate"
+print("2/4 minority was refused for lack of consensus; no committed result or QC.")
+PY
 
 POST_FAULT_STATE="$(curl -fsS http://127.0.0.1:18081/v1/network/status)"
 POST_FAULT_CONS="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status)"
 python3 - "$PRE_FAULT_STATE" "$POST_FAULT_STATE" "$PRE_FAULT_CONS" "$POST_FAULT_CONS" <<'PY'
 import json, sys
-pre, post, pre_c, post_c = [json.loads(x) for x in sys.argv[1:5]]
-assert pre["height"] == post["height"], f"Height changed under minority fault: {pre['height']} vs {post['height']}"
-assert pre["state_root"] == post["state_root"], "State root mutated under minority fault!"
-assert pre_c["certificate_count"] == post_c["certificate_count"], "Certificate count changed under minority fault!"
-print("Verified 2/4 minority preserved exact height, state_root & 0 new certs:", post["height"], post["state_root"])
+pre, post, pre_c, post_c = [json.loads(value) for value in sys.argv[1:5]]
+assert pre["height"] == post["height"], "height changed under 2/4 minority"
+assert pre["state_root"] == post["state_root"], "state root changed under 2/4 minority"
+assert pre_c["certificate_count"] == post_c["certificate_count"], "certificate count changed under 2/4 minority"
+print("Verified 2/4 preserved height, state_root and certificate count:", post["height"], post["state_root"])
 PY
 
-echo "=================================================================="
 echo "STEP 9: Restart Node 3 & Node 4 -> WAL Recovery + P2P Sync Catch-up"
 echo "=================================================================="
 for i in 3 4; do

@@ -1,45 +1,268 @@
+# Single-host PRODUCTION deployment example.
+# For production, place validators in separate fault domains/regions (prefer Kubernetes
+# or independently managed hosts). Provision keys + genesis first:
+#   scripts/prepare-network-deployment.sh --profile PRODUCTION --network-id vector-main \
+#     --output-dir deploy/production --rpc-domain rpc.your-domain.tld --public-host p2p.your-domain.tld
+#   scripts/production-preflight.sh deploy/production
+#   docker compose --env-file deploy/production/compose.env -f deploy/docker-compose.public.yml up -d
+#
+# The generated key/passphrase files are mounted read-only and must remain outside Git.
+x-validator-environment: &validator-environment
+  NETWORK_PROFILE: PRODUCTION
+  NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
+  NETWORK_NAME: Vector Network Production
+  NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
+  NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
+  NETWORK_NODE_KIND: VALIDATOR_NODE
+  NETWORK_ENABLE_VALIDATOR: "true"
+  NETWORK_ENABLE_PUBLIC_API: "true"
+  NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
+  NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+  NETWORK_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+  NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+  NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+  NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+  NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+  NETWORK_BOOTSTRAP_PEERS: /dns4/bootstrap-seed/tcp/9000
+  NETWORK_QUORUM_THRESHOLD_BPS: "6667"
+  NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
+  NETWORK_ALLOW_LOCAL_P2P: "false"
+  NETWORK_STORAGE_PATH: /var/lib/vnetwork/data
+
 services:
   bootstrap-seed:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+    container_name: vnetwork-production-bootstrap
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       NETWORK_PROFILE: PRODUCTION
-      NETWORK_ID: ${NETWORK_ID:-vector-main}
+      NETWORK_ID: ${NETWORK_ID:?Provision deploy/production first}
+      NETWORK_NAME: Vector Network Production
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
+      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: BOOTSTRAP_SEED
       NETWORK_ENABLE_VALIDATOR: "false"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9000
-      NETWORK_ADVERTISED_ADDRS: ${PUBLIC_P2P_MULTIADDR:-/dns4/bootstrap.vectornetwork.example/tcp/9000}
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/bootstrap
-      NETWORK_IDENTITY_PATH: /var/lib/vnetwork/bootstrap-identity.json
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
-      NETWORK_KEY_PASSPHRASE_FILE: /etc/vnetwork/node-key.passphrase
+      NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+      NETWORK_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
       NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST in compose.env}/tcp/9000
+      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9000
+      NETWORK_STORAGE_PATH: /var/lib/vnetwork/data
+      NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
+      NETWORK_ALLOW_LOCAL_P2P: "false"
     ports:
       - "9000:9000"
-      - "127.0.0.1:8080:8080"
     volumes:
-      - vnetwork_public_data:/var/lib/vnetwork
-      - ./genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./node-key.passphrase:/etc/vnetwork/node-key.passphrase:ro
+      - bootstrap_data:/var/lib/vnetwork
+      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./production/bootstrap-seed-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./production/bootstrap-seed-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  node-1:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    container_name: vnetwork-production-validator-1
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      bootstrap-seed:
+        condition: service_healthy
+    environment:
+      <<: *validator-environment
+      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
+      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9001
+      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
+    ports:
+      - "9001:9001"
+    volumes:
+      - validator1_data:/var/lib/vnetwork
+      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./production/validator-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./production/validator-1/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./production/validator-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  node-2:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    container_name: vnetwork-production-validator-2
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      bootstrap-seed:
+        condition: service_healthy
+    environment:
+      <<: *validator-environment
+      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
+      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9002
+      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
+    ports:
+      - "9002:9002"
+    volumes:
+      - validator2_data:/var/lib/vnetwork
+      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./production/validator-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./production/validator-2/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./production/validator-2/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  node-3:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    container_name: vnetwork-production-validator-3
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      bootstrap-seed:
+        condition: service_healthy
+    environment:
+      <<: *validator-environment
+      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
+      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9003
+      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
+    ports:
+      - "9003:9003"
+    volumes:
+      - validator3_data:/var/lib/vnetwork
+      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./production/validator-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./production/validator-3/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./production/validator-3/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  node-4:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+    container_name: vnetwork-production-validator-4
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      bootstrap-seed:
+        condition: service_healthy
+    environment:
+      <<: *validator-environment
+      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
+      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9004
+      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
+    ports:
+      - "9004:9004"
+    volumes:
+      - validator4_data:/var/lib/vnetwork
+      - ./production/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./production/validator-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./production/validator-4/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./production/validator-4/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   caddy:
     image: caddy:2.8-alpine
     restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     depends_on:
-      - bootstrap-seed
+      node-1:
+        condition: service_healthy
+      node-2:
+        condition: service_healthy
+      node-3:
+        condition: service_healthy
+      node-4:
+        condition: service_healthy
+    environment:
+      RPC_DOMAIN: ${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./reverse-proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+      - caddy_config:/config
 
 volumes:
-  vnetwork_public_data:
+  bootstrap_data:
+  validator1_data:
+  validator2_data:
+  validator3_data:
+  validator4_data:
   caddy_data:
+  caddy_config:

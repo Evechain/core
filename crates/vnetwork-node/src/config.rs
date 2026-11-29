@@ -539,6 +539,9 @@ impl NodeConfig {
     pub fn validate_against_genesis(&self, genesis: &GenesisConfig) -> VResult<()> {
         self.validate()?;
         genesis.validate()?;
+        if self.profile == NetworkProfile::Production {
+            genesis.validate_production_safety()?;
+        }
 
         if self.network_id != genesis.network_id {
             return Err(VNetworkError::ProfileMismatch(format!(

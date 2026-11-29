@@ -99,3 +99,7 @@ data/
 *.db-shm
 *.sqlite
 *.sqlite*
+# Generated deployment identities, passphrases and environment-specific genesis
+# These directories contain secret material and must never be committed.
+/deploy/testnet/
+/deploy/production/

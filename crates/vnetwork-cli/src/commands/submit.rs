@@ -1,6 +1,7 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
 use std::path::PathBuf;
 use vnetwork_sdk::VectorNetworkClient;
+use vnetwork_types::ProgramLifecycleStatus;
 
 pub async fn run_program_submit(
     file: PathBuf,
@@ -24,5 +25,16 @@ pub async fn run_program_submit(
     save_cli_state(&state)?;
     let sub = client.submit_vx_file(&file).await?;
     println!("{}", serde_json::to_string_pretty(&sub)?);
+    if sub.status != ProgramLifecycleStatus::Committed {
+        let detail = sub
+            .error_message
+            .as_deref()
+            .unwrap_or("no additional execution or consensus error detail");
+        return Err(std::io::Error::other(format!(
+            "program submission did not commit (status={:?}): {detail}",
+            sub.status
+        ))
+        .into());
+    }
     Ok(())
 }

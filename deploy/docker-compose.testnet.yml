@@ -1,15 +1,29 @@
+# Local/disposable multi-node TESTNET. Provision keys + shared genesis first:
+#   scripts/prepare-network-deployment.sh --profile TESTNET --output-dir deploy/testnet
+#   docker compose --env-file deploy/testnet/compose.env -f deploy/docker-compose.testnet.yml up -d
+#
+# Do not use a single-host Compose deployment as a production fault-domain design.
 services:
   node-1:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-1
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       NETWORK_PROFILE: TESTNET
-      NETWORK_ID: vector-testnet-1
+      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
-      NETWORK_VALIDATOR_ID: val_1
+      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -17,33 +31,50 @@ services:
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       NETWORK_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
-      NETWORK_IDENTITY_PATH: /var/lib/vnetwork/node1-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /var/lib/vnetwork/node1-validator.json
+      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+      NETWORK_PUBLIC_API: http://127.0.0.1:8080
+      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8080:8080"
       - "9001:9001"
     volumes:
       - node1_data:/var/lib/vnetwork
+      - ./testnet/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./testnet/validator-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./testnet/validator-1/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./testnet/validator-1/key-passphrase:/run/vnetwork/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+      start_period: 20s
 
   node-2:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-2
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
     environment:
       NETWORK_PROFILE: TESTNET
-      NETWORK_ID: vector-testnet-1
+      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
-      NETWORK_VALIDATOR_ID: val_2
+      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -52,28 +83,50 @@ services:
       NETWORK_ADVERTISED_ADDRS: /dns4/node-2/tcp/9002
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
-      NETWORK_IDENTITY_PATH: /var/lib/vnetwork/node2-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /var/lib/vnetwork/node2-validator.json
+      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+      NETWORK_PUBLIC_API: http://127.0.0.1:8080
+      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8081:8080"
       - "9002:9002"
     volumes:
       - node2_data:/var/lib/vnetwork
+      - ./testnet/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./testnet/validator-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./testnet/validator-2/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./testnet/validator-2/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
   node-3:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-3
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
     environment:
       NETWORK_PROFILE: TESTNET
-      NETWORK_ID: vector-testnet-1
+      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
-      NETWORK_VALIDATOR_ID: val_3
+      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -82,28 +135,50 @@ services:
       NETWORK_ADVERTISED_ADDRS: /dns4/node-3/tcp/9003
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
-      NETWORK_IDENTITY_PATH: /var/lib/vnetwork/node3-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /var/lib/vnetwork/node3-validator.json
+      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+      NETWORK_PUBLIC_API: http://127.0.0.1:8080
+      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8082:8080"
       - "9003:9003"
     volumes:
       - node3_data:/var/lib/vnetwork
+      - ./testnet/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./testnet/validator-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./testnet/validator-3/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./testnet/validator-3/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
   node-4:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
     container_name: vnetwork-testnet-node-4
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       node-1:
         condition: service_healthy
     environment:
       NETWORK_PROFILE: TESTNET
-      NETWORK_ID: vector-testnet-1
+      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
-      NETWORK_VALIDATOR_ID: val_4
+      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -112,13 +187,26 @@ services:
       NETWORK_ADVERTISED_ADDRS: /dns4/node-4/tcp/9004
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
-      NETWORK_IDENTITY_PATH: /var/lib/vnetwork/node4-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /var/lib/vnetwork/node4-validator.json
+      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
+      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/validator-key.json
+      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
+      NETWORK_PUBLIC_API: http://127.0.0.1:8080
+      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8083:8080"
       - "9004:9004"
     volumes:
       - node4_data:/var/lib/vnetwork
+      - ./testnet/genesis.json:/etc/vnetwork/genesis.json:ro
+      - ./testnet/validator-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
+      - ./testnet/validator-4/validator-key.json:/etc/vnetwork/keys/validator-key.json:ro
+      - ./testnet/validator-4/key-passphrase:/run/vnetwork/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
 
 volumes:
   node1_data:

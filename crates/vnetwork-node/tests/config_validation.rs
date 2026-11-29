@@ -176,20 +176,24 @@ fn test_production_tls_and_address_validation() {
 
 #[test]
 fn test_validate_against_genesis_detects_conflicts() {
-    let validator = KeypairMaterial::generate("validator");
-    let val = ConsensusValidator {
-        validator_id: "val_1".to_string(),
-        node_id: "nod_1".to_string(),
-        validator_pubkey_hex: validator.public_key_hex.clone(),
-        weight: 100,
-        active: true,
-        joined_epoch: 1,
-    };
+    let validators: Vec<ConsensusValidator> = (1..=4)
+        .map(|index| {
+            let validator = KeypairMaterial::generate("validator");
+            ConsensusValidator {
+                validator_id: format!("val_{index}"),
+                node_id: format!("nod_{index}"),
+                validator_pubkey_hex: validator.public_key_hex.clone(),
+                weight: 100,
+                active: true,
+                joined_epoch: 1,
+            }
+        })
+        .collect();
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Production,
         "vector-main",
         "Vector Main",
-        vec![val],
+        validators,
     );
     let mut cfg = NodeConfig {
         profile: NetworkProfile::Production,
@@ -207,6 +211,61 @@ fn test_validate_against_genesis_detects_conflicts() {
     // Conflicting network_id fails
     cfg.network_id = "vector-other".to_string();
     assert!(cfg.validate_against_genesis(&genesis).is_err());
+}
+
+#[test]
+fn test_production_genesis_requires_four_distinct_weighted_validators() {
+    let make_validator = |id: usize, node_id: &str, weight: u64| {
+        let key = KeypairMaterial::generate("validator");
+        ConsensusValidator {
+            validator_id: format!("val_{id}"),
+            node_id: node_id.to_string(),
+            validator_pubkey_hex: key.public_key_hex.clone(),
+            weight,
+            active: true,
+            joined_epoch: 1,
+        }
+    };
+    let make_genesis = |validators| {
+        GenesisConfig::for_profile(
+            NetworkProfile::Production,
+            "vector-main",
+            "Vector Main",
+            validators,
+        )
+    };
+
+    assert!(make_genesis(vec![make_validator(1, "node-1", 100)])
+        .validate_production_safety()
+        .is_err());
+
+    let duplicate_node = vec![
+        make_validator(1, "node-1", 100),
+        make_validator(2, "node-1", 100),
+        make_validator(3, "node-3", 100),
+        make_validator(4, "node-4", 100),
+    ];
+    assert!(make_genesis(duplicate_node)
+        .validate_production_safety()
+        .is_err());
+
+    let concentrated_weight = vec![
+        make_validator(1, "node-1", 200),
+        make_validator(2, "node-2", 100),
+        make_validator(3, "node-3", 100),
+        make_validator(4, "node-4", 100),
+    ];
+    assert!(make_genesis(concentrated_weight)
+        .validate_production_safety()
+        .is_err());
+
+    let balanced = vec![
+        make_validator(1, "node-1", 100),
+        make_validator(2, "node-2", 100),
+        make_validator(3, "node-3", 100),
+        make_validator(4, "node-4", 100),
+    ];
+    assert!(make_genesis(balanced).validate_production_safety().is_ok());
 }
 
 #[test]

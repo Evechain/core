@@ -43,6 +43,10 @@ pub fn execute_compiled_program_staged(
 
     let mut staged = base_state.clone();
     let mut aliases: BTreeMap<String, String> = BTreeMap::new();
+    // Token declarations have both a source-level name and a protocol symbol.
+    // Keep a typed alias index so a token symbol shared with a Region/Wallet
+    // name can never resolve to the wrong entity kind.
+    let mut token_aliases: BTreeMap<String, String> = BTreeMap::new();
     let mut generated_events = Vec::new();
     let mut created_entities = Vec::new();
     let mut outputs = Vec::new();
@@ -53,6 +57,7 @@ pub fn execute_compiled_program_staged(
             genesis,
             op,
             &mut aliases,
+            &mut token_aliases,
             actor_pubkey,
             timestamp_ms,
         ) {
@@ -125,6 +130,24 @@ fn resolve_alias(aliases: &BTreeMap<String, String>, key: &str) -> String {
     aliases.get(key).cloned().unwrap_or_else(|| key.to_string())
 }
 
+fn resolve_token_alias(
+    aliases: &BTreeMap<String, String>,
+    token_aliases: &BTreeMap<String, String>,
+    key: &str,
+) -> String {
+    token_aliases
+        .get(key)
+        .or_else(|| {
+            token_aliases
+                .iter()
+                .find(|(alias, _)| alias.eq_ignore_ascii_case(key))
+                .map(|(_, token_id)| token_id)
+        })
+        .or_else(|| aliases.get(key))
+        .cloned()
+        .unwrap_or_else(|| key.to_string())
+}
+
 fn field_str(fields: &serde_json::Value, key: &str) -> Option<String> {
     fields
         .get(key)
@@ -152,6 +175,7 @@ fn execute_single_compiled_op(
     genesis: &GenesisConfig,
     op: &CompiledOp,
     aliases: &mut BTreeMap<String, String>,
+    token_aliases: &mut BTreeMap<String, String>,
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> VResult<(Vec<LedgerEvent>, Vec<CreatedEntitySummary>, Vec<String>)> {
@@ -426,6 +450,9 @@ fn execute_single_compiled_op(
             let fields = op.params.get("fields").cloned().unwrap_or_default();
             let name = field_str(&fields, "name").unwrap_or_else(|| sym.to_string());
             let symbol = field_str(&fields, "symbol").unwrap_or_else(|| sym.to_ascii_uppercase());
+            // The ledger normalizes token symbols to uppercase. Register that
+            // canonical symbol separately from the declaration identifier.
+            let token_symbol_alias = symbol.trim().to_ascii_uppercase();
             let dims = field_u128(&fields, "dimensions").unwrap_or(3) as usize;
             if dims != 3 {
                 return Err(VNetworkError::DimensionInvariant(format!(
@@ -511,7 +538,13 @@ fn execute_single_compiled_op(
                 timestamp_ms,
             )?;
             if let Some(ent) = outcome.created_entities.first() {
-                aliases.insert(sym.to_string(), ent.id.clone());
+                let token_id = ent.id.clone();
+                aliases.insert(sym.to_string(), token_id.clone());
+                // For an ambiguous name shared with another entity kind, the
+                // token symbol is the canonical target for token operations.
+                aliases.insert(token_symbol_alias.clone(), token_id.clone());
+                token_aliases.insert(sym.to_string(), token_id.clone());
+                token_aliases.insert(token_symbol_alias, token_id);
             }
             events.extend(outcome.events);
             created.extend(outcome.created_entities);
@@ -542,7 +575,7 @@ fn execute_single_compiled_op(
                         .to_string(),
                 ));
             }
-            let token_id = resolve_alias(aliases, token_ref);
+            let token_id = resolve_token_alias(aliases, token_aliases, token_ref);
             let from_wallet_id = resolve_alias(aliases, from_ref);
             let to_wallet_id = resolve_alias(aliases, to_ref);
 
@@ -581,7 +614,7 @@ fn execute_single_compiled_op(
                     .and_then(|v| v.as_str())
                     .unwrap_or("0"),
             )?;
-            let token_id = resolve_alias(aliases, token_ref);
+            let token_id = resolve_token_alias(aliases, token_aliases, token_ref);
             let to_wallet_id = resolve_alias(aliases, wallet_ref);
             if let Some(src) = source_ref {
                 let from_wallet_id = resolve_alias(aliases, src);
@@ -631,7 +664,7 @@ fn execute_single_compiled_op(
                     .and_then(|v| v.as_str())
                     .unwrap_or("0"),
             )?;
-            let token_id = resolve_alias(aliases, token_ref);
+            let token_id = resolve_token_alias(aliases, token_aliases, token_ref);
             let wallet_id = if wallet_ref.trim().is_empty() {
                 let tok = crate::hierarchy::verify_token_exists(state, &token_id)?;
                 if tok.ghost && tok.wallet_id.is_empty() {
@@ -742,7 +775,7 @@ fn execute_single_compiled_op(
 
             let net_op = NetworkOperation::CreateLoan {
                 name: name.to_string(),
-                token_id: resolve_alias(aliases, &token_ref),
+                token_id: resolve_token_alias(aliases, token_aliases, &token_ref),
                 lender_wallet_id: resolve_alias(aliases, &lender_ref),
                 borrower_wallet_id: resolve_alias(aliases, &borrower_ref),
                 principal,

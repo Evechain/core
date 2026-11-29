@@ -236,11 +236,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
 
     let shutdown = ShutdownSignal::new();
-    let shutdown_clone = shutdown.clone();
-    tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
-        shutdown_clone.trigger();
-    });
+
+    // Unix service managers and container runtimes send SIGTERM; interactive
+    // terminals send SIGINT. Register both signals before starting node tasks
+    // so startup cannot race signal-handler installation.
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        let mut terminate = signal(SignalKind::terminate())?;
+        let shutdown_clone = shutdown.clone();
+
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = interrupt.recv() => {
+                    tracing::info!("received SIGINT; requesting graceful shutdown");
+                }
+                _ = terminate.recv() => {
+                    tracing::info!("received SIGTERM; requesting graceful shutdown");
+                }
+            }
+            shutdown_clone.trigger();
+        });
+    }
+
+    #[cfg(not(unix))]
+    {
+        let shutdown_clone = shutdown.clone();
+        tokio::spawn(async move {
+            match tokio::signal::ctrl_c().await {
+                Ok(()) => shutdown_clone.trigger(),
+                Err(error) => tracing::error!(%error, "failed to receive console shutdown signal"),
+            }
+        });
+    }
 
     let (handle, node_task) =
         start_node_runtime(cfg.clone(), explicit_genesis, shutdown.clone()).await?;

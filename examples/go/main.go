@@ -33,47 +33,18 @@ func main() {
 	}
 	fmt.Printf("Connected via Go SDK to %s (height=%d)\n", info.NetworkID, info.Height)
 
-	joinRes, err := client.Join([]string{"NETWORK", "SPACE", "REGION", "WALLET", "TOKEN"})
+	joinRes, err := client.Join([]string{"NETWORK"})
 	if err != nil {
 		log.Fatal(err)
 	}
 	pMap := joinRes["participant"].(map[string]any)
-	fmt.Printf("Joined participant: %s\n", pMap["participant_id"])
+	fmt.Printf("Joined NETWORK-only participant: %s\n", pMap["participant_id"])
 
 	var sub vnetwork.ProgramSubmission
 	if len(os.Args) > 1 {
 		sub, err = client.SubmitVxFile(os.Args[1])
 	} else {
-		source := `
-space create GoSdkSpace {
-    name = "Go SDK Space";
-    visibility = "public";
-}
-region create GoSdkRegion in "GoSdkSpace" {
-    prefix = "GOS";
-    visibility = "public";
-    section = 1;
-}
-wallet create GoWalletA in "GoSdkRegion" {
-    name = "Go Wallet A";
-}
-wallet create GoWalletB in "GoSdkRegion" {
-    name = "Go Wallet B";
-}
-token create GOTOK in "GoWalletA" {
-    name = "Go Token";
-    symbol = "GOTOK";
-    dimensions = 3;
-    vector = [20000, 1000, 0];
-    max_supply = 20000;
-    drain_bps = 100;
-    purpose = "Go SDK integration";
-    external_monetary_value = "None";
-}
-transfer "GOTOK" from "GoWalletA" to "GoWalletB" amount 350;
-verify proof network;
-`
-		sub, err = client.SubmitProgram("go_workflow.vx", source, nil)
+		sub, err = client.SubmitProgram("go_read_only_acceptance.vx", "query network;\nverify proof network;\n", nil)
 	}
 	if err != nil {
 		log.Fatal(err)
@@ -81,19 +52,18 @@ verify proof network;
 	if sub.Status != "COMMITTED" {
 		log.Fatalf("expected COMMITTED, got %s", sub.Status)
 	}
-	fmt.Printf("Committed Go program %s (entities=%d)\n", sub.ProgramID, len(sub.CreatedEntities))
-
-	for _, ent := range sub.CreatedEntities {
-		if ent.Kind == "token" {
-			rep, err := client.VerifyReconstruction("token", ent.ID)
-			if err != nil {
-				log.Fatal(err)
-			}
-			if !rep.Verified {
-				log.Fatalf("reconstruction failed for %s", ent.ID)
-			}
-			fmt.Printf("Verified Go reconstruction for %s: %s\n", ent.ID, rep.ReconstructedHash)
-			break
-		}
+	if sub.ConsensusCertificate == nil || sub.FinalStateRoot == nil ||
+		*sub.FinalStateRoot == "" || len(sub.ResultingEventIDs) == 0 {
+		log.Fatal("committed program is missing its quorum certificate, state root, or event IDs")
 	}
+	fmt.Printf("Committed Go program %s (events=%d)\n", sub.ProgramID, len(sub.ResultingEventIDs))
+
+	proofs, err := client.GetLedgerProofs()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if chainValid, ok := proofs["chain_valid"].(bool); !ok || !chainValid {
+		log.Fatalf("ledger proof check failed: %#v", proofs)
+	}
+	fmt.Printf("Go SDK workflow succeeded (proofs=%v events)\n", proofs["event_count"])
 }
