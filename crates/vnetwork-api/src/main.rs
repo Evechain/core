@@ -228,9 +228,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             args.profile
         ))
     })?;
-    if profile == NetworkProfile::Live
-        && args.network_id.to_ascii_lowercase().contains("sandbox")
-    {
+    if profile == NetworkProfile::Live && args.network_id.to_ascii_lowercase().contains("sandbox") {
         return Err(Box::new(VNetworkError::ProfileMismatch(
             "LIVE profile cannot use a sandbox network_id".to_string(),
         )) as Box<dyn std::error::Error + Send + Sync>);
