@@ -139,4 +139,41 @@ require(any(s.get("metadata", {}).get("name") == "vnetwork-validator" and s.get(
 require(any(s.get("metadata", {}).get("name") == "vnetwork-bootstrap" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
         "Kubernetes bootstrap StatefulSet requires a headless peer-discovery service")
 
-print("Deployment manifest validation passed (Compose topology, shared genesis, per-node keys, probes, Kustomize references).")
+production_docs = {
+    (doc.get("kind"), doc.get("metadata", {}).get("name")): doc
+    for doc in load_yaml(K8S / "production" / "bootstrap-statefulset.yaml")
+    + load_yaml(K8S / "production" / "validator-statefulset.yaml")
+    + load_yaml(K8S / "production" / "api-service.yaml")
+    + load_yaml(K8S / "production" / "ingress.yaml")
+}
+production_bootstrap = production_docs[("StatefulSet", "vnetwork-bootstrap")]
+production_validators = production_docs[("StatefulSet", "vnetwork-validator")]
+production_ingress = production_docs[("Ingress", "vnetwork-api-ingress")]
+require(production_bootstrap["spec"]["replicas"] == 2,
+        "production Kubernetes must define two bootstrap seeds")
+require(production_validators["spec"]["replicas"] == 4,
+        "production Kubernetes must define four validator replicas")
+for workload in (production_bootstrap, production_validators):
+    template = workload["spec"]["template"]["spec"]
+    env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
+    require(env.get("NETWORK_PROFILE") == "PRODUCTION",
+            f"production workload {workload['metadata']['name']} must use PRODUCTION profile")
+    require(env.get("NETWORK_ID") == "vector-main",
+            f"production workload {workload['metadata']['name']} must use the shared production network ID")
+    require(env.get("NETWORK_NAME") == "Vector Network Production",
+            f"production workload {workload['metadata']['name']} must match production genesis network name")
+    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis/genesis.json",
+            f"production workload {workload['metadata']['name']} must use shared genesis")
+    security = template.get("securityContext", {})
+    require(security.get("runAsNonRoot") is True and security.get("runAsUser") == 10001,
+            f"production workload {workload['metadata']['name']} must use non-root identity")
+    require(security.get("fsGroup") == 10001,
+            f"production workload {workload['metadata']['name']} must grant group access to key and data volumes")
+tls = production_ingress.get("spec", {}).get("tls", [])
+rules = production_ingress.get("spec", {}).get("rules", [])
+require(bool(tls) and tls[0].get("secretName") == "vnetwork-rpc-tls",
+        "production Kubernetes ingress must terminate TLS using vnetwork-rpc-tls")
+require(bool(rules) and rules[0].get("host") == "rpc.your-domain.tld",
+        "production Kubernetes ingress must include its documented RPC host placeholder")
+
+print("Deployment manifest validation passed (Compose topology, shared genesis, per-node keys, non-root Kubernetes, persistent volumes, TLS ingress and Kustomize references).")
