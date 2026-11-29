@@ -18,5 +18,5 @@ All 16 examples reside under `examples/vector-language/` and compile cleanly wit
 | `create-loan.vx` | Program | Creates and executes `vLoan` lifecycle (fund, draw, repay) |
 | `query-network.vx` | Program | Queries state root and entity counts |
 | `reconstruct-entity.vx` | Program | Executes transactions and verifies event-sourced reconstruction |
-| `bootstrap-atlas.vx` | Program | Non-production `ATLAS` `[1000000, 1000, 0]` bootstrap workflow |
+| `bootstrap-atlas.vx` | Program | Non-live `ATLAS` `[1000000, 1000, 0]` bootstrap workflow |
 | `complete-network-workflow.vx` | Program | Imports pinned `.vdx` modules and executes full end-to-end protocol lifecycle |

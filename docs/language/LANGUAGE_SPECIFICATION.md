@@ -13,4 +13,4 @@ Every token uses a 3-dimensional vector `[token, authratio(au), energy]`:
 - **Dimension 1 (`authratio(au)`)** & **Dimension 2 (`energy`)**: Protocol-governed dimensions; direct mutation or array-form transfers (e.g., `amount [10, 5, 1]`) are rejected at compile time and runtime.
 
 ## ATLAS Bootstrap Rule
-Creating `ATLAS` / `Atlas Core Space` / `Atlas Genesis Region` is permitted in `DEVELOPMENT` and `TESTNET` profiles, and strictly rejected in `PRODUCTION` unless explicitly authorized in `GenesisConfig.allow_bootstrap_atlas`.
+Creating `ATLAS` / `Atlas Core Space` / `Atlas Genesis Region` is permitted in `SANDBOX` and `BETA` profiles, and strictly rejected in `LIVE` unless explicitly authorized in `GenesisConfig.allow_bootstrap_atlas`.

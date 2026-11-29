@@ -8,6 +8,6 @@ import "shared-wallet.vdx" blake3 "b4320f1c14ff3c41c180e93e57e8cea2cb9ea7e6d30b8
 ```
 
 ## Security Guarantees
-- **Tamper Detection**: Both the SDK/CLI preprocessor and authoritative validator nodes compute `blake3_hex(module_source.as_bytes())` and reject mismatched imports prior to execution.
-- **No Unbounded Network Fetches**: Validators never fetch arbitrary URLs during consensus; all referenced module sources are bundled deterministically in `ProgramSourceBundle.resolved_module_sources` and verified against the pinned BLAKE3 digest.
+- **Tamper Detection**: Both the SDK/CLI preprocessor and authoritative signer nodes compute `blake3_hex(module_source.as_bytes())` and reject mismatched imports prior to execution.
+- **No Unbounded Network Fetches**: Signers never fetch arbitrary URLs during consensus; all referenced module sources are bundled deterministically in `ProgramSourceBundle.resolved_module_sources` and verified against the pinned BLAKE3 digest.
 - **`.vdx` Purity**: `.vdx` files may only declare definitions/certifications, never execute transfers, drains, or contract mutations.
