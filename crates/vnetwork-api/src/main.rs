@@ -118,7 +118,8 @@ impl NetworkNodeBackend for DetachedApiBackend {
     ) -> Result<vnetwork_api::state::LedgerEventPage, ApiError> {
         let state = NetworkLedgerState::new(&self.genesis);
         let total = state.events.len();
-        let events: Vec<_> = state.events.iter().skip(offset).take(limit).cloned().collect();
+        let page = state.events.get(offset..).unwrap_or(&[]);
+        let events: Vec<_> = page.iter().take(limit).cloned().collect();
         let next_offset = offset.saturating_add(events.len());
         let has_more = next_offset < total;
         Ok(vnetwork_api::state::LedgerEventPage {

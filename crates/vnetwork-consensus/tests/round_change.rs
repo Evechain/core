@@ -139,8 +139,8 @@ fn round_change_requires_supermajority_and_recovers_from_durable_supports() {
         "signer_2"
     );
 
-    recovered.clear_supports();
-    assert_eq!(recovered.current_round(), 2);
+    recovered.reset_for_next_height();
+    assert_eq!(recovered.current_round(), 1);
     assert!(recovered.supports_for_round(2).is_empty());
 
     drop(reopened);

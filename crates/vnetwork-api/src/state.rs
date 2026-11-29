@@ -36,11 +36,11 @@ pub trait NetworkNodeBackend: Send + Sync {
     async fn network_info(&self) -> serde_json::Value;
     async fn network_status(&self) -> serde_json::Value;
     async fn state_snapshot(&self) -> NetworkLedgerState;
-     async fn ledger_events_page(
-         &self,
-         limit: usize,
-         offset: usize,
-     ) -> Result<LedgerEventPage, ApiError>;
+    async fn ledger_events_page(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<LedgerEventPage, ApiError>;
     async fn list_peers_and_nodes(&self) -> serde_json::Value;
     async fn get_node_details(&self, node_id: &str) -> Result<serde_json::Value, ApiError>;
     async fn connect_peer(&self, multiaddr: &str) -> Result<serde_json::Value, ApiError>;

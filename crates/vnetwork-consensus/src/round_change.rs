@@ -35,9 +35,10 @@ impl RoundChangeTracker {
         self.current_round
     }
 
-    /// Drops per-height support accumulation after a block commits while
-    /// preserving the next-round number for the next height.
-    pub fn clear_supports(&mut self) {
+    /// Resets consensus to round one for the next block height after a
+    /// finalized or synchronized commit.
+    pub fn reset_for_next_height(&mut self) {
+        self.current_round = 1;
         self.supports.clear();
     }
 
