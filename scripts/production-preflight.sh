@@ -144,6 +144,9 @@ for seed in seed_dirs:
     require(envelope.get("cipher") == "AES-256-GCM" and envelope.get("kdf") == "Argon2id",
             f"{seed.name} node identity is not encrypted")
     require(envelope.get("key_role") == "node", f"{seed.name} key has an unexpected role")
+    require(bool(envelope.get("ciphertext_hex")) and bool(envelope.get("salt_hex")) and bool(envelope.get("nonce_hex")),
+            f"{seed.name} encrypted key is missing cipher material")
+    require("private_key_hex" not in envelope, f"plaintext private key found in {seed.name}")
     require(envelope.get("public_key_hex") == (metadata.get("node_metadata") or {}).get("public_key_hex"),
             f"{seed.name} encrypted key does not match public identity metadata")
     bootstrap_node_ids.add(metadata["node_id"])
