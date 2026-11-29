@@ -158,16 +158,20 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} must prepare private key files before node startup")
     init = init_containers[0]
     init_security = init.get("securityContext", {})
-    require(init_security.get("runAsUser") == 0 and "CHOWN" in init_security.get("capabilities", {}).get("add", []),
-            f"{workload['metadata']['name']} key preparation init container must have only the ownership capability")
+    require(init_security.get("runAsNonRoot") is True and init_security.get("runAsUser") == 10001
+            and init_security.get("runAsGroup") == 10001,
+            f"{workload['metadata']['name']} key preparation init container must run as the node's non-root identity")
+    require("CHOWN" not in init_security.get("capabilities", {}).get("add", [])
+            and "ALL" in init_security.get("capabilities", {}).get("drop", []),
+            f"{workload['metadata']['name']} key preparation init container must not need elevated capabilities")
     init_mounts = init.get("volumeMounts", [])
     require(any(m.get("name") == secret_name and m.get("mountPath") == "/source" and m.get("readOnly") is True for m in init_mounts),
             f"{workload['metadata']['name']} init container must read the pod's Secret volume read-only")
     require(any(m.get("name") == "key-material" and m.get("mountPath") == "/key-material" for m in init_mounts),
             f"{workload['metadata']['name']} init container must write to the private key-material volume")
     args = "\\n".join(init.get("args", []))
-    require("chmod 0600" in args and "chown 10001:10001" in args,
-            f"{workload['metadata']['name']} init container must restore strict key permissions and non-root ownership")
+    require("umask 077" in args and "chmod 0600" in args and "chown " not in args,
+            f"{workload['metadata']['name']} init container must create owner-only key files without privilege escalation")
     for required in required_files:
         require(f"${{POD_NAME}}-{required}" in args,
                 f"{workload['metadata']['name']} init container must select per-pod {required} by stable pod name")
