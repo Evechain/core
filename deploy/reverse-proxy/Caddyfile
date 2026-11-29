@@ -1,21 +1,11 @@
-{
-    email {$ACME_EMAIL}
-}
-
 {$RPC_DOMAIN} {
     encode zstd gzip
 
-    @health path /health /healthz /readyz
-    handle @health {
-        reverse_proxy node-1:8080 node-2:8080 node-3:8080 node-4:8080
-    }
-
-    handle {
-        reverse_proxy node-1:8080 node-2:8080 node-3:8080 node-4:8080 {
-            lb_policy least_conn
-            health_uri /readyz
-            health_interval 10s
-            health_timeout 3s
-        }
+    reverse_proxy node-1:8080 node-2:8080 node-3:8080 node-4:8080 {
+        lb_policy least_conn
+        health_uri /readyz
+        health_interval 10s
+        health_timeout 3s
+        fail_duration 30s
     }
 }
