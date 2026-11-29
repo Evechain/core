@@ -199,9 +199,11 @@ def get_json(path):
 
 before = get_json("/v1/network/status")
 rollback_source = """\
-space create AtomicRollbackSpace { visibility = "public" }
+space create AtomicRollbackSpace { name = "Atomic Rollback Candidate"; visibility = "public"; }
 region create AtomicRollbackRegion in "MISSING_ROLLBACK_SPACE" {
+    name = "Atomic Rollback Region";
     prefix = "RBK";
+    title = "Must not be committed";
     visibility = "public";
     section = 1;
 }
@@ -289,7 +291,7 @@ echo "=================================================================="
 stop_verified_node 4
 
 cat > "$DEVNET_DIR/bft-3-of-4.vx" <<'VX'
-space create BftSurvivesSpace { visibility = "public" }
+space create BftSurvivesSpace { name = "BFT With 3 of 4"; visibility = "public"; }
 VX
 BFT_SUCCESS_JSON="$DEVNET_DIR/bft-3-of-4.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
@@ -310,7 +312,7 @@ PRE_FAULT_STATE="$(curl -fsS http://127.0.0.1:18081/v1/network/status)"
 PRE_FAULT_CONS="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status)"
 
 cat > "$DEVNET_DIR/bft-2-of-4-must-reject.vx" <<'VX'
-space create MinorityMustNotCommit { visibility = "public" }
+space create MinorityMustNotCommit { name = "BFT Without Quorum"; visibility = "public"; }
 VX
 BFT_FAILURE_JSON="$DEVNET_DIR/bft-2-of-4.json"
 set +e
