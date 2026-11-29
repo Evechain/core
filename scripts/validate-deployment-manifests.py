@@ -47,6 +47,10 @@ for i in range(1, 5):
             f"testnet node-{i} must load the shared genesis")
     require(env.get("NETWORK_ENABLE_VALIDATOR") == "true",
             f"testnet node-{i} must be a validator")
+    require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
+            f"testnet node-{i} must use a read-only root filesystem and drop Linux capabilities")
+    require("no-new-privileges:true" in svc.get("security_opt", []),
+            f"testnet node-{i} must disable privilege escalation")
     require(any(f"./testnet/validator-{i}/node-identity.json:" in v for v in volumes),
             f"testnet node-{i} must mount its unique node identity")
     require(any(f"./testnet/validator-{i}/validator-key.json:" in v for v in volumes),
@@ -68,6 +72,10 @@ for i in range(1, 5):
     volumes = svc.get("volumes", [])
     require(env.get("NETWORK_PROFILE") == "PRODUCTION",
             f"production node-{i} must use the PRODUCTION profile")
+    require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
+            f"production node-{i} must use a read-only root filesystem and drop Linux capabilities")
+    require("no-new-privileges:true" in svc.get("security_opt", []),
+            f"production node-{i} must disable privilege escalation")
     require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
             f"production node-{i} must load the shared genesis")
     require(env.get("NETWORK_TLS_CONFIGURATION") and "terminated_by_reverse_proxy" in env["NETWORK_TLS_CONFIGURATION"],
@@ -126,6 +134,10 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} must run as its dedicated non-root UID")
     require(pod_security.get("runAsGroup") == 10001 and pod_security.get("fsGroup") == 10001,
             f"{workload['metadata']['name']} must grant the node group access to mounted keys and data")
+    require(template["containers"][0].get("securityContext", {}).get("readOnlyRootFilesystem") is True,
+            f"{workload['metadata']['name']} must use a read-only container root filesystem")
+    require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in mounts),
+            f"{workload['metadata']['name']} must mount its bounded writable temporary directory")
     volumes = template.get("volumes", [])
     require(any(v.get("secret", {}).get("secretName") == secret_name for v in volumes),
             f"{workload['metadata']['name']} must mount {secret_name}")
