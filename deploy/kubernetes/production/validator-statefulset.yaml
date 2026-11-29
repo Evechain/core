@@ -187,7 +187,7 @@ spec:
         - name: validator-secrets
           secret:
             secretName: vnetwork-validator-identities
-            defaultMode: 0400
+            defaultMode: 0440
   volumeClaimTemplates:
     - metadata:
         name: data
