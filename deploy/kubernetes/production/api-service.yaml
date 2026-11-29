@@ -1,0 +1,59 @@
+# Stable per-pod DNS for StatefulSet peer discovery.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnetwork-validator
+  namespace: vnetwork
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: vnetwork-validator
+  ports:
+    - name: p2p
+      port: 9000
+      targetPort: 9000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnetwork-bootstrap
+  namespace: vnetwork
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: vnetwork-bootstrap
+  ports:
+    - name: p2p
+      port: 9000
+      targetPort: 9000
+---
+# HTTP RPC is private to the cluster; expose it through the TLS Ingress only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnetwork-api
+  namespace: vnetwork
+spec:
+  selector:
+    app: vnetwork-validator
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# Public P2P ingress to the non-validator bootstrap seed pool.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnetwork-p2p
+  namespace: vnetwork
+spec:
+  type: LoadBalancer
+  selector:
+    app: vnetwork-bootstrap
+  ports:
+    - name: p2p
+      port: 9000
+      targetPort: 9000
