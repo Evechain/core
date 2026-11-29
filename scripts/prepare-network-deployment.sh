@@ -121,14 +121,34 @@ if [[ -z "$OUTPUT_DIR" ]]; then
   fi
 fi
 if [[ "$OUTPUT_DIR" != /* ]]; then OUTPUT_DIR="$ROOT/$OUTPUT_DIR"; fi
-if [[ -L "$OUTPUT_DIR" || "$OUTPUT_DIR" == *"/../"* || "$OUTPUT_DIR" == "$ROOT" || "$OUTPUT_DIR" == "/" ]]; then
-  echo "Refusing unsafe output directory: $OUTPUT_DIR" >&2
+OUTPUT_DIR="$(python3 - "$OUTPUT_DIR" "$ROOT" <<'PY'
+import pathlib, sys
+raw, root = sys.argv[1:3]
+path = pathlib.Path(raw)
+if ".." in path.parts:
+    raise SystemExit("Refusing output paths containing '..' segments.")
+root_path = pathlib.Path(root).resolve()
+if path.exists() and path.is_symlink():
+    raise SystemExit("Refusing a symlinked output directory.")
+parent = path.parent.resolve(strict=True)
+resolved = parent / path.name
+if resolved in {pathlib.Path("/"), root_path, root_path / ".git"}:
+    raise SystemExit(f"Refusing dangerous deployment output directory: {resolved}")
+if root_path == resolved or root_path.is_relative_to(resolved):
+    raise SystemExit(f"Refusing an output directory that contains the repository: {resolved}")
+home = pathlib.Path.home().resolve()
+if resolved == home:
+    raise SystemExit("Refusing to use the home directory as deployment output.")
+print(resolved)
+PY
+)" || {
+  echo "Refusing unsafe output directory." >&2
   exit 1
-fi
+}
 
-if [[ -e "$OUTPUT_DIR/genesis.json" || -e "$OUTPUT_DIR/validator-1" || -e "$OUTPUT_DIR/bootstrap-seed-1" ]]; then
-  echo "Refusing to overwrite existing network identity material in $OUTPUT_DIR." >&2
-  echo "Back up the directory and choose a new output directory; never regenerate keys over an existing genesis." >&2
+if [[ -e "$OUTPUT_DIR" && ( ! -d "$OUTPUT_DIR" || -n "$(ls -A "$OUTPUT_DIR" 2>/dev/null)" ) ]]; then
+  echo "Refusing to overwrite a non-empty or non-directory output path: $OUTPUT_DIR." >&2
+  echo "Choose a fresh output directory; never regenerate keys over existing identity material." >&2
   exit 1
 fi
 
