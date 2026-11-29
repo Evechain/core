@@ -81,7 +81,6 @@ services:
         condition: service_healthy
     environment:
       <<: *validator-environment
-      NETWORK_VALIDATOR_ID: val_1
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
@@ -111,7 +110,6 @@ services:
         condition: service_healthy
     environment:
       <<: *validator-environment
-      NETWORK_VALIDATOR_ID: val_2
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9002
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
@@ -141,7 +139,6 @@ services:
         condition: service_healthy
     environment:
       <<: *validator-environment
-      NETWORK_VALIDATOR_ID: val_3
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9003
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
@@ -171,7 +168,6 @@ services:
         condition: service_healthy
     environment:
       <<: *validator-environment
-      NETWORK_VALIDATOR_ID: val_4
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
       NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9004
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
