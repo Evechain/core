@@ -110,11 +110,19 @@ docs = {
     for doc in load_yaml(K8S / "bootstrap-statefulset.yaml")
     + load_yaml(K8S / "validator-statefulset.yaml")
     + load_yaml(K8S / "api-service.yaml")
+    + load_yaml(K8S / "bootstrap-pdb.yaml")
+    + load_yaml(K8S / "validator-pdb.yaml")
 }
 bootstrap = docs[("StatefulSet", "vnetwork-bootstrap")]
 validators = docs[("StatefulSet", "vnetwork-validator")]
 require(bootstrap["spec"]["replicas"] == 2, "Kubernetes base should provision two bootstrap seeds")
 require(validators["spec"]["replicas"] == 4, "Kubernetes base should provision four validators")
+base_bootstrap_pdb = docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
+base_validator_pdb = docs[("PodDisruptionBudget", "vnetwork-validator-pdb")]
+require(base_bootstrap_pdb["spec"].get("minAvailable") == 1,
+        "Kubernetes base must keep at least one bootstrap seed available during voluntary disruptions")
+require(base_validator_pdb["spec"].get("minAvailable") == 3,
+        "Kubernetes base must keep at least three validators available during voluntary disruptions")
 expected_version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 for workload in (bootstrap, validators):
     pod_spec = workload["spec"]["template"]["spec"]
@@ -224,6 +232,21 @@ for workload in (production_bootstrap, production_validators):
             f"production workload {workload['metadata']['name']} must use a read-only root filesystem")
     require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in template["containers"][0]["volumeMounts"]),
             f"production workload {workload['metadata']['name']} must have an explicit temporary mount")
+production_bootstrap_pdb = production_docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
+production_validator_pdb = production_docs[("PodDisruptionBudget", "vnetwork-validator-pdb")]
+require(production_bootstrap_pdb["spec"].get("minAvailable") == 1,
+        "production must keep at least one bootstrap seed available during voluntary disruptions")
+require(production_validator_pdb["spec"].get("minAvailable") == 3,
+        "production must keep at least three validators available during voluntary disruptions")
+for workload, keys in (
+    (production_bootstrap, ["kubernetes.io/hostname"]),
+    (production_validators, ["topology.kubernetes.io/zone", "kubernetes.io/hostname"]),
+):
+    constraints = workload["spec"]["template"]["spec"].get("topologySpreadConstraints", [])
+    for key in keys:
+        require(any(item.get("topologyKey") == key and item.get("whenUnsatisfiable") == "DoNotSchedule"
+                    for item in constraints),
+                f"production workload {workload['metadata']['name']} must enforce placement spread across {key}")
 tls = production_ingress.get("spec", {}).get("tls", [])
 rules = production_ingress.get("spec", {}).get("rules", [])
 require(bool(tls) and tls[0].get("secretName") == "vnetwork-rpc-tls",
