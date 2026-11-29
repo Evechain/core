@@ -1,0 +1,11 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vnetwork-api-ingress
+spec:
+  tls:
+    - hosts:
+        - rpc.your-domain.tld
+      secretName: vnetwork-rpc-tls
+  rules:
+    - host: rpc.your-domain.tld
