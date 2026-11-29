@@ -5,29 +5,29 @@ export PATH="/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 AUTO_TEMP_DIR=""
-if [[ -z "${DEVNET_DIR:-}" ]]; then
+if [[ -z "${SANDBOX_DIR:-}" ]]; then
   AUTO_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-acceptance-XXXXXX")"
-  DEVNET_DIR="$AUTO_TEMP_DIR"
+  SANDBOX_DIR="$AUTO_TEMP_DIR"
 else
-  if [[ -L "$DEVNET_DIR" || "$DEVNET_DIR" == *".."* ]]; then
-    echo "Refusing symlinked or traversal DEVNET_DIR: '$DEVNET_DIR'" >&2
+  if [[ -L "$SANDBOX_DIR" || "$SANDBOX_DIR" == *".."* ]]; then
+    echo "Refusing symlinked or traversal SANDBOX_DIR: '$SANDBOX_DIR'" >&2
     exit 1
   fi
-  if [[ -d "$DEVNET_DIR" && ! -f "$DEVNET_DIR/.vnetwork-devnet-owner" && ! -f "$DEVNET_DIR/.vnetwork-devnet-marker" ]]; then
-    echo "Refusing to reuse existing non-devnet directory '$DEVNET_DIR' without .vnetwork-devnet-owner." >&2
+  if [[ -d "$SANDBOX_DIR" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
+    echo "Refusing to reuse existing non-sandbox directory '$SANDBOX_DIR' without .vnetwork-sandbox-owner." >&2
     exit 1
   fi
 fi
-export DEVNET_DIR
-export NETWORK_ID="${NETWORK_ID:-vector-devnet-1}"
+export SANDBOX_DIR
+export NETWORK_ID="${NETWORK_ID:-vector-sandbox-1}"
 CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-cli-XXXXXX")"
 export VNETWORK_CLI_PASSPHRASE="${VNETWORK_CLI_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 export NETWORK_KEY_PASSPHRASE="${NETWORK_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 stop_verified_node() {
   local node_idx="$1"
-  local pidfile="$DEVNET_DIR/node${node_idx}/node.pid"
-  local cfg="$DEVNET_DIR/node${node_idx}/node.toml"
+  local pidfile="$SANDBOX_DIR/node${node_idx}/node.pid"
+  local cfg="$SANDBOX_DIR/node${node_idx}/node.toml"
   [[ -f "$pidfile" ]] || return 0
   local pid
   pid="$(tr -d '[:space:]' < "$pidfile" || true)"
@@ -49,12 +49,12 @@ stop_verified_node() {
       fi
     fi
   fi
-  rm -f "$pidfile" "$DEVNET_DIR/node${node_idx}/node.meta"
+  rm -f "$pidfile" "$SANDBOX_DIR/node${node_idx}/node.meta"
 }
 
 cleanup() {
-  echo "Stopping devnet nodes..."
-  bash "$ROOT/scripts/devnet-down.sh" || true
+  echo "Stopping sandbox nodes..."
+  bash "$ROOT/scripts/sandbox-down.sh" || true
   if [[ -n "$CLI_HOME" && ! -L "$CLI_HOME" && "$CLI_HOME" == "${TMPDIR:-/tmp}/vnetwork-cli-"* && -d "$CLI_HOME" ]]; then
     rm -rf -- "$CLI_HOME"
   fi
@@ -87,9 +87,9 @@ for f in "$ROOT"/examples/vector-language/*.vx "$ROOT"/examples/vector-language/
 done
 
 echo "=================================================================="
-echo "STEP 4: Boot 4 real persistent libp2p validator nodes"
+echo "STEP 4: Boot 4 real persistent libp2p signer nodes"
 echo "=================================================================="
-DEVNET_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=3500 bash "$ROOT/scripts/devnet-up.sh"
+SANDBOX_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=3500 bash "$ROOT/scripts/sandbox-up.sh"
 
 N1_PEERS="$(curl -fsS http://127.0.0.1:18081/healthz | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["healthy"] and d["storage_ok"] and d["wal_consistency_ok"] and d["equivocation_store_ok"] and d["equivocation_count"] == 0; print(d["connected_peers"])')"
 echo "Node 1 connected libp2p peers: $N1_PEERS"
@@ -111,12 +111,12 @@ if [[ -z "$CLI_PARTICIPANT_PUBKEY" ]]; then
   exit 1
 fi
 
-CLI_AUTH_FILE="$DEVNET_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
+CLI_AUTH_FILE="$SANDBOX_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
 NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
   cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p vnetwork-core \
     --example genesis_join_authorizations -- \
-    "$DEVNET_DIR/genesis.json" \
-    "$DEVNET_DIR/node1/validator.key.json" \
+    "$SANDBOX_DIR/genesis.json" \
+    "$SANDBOX_DIR/node1/signer.key.json" \
     "$CLI_PARTICIPANT_PUBKEY" \
     "$CLI_AUTH_FILE"
 
@@ -125,7 +125,7 @@ HOME="$CLI_HOME" "$VN_BIN" join \
   --scope NETWORK --scope SPACE --scope REGION --scope WALLET --scope TOKEN \
   --auth-file "$CLI_AUTH_FILE" >/dev/null
 
-BOOTSTRAP_SUBMISSION="$DEVNET_DIR/bootstrap-atlas-submission.json"
+BOOTSTRAP_SUBMISSION="$SANDBOX_DIR/bootstrap-atlas-submission.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/bootstrap-atlas.vx" > "$BOOTSTRAP_SUBMISSION"
 python3 - "$BOOTSTRAP_SUBMISSION" <<'PY'
 import json, sys
@@ -138,7 +138,7 @@ assert submission.get("resulting_event_ids"), "ATLAS bootstrap missing committed
 print("ATLAS bootstrap committed with a verified quorum certificate:", submission["program_id"])
 PY
 
-WORKFLOW_SUBMISSION="$DEVNET_DIR/complete-workflow-submission.json"
+WORKFLOW_SUBMISSION="$SANDBOX_DIR/complete-workflow-submission.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" > "$WORKFLOW_SUBMISSION"
 python3 - "$WORKFLOW_SUBMISSION" <<'PY'
 import json, sys
@@ -186,10 +186,10 @@ echo "=================================================================="
 echo "STEP 7: Atomic rollback + hostile security rejection checks"
 echo "=================================================================="
 VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
-python3 - "$CLI_HOME" "$VN_BIN" "$DEVNET_DIR" <<'PY'
+python3 - "$CLI_HOME" "$VN_BIN" "$SANDBOX_DIR" <<'PY'
 import json, os, pathlib, subprocess, sys, urllib.error, urllib.request
 
-cli_home, vn_bin, devnet_dir = sys.argv[1:4]
+cli_home, vn_bin, sandbox_dir = sys.argv[1:4]
 endpoint = os.environ["VNETWORK_ENDPOINT"]
 network_id = os.environ["VNETWORK_NETWORK_ID"]
 
@@ -208,7 +208,7 @@ region create AtomicRollbackRegion in "MISSING_ROLLBACK_SPACE" {
     section = 1;
 }
 """
-source_path = pathlib.Path(devnet_dir) / "acceptance-atomic-rollback.vx"
+source_path = pathlib.Path(sandbox_dir) / "acceptance-atomic-rollback.vx"
 source_path.write_text(rollback_source, encoding="utf-8")
 
 env = os.environ.copy()
@@ -290,16 +290,16 @@ echo "STEP 8: BFT Fault Tolerance (3/4 commits, 2/4 cannot commit)"
 echo "=================================================================="
 stop_verified_node 4
 
-cat > "$DEVNET_DIR/bft-3-of-4.vx" <<'VX'
+cat > "$SANDBOX_DIR/bft-3-of-4.vx" <<'VX'
 space create BftSurvivesSpace { name = "BFT With 3 of 4"; visibility = "public"; }
 VX
-BFT_SUCCESS_JSON="$DEVNET_DIR/bft-3-of-4.json"
-HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
+BFT_SUCCESS_JSON="$SANDBOX_DIR/bft-3-of-4.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
 python3 - "$BFT_SUCCESS_JSON" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
     submission = json.load(source)
-assert submission.get("status") == "COMMITTED", "3/4 voting weight should commit: " + repr(submission)
+assert submission.get("status") == "COMMITTED", "3/4 supporting weight should commit: " + repr(submission)
 assert submission.get("consensus_certificate"), "3/4 commit missing quorum certificate"
 assert submission.get("final_state_root"), "3/4 commit missing final state root"
 assert submission.get("resulting_event_ids"), "3/4 commit missing committed event IDs"
@@ -311,16 +311,16 @@ stop_verified_node 3
 PRE_FAULT_STATE="$(curl -fsS http://127.0.0.1:18081/v1/network/status)"
 PRE_FAULT_CONS="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status)"
 
-cat > "$DEVNET_DIR/bft-2-of-4-must-reject.vx" <<'VX'
+cat > "$SANDBOX_DIR/bft-2-of-4-must-reject.vx" <<'VX'
 space create MinorityMustNotCommit { name = "BFT Without Quorum"; visibility = "public"; }
 VX
-BFT_FAILURE_JSON="$DEVNET_DIR/bft-2-of-4.json"
+BFT_FAILURE_JSON="$SANDBOX_DIR/bft-2-of-4.json"
 set +e
-HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-2-of-4-must-reject.vx" > "$BFT_FAILURE_JSON" 2> "$DEVNET_DIR/bft-2-of-4.stderr"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/bft-2-of-4-must-reject.vx" > "$BFT_FAILURE_JSON" 2> "$SANDBOX_DIR/bft-2-of-4.stderr"
 BFT_EXIT=$?
 set -e
 
-python3 - "$BFT_FAILURE_JSON" "$DEVNET_DIR/bft-2-of-4.stderr" "$BFT_EXIT" <<'PY'
+python3 - "$BFT_FAILURE_JSON" "$SANDBOX_DIR/bft-2-of-4.stderr" "$BFT_EXIT" <<'PY'
 import json, pathlib, re, sys
 report_path, stderr_path, exit_code = sys.argv[1], sys.argv[2], int(sys.argv[3])
 stdout = pathlib.Path(report_path).read_text(encoding="utf-8")
@@ -337,14 +337,14 @@ if submission is not None:
     assert not submission.get("consensus_certificate"), "2/4 minority received a quorum certificate"
     if status != "AWAITING_CONSENSUS":
         assert re.search(
-            r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+            r"quorum|insufficient.*support|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
             detail,
             re.I,
         ), "2/4 request failed for a non-consensus reason: " + repr(submission)
 else:
     detail = stdout + "\n" + stderr
     assert re.search(
-        r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+        r"quorum|insufficient.*support|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
         detail,
         re.I,
     ), "2/4 request failed without a quorum/finality diagnostic"
@@ -367,20 +367,20 @@ PY
 echo "STEP 9: Restart Node 3 & Node 4 -> WAL Recovery + P2P Sync Catch-up"
 echo "=================================================================="
 for i in 3 4; do
-  cfg_path="$DEVNET_DIR/node$i/node.toml"
+  cfg_path="$SANDBOX_DIR/node$i/node.toml"
   NETWORK_CONSENSUS_TIMEOUT_MS=3500 \
   NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
     "$NODE_BIN" \
     --config "$cfg_path" \
-    --genesis-file "$DEVNET_DIR/genesis.json" \
-    run >> "$DEVNET_DIR/node$i/node.log" 2>&1 &
+    --genesis-file "$SANDBOX_DIR/genesis.json" \
+    run >> "$SANDBOX_DIR/node$i/node.log" 2>&1 &
   pid=$!
-  echo "$pid" > "$DEVNET_DIR/node$i/node.pid"
-  cat > "$DEVNET_DIR/node$i/node.meta" <<EOF
+  echo "$pid" > "$SANDBOX_DIR/node$i/node.pid"
+  cat > "$SANDBOX_DIR/node$i/node.meta" <<EOF
 pid=${pid}
 binary=${NODE_BIN}
 config=${cfg_path}
-devnet_dir=${DEVNET_DIR}
+sandbox_dir=${SANDBOX_DIR}
 EOF
 done
 
@@ -419,11 +419,11 @@ PY
 
 echo "Checking node logs for secret/passphrase leakage..."
 for i in 1 2 3 4; do
-  if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$DEVNET_DIR/node$i/node.log" 2>/dev/null; then
+  if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
     echo "ERROR: Passphrase leaked in node $i log!" >&2
     exit 1
   fi
-  if grep -qE 'private_key_hex.*[0-9a-f]{64}' "$DEVNET_DIR/node$i/node.log" 2>/dev/null; then
+  if grep -qE 'private_key_hex.*[0-9a-f]{64}' "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
     echo "ERROR: Private key hex leaked in node $i log!" >&2
     exit 1
   fi

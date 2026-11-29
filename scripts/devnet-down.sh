@@ -2,21 +2,21 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RAW_DEVNET_DIR="${DEVNET_DIR:-$ROOT/.devnet}"
+RAW_SANDBOX_DIR="${SANDBOX_DIR:-$ROOT/.sandbox}"
 
-if [[ -z "$RAW_DEVNET_DIR" || "$RAW_DEVNET_DIR" == *".."* || -L "$RAW_DEVNET_DIR" ]]; then
-  echo "Refusing unsafe devnet directory for shutdown: '$RAW_DEVNET_DIR'" >&2
+if [[ -z "$RAW_SANDBOX_DIR" || "$RAW_SANDBOX_DIR" == *".."* || -L "$RAW_SANDBOX_DIR" ]]; then
+  echo "Refusing unsafe sandbox directory for shutdown: '$RAW_SANDBOX_DIR'" >&2
   exit 1
 fi
 
-if [[ ! -d "$RAW_DEVNET_DIR" ]]; then
-  echo "No devnet directory at $RAW_DEVNET_DIR"
+if [[ ! -d "$RAW_SANDBOX_DIR" ]]; then
+  echo "No sandbox directory at $RAW_SANDBOX_DIR"
   exit 0
 fi
 
-DEVNET_DIR="$(cd "$RAW_DEVNET_DIR" && pwd -P)"
-if [[ ! -f "$DEVNET_DIR/.vnetwork-devnet-owner" && ! -f "$DEVNET_DIR/.vnetwork-devnet-marker" ]]; then
-  echo "Refusing to inspect '$DEVNET_DIR' because devnet ownership marker is missing." >&2
+SANDBOX_DIR="$(cd "$RAW_SANDBOX_DIR" && pwd -P)"
+if [[ ! -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
+  echo "Refusing to inspect '$SANDBOX_DIR' because sandbox ownership marker is missing." >&2
   exit 1
 fi
 
@@ -32,7 +32,7 @@ verify_pid_identity() {
   [[ "$cmdline" == *"vnetwork-node"* && "$cmdline" == *"$expected_cfg"* ]]
 }
 
-for pidfile in "$DEVNET_DIR"/node*/node.pid; do
+for pidfile in "$SANDBOX_DIR"/node*/node.pid; do
   [[ -f "$pidfile" ]] || continue
   node_dir="$(dirname "$pidfile")"
   metafile="$node_dir/node.meta"
@@ -63,4 +63,4 @@ for pidfile in "$DEVNET_DIR"/node*/node.pid; do
   rm -f "$pidfile" "$metafile"
 done
 
-echo "Devnet nodes stopped cleanly."
+echo "Sandbox nodes stopped cleanly."

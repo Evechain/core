@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROFILE="TESTNET"
-NETWORK_ID="vector-testnet-1"
+PROFILE="BETA"
+NETWORK_ID="vector-beta-1"
 OUTPUT_DIR=""
 VALIDATORS=4
 BOOTSTRAP_SEEDS=""
@@ -20,14 +20,14 @@ Usage:
   scripts/prepare-network-deployment.sh [options]
 
 Options:
-  --profile TESTNET|PRODUCTION       Network profile (default: TESTNET)
-  --network-id ID                    Network ID (default: vector-testnet-1)
-  --output-dir PATH                  Output directory (default: deploy/testnet or deploy/production)
-  --validators N                     Initial validator count (default: 4; minimum: 4)
-  --bootstrap-seeds N                Non-validator bootstrap nodes (default: 0 for TESTNET, 1 for PRODUCTION)
-  --rpc-domain HOST                  Required for PRODUCTION (e.g. rpc.example.net)
-  --public-host HOST                 Required for PRODUCTION (P2P DNS name)
-  --drain-policy-file PATH           Explicit operator-approved policy JSON; required for TESTNET and PRODUCTION
+  --profile BETA|LIVE       Network profile (default: BETA)
+  --network-id ID                    Network ID (default: vector-beta-1)
+  --output-dir PATH                  Output directory (default: deploy/beta or deploy/live)
+  --signers N                     Initial signer count (default: 4; minimum: 4)
+  --bootstrap-seeds N                Non-signer bootstrap nodes (default: 0 for BETA, 1 for LIVE)
+  --rpc-domain HOST                  Required for LIVE (e.g. rpc.example.net)
+  --public-host HOST                 Required for LIVE (P2P DNS name)
+  --drain-policy-file PATH           Explicit operator-approved policy JSON; required for BETA and LIVE
   --node-bin PATH                    Existing vnetwork-node binary
   -h, --help                         Show this help
 
@@ -41,7 +41,7 @@ while (($#)); do
     --profile) PROFILE="${2:?missing profile}"; shift 2 ;;
     --network-id) NETWORK_ID="${2:?missing network id}"; shift 2 ;;
     --output-dir) OUTPUT_DIR="${2:?missing output dir}"; shift 2 ;;
-    --validators) VALIDATORS="${2:?missing validator count}"; shift 2 ;;
+    --signers) VALIDATORS="${2:?missing signer count}"; shift 2 ;;
     --bootstrap-seeds) BOOTSTRAP_SEEDS="${2:?missing bootstrap count}"; shift 2 ;;
     --rpc-domain) RPC_DOMAIN="${2:?missing RPC domain}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing public host}"; shift 2 ;;
@@ -54,8 +54,8 @@ done
 
 PROFILE="$(printf '%s' "$PROFILE" | tr '[:lower:]' '[:upper:]')"
 case "$PROFILE" in
-  TESTNET|PRODUCTION) ;;
-  *) echo "Only TESTNET and PRODUCTION may be provisioned by this script." >&2; exit 2 ;;
+  BETA|LIVE) ;;
+  *) echo "Only BETA and LIVE may be provisioned by this script." >&2; exit 2 ;;
 esac
 
 if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
@@ -63,11 +63,11 @@ if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
   exit 2
 fi
 if ! [[ "$VALIDATORS" =~ ^[0-9]+$ ]] || ((VALIDATORS != 4)); then
-  echo "The supplied Compose and Kubernetes deployment manifests currently require exactly four validators." >&2
+  echo "The supplied Compose and Kubernetes deployment manifests currently require exactly four signers." >&2
   exit 2
 fi
 if [[ -z "$BOOTSTRAP_SEEDS" ]]; then
-  if [[ "$PROFILE" == "PRODUCTION" ]]; then BOOTSTRAP_SEEDS=1; else BOOTSTRAP_SEEDS=0; fi
+  if [[ "$PROFILE" == "LIVE" ]]; then BOOTSTRAP_SEEDS=1; else BOOTSTRAP_SEEDS=0; fi
 fi
 if ! [[ "$BOOTSTRAP_SEEDS" =~ ^[0-9]+$ ]] || ((BOOTSTRAP_SEEDS > 8)); then
   echo "Bootstrap seed count must be between 0 and 8." >&2
@@ -79,10 +79,10 @@ if [[ -z "$DRAIN_POLICY_FILE" ]]; then
   exit 2
 fi
 
-if [[ "$PROFILE" == "PRODUCTION" ]]; then
+if [[ "$PROFILE" == "LIVE" ]]; then
   for host in "$RPC_DOMAIN" "$PUBLIC_HOST"; do
     if [[ -z "$host" || "$host" == *"://"* || "$host" == */* || "$host" == *" "* ]]; then
-      echo "PRODUCTION requires --rpc-domain and --public-host DNS names without schemes or paths." >&2
+      echo "LIVE requires --rpc-domain and --public-host DNS names without schemes or paths." >&2
       exit 2
     fi
     if ! [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] || [[ "$host" == .* || "$host" == *. || "$host" == *..* ]]; then
@@ -114,10 +114,10 @@ for scope in (
 PY
 
 if [[ -z "$OUTPUT_DIR" ]]; then
-  if [[ "$PROFILE" == "PRODUCTION" ]]; then
-    OUTPUT_DIR="$ROOT/deploy/production"
+  if [[ "$PROFILE" == "LIVE" ]]; then
+    OUTPUT_DIR="$ROOT/deploy/live"
   else
-    OUTPUT_DIR="$ROOT/deploy/testnet"
+    OUTPUT_DIR="$ROOT/deploy/beta"
   fi
 fi
 if [[ "$OUTPUT_DIR" != /* ]]; then OUTPUT_DIR="$ROOT/$OUTPUT_DIR"; fi
@@ -177,20 +177,20 @@ with os.fdopen(fd, "w", encoding="utf-8") as f:
 PY
 }
 
-echo "Creating $VALIDATORS encrypted validator identities..."
+echo "Creating $VALIDATORS encrypted signer identities..."
 for i in $(seq 1 "$VALIDATORS"); do
-  dir="$OUTPUT_DIR/validator-$i"
+  dir="$OUTPUT_DIR/signer-$i"
   mkdir -m 0700 "$dir"
   pass_file="$dir/key-passphrase"
   make_passphrase "$pass_file"
   passphrase="$(cat "$pass_file")"
   NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
-    --validator-key "$dir/validator-key.json" \
-    --validator \
+    --signer-key "$dir/signer-key.json" \
+    --signer \
     --profile "$(printf '%s' "$PROFILE" | tr '[:upper:]' '[:lower:]')" \
     > "$dir/init.json"
-  chmod 0600 "$dir/node-identity.json" "$dir/validator-key.json" "$pass_file" "$dir/init.json"
+  chmod 0600 "$dir/node-identity.json" "$dir/signer-key.json" "$pass_file" "$dir/init.json"
   unset passphrase
 done
 
@@ -213,41 +213,41 @@ python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$VALIDATORS" "$BOOTSTRAP_SEEDS
 import json, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
-validator_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
+signer_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
 rpc_domain, public_host, drain_policy_path = sys.argv[6:9]
-validators = []
-for i in range(1, validator_count + 1):
-    metadata = json.loads((out / f"validator-{i}" / "init.json").read_text())
-    vm = metadata.get("validator_metadata")
+signers = []
+for i in range(1, signer_count + 1):
+    metadata = json.loads((out / f"signer-{i}" / "init.json").read_text())
+    vm = metadata.get("signer_metadata")
     nm = metadata.get("node_metadata")
     if not vm or not nm:
-        raise SystemExit(f"validator-{i} did not return both node and validator public metadata")
-    validators.append({
-        "validator_id": metadata["validator_id"],
+        raise SystemExit(f"signer-{i} did not return both node and signer public metadata")
+    signers.append({
+        "signer_id": metadata["signer_id"],
         "node_id": metadata["node_id"],
-        "validator_pubkey_hex": vm["public_key_hex"],
+        "signer_pubkey_hex": vm["public_key_hex"],
         "weight": 100,
         "active": True,
         "joined_epoch": 1,
     })
-if len({v["node_id"] for v in validators}) != len(validators):
-    raise SystemExit("generated validator node identities are not unique")
-if len({v["validator_pubkey_hex"] for v in validators}) != len(validators):
-    raise SystemExit("generated validator public keys are not unique")
+if len({v["node_id"] for v in signers}) != len(signers):
+    raise SystemExit("generated signer node identities are not unique")
+if len({v["signer_pubkey_hex"] for v in signers}) != len(signers):
+    raise SystemExit("generated signer public keys are not unique")
 
 genesis = {
     "network_id": network_id,
-    "network_name": "Vector Network " + ("Production" if profile == "PRODUCTION" else "Testnet"),
+    "network_name": "Vector Network " + ("Live" if profile == "LIVE" else "Beta"),
     "profile": profile,
-    "protocol_version": "vector-network/1.0.0",
+    "protocol_version": "vector-network/2.0.0",
     "genesis_timestamp_ms": time.time_ns() // 1_000_000,
     "genesis_epoch": 1,
-    "initial_validators": validators,
+    "initial_signers": signers,
     "allow_bootstrap_atlas": False,
     "consensus_parameters": {
         "quorum_threshold_bps": 6667,
         "consensus_algorithm_version": 1,
-        "validator_fault_assumption": "BFT_ONE_THIRD_F",
+        "signer_fault_assumption": "BFT_ONE_THIRD_F",
         "initial_region_auth_ratio_bps": 0,
     },
 }
@@ -267,12 +267,12 @@ if public_host:
     env.append(f"PUBLIC_HOST={public_host}")
 (out / "compose.env").write_text("\n".join(env) + "\n", encoding="utf-8")
 (out / "compose.env").chmod(0o600)
-print(f"Generated shared {profile} genesis for {len(validators)} validators and {seed_count} bootstrap seeds.")
-print("Validator private keys and passphrases remain in the protected output directory.")
+print(f"Generated shared {profile} genesis for {len(signers)} signers and {seed_count} bootstrap seeds.")
+print("Signer private keys and passphrases remain in the protected output directory.")
 PY
 
 echo "Provisioning complete. Genesis: $OUTPUT_DIR/genesis.json"
 echo "Compose environment: $OUTPUT_DIR/compose.env"
-if [[ "$PROFILE" == "PRODUCTION" ]]; then
-  echo "Next: run scripts/production-preflight.sh '$OUTPUT_DIR' before deploying."
+if [[ "$PROFILE" == "LIVE" ]]; then
+  echo "Next: run scripts/live-preflight.sh '$OUTPUT_DIR' before deploying."
 fi
