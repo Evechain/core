@@ -112,6 +112,11 @@ for workload, secret_name, required_files in [
     (validators, "vnetwork-validator-identities", ["node-identity.json", "validator-key.json", "passphrase"]),
 ]:
     template = workload["spec"]["template"]["spec"]
+    pod_security = template.get("securityContext", {})
+    require(pod_security.get("runAsNonRoot") is True and pod_security.get("runAsUser") == 10001,
+            f"{workload['metadata']['name']} must run as its dedicated non-root UID")
+    require(pod_security.get("runAsGroup") == 10001 and pod_security.get("fsGroup") == 10001,
+            f"{workload['metadata']['name']} must grant the node group access to mounted keys and data")
     volumes = template.get("volumes", [])
     require(any(v.get("secret", {}).get("secretName") == secret_name for v in volumes),
             f"{workload['metadata']['name']} must mount {secret_name}")
