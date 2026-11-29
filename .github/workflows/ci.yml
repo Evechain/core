@@ -235,6 +235,40 @@ jobs:
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
       - name: Verify production genesis, key encryption and secret file modes
         run: scripts/production-preflight.sh deploy/production
+      - name: Start and gracefully stop every generated production identity
+        run: |
+          for i in 1 2 3 4; do
+            timeout --signal=INT --kill-after=5s 15s env \
+              NETWORK_PROFILE=PRODUCTION \
+              NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
+              NETWORK_NAME="Vector Network Production" \
+              NETWORK_ENABLE_P2P=false \
+              NETWORK_ENABLE_PUBLIC_API=false \
+              NETWORK_NODE_KIND=VALIDATOR_NODE \
+              NETWORK_ENABLE_VALIDATOR=true \
+              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/production/genesis.json" \
+              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/production/validator-$i/node-identity.json" \
+              NETWORK_VALIDATOR_KEY_PATH="$GITHUB_WORKSPACE/deploy/production/validator-$i/validator-key.json" \
+              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/validator-$i/key-passphrase" \
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-validator-$i" \
+              NETWORK_QUORUM_THRESHOLD_BPS=6667 \
+              "$GITHUB_WORKSPACE/target/release/vnetwork-node" run
+          done
+          for i in 1 2; do
+            timeout --signal=INT --kill-after=5s 15s env \
+              NETWORK_PROFILE=PRODUCTION \
+              NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
+              NETWORK_NAME="Vector Network Production" \
+              NETWORK_ENABLE_P2P=false \
+              NETWORK_ENABLE_PUBLIC_API=false \
+              NETWORK_NODE_KIND=BOOTSTRAP_SEED \
+              NETWORK_ENABLE_VALIDATOR=false \
+              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/production/genesis.json" \
+              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/node-identity.json" \
+              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/key-passphrase" \
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-bootstrap-$i" \
+              "$GITHUB_WORKSPACE/target/release/vnetwork-node" run
+          done
       - name: Render both Docker Compose deployments
         run: |
           docker compose --env-file deploy/testnet/compose.env -f deploy/docker-compose.testnet.yml config --quiet
