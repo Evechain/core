@@ -20,9 +20,15 @@ patches:
       version: v1
       kind: StatefulSet
       name: vnetwork-validator
-  - path: ingress-production-patch.yaml
-    target:
+  - target:
       group: networking.k8s.io
       version: v1
       kind: Ingress
       name: vnetwork-api-ingress
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: rpc.your-domain.tld
+      - op: replace
+        path: /spec/rules/0/host
+        value: rpc.your-domain.tld
