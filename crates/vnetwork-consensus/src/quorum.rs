@@ -178,16 +178,17 @@ impl QuorumTracker {
                             "duplicate public key across votes for proposal `{proposal_id}`"
                         )));
                     }
-                    approving_weight = approving_weight.checked_add(val.weight).ok_or_else(|| {
-                        VNetworkError::Consensus("approving quorum weight overflow".to_string())
-                    })?;
+                    approving_weight =
+                        approving_weight.checked_add(val.weight).ok_or_else(|| {
+                            VNetworkError::Consensus("approving quorum weight overflow".to_string())
+                        })?;
                     approving_votes.push(vote.clone());
                 }
             }
         }
 
         let bps = membership.quorum_threshold_bps();
-        if bps < DEFAULT_BFT_QUORUM_BPS || bps > 10_000 {
+        if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&bps) {
             return Err(VNetworkError::Consensus(format!(
                 "invalid quorum_threshold_bps `{bps}`"
             )));

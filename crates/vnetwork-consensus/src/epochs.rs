@@ -19,10 +19,6 @@ impl Default for EpochState {
 
 impl EpochState {
     pub fn epoch_for_height(&self, height: u64) -> u64 {
-        if self.blocks_per_epoch == 0 {
-            1
-        } else {
-            (height / self.blocks_per_epoch) + 1
-        }
+        height.checked_div(self.blocks_per_epoch).unwrap_or(0) + 1
     }
 }
