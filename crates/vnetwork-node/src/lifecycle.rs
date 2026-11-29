@@ -29,7 +29,9 @@ use vnetwork_consensus::{
     SignerMembership,
 };
 use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::JoinNetworkRequest;
+use vnetwork_core::identity::{
+    commit_participant_join_intent_event, verify_and_register_participant, JoinNetworkRequest,
+};
 use vnetwork_core::language::SubmitProgramRequest;
 use vnetwork_core::ledger::LedgerProofReport;
 use vnetwork_core::reconstruction::ReconstructionReport;
@@ -49,6 +51,25 @@ fn consensus_timeout_ms() -> u64 {
 
 fn arm_round_change_deadline(deadline_ms: &mut Option<u64>, now_ms: u64) {
     deadline_ms.get_or_insert(now_ms.saturating_add(consensus_timeout_ms()));
+}
+
+/// Validate a join on a cloned state before allowing it to trigger a consensus view change.
+fn validate_join_request_for_round_change(
+    state: &NetworkLedgerState,
+    req: &JoinNetworkRequest,
+    timestamp_ms: u64,
+) -> VResult<()> {
+    let mut staged = state.clone();
+    let challenge = staged
+        .challenges
+        .get(&req.challenge_id)
+        .cloned()
+        .ok_or_else(|| {
+            VNetworkError::Authorization("unknown or already used challenge_id".to_string())
+        })?;
+    commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
+    verify_and_register_participant(&mut staged, req, timestamp_ms)?;
+    Ok(())
 }
 
 fn ensure_scheduled_proposer(
@@ -1092,11 +1113,17 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            // A request reaching a non-leader is the first observable signal
-                            // that the scheduled proposer may be unavailable. Start a bounded
-                            // view-change timer so the remaining signers can safely fail over.
-                            arm_round_change_deadline(&mut round_deadline_ms, now);
-                            let _ = reply.send(Err(error));
+                            match validate_join_request_for_round_change(&engine.state, &req, now) {
+                                Ok(()) => {
+                                    // Only a fully authenticated and authorized join may
+                                    // trigger a bounded view-change timer.
+                                    arm_round_change_deadline(&mut round_deadline_ms, now);
+                                    let _ = reply.send(Err(error));
+                                }
+                                Err(validation_error) => {
+                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                }
+                            }
                             continue;
                         }
                         match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
