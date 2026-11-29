@@ -869,6 +869,7 @@ async fn run_node_loop(
     let mut pending_waiters: BTreeMap<String, PendingWaiter> = BTreeMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
+    let mut round_deadline_ms: Option<u64> = None;
     let mut shutdown_rx = shutdown.subscribe();
     let mut tick = tokio::time::interval(Duration::from_millis(200));
 
