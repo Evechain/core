@@ -453,12 +453,7 @@ pub fn recover_state_from_disk(
                 &vset_hash,
                 &state.signers,
             )?;
-            commit_verified_proposal(
-                &mut state,
-                &rec.proposal,
-                &rec.certificate,
-                &proven_signers,
-            )?;
+            commit_verified_proposal(&mut state, &rec.proposal, &rec.certificate, &proven_signers)?;
             proposals_replayed += 1;
         }
     }

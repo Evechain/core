@@ -95,21 +95,13 @@ fn test_wal_persistence_crash_recovery_and_profile_guard() {
     drop(db);
 
     // Mismatched profile or signer set fails loudly
-    let wrong_genesis = GenesisConfig::for_profile(
-        NetworkProfile::Live,
-        "vector-beta-1",
-        "Prod",
-        vec![],
-    );
+    let wrong_genesis =
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-beta-1", "Prod", vec![]);
     assert!(StorageDatabase::open_and_recover(&dir, &wrong_genesis).is_err());
 
-    let wrong_val_genesis = GenesisConfig::for_profile(
-        NetworkProfile::Beta,
-        "vector-beta-1",
-        "Beta",
-        vec![],
-    );
-    assert!(StorageDatabase::open_and_recover(&dir, &wrong_val_genesis).is_err());
+    let wrong_signer_genesis =
+        GenesisConfig::for_profile(NetworkProfile::Beta, "vector-beta-1", "Beta", vec![]);
+    assert!(StorageDatabase::open_and_recover(&dir, &wrong_signer_genesis).is_err());
 
     // Simulated uncommitted crash at AfterEventWal rolls back uncertified events
     let (db2, state2, _) = StorageDatabase::open_and_recover(&dir, &genesis).unwrap();
