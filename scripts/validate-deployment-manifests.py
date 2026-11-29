@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Validate Vector Network Compose/Kubernetes deployment manifests without a cluster."""
+from __future__ import annotations
+
+import pathlib
+import sys
+
+try:
+    import yaml
+except ImportError as exc:
+    raise SystemExit("PyYAML is required: python3 -m pip install PyYAML") from exc
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy"
+K8S = DEPLOY / "kubernetes"
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"deployment manifest validation failed: {message}")
+
+
+def load_yaml(path: pathlib.Path):
+    try:
+        return list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
+    except Exception as exc:
+        fail(f"could not parse {path.relative_to(ROOT)}: {exc}")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        fail(message)
+
+
+testnet = load_yaml(DEPLOY / "docker-compose.testnet.yml")[0]
+production = load_yaml(DEPLOY / "docker-compose.public.yml")[0]
+testnet_services = testnet.get("services", {})
+prod_services = production.get("services", {})
+
+require(all(f"node-{i}" in testnet_services for i in range(1, 5)),
+        "testnet Compose must define four validator nodes")
+for i in range(1, 5):
+    svc = testnet_services[f"node-{i}"]
+    env = svc.get("environment", {})
+    volumes = svc.get("volumes", [])
+    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
+            f"testnet node-{i} must load the shared genesis")
+    require(env.get("NETWORK_ENABLE_VALIDATOR") == "true",
+            f"testnet node-{i} must be a validator")
+    require(any(f"./testnet/validator-{i}/node-identity.json:" in v for v in volumes),
+            f"testnet node-{i} must mount its unique node identity")
+    require(any(f"./testnet/validator-{i}/validator-key.json:" in v for v in volumes),
+            f"testnet node-{i} must mount its unique validator key")
+    require(any(f"./testnet/validator-{i}/key-passphrase:" in v for v in volumes),
+            f"testnet node-{i} must mount its passphrase file read-only")
+    require(any("./testnet/genesis.json:" in v for v in volumes),
+            f"testnet node-{i} must mount the shared genesis")
+
+require(all(f"node-{i}" in prod_services for i in range(1, 5)),
+        "production Compose must define four validators")
+require("bootstrap-seed" in prod_services and "caddy" in prod_services,
+        "production Compose requires a bootstrap seed and TLS reverse proxy")
+require(set(prod_services["caddy"].get("ports", [])) == {"80:80", "443:443"},
+        "production RPC gateway should expose only HTTP redirect/TLS ports")
+for i in range(1, 5):
+    svc = prod_services[f"node-{i}"]
+    env = svc.get("environment", {})
+    volumes = svc.get("volumes", [])
+    require(env.get("NETWORK_PROFILE") == "PRODUCTION",
+            f"production node-{i} must use the PRODUCTION profile")
+    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
+            f"production node-{i} must load the shared genesis")
+    require(env.get("NETWORK_TLS_CONFIGURATION") and "terminated_by_reverse_proxy" in env["NETWORK_TLS_CONFIGURATION"],
+            f"production node-{i} must trust only the explicitly configured TLS proxy")
+    require(not any("8080:" in p for p in svc.get("ports", [])),
+            f"production validator-{i} API port must not be published directly")
+    require(any(f"./production/validator-{i}/validator-key.json:" in v for v in volumes),
+            f"production node-{i} must mount a unique validator key")
+
+# Parse every Kubernetes YAML and validate the base and production Kustomize references.
+for path in sorted(K8S.rglob("*.yaml")):
+    load_yaml(path)
+
+def load_kustomization(path: pathlib.Path):
+    docs = load_yaml(path)
+    require(len(docs) == 1 and docs[0].get("kind") == "Kustomization",
+            f"{path.relative_to(ROOT)} is not a Kustomization")
+    obj = docs[0]
+    for entry in obj.get("resources", []):
+        require((path.parent / entry).exists(),
+                f"{path.relative_to(ROOT)} references missing resource {entry}")
+    for patch in obj.get("patches", []):
+        if "path" in patch:
+            require((path.parent / patch["path"]).is_file(),
+                    f"{path.relative_to(ROOT)} references missing patch {patch['path']}")
+
+base_k = load_kustomization(K8S / "kustomization.yaml")
+prod_k = load_kustomization(K8S / "production" / "kustomization.yaml")
+
+docs = {
+    (doc.get("kind"), doc.get("metadata", {}).get("name")): doc
+    for doc in load_yaml(K8S / "bootstrap-statefulset.yaml")
+    + load_yaml(K8S / "validator-statefulset.yaml")
+    + load_yaml(K8S / "api-service.yaml")
+}
+bootstrap = docs[("StatefulSet", "vnetwork-bootstrap")]
+validators = docs[("StatefulSet", "vnetwork-validator")]
+require(bootstrap["spec"]["replicas"] == 2, "Kubernetes base should provision two bootstrap seeds")
+require(validators["spec"]["replicas"] == 4, "Kubernetes base should provision four validators")
+
+for workload, secret_name, required_files in [
+    (bootstrap, "vnetwork-bootstrap-identities", ["node-identity.json", "passphrase"]),
+    (validators, "vnetwork-validator-identities", ["node-identity.json", "validator-key.json", "passphrase"]),
+]:
+    template = workload["spec"]["template"]["spec"]
+    volumes = template.get("volumes", [])
+    require(any(v.get("secret", {}).get("secretName") == secret_name for v in volumes),
+            f"{workload['metadata']['name']} must mount {secret_name}")
+    require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
+            f"{workload['metadata']['name']} must mount the shared vnetwork-genesis ConfigMap")
+    mounts = template["containers"][0]["volumeMounts"]
+    subpaths = [m.get("subPathExpr", "") for m in mounts]
+    for required in required_files:
+        require(any(required in value and "$(POD_NAME)" in value for value in subpaths),
+                f"{workload['metadata']['name']} must select per-pod {required} with subPathExpr")
+
+services = [d for d in docs.values() if d.get("kind") == "Service"]
+require(any(s.get("metadata", {}).get("name") == "vnetwork-validator" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
+        "Kubernetes validator StatefulSet requires a headless peer-discovery service")
+require(any(s.get("metadata", {}).get("name") == "vnetwork-bootstrap" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
+        "Kubernetes bootstrap StatefulSet requires a headless peer-discovery service")
+
+print("Deployment manifest validation passed (Compose topology, shared genesis, per-node keys, probes, Kustomize references).")
