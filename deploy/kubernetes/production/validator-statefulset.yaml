@@ -70,7 +70,7 @@ spec:
             - name: NETWORK_TLS_CONFIGURATION
               value: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
             - name: NETWORK_BOOTSTRAP_PEERS
-              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
+              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
             - name: NETWORK_ADVERTISED_ADDRS
