@@ -206,7 +206,14 @@ RPC DNS name before applying. The production directory is self-contained so
 Kustomize can build it with the default path restrictions. Protect Kubernetes Secrets with
 encryption at rest, least-privilege RBAC, audit logging and an external secrets
 manager. The manifest uses per-pod secrets and persistent volumes, but does not
-configure your cloud provider's KMS or independent failure domains.
+configure your cloud provider's KMS. The production validator StatefulSet uses
+hard topology-spread constraints across zones and Kubernetes hosts, so schedule
+four validators on at least four distinct worker hosts across independent
+failure zones. The production bootstrap StatefulSet similarly places its two
+seed pods on separate hosts. The PodDisruptionBudgets require at least three
+validators and one bootstrap seed to remain available during voluntary
+disruptions; they do not protect against simultaneous machine, zone, network or
+operator failures.
 
 ## 6. Release, monitoring and recovery gates
 
