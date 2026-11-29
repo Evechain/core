@@ -1,7 +1,9 @@
 # Production Deployment Runbook
 
 This runbook describes the supported four-validator production topology. It is an
-operator runbook, not a claim that a public network is already live. The Docker
+operator runbook, not a claim that a public network is already live. Container
+images are built and published by the tag-triggered release workflow; Kubernetes
+manifests reference the version matching the root Cargo package. The Docker
 Compose deployment is useful for staging and functional validation on one host;
 it is **not** a highly available production fault-domain layout. Run production
 validators under separate operators and independent hosts / zones / regions,
@@ -110,6 +112,12 @@ fault-tolerant production when all validator containers share one machine,
 power supply, storage system, network uplink or administrator.
 
 ## 5. Kubernetes production topology
+
+Create a Git tag matching the Cargo release (for example `v0.2.0`) after the
+release workflow has passed. It publishes `ghcr.io/vnetworkx/vnetwork-node:0.2.0`
+and `ghcr.io/vnetworkx/vnetwork-api:0.2.0`. The production StatefulSets use
+the node image. Keep the deployed tag or digest pinned during operation; do not
+deploy an unreviewed `latest` tag.
 
 The Kustomize production overlay is under `deploy/kubernetes/production`.
 Provision two bootstrap seed identities when preparing this overlay:
@@ -223,3 +231,29 @@ version 1/version 2 quorum.
 Production launch remains blocked until independent operators, real DNS/TLS,
 secure key custody, tested backup/restore and the live multi-node acceptance
 are demonstrated in the target infrastructure.
+
+## 7. systemd installation
+
+For a separately managed Linux host, create the dedicated service account and
+copy the validated node binary, configuration, encrypted key envelope and
+passphrase into root-owned directories. Grant only the service account the
+minimum access needed to read its own key and write its own data:
+
+```bash
+sudo useradd --system --home /var/lib/vnetwork --shell /usr/sbin/nologin vnetwork
+sudo install -d -o root -g vnetwork -m 0750 /etc/vnetwork
+sudo install -d -o vnetwork -g vnetwork -m 0700 /var/lib/vnetwork
+sudo install -o root -g vnetwork -m 0440 node.env /etc/vnetwork/node.env
+sudo install -o root -g vnetwork -m 0440 node.toml /etc/vnetwork/node.toml
+sudo install -o root -g vnetwork -m 0440 node-identity.json /etc/vnetwork/node-identity.json
+sudo install -o root -g vnetwork -m 0440 validator-key.json /etc/vnetwork/validator-key.json
+sudo install -o root -g vnetwork -m 0440 key-passphrase /etc/vnetwork/key-passphrase
+sudo systemctl enable --now vnetwork-node
+```
+
+The `node.env` and `node.toml` files must reference the matching genesis,
+network ID/profile/name, node key, validator key, passphrase file and data
+directory. Keep the source identity directory and backups encrypted and access
+controlled. Validate the actual resulting file modes and ownership before
+starting the service.
+
