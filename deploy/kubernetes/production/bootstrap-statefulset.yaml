@@ -103,6 +103,8 @@ spec:
               cpu: "2"
               memory: 2Gi
           volumeMounts:
+            - name: data
+              mountPath: /var/lib/vnetwork
             - name: genesis
               mountPath: /etc/vnetwork/genesis
               readOnly: true
