@@ -449,6 +449,26 @@ pub struct EquivocationStore {
 }
 
 impl EquivocationStore {
+    fn is_locked_out_of_older_round(
+        &self,
+        network_id: &str,
+        genesis_commitment: &str,
+        signer_id: &str,
+        height: u64,
+        proposal_round: u64,
+        support_phase: SupportPhase,
+    ) -> bool {
+        support_phase != SupportPhase::RoundChange
+            && self.slots.values().any(|record| {
+                record.slot.network_id == network_id
+                    && record.slot.genesis_commitment == genesis_commitment
+                    && record.slot.signer_id == signer_id
+                    && record.slot.height == height
+                    && record.slot.support_phase == SupportPhase::RoundChange
+                    && record.slot.round > proposal_round
+            })
+    }
+
     pub fn open(storage_dir: impl AsRef<Path>) -> VResult<Self> {
         let dir = storage_dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir).map_err(|e| {
@@ -783,6 +803,20 @@ impl EquivocationStore {
 
         proposal.verify_digest_and_metadata()?;
 
+        if self.is_locked_out_of_older_round(
+            &proposal.network_id,
+            &proposal.genesis_commitment,
+            &consensus_signer.signer_id,
+            proposal.height,
+            proposal.round,
+            support_phase,
+        ) {
+            return Err(VNetworkError::Consensus(format!(
+                "signer `{}` is locked out of older round {} by a durable round-change Support",
+                consensus_signer.signer_id, proposal.round
+            )));
+        }
+
         let slot = SupportSlotKey::from_proposal(proposal, consensus_signer, support_phase)?;
         let slot_id = slot.slot_id()?;
 
@@ -945,6 +979,19 @@ impl EquivocationStore {
                 )));
             }
             let expected_params_hash = membership.consensus_parameters_hash()?;
+            if self.is_locked_out_of_older_round(
+                &support.network_id,
+                &support.genesis_commitment,
+                &support.signer_id,
+                support.height,
+                support.round,
+                support.support_phase,
+            ) {
+                return Err(VNetworkError::Consensus(format!(
+                    "observed older-round Support from signer `{}` conflicts with its durable round-change lock",
+                    support.signer_id
+                )));
+            }
             if support.consensus_parameters_hash != expected_params_hash {
                 return Err(VNetworkError::Consensus(format!(
                     "observed support consensus_parameters_hash `{}` != historical `{expected_params_hash}`",

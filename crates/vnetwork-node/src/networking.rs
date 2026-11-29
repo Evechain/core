@@ -129,7 +129,7 @@ pub fn build_behaviour(
 
     let sync = request_response::Behaviour::new(
         [(
-            StreamProtocol::new("/vnetwork/sync/1.0.0"),
+            StreamProtocol::new("/vnetwork/sync/2.0.0"),
             request_response::ProtocolSupport::Full,
         )],
         request_response::Config::default(),

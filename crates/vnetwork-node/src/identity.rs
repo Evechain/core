@@ -155,11 +155,11 @@ impl NodeIdentity {
                                 .unwrap_or_else(|| Path::new("."))
                                 .join("signer.key.json")
                         });
-                    let (signer_key_material, vmeta) =
+                    let (signer_key_material, signer_meta) =
                         load_or_generate_encrypted_key(&signer_path, "signer", options)?;
                     let provider: Arc<dyn SigningProvider> =
-                        Arc::new(LocalEncryptedSigningProvider::new(signer_key_material, &vmeta.storage_mode));
-                    (provider, vmeta)
+                        Arc::new(LocalEncryptedSigningProvider::new(signer_key_material, &signer_meta.storage_mode));
+                    (provider, signer_meta)
                 };
 
                 let node_pk = canonical_ed25519_pubkey_bytes(&node_metadata.public_key_hex)?;
@@ -171,7 +171,7 @@ impl NodeIdentity {
                 }
                 let vid = explicit_signer_id
                     .map(|s| s.to_string())
-                    .unwrap_or_else(|| format!("val_{}", &signer_meta.public_key_hex[..16]));
+                    .unwrap_or_else(|| format!("signer_{}", &signer_meta.public_key_hex[..16]));
                 let mode = format!(
                     "node:{};signer:{}",
                     node_metadata.storage_mode, signer_meta.storage_mode

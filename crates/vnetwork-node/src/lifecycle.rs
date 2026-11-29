@@ -17,7 +17,7 @@ use libp2p::{
     PeerId,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
@@ -25,7 +25,8 @@ use vnetwork_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
 };
 use vnetwork_consensus::{
-    finalize_and_commit, EquivocationStore, QuorumTracker, SignerMembership,
+    finalize_and_commit, proposer_for_round, EquivocationStore, QuorumTracker, RoundChangeTracker,
+    SignerMembership,
 };
 use vnetwork_core::engine::ProtocolEngine;
 use vnetwork_core::identity::JoinNetworkRequest;
@@ -44,6 +45,48 @@ fn consensus_timeout_ms() -> u64 {
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&ms| ms >= 500)
         .unwrap_or(8_000)
+}
+
+fn ensure_scheduled_proposer(
+    membership: &SignerMembership,
+    signer_id: &str,
+    round: u64,
+) -> Result<(), ApiError> {
+    let expected = proposer_for_round(membership, round).map_err(ApiError::from)?;
+    if expected.signer_id != signer_id {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "NOT_SCHEDULED_PROPOSER",
+            format!(
+                "round {round} is assigned to signer {}; submit through that signer endpoint",
+                expected.signer_id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn bind_proposal_to_round(
+    proposal: &mut ConsensusProposal,
+    round: u64,
+    signer_id: &str,
+    signer_provider: &dyn SigningProvider,
+    membership: &SignerMembership,
+) -> VResult<()> {
+    let scheduled = proposer_for_round(membership, round)?;
+    if scheduled.signer_id != signer_id {
+        return Err(VNetworkError::Consensus(format!(
+            "signer `{signer_id}` is not scheduled to propose round {round}"
+        )));
+    }
+    proposal.round = round;
+    proposal.proposer_signer_id = signer_id.to_string();
+    proposal.finalize_digest_and_id()?;
+    proposal.proposer_signature = signer_provider.sign(&proposal.canonical_signing_bytes()?)?;
+    let signer = membership.get(signer_id).ok_or_else(|| {
+        VNetworkError::Consensus(format!("unknown proposal signer `{signer_id}`"))
+    })?;
+    proposal.verify_proposer_signature(signer)
 }
 
 pub enum NodeCommand {
@@ -103,6 +146,7 @@ pub struct NodeHandle {
     pub storage: StorageDatabase,
     pub storage_healthy: Arc<AtomicBool>,
     pub equivocation_store_healthy: Arc<AtomicBool>,
+    pub current_round: Arc<AtomicU64>,
     pub metrics: Arc<NodeMetrics>,
     pub ws_tx: broadcast::Sender<NetworkWsEvent>,
     pub genesis: GenesisConfig,
@@ -215,6 +259,10 @@ impl NetworkNodeBackend for NodeHandle {
         let addrs = self.listen_addrs.read().await;
         let membership = self.shared_membership.read().await;
         let state_root = state.compute_state_root().ok();
+        let round = self.current_round.load(Ordering::Relaxed);
+        let expected_proposer_signer_id = proposer_for_round(&membership, round)
+            .ok()
+            .map(|signer| signer.signer_id);
         serde_json::json!({
             "network_id": self.config.network_id,
             "network_name": self.config.network_name,
@@ -232,6 +280,8 @@ impl NetworkNodeBackend for NodeHandle {
             "bootstrap_peers": self.config.bootstrap_peers,
             "height": state.height,
             "epoch": state.signer_epoch,
+            "current_round": round,
+            "expected_proposer_signer_id": expected_proposer_signer_id,
             "state_root": state_root,
             "event_history_root": state.event_history_root,
             "drain_policy": state.drain_policy,
@@ -248,6 +298,10 @@ impl NetworkNodeBackend for NodeHandle {
         let wal_ok = self.storage.check_health().is_ok();
         let storage_ok = self.storage_healthy.load(Ordering::Relaxed) && wal_ok;
         let eq_ok = self.equivocation_store_healthy.load(Ordering::Relaxed);
+        let round = self.current_round.load(Ordering::Relaxed);
+        let expected_proposer_signer_id = proposer_for_round(&membership, round)
+            .ok()
+            .map(|signer| signer.signer_id);
         serde_json::json!({
             "network_id": self.config.network_id,
             "profile": self.config.profile,
@@ -258,6 +312,8 @@ impl NetworkNodeBackend for NodeHandle {
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
             "epoch": state.signer_epoch,
+            "current_round": round,
+            "expected_proposer_signer_id": expected_proposer_signer_id,
             "logical_clock": state.logical_clock,
             "committed_events": state.events.len(),
             "certificates": state.certificates.len(),
@@ -493,11 +549,17 @@ impl NetworkNodeBackend for NodeHandle {
         let state = self.shared_state.read().await;
         let membership = self.shared_membership.read().await;
         let equivocations = self.shared_equivocations.read().await;
+        let round = self.current_round.load(Ordering::Relaxed);
+        let expected_proposer_signer_id = proposer_for_round(&membership, round)
+            .ok()
+            .map(|signer| signer.signer_id);
         serde_json::json!({
             "network_id": self.config.network_id,
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
             "epoch": state.signer_epoch,
+            "current_round": round,
+            "expected_proposer_signer_id": expected_proposer_signer_id,
             "signer_set_hash": compute_signer_set_hash(&state.signers).ok(),
             "quorum_threshold_bps": membership.quorum_threshold_bps(),
             "required_weight": membership.required_weight().unwrap_or(0),
@@ -639,7 +701,7 @@ pub async fn start_node_runtime(
     cfg.validate_against_genesis(&genesis)?;
     let (storage, recovered_state, recovery_report) =
         StorageDatabase::open_and_recover(&cfg.storage_path, &genesis)?;
-    let equivocation_store = EquivocationStore::open(&cfg.storage_path)?;
+    let mut equivocation_store = EquivocationStore::open(&cfg.storage_path)?;
 
     tracing::info!(
         node_id = %identity.node_id,
@@ -660,6 +722,21 @@ pub async fn start_node_runtime(
         active_signers,
         genesis.consensus_parameters.quorum_threshold_bps,
     )?;
+    let mut round_tracker = RoundChangeTracker::new(1);
+    for support in equivocation_store.round_change_supports(
+        &cfg.network_id,
+        &recovered_state.genesis_commitment,
+        recovered_state.height.saturating_add(1),
+    ) {
+        round_tracker.observe_support(
+            &recovered_state,
+            &membership,
+            &mut equivocation_store,
+            support,
+            now_ms(),
+        )?;
+    }
+    let current_round = Arc::new(AtomicU64::new(round_tracker.current_round()));
     let engine = ProtocolEngine::from_restored(genesis.clone(), recovered_state.clone());
 
     let shared_state = Arc::new(RwLock::new(recovered_state));
@@ -685,6 +762,7 @@ pub async fn start_node_runtime(
         storage: storage.clone(),
         storage_healthy: storage_healthy.clone(),
         equivocation_store_healthy: equivocation_store_healthy.clone(),
+        current_round: current_round.clone(),
         metrics: metrics.clone(),
         ws_tx: ws_tx.clone(),
         genesis: genesis.clone(),
@@ -700,6 +778,8 @@ pub async fn start_node_runtime(
         equivocation_store,
         storage_healthy,
         equivocation_store_healthy,
+        round_tracker,
+        current_round,
         shared_state,
         shared_peers,
         shared_membership,
@@ -724,6 +804,8 @@ async fn run_node_loop(
     mut equivocation_store: EquivocationStore,
     storage_healthy: Arc<AtomicBool>,
     equivocation_store_healthy: Arc<AtomicBool>,
+    mut round_tracker: RoundChangeTracker,
+    current_round: Arc<AtomicU64>,
     shared_state: Arc<RwLock<NetworkLedgerState>>,
     shared_peers: Arc<RwLock<PeerRegistry>>,
     shared_membership: Arc<RwLock<SignerMembership>>,
@@ -874,6 +956,54 @@ async fn run_node_loop(
                     pending_proposals.remove(&pid);
                 }
 
+                if round_deadline_ms.is_some_and(|deadline| now >= deadline) {
+                    round_deadline_ms = None;
+                    let state = engine.state.clone();
+                    let membership = shared_membership.read().await.clone();
+                    if let (Some(signer_id), Some(signer_provider)) =
+                        (&identity.signer_id, &identity.signer_provider)
+                    {
+                        match round_tracker.sign_local_support(
+                            &state,
+                            &membership,
+                            signer_id,
+                            signer_provider.as_ref(),
+                            &mut equivocation_store,
+                            now,
+                        ) {
+                            Ok((support, advanced_round)) => {
+                                equivocation_store_healthy.store(true, Ordering::Relaxed);
+                                broadcast_gossip_and_direct(
+                                    &cfg,
+                                    &mut swarm,
+                                    &consensus_topic,
+                                    &connected_peer_ids,
+                                    P2pGossipMessage::Support(support.clone()),
+                                    P2pSyncRequest::RelaySupport(support),
+                                );
+                                if let Some(round) = advanced_round {
+                                    current_round.store(round, Ordering::Relaxed);
+                                    pending_proposals.clear();
+                                    tracing::info!(node_id = %identity.node_id, height = state.height + 1, round, "consensus round advanced after quorum-backed round change");
+                                } else {
+                                    // Retry dissemination of the same durable Support if peers
+                                    // were temporarily unreachable; the signer never signs twice.
+                                    round_deadline_ms = Some(now + consensus_timeout_ms());
+                                }
+                            }
+                            Err(e) => {
+                                if matches!(e, VNetworkError::Storage(_)) {
+                                    equivocation_store_healthy.store(false, Ordering::Relaxed);
+                                }
+                                tracing::warn!(node_id = %identity.node_id, error = %e, "failed to create or broadcast round-change Support");
+                                round_deadline_ms = Some(now + consensus_timeout_ms());
+                            }
+                        }
+                    } else {
+                        pending_proposals.clear();
+                    }
+                }
+
                 // Request sync from connected peers periodically if behind or on tick
                 if cfg.enable_p2p && !connected_peer_ids.is_empty() {
                     match engine.state.compute_state_root() {
@@ -997,6 +1127,7 @@ async fn run_node_loop(
                                     &mut quorum_tracker,
                                     &mut pending_proposals,
                                     &mut pending_waiters,
+                                    &mut round_deadline_ms,
                                     proposal,
                                     now,
                                 )
@@ -1063,6 +1194,7 @@ async fn run_node_loop(
                                     &mut quorum_tracker,
                                     &mut pending_proposals,
                                     &mut pending_waiters,
+                                    &mut round_deadline_ms,
                                     staged.proposal,
                                     now,
                                 )
@@ -1178,6 +1310,13 @@ async fn run_node_loop(
                                 from_height: engine.state.height + 1,
                             },
                         );
+                        swarm.behaviour_mut().sync.send_request(
+                            &peer_id,
+                            P2pSyncRequest::GetRoundChangeSupports {
+                                network_id: cfg.network_id.clone(),
+                                height: engine.state.height + 1,
+                            },
+                        );
                     }
                     SwarmEvent::ConnectionClosed { peer_id, .. } => {
                         connected_peer_ids.remove(&peer_id);
@@ -1237,6 +1376,9 @@ async fn run_node_loop(
                                 &mut pending_proposals,
                                 &mut pending_waiters,
                                 &mut buffered_commits,
+                                &mut round_tracker,
+                                &current_round,
+                                &mut round_deadline_ms,
                                 now,
                             ).await;
                         }
@@ -1270,6 +1412,27 @@ async fn run_node_loop(
                                             },
                                         );
                                     }
+                                    P2pSyncRequest::GetRoundChangeSupports { network_id, height } => {
+                                        let supports = if network_id == cfg.network_id
+                                            && height == engine.state.height.saturating_add(1)
+                                        {
+                                            equivocation_store.round_change_supports(
+                                                &network_id,
+                                                &engine.state.genesis_commitment,
+                                                height,
+                                            )
+                                        } else {
+                                            Vec::new()
+                                        };
+                                        let _ = swarm.behaviour_mut().sync.send_response(
+                                            channel,
+                                            P2pSyncResponse::RoundChangeSupports {
+                                                network_id: cfg.network_id.clone(),
+                                                height,
+                                                supports,
+                                            },
+                                        );
+                                    }
                                     P2pSyncRequest::RelayProposal(proposal) => {
                                         let _ = swarm.behaviour_mut().sync.send_response(
                                             channel,
@@ -1297,6 +1460,9 @@ async fn run_node_loop(
                                             &mut pending_proposals,
                                             &mut pending_waiters,
                                             &mut buffered_commits,
+                                            &mut round_tracker,
+                                            &current_round,
+                                            &mut round_deadline_ms,
                                             now,
                                         ).await;
                                     }
@@ -1327,6 +1493,9 @@ async fn run_node_loop(
                                             &mut pending_proposals,
                                             &mut pending_waiters,
                                             &mut buffered_commits,
+                                            &mut round_tracker,
+                                            &current_round,
+                                            &mut round_deadline_ms,
                                             now,
                                         ).await;
                                     }
@@ -1357,6 +1526,9 @@ async fn run_node_loop(
                                             &mut pending_proposals,
                                             &mut pending_waiters,
                                             &mut buffered_commits,
+                                            &mut round_tracker,
+                                            &current_round,
+                                            &mut round_deadline_ms,
                                             now,
                                         ).await;
                                     }
@@ -1369,6 +1541,28 @@ async fn run_node_loop(
                                 }
                             }
                             request_response::Message::Response { response, .. } => {
+                                if let P2pSyncResponse::RoundChangeSupports { network_id, height, supports } = &response {
+                                    if network_id == &cfg.network_id && *height == engine.state.height.saturating_add(1) {
+                                        let membership = shared_membership.read().await.clone();
+                                        for support in supports.iter().cloned() {
+                                            match round_tracker.observe_support(
+                                                &engine.state,
+                                                &membership,
+                                                &mut equivocation_store,
+                                                support,
+                                                now,
+                                            ) {
+                                                Ok(Some(round)) => {
+                                                    current_round.store(round, Ordering::Relaxed);
+                                                    pending_proposals.clear();
+                                                    round_deadline_ms = None;
+                                                }
+                                                Ok(None) => {}
+                                                Err(e) => tracing::warn!(error = %e, "rejected peer-synchronized round-change Support"),
+                                            }
+                                        }
+                                    }
+                                }
                                 if let P2pSyncResponse::Commits { network_id, head_height, commits } = response {
                                     if network_id == cfg.network_id {
                                         shared_peers.write().await.peers.entry(peer.to_string()).and_modify(|p| p.sync_height = head_height);
@@ -1423,9 +1617,11 @@ async fn process_new_proposal(
     quorum_tracker: &mut QuorumTracker,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
+    round_deadline_ms: &mut Option<u64>,
     proposal: ConsensusProposal,
     now: u64,
 ) {
+    round_deadline_ms.get_or_insert(now + consensus_timeout_ms());
     metrics.proposals_proposed.fetch_add(1, Ordering::Relaxed);
     broadcast_gossip_and_direct(
         cfg,
@@ -1483,6 +1679,7 @@ async fn process_new_proposal(
                             connected_peers,
                             pending_proposals,
                             pending_waiters,
+                            round_deadline_ms,
                             &proposal.proposal_id,
                             qc,
                             now,
@@ -1530,6 +1727,9 @@ async fn handle_gossip_or_relay_message(
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
     buffered_commits: &mut BTreeMap<u64, CommittedProposalRecord>,
+    round_tracker: &mut RoundChangeTracker,
+    current_round: &Arc<AtomicU64>,
+    round_deadline_ms: &mut Option<u64>,
     now: u64,
 ) {
     match msg {
@@ -1538,6 +1738,17 @@ async fn handle_gossip_or_relay_message(
             if proposal.network_id != cfg.network_id || proposal.height <= engine.state.height {
                 return;
             }
+            let expected_round = current_round.load(Ordering::Relaxed);
+            if proposal.round != expected_round {
+                tracing::debug!(
+                    proposal_id = %proposal.proposal_id,
+                    proposal_round = proposal.round,
+                    current_round = expected_round,
+                    "ignored proposal from a stale or not-yet-authorized round"
+                );
+                return;
+            }
+            round_deadline_ms.get_or_insert(now + consensus_timeout_ms());
             if pending_proposals.contains_key(&proposal.proposal_id) {
                 return;
             }
@@ -1632,6 +1843,44 @@ async fn handle_gossip_or_relay_message(
                 return;
             }
             let membership = shared_membership.read().await.clone();
+            if support.support_phase == SupportPhase::RoundChange {
+                match round_tracker.observe_support(
+                    &engine.state,
+                    &membership,
+                    equivocation_store,
+                    support.clone(),
+                    now,
+                ) {
+                    Ok(Some(round)) => {
+                        current_round.store(round, Ordering::Relaxed);
+                        pending_proposals.clear();
+                        *round_deadline_ms = None;
+                        tracing::info!(
+                            node_id = %identity.node_id,
+                            height = engine.state.height + 1,
+                            round,
+                            "accepted quorum-backed round change"
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        if matches!(e, VNetworkError::Storage(_)) {
+                            equivocation_store_healthy.store(false, Ordering::Relaxed);
+                        }
+                        tracing::warn!(support_id = %support.proposal_id, error = %e, "rejected round-change Support");
+                    }
+                }
+                *shared_equivocations.write().await = equivocation_store.evidence().to_vec();
+                return;
+            }
+            if support.round != current_round.load(Ordering::Relaxed) {
+                tracing::debug!(
+                    support_round = support.round,
+                    current_round = current_round.load(Ordering::Relaxed),
+                    "ignored Support from a stale or not-yet-authorized round"
+                );
+                return;
+            }
             match quorum_tracker.record_support_with_store(
                 &membership,
                 support.clone(),
@@ -1653,6 +1902,7 @@ async fn handle_gossip_or_relay_message(
                         connected_peers,
                         pending_proposals,
                         pending_waiters,
+                        round_deadline_ms,
                         &support.proposal_id,
                         qc,
                         now,
@@ -1693,6 +1943,7 @@ async fn handle_gossip_or_relay_message(
                     connected_peers,
                     pending_proposals,
                     pending_waiters,
+                    round_deadline_ms,
                     &proposal_id,
                     certificate,
                     now,
@@ -1743,6 +1994,7 @@ async fn finalize_proposal_everywhere(
     connected_peers: &BTreeSet<PeerId>,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
+    round_deadline_ms: &mut Option<u64>,
     proposal_id: &str,
     qc: QuorumCertificate,
     now: u64,
@@ -1757,6 +2009,7 @@ async fn finalize_proposal_everywhere(
     let mut staged_engine = engine.clone();
     match finalize_and_commit(&mut staged_engine, membership, &proposal, &qc, now) {
         Ok(post_root) => {
+            *round_deadline_ms = None;
             if let Err(e) = storage.persist_commit(&staged_engine.state, &proposal, &qc) {
                 storage_healthy.store(false, Ordering::Relaxed);
                 metrics.proposals_rejected.fetch_add(1, Ordering::Relaxed);

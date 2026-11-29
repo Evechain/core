@@ -107,7 +107,7 @@ for i in 1 2 3 4; do
     "$NODE_BIN" init-key \
       --node-key "$SANDBOX_DIR/node$i/node.key.json" \
       --signer-key "$SANDBOX_DIR/node$i/signer.key.json" \
-      --signer-id "val_$i" \
+      --signer-id "signer_$i" \
       --profile sandbox \
       --signer > "$SANDBOX_DIR/node$i/init.json"
   fi
@@ -122,11 +122,11 @@ signers = []
 peers = []
 for i in range(1, 5):
     init = json.loads((sandbox_dir / f"node{i}" / "init.json").read_text())
-    val_pk = init["signer_metadata"]["public_key_hex"]
+    signer_pk = init["signer_metadata"]["public_key_hex"]
     signers.append({
-        "signer_id": f"val_{i}",
+        "signer_id": f"signer_{i}",
         "node_id": init["node_id"],
-        "signer_pubkey_hex": val_pk,
+        "signer_pubkey_hex": signer_pk,
         "weight": 100,
         "active": True,
         "joined_epoch": 1,
@@ -186,7 +186,7 @@ public_api_url = "http://127.0.0.1:{api_port}"
 storage_path = "{(sandbox_dir / f'node{i}' / 'data').as_posix()}"
 node_identity_path = "{(sandbox_dir / f'node{i}' / 'node.key.json').as_posix()}"
 signer_key_path = "{(sandbox_dir / f'node{i}' / 'signer.key.json').as_posix()}"
-signer_id = "val_{i}"
+signer_id = "signer_{i}"
 quorum_threshold_bps = 6667
 allow_bootstrap_atlas = true
 '''

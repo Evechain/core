@@ -12,8 +12,8 @@ fn test_bft_supermajority_quorum_and_equivocation() {
         .iter()
         .enumerate()
         .map(|(i, k)| ConsensusSigner {
-            signer_id: format!("val_{}", i + 1),
-            node_id: format!("nod_val_{}", i + 1),
+            signer_id: format!("signer_{}", i + 1),
+            node_id: format!("nod_signer_{}", i + 1),
             signer_pubkey_hex: k.public_key_hex.clone(),
             weight: 100,
             active: true,
@@ -50,7 +50,7 @@ fn test_bft_supermajority_quorum_and_equivocation() {
         epoch: 1,
         signer_set_hash: vset_hash,
         consensus_parameters_hash: params_hash.clone(),
-        proposer_signer_id: "val_1".to_string(),
+        proposer_signer_id: "signer_1".to_string(),
         parent_commitment: genesis_commitment,
         pre_state_root: "pre".to_string(),
         post_state_root: "post".to_string(),
