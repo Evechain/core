@@ -72,6 +72,46 @@ fn validate_join_request_for_round_change(
     Ok(())
 }
 
+/// Validate a program on cloned state before allowing it to trigger a view change.
+/// The placeholder proposer signature is never persisted or broadcast.
+fn validate_program_submission_for_round_change(
+    engine: &ProtocolEngine,
+    req: &SubmitProgramRequest,
+    timestamp_ms: u64,
+) -> VResult<Result<(), ProgramSubmission>> {
+    let mut staged = engine.clone();
+    match staged.stage_program_submission(
+        req,
+        None,
+        "round-change-validation",
+        |_| Ok(String::new()),
+        timestamp_ms,
+    )? {
+        Ok(_) => Ok(Ok(())),
+        Err(failed_submission) => Ok(Err(failed_submission)),
+    }
+}
+
+/// Validate a signed operation and its authorization on cloned state. The
+/// placeholder proposer signature is discarded with the cloned engine.
+fn validate_signed_operation_for_round_change(
+    engine: &ProtocolEngine,
+    envelope: &SignedRequestEnvelope,
+    operation: &NetworkOperation,
+    timestamp_ms: u64,
+) -> VResult<()> {
+    let mut staged = engine.clone();
+    staged
+        .stage_signed_operation(
+            envelope,
+            operation,
+            "round-change-validation",
+            |_| Ok(String::new()),
+            timestamp_ms,
+        )
+        .map(|_| ())
+}
+
 fn ensure_scheduled_proposer(
     membership: &SignerMembership,
     signer_id: &str,
@@ -1204,11 +1244,27 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            // A request reaching a non-leader is the first observable signal
-                            // that the scheduled proposer may be unavailable. Start a bounded
-                            // view-change timer so the remaining signers can safely fail over.
-                            arm_round_change_deadline(&mut round_deadline_ms, now);
-                            let _ = reply.send(Err(error));
+                            match validate_program_submission_for_round_change(&engine, &req, now) {
+                                Ok(Ok(())) => {
+                                    // Only an authenticated, authorized, executable program
+                                    // can trigger a bounded view-change timer.
+                                    arm_round_change_deadline(&mut round_deadline_ms, now);
+                                    let _ = reply.send(Err(error));
+                                }
+                                Ok(Err(failed_submission)) => {
+                                    let detail = failed_submission.error_message.unwrap_or_else(|| {
+                                        "program did not pass staged validation".to_string()
+                                    });
+                                    let _ = reply.send(Err(ApiError::new(
+                                        StatusCode::BAD_REQUEST,
+                                        "PROGRAM_VALIDATION_FAILED",
+                                        detail,
+                                    )));
+                                }
+                                Err(validation_error) => {
+                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                }
+                            }
                             continue;
                         }
                         match engine.stage_program_submission(&req, None, signer_id, |b| signer_provider.sign(b), now) {
@@ -1311,11 +1367,22 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            // A request reaching a non-leader is the first observable signal
-                            // that the scheduled proposer may be unavailable. Start a bounded
-                            // view-change timer so the remaining signers can safely fail over.
-                            arm_round_change_deadline(&mut round_deadline_ms, now);
-                            let _ = reply.send(Err(error));
+                            match validate_signed_operation_for_round_change(
+                                &engine,
+                                &env,
+                                &req.operation,
+                                now,
+                            ) {
+                                Ok(()) => {
+                                    // Do not let an unauthorized signed payload force a
+                                    // round change merely by reaching a non-leader endpoint.
+                                    arm_round_change_deadline(&mut round_deadline_ms, now);
+                                    let _ = reply.send(Err(error));
+                                }
+                                Err(validation_error) => {
+                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                }
+                            }
                             continue;
                         }
                         match engine.stage_signed_operation(&env, &req.operation, signer_id, |b| signer_provider.sign(b), now) {
