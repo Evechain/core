@@ -56,7 +56,7 @@ impl ParticipationLevel {
 pub enum NodeKind {
     LightParticipant,
     FullNode,
-    ValidatorNode,
+    SignerNode,
     BootstrapSeed,
 }
 
@@ -103,7 +103,7 @@ impl ScopeGrant {
 pub struct ParticipationScope {
     pub levels: BTreeSet<ParticipationLevel>,
     pub grants: Vec<ScopeGrant>,
-    pub validator_eligible: bool,
+    pub signer_eligible: bool,
 }
 
 impl ParticipationScope {
@@ -179,7 +179,7 @@ pub struct NodeRecord {
     pub protocol_version: String,
     pub sync_height: u64,
     pub healthy: bool,
-    pub validator_eligible: bool,
+    pub signer_eligible: bool,
     pub scopes: Vec<ParticipationLevel>,
     pub last_seen_ms: u64,
 }

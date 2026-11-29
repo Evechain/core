@@ -1,5 +1,5 @@
-use crate::membership::ValidatorMembership;
-use crate::vote::verify_consensus_vote;
+use crate::membership::SignerMembership;
+use crate::support::verify_consensus_support;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -9,55 +9,55 @@ use std::sync::Arc;
 use vnetwork_types::*;
 
 type VerifiedEquivocationDiskState = (
-    BTreeMap<String, PersistedVoteRecord>,
+    BTreeMap<String, PersistedSupportRecord>,
     Vec<EquivocationEvidence>,
     Vec<SigningConflictIncident>,
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct VoteSlotKey {
+pub struct SupportSlotKey {
     pub network_id: String,
     pub genesis_commitment: String,
-    pub validator_id: String,
+    pub signer_id: String,
     pub pubkey_fingerprint: String,
     pub epoch: u64,
     pub height: u64,
     pub round: u64,
-    pub vote_phase: VotePhase,
+    pub support_phase: SupportPhase,
     pub protocol_version: String,
 }
 
-impl VoteSlotKey {
-    pub fn from_vote(vote: &ConsensusVote) -> VResult<Self> {
-        let fp = pubkey_fingerprint(&vote.validator_pubkey_hex)?;
+impl SupportSlotKey {
+    pub fn from_support(support: &ConsensusSupport) -> VResult<Self> {
+        let fp = pubkey_fingerprint(&support.signer_pubkey_hex)?;
         Ok(Self {
-            network_id: vote.network_id.clone(),
-            genesis_commitment: vote.genesis_commitment.clone(),
-            validator_id: vote.validator_id.clone(),
+            network_id: support.network_id.clone(),
+            genesis_commitment: support.genesis_commitment.clone(),
+            signer_id: support.signer_id.clone(),
             pubkey_fingerprint: fp,
-            epoch: vote.epoch,
-            height: vote.height,
-            round: vote.round,
-            vote_phase: vote.vote_phase,
-            protocol_version: vote.protocol_version.clone(),
+            epoch: support.epoch,
+            height: support.height,
+            round: support.round,
+            support_phase: support.support_phase,
+            protocol_version: support.protocol_version.clone(),
         })
     }
 
     pub fn from_proposal(
         proposal: &ConsensusProposal,
-        validator: &ConsensusValidator,
-        vote_phase: VotePhase,
+        signer: &ConsensusSigner,
+        support_phase: SupportPhase,
     ) -> VResult<Self> {
-        let fp = validator.pubkey_fingerprint()?;
+        let fp = signer.pubkey_fingerprint()?;
         Ok(Self {
             network_id: proposal.network_id.clone(),
             genesis_commitment: proposal.genesis_commitment.clone(),
-            validator_id: validator.validator_id.clone(),
+            signer_id: signer.signer_id.clone(),
             pubkey_fingerprint: fp,
             epoch: proposal.epoch,
             height: proposal.height,
             round: proposal.round,
-            vote_phase,
+            support_phase,
             protocol_version: proposal.protocol_version.clone(),
         })
     }
@@ -69,7 +69,7 @@ impl VoteSlotKey {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn votes_conflict(
+fn supports_conflict(
     a_prop_id: &str,
     a_prop_digest: &str,
     a_post_root: &str,
@@ -94,32 +94,32 @@ fn votes_conflict(
         || a_approve != b_approve
 }
 
-fn verify_standalone_vote_signature_and_fields(vote: &ConsensusVote) -> VResult<VoteSlotKey> {
-    if vote.network_id.trim().is_empty()
-        || vote.genesis_commitment.trim().is_empty()
-        || vote.protocol_version.trim().is_empty()
-        || vote.validator_id.trim().is_empty()
-        || vote.proposal_id.trim().is_empty()
-        || vote.proposal_digest.trim().is_empty()
-        || vote.validator_set_hash.trim().is_empty()
-        || vote.consensus_parameters_hash.trim().is_empty()
-        || vote.parent_commitment.trim().is_empty()
-        || vote.pre_state_root.trim().is_empty()
-        || vote.post_state_root.trim().is_empty()
+fn verify_standalone_support_signature_and_fields(support: &ConsensusSupport) -> VResult<SupportSlotKey> {
+    if support.network_id.trim().is_empty()
+        || support.genesis_commitment.trim().is_empty()
+        || support.protocol_version.trim().is_empty()
+        || support.signer_id.trim().is_empty()
+        || support.proposal_id.trim().is_empty()
+        || support.proposal_digest.trim().is_empty()
+        || support.signer_set_hash.trim().is_empty()
+        || support.consensus_parameters_hash.trim().is_empty()
+        || support.parent_commitment.trim().is_empty()
+        || support.pre_state_root.trim().is_empty()
+        || support.post_state_root.trim().is_empty()
     {
         return Err(VNetworkError::Consensus(
-            "observed vote missing required binding metadata".to_string(),
+            "observed support missing required binding metadata".to_string(),
         ));
     }
-    let slot = VoteSlotKey::from_vote(vote)?;
-    let bytes = vote.canonical_signing_bytes()?;
-    verify_ed25519(&vote.validator_pubkey_hex, &bytes, &vote.signature)?;
+    let slot = SupportSlotKey::from_support(support)?;
+    let bytes = support.canonical_signing_bytes()?;
+    verify_ed25519(&support.signer_pubkey_hex, &bytes, &support.signature)?;
     Ok(slot)
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct EquivocationDetector {
-    seen_votes: BTreeMap<String, ConsensusVote>,
+    seen_supports: BTreeMap<String, ConsensusSupport>,
     pub evidence: Vec<EquivocationEvidence>,
     pub incidents: Vec<SigningConflictIncident>,
 }
@@ -129,29 +129,29 @@ impl EquivocationDetector {
         Self::default()
     }
 
-    pub fn check_and_record(&mut self, vote: &ConsensusVote, timestamp_ms: u64) -> VResult<()> {
-        let slot = match verify_standalone_vote_signature_and_fields(vote) {
+    pub fn check_and_record(&mut self, support: &ConsensusSupport, timestamp_ms: u64) -> VResult<()> {
+        let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {
                 let incident = SigningConflictIncident {
-                    classification: VoteEvidenceClassification::InvalidObservedVote,
-                    network_id: vote.network_id.clone(),
-                    genesis_commitment: vote.genesis_commitment.clone(),
-                    protocol_version: vote.protocol_version.clone(),
-                    validator_id: vote.validator_id.clone(),
-                    pubkey_fingerprint: pubkey_fingerprint(&vote.validator_pubkey_hex)
+                    classification: SupportEvidenceClassification::InvalidObservedSupport,
+                    network_id: support.network_id.clone(),
+                    genesis_commitment: support.genesis_commitment.clone(),
+                    protocol_version: support.protocol_version.clone(),
+                    signer_id: support.signer_id.clone(),
+                    pubkey_fingerprint: pubkey_fingerprint(&support.signer_pubkey_hex)
                         .unwrap_or_default(),
-                    epoch: vote.epoch,
-                    height: vote.height,
-                    round: vote.round,
-                    vote_phase: vote.vote_phase,
+                    epoch: support.epoch,
+                    height: support.height,
+                    round: support.round,
+                    support_phase: support.support_phase,
                     existing_proposal_id: String::new(),
                     existing_proposal_digest: String::new(),
-                    conflicting_proposal_id: vote.proposal_id.clone(),
-                    conflicting_proposal_digest: vote.proposal_digest.clone(),
-                    observed_vote: Some(vote.clone()),
+                    conflicting_proposal_id: support.proposal_id.clone(),
+                    conflicting_proposal_digest: support.proposal_digest.clone(),
+                    observed_support: Some(support.clone()),
                     reason: format!(
-                        "invalid observed vote rejected without fabricating evidence: {err}"
+                        "invalid observed support rejected without fabricating evidence: {err}"
                     ),
                     detected_at_ms: timestamp_ms,
                 };
@@ -160,48 +160,48 @@ impl EquivocationDetector {
             }
         };
         let slot_id = slot.slot_id()?;
-        if let Some(prev) = self.seen_votes.get(&slot_id) {
-            if votes_conflict(
+        if let Some(prev) = self.seen_supports.get(&slot_id) {
+            if supports_conflict(
                 &prev.proposal_id,
                 &prev.proposal_digest,
                 &prev.post_state_root,
-                &prev.validator_set_hash,
+                &prev.signer_set_hash,
                 &prev.consensus_parameters_hash,
                 &prev.parent_commitment,
                 prev.approve,
-                &vote.proposal_id,
-                &vote.proposal_digest,
-                &vote.post_state_root,
-                &vote.validator_set_hash,
-                &vote.consensus_parameters_hash,
-                &vote.parent_commitment,
-                vote.approve,
+                &support.proposal_id,
+                &support.proposal_digest,
+                &support.post_state_root,
+                &support.signer_set_hash,
+                &support.consensus_parameters_hash,
+                &support.parent_commitment,
+                support.approve,
             ) {
                 let ev = EquivocationEvidence {
-                    network_id: vote.network_id.clone(),
-                    genesis_commitment: vote.genesis_commitment.clone(),
-                    protocol_version: vote.protocol_version.clone(),
-                    validator_id: vote.validator_id.clone(),
+                    network_id: support.network_id.clone(),
+                    genesis_commitment: support.genesis_commitment.clone(),
+                    protocol_version: support.protocol_version.clone(),
+                    signer_id: support.signer_id.clone(),
                     pubkey_fingerprint: slot.pubkey_fingerprint,
-                    epoch: vote.epoch,
-                    height: vote.height,
-                    round: vote.round,
-                    vote_phase: vote.vote_phase,
-                    reason: "conflicting signed vote observed for same validator signing slot"
+                    epoch: support.epoch,
+                    height: support.height,
+                    round: support.round,
+                    support_phase: support.support_phase,
+                    reason: "conflicting signed support observed for same signer signing slot"
                         .to_string(),
-                    vote_a: prev.clone(),
-                    vote_b: vote.clone(),
+                    support_a: prev.clone(),
+                    support_b: support.clone(),
                     detected_at_ms: timestamp_ms,
                 };
                 ev.verify_cryptographic_conflict()?;
                 self.evidence.push(ev);
                 return Err(VNetworkError::Consensus(format!(
-                    "equivocation detected from validator `{}` at height {} round {}",
-                    vote.validator_id, vote.height, vote.round
+                    "equivocation detected from signer `{}` at height {} round {}",
+                    support.signer_id, support.height, support.round
                 )));
             }
         } else {
-            self.seen_votes.insert(slot_id, vote.clone());
+            self.seen_supports.insert(slot_id, support.clone());
         }
         Ok(())
     }
@@ -209,19 +209,19 @@ impl EquivocationDetector {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PersistedVoteStatus {
+pub enum PersistedSupportStatus {
     IntentPending,
     Signed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PersistedVoteRecord {
+pub struct PersistedSupportRecord {
     pub slot_id: String,
-    pub slot: VoteSlotKey,
-    pub status: PersistedVoteStatus,
+    pub slot: SupportSlotKey,
+    pub status: PersistedSupportStatus,
     pub proposal_id: String,
     pub proposal_digest: String,
-    pub validator_set_hash: String,
+    pub signer_set_hash: String,
     #[serde(default)]
     pub consensus_parameters_hash: String,
     pub parent_commitment: String,
@@ -230,11 +230,11 @@ pub struct PersistedVoteRecord {
     pub operation_scope: String,
     pub approve: bool,
     pub recorded_at_ms: u64,
-    pub signed_vote: Option<ConsensusVote>,
+    pub signed_support: Option<ConsensusSupport>,
     pub record_hash: String,
 }
 
-impl PersistedVoteRecord {
+impl PersistedSupportRecord {
     fn compute_record_hash(&self) -> VResult<String> {
         let obj = serde_json::json!({
             "approve": self.approve,
@@ -247,11 +247,11 @@ impl PersistedVoteRecord {
             "proposal_digest": self.proposal_digest,
             "proposal_id": self.proposal_id,
             "recorded_at_ms": self.recorded_at_ms,
-            "signed_vote": self.signed_vote,
+            "signed_support": self.signed_support,
             "slot": self.slot,
             "slot_id": self.slot_id,
             "status": self.status,
-            "validator_set_hash": self.validator_set_hash,
+            "signer_set_hash": self.signer_set_hash,
         });
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
@@ -260,10 +260,10 @@ impl PersistedVoteRecord {
         if self.slot.network_id.trim().is_empty()
             || self.slot.genesis_commitment.trim().is_empty()
             || self.slot.protocol_version.trim().is_empty()
-            || self.slot.validator_id.trim().is_empty()
+            || self.slot.signer_id.trim().is_empty()
             || self.proposal_id.trim().is_empty()
             || self.proposal_digest.trim().is_empty()
-            || self.validator_set_hash.trim().is_empty()
+            || self.signer_set_hash.trim().is_empty()
             || self.consensus_parameters_hash.trim().is_empty()
             || self.parent_commitment.trim().is_empty()
             || self.pre_state_root.trim().is_empty()
@@ -287,47 +287,47 @@ impl PersistedVoteRecord {
                 self.slot_id
             )));
         }
-        if self.status == PersistedVoteStatus::Signed {
-            let vote = self.signed_vote.as_ref().ok_or_else(|| {
+        if self.status == PersistedSupportStatus::Signed {
+            let support = self.signed_support.as_ref().ok_or_else(|| {
                 VNetworkError::Storage(
-                    "corrupt equivocation record: Signed status missing signed_vote".to_string(),
+                    "corrupt equivocation record: Signed status missing signed_support".to_string(),
                 )
             })?;
-            if vote.proposal_id != self.proposal_id
-                || vote.proposal_digest != self.proposal_digest
-                || vote.network_id != self.slot.network_id
-                || vote.genesis_commitment != self.slot.genesis_commitment
-                || vote.protocol_version != self.slot.protocol_version
-                || vote.validator_id != self.slot.validator_id
-                || vote.height != self.slot.height
-                || vote.round != self.slot.round
-                || vote.epoch != self.slot.epoch
-                || vote.vote_phase != self.slot.vote_phase
-                || vote.validator_set_hash != self.validator_set_hash
-                || vote.consensus_parameters_hash != self.consensus_parameters_hash
-                || vote.parent_commitment != self.parent_commitment
-                || vote.pre_state_root != self.pre_state_root
-                || vote.post_state_root != self.post_state_root
-                || vote.operation_scope != self.operation_scope
-                || vote.approve != self.approve
+            if support.proposal_id != self.proposal_id
+                || support.proposal_digest != self.proposal_digest
+                || support.network_id != self.slot.network_id
+                || support.genesis_commitment != self.slot.genesis_commitment
+                || support.protocol_version != self.slot.protocol_version
+                || support.signer_id != self.slot.signer_id
+                || support.height != self.slot.height
+                || support.round != self.slot.round
+                || support.epoch != self.slot.epoch
+                || support.support_phase != self.slot.support_phase
+                || support.signer_set_hash != self.signer_set_hash
+                || support.consensus_parameters_hash != self.consensus_parameters_hash
+                || support.parent_commitment != self.parent_commitment
+                || support.pre_state_root != self.pre_state_root
+                || support.post_state_root != self.post_state_root
+                || support.operation_scope != self.operation_scope
+                || support.approve != self.approve
             {
                 return Err(VNetworkError::Storage(
-                    "corrupt equivocation record: embedded signed_vote diverges from slot metadata"
+                    "corrupt equivocation record: embedded signed_support diverges from slot metadata"
                         .to_string(),
                 ));
             }
-            let fp = pubkey_fingerprint(&vote.validator_pubkey_hex)?;
+            let fp = pubkey_fingerprint(&support.signer_pubkey_hex)?;
             if fp != self.slot.pubkey_fingerprint {
                 return Err(VNetworkError::Storage(
-                    "corrupt equivocation record: embedded vote pubkey fingerprint diverges from slot"
+                    "corrupt equivocation record: embedded support pubkey fingerprint diverges from slot"
                         .to_string(),
                 ));
             }
-            let signing_bytes = vote.canonical_signing_bytes()?;
-            verify_ed25519(&vote.validator_pubkey_hex, &signing_bytes, &vote.signature).map_err(
+            let signing_bytes = support.canonical_signing_bytes()?;
+            verify_ed25519(&support.signer_pubkey_hex, &signing_bytes, &support.signature).map_err(
                 |e| {
                     VNetworkError::Storage(format!(
-                        "corrupt equivocation record: embedded vote signature verification failed: {e}"
+                        "corrupt equivocation record: embedded support signature verification failed: {e}"
                     ))
                 },
             )?;
@@ -439,11 +439,11 @@ impl Drop for EquivocationLockGuard {
 #[derive(Debug, Clone)]
 pub struct EquivocationStore {
     storage_dir: PathBuf,
-    votes_wal_path: PathBuf,
+    supports_wal_path: PathBuf,
     evidence_wal_path: PathBuf,
     incidents_wal_path: PathBuf,
     _lock: Arc<EquivocationLockGuard>,
-    slots: BTreeMap<String, PersistedVoteRecord>,
+    slots: BTreeMap<String, PersistedSupportRecord>,
     evidence: Vec<EquivocationEvidence>,
     incidents: Vec<SigningConflictIncident>,
 }
@@ -458,13 +458,13 @@ impl EquivocationStore {
             ))
         })?;
         let lock = Arc::new(EquivocationLockGuard::acquire(&dir)?);
-        let votes_wal_path = dir.join("equivocation_votes.wal");
+        let supports_wal_path = dir.join("equivocation_supports.wal");
         let evidence_wal_path = dir.join("equivocation_evidence.wal");
         let incidents_wal_path = dir.join("equivocation_incidents.wal");
 
         let mut store = Self {
             storage_dir: dir,
-            votes_wal_path,
+            supports_wal_path,
             evidence_wal_path,
             incidents_wal_path,
             _lock: lock,
@@ -477,14 +477,14 @@ impl EquivocationStore {
     }
 
     fn read_and_verify_from_disk(
-        votes_wal_path: &Path,
+        supports_wal_path: &Path,
         evidence_wal_path: &Path,
         incidents_wal_path: &Path,
     ) -> VResult<VerifiedEquivocationDiskState> {
-        let mut slots: BTreeMap<String, PersistedVoteRecord> = BTreeMap::new();
-        if votes_wal_path.exists() {
-            let file = File::open(votes_wal_path).map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_votes.wal failed: {e}"))
+        let mut slots: BTreeMap<String, PersistedSupportRecord> = BTreeMap::new();
+        if supports_wal_path.exists() {
+            let file = File::open(supports_wal_path).map_err(|e| {
+                VNetworkError::Storage(format!("open equivocation_supports.wal failed: {e}"))
             })?;
             let reader = BufReader::new(file);
             for (idx, line) in reader.lines().enumerate() {
@@ -493,38 +493,38 @@ impl EquivocationStore {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let rec: PersistedVoteRecord = serde_json::from_str(trimmed).map_err(|e| {
+                let rec: PersistedSupportRecord = serde_json::from_str(trimmed).map_err(|e| {
                     VNetworkError::Storage(format!(
-                        "corrupt equivocation_votes.wal line {}: {e}",
+                        "corrupt equivocation_supports.wal line {}: {e}",
                         idx + 1
                     ))
                 })?;
                 rec.verify_integrity()?;
                 if let Some(prev) = slots.get(&rec.slot_id) {
-                    if votes_conflict(
+                    if supports_conflict(
                         &prev.proposal_id,
                         &prev.proposal_digest,
                         &prev.post_state_root,
-                        &prev.validator_set_hash,
+                        &prev.signer_set_hash,
                         &prev.consensus_parameters_hash,
                         &prev.parent_commitment,
                         prev.approve,
                         &rec.proposal_id,
                         &rec.proposal_digest,
                         &rec.post_state_root,
-                        &rec.validator_set_hash,
+                        &rec.signer_set_hash,
                         &rec.consensus_parameters_hash,
                         &rec.parent_commitment,
                         rec.approve,
                     ) {
                         return Err(VNetworkError::Storage(format!(
-                            "equivocation_votes.wal corruption: conflicting proposals in same slot {}",
+                            "equivocation_supports.wal corruption: conflicting proposals in same slot {}",
                             rec.slot_id
                         )));
                     }
                     // Allow IntentPending -> Signed upgrade or idempotent Signed repeat
-                    if prev.status == PersistedVoteStatus::Signed
-                        && rec.status == PersistedVoteStatus::IntentPending
+                    if prev.status == PersistedSupportStatus::Signed
+                        && rec.status == PersistedSupportStatus::IntentPending
                     {
                         continue;
                     }
@@ -588,7 +588,7 @@ impl EquivocationStore {
 
     pub fn reload_strict(&mut self) -> VResult<()> {
         let (slots, evidence, incidents) = Self::read_and_verify_from_disk(
-            &self.votes_wal_path,
+            &self.supports_wal_path,
             &self.evidence_wal_path,
             &self.incidents_wal_path,
         )?;
@@ -601,7 +601,7 @@ impl EquivocationStore {
     /// Full content-and-cryptographic health comparison between in-memory state and on-disk WALs.
     pub fn check_health(&self) -> VResult<()> {
         let (disk_slots, disk_evidence, disk_incidents) = Self::read_and_verify_from_disk(
-            &self.votes_wal_path,
+            &self.supports_wal_path,
             &self.evidence_wal_path,
             &self.incidents_wal_path,
         )?;
@@ -639,21 +639,21 @@ impl EquivocationStore {
         self.slots.len()
     }
 
-    fn append_vote_record_fsync(&self, record: &PersistedVoteRecord) -> VResult<()> {
+    fn append_support_record_fsync(&self, record: &PersistedSupportRecord) -> VResult<()> {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&self.votes_wal_path)
+            .open(&self.supports_wal_path)
             .map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_votes.wal failed: {e}"))
+                VNetworkError::Storage(format!("open equivocation_supports.wal failed: {e}"))
             })?;
         let line = serde_json::to_string(record)
             .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
         writeln!(file, "{line}").map_err(|e| {
-            VNetworkError::Storage(format!("write equivocation_votes.wal failed: {e}"))
+            VNetworkError::Storage(format!("write equivocation_supports.wal failed: {e}"))
         })?;
         file.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync equivocation_votes.wal failed: {e}"))
+            VNetworkError::Storage(format!("fsync equivocation_supports.wal failed: {e}"))
         })?;
         Ok(())
     }
@@ -700,98 +700,98 @@ impl EquivocationStore {
     }
 
     /// Strict fail-closed durable anti-equivocation sequence:
-    /// 1. Validate validator membership and signer key identity
+    /// 1. Validate signer membership and signer key identity
     /// 2. Validate full proposal digest and metadata
     /// 3. Check durable store before signing:
-    ///    - Reject any conflicting proposal at `(network_id, genesis_commitment, validator_id, pubkey_fingerprint, epoch, height, round, vote_phase, protocol_version)`
-    ///    - Return identical signed vote if idempotent exact retry after already completing
+    ///    - Reject any conflicting proposal at `(network_id, genesis_commitment, signer_id, pubkey_fingerprint, epoch, height, round, support_phase, protocol_version)`
+    ///    - Return identical signed support if idempotent exact retry after already completing
     /// 4. Persist & fsync `IntentPending` record BEFORE calling `signer.sign(...)`
     /// 5. Invoke `signer.sign(...)` and verify produced signature
-    /// 6. Persist & fsync `Signed` record BEFORE returning the vote for broadcast
-    pub fn sign_vote_safely(
+    /// 6. Persist & fsync `Signed` record BEFORE returning the support for broadcast
+    pub fn sign_support_safely(
         &mut self,
-        validator: &ConsensusValidator,
+        signer: &ConsensusSigner,
         signer: &dyn SigningProvider,
         proposal: &ConsensusProposal,
         approve: bool,
-        vote_phase: VotePhase,
+        support_phase: SupportPhase,
         timestamp_ms: u64,
-    ) -> VResult<ConsensusVote> {
-        self.sign_vote_safely_with_failpoint(
-            validator,
+    ) -> VResult<ConsensusSupport> {
+        self.sign_support_safely_with_failpoint(
+            signer,
             signer,
             proposal,
             approve,
-            vote_phase,
+            support_phase,
             timestamp_ms,
             false,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn sign_vote_safely_with_failpoint(
+    pub fn sign_support_safely_with_failpoint(
         &mut self,
-        validator: &ConsensusValidator,
+        signer: &ConsensusSigner,
         signer: &dyn SigningProvider,
         proposal: &ConsensusProposal,
         approve: bool,
-        vote_phase: VotePhase,
+        support_phase: SupportPhase,
         timestamp_ms: u64,
         fail_after_intent_before_sign: bool,
-    ) -> VResult<ConsensusVote> {
-        if !validator.active || validator.weight == 0 {
+    ) -> VResult<ConsensusSupport> {
+        if !signer.active || signer.weight == 0 {
             return Err(VNetworkError::Consensus(format!(
-                "validator `{}` is inactive or zero-weight",
-                validator.validator_id
+                "signer `{}` is inactive or zero-weight",
+                signer.signer_id
             )));
         }
-        let val_pk = validator.canonical_pubkey_bytes()?;
+        let val_pk = signer.canonical_pubkey_bytes()?;
         let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
         if val_pk != signer_pk {
             return Err(VNetworkError::Authorization(
-                "signing provider public key does not match validator public key".to_string(),
+                "signing provider public key does not match signer public key".to_string(),
             ));
         }
 
         proposal.verify_digest_and_metadata()?;
 
-        let slot = VoteSlotKey::from_proposal(proposal, validator, vote_phase)?;
+        let slot = SupportSlotKey::from_proposal(proposal, signer, support_phase)?;
         let slot_id = slot.slot_id()?;
 
         let mut need_intent_write = true;
         if let Some(existing) = self.slots.get(&slot_id).cloned() {
-            if votes_conflict(
+            if supports_conflict(
                 &existing.proposal_id,
                 &existing.proposal_digest,
                 &existing.post_state_root,
-                &existing.validator_set_hash,
+                &existing.signer_set_hash,
                 &existing.consensus_parameters_hash,
                 &existing.parent_commitment,
                 existing.approve,
                 &proposal.proposal_id,
                 &proposal.proposal_digest,
                 &proposal.post_state_root,
-                &proposal.validator_set_hash,
+                &proposal.signer_set_hash,
                 &proposal.consensus_parameters_hash,
                 &proposal.parent_commitment,
                 approve,
             ) {
                 let incident = SigningConflictIncident {
-                    classification: VoteEvidenceClassification::ConflictingSigningIntent,
+                    classification: SupportEvidenceClassification::ConflictingSigningIntent,
                     network_id: proposal.network_id.clone(),
                     genesis_commitment: proposal.genesis_commitment.clone(),
                     protocol_version: proposal.protocol_version.clone(),
-                    validator_id: validator.validator_id.clone(),
+                    signer_id: signer.signer_id.clone(),
                     pubkey_fingerprint: slot.pubkey_fingerprint.clone(),
                     epoch: proposal.epoch,
                     height: proposal.height,
                     round: proposal.round,
-                    vote_phase,
+                    support_phase,
                     existing_proposal_id: existing.proposal_id.clone(),
                     existing_proposal_digest: existing.proposal_digest.clone(),
                     conflicting_proposal_id: proposal.proposal_id.clone(),
                     conflicting_proposal_digest: proposal.proposal_digest.clone(),
-                    observed_vote: None,
+                    observed_support: None,
                     reason: format!(
                         "local signing conflict refused against existing {:?} slot `{}`",
                         existing.status, existing.proposal_id
@@ -800,19 +800,19 @@ impl EquivocationStore {
                 };
                 self.append_incident_fsync(incident)?;
                 return Err(VNetworkError::Consensus(format!(
-                    "equivocation refused: validator `{}` already committed slot (epoch={}, height={}, round={}, phase={}) to proposal `{}` (digest {})",
-                    validator.validator_id,
+                    "equivocation refused: signer `{}` already committed slot (epoch={}, height={}, round={}, phase={}) to proposal `{}` (digest {})",
+                    signer.signer_id,
                     proposal.epoch,
                     proposal.height,
                     proposal.round,
-                    vote_phase.as_str(),
+                    support_phase.as_str(),
                     existing.proposal_id,
                     existing.proposal_digest
                 )));
             }
-            if existing.status == PersistedVoteStatus::Signed {
-                if let Some(vote) = &existing.signed_vote {
-                    return Ok(vote.clone());
+            if existing.status == PersistedSupportStatus::Signed {
+                if let Some(support) = &existing.signed_support {
+                    return Ok(support.clone());
                 }
             }
             // Resuming exact-same proposal intent after crash between intent & sign
@@ -820,13 +820,13 @@ impl EquivocationStore {
         }
 
         if need_intent_write {
-            let mut intent = PersistedVoteRecord {
+            let mut intent = PersistedSupportRecord {
                 slot_id: slot_id.clone(),
                 slot: slot.clone(),
-                status: PersistedVoteStatus::IntentPending,
+                status: PersistedSupportStatus::IntentPending,
                 proposal_id: proposal.proposal_id.clone(),
                 proposal_digest: proposal.proposal_digest.clone(),
-                validator_set_hash: proposal.validator_set_hash.clone(),
+                signer_set_hash: proposal.signer_set_hash.clone(),
                 consensus_parameters_hash: proposal.consensus_parameters_hash.clone(),
                 parent_commitment: proposal.parent_commitment.clone(),
                 pre_state_root: proposal.pre_state_root.clone(),
@@ -834,21 +834,21 @@ impl EquivocationStore {
                 operation_scope: proposal.operation_scope.clone(),
                 approve,
                 recorded_at_ms: timestamp_ms,
-                signed_vote: None,
+                signed_support: None,
                 record_hash: String::new(),
             };
             intent.record_hash = intent.compute_record_hash()?;
-            self.append_vote_record_fsync(&intent)?;
+            self.append_support_record_fsync(&intent)?;
             self.slots.insert(slot_id.clone(), intent);
         }
 
         if fail_after_intent_before_sign {
             return Err(VNetworkError::Storage(
-                "simulated crash after persisting vote signing intent".to_string(),
+                "simulated crash after persisting support signing intent".to_string(),
             ));
         }
 
-        let mut vote = ConsensusVote {
+        let mut support = ConsensusSupport {
             proposal_id: proposal.proposal_id.clone(),
             proposal_digest: proposal.proposal_digest.clone(),
             network_id: proposal.network_id.clone(),
@@ -857,30 +857,30 @@ impl EquivocationStore {
             height: proposal.height,
             round: proposal.round,
             epoch: proposal.epoch,
-            validator_set_hash: proposal.validator_set_hash.clone(),
+            signer_set_hash: proposal.signer_set_hash.clone(),
             consensus_parameters_hash: proposal.consensus_parameters_hash.clone(),
             parent_commitment: proposal.parent_commitment.clone(),
             pre_state_root: proposal.pre_state_root.clone(),
             post_state_root: proposal.post_state_root.clone(),
             operation_scope: proposal.operation_scope.clone(),
-            vote_phase,
-            validator_id: validator.validator_id.clone(),
-            validator_pubkey_hex: validator.validator_pubkey_hex.clone(),
+            support_phase,
+            signer_id: signer.signer_id.clone(),
+            signer_pubkey_hex: signer.signer_pubkey_hex.clone(),
             approve,
             timestamp_ms,
             signature: String::new(),
         };
-        let bytes = vote.canonical_signing_bytes()?;
-        vote.signature = signer.sign(&bytes)?;
-        vote.verify(validator)?;
+        let bytes = support.canonical_signing_bytes()?;
+        support.signature = signer.sign(&bytes)?;
+        support.verify(signer)?;
 
-        let mut signed_rec = PersistedVoteRecord {
+        let mut signed_rec = PersistedSupportRecord {
             slot_id: slot_id.clone(),
             slot,
-            status: PersistedVoteStatus::Signed,
+            status: PersistedSupportStatus::Signed,
             proposal_id: proposal.proposal_id.clone(),
             proposal_digest: proposal.proposal_digest.clone(),
-            validator_set_hash: proposal.validator_set_hash.clone(),
+            signer_set_hash: proposal.signer_set_hash.clone(),
             consensus_parameters_hash: proposal.consensus_parameters_hash.clone(),
             parent_commitment: proposal.parent_commitment.clone(),
             pre_state_root: proposal.pre_state_root.clone(),
@@ -888,108 +888,108 @@ impl EquivocationStore {
             operation_scope: proposal.operation_scope.clone(),
             approve,
             recorded_at_ms: timestamp_ms,
-            signed_vote: Some(vote.clone()),
+            signed_support: Some(support.clone()),
             record_hash: String::new(),
         };
         signed_rec.record_hash = signed_rec.compute_record_hash()?;
-        self.append_vote_record_fsync(&signed_rec)?;
+        self.append_support_record_fsync(&signed_rec)?;
         self.slots.insert(slot_id, signed_rec);
 
-        Ok(vote)
+        Ok(support)
     }
 
-    /// Record an observed vote after verifying historical membership, consensus parameters,
+    /// Record an observed support after verifying historical membership, consensus parameters,
     /// optional proposal binding, and Ed25519 signature before any conflict/evidence persistence.
-    pub fn record_verified_observed_vote(
+    pub fn record_verified_observed_support(
         &mut self,
-        membership: &ValidatorMembership,
+        membership: &SignerMembership,
         expected_proposal: Option<&ConsensusProposal>,
-        vote: &ConsensusVote,
+        support: &ConsensusSupport,
         timestamp_ms: u64,
     ) -> VResult<()> {
         if let Err(err) = (|| -> VResult<()> {
-            let _val = verify_consensus_vote(membership, vote)?;
-            let expected_vhash = membership.validator_set_hash()?;
-            if vote.validator_set_hash != expected_vhash {
+            let _val = verify_consensus_support(membership, support)?;
+            let expected_vhash = membership.signer_set_hash()?;
+            if support.signer_set_hash != expected_vhash {
                 return Err(VNetworkError::Consensus(format!(
-                    "observed vote validator_set_hash `{}` != historical `{expected_vhash}`",
-                    vote.validator_set_hash
+                    "observed support signer_set_hash `{}` != historical `{expected_vhash}`",
+                    support.signer_set_hash
                 )));
             }
             let expected_params_hash = membership.consensus_parameters_hash()?;
-            if vote.consensus_parameters_hash != expected_params_hash {
+            if support.consensus_parameters_hash != expected_params_hash {
                 return Err(VNetworkError::Consensus(format!(
-                    "observed vote consensus_parameters_hash `{}` != historical `{expected_params_hash}`",
-                    vote.consensus_parameters_hash
+                    "observed support consensus_parameters_hash `{}` != historical `{expected_params_hash}`",
+                    support.consensus_parameters_hash
                 )));
             }
             if let Some(prop) = expected_proposal {
                 prop.verify_digest_and_metadata()?;
-                if vote.proposal_id == prop.proposal_id
-                    && (vote.proposal_digest != prop.proposal_digest
-                        || vote.network_id != prop.network_id
-                        || vote.genesis_commitment != prop.genesis_commitment
-                        || vote.protocol_version != prop.protocol_version
-                        || vote.height != prop.height
-                        || vote.round != prop.round
-                        || vote.epoch != prop.epoch)
+                if support.proposal_id == prop.proposal_id
+                    && (support.proposal_digest != prop.proposal_digest
+                        || support.network_id != prop.network_id
+                        || support.genesis_commitment != prop.genesis_commitment
+                        || support.protocol_version != prop.protocol_version
+                        || support.height != prop.height
+                        || support.round != prop.round
+                        || support.epoch != prop.epoch)
                 {
                     return Err(VNetworkError::Consensus(
-                        "observed vote commitments diverge from expected proposal".to_string(),
+                        "observed support commitments diverge from expected proposal".to_string(),
                     ));
                 }
             }
             Ok(())
         })() {
             let inc = SigningConflictIncident {
-                classification: VoteEvidenceClassification::InvalidObservedVote,
-                network_id: vote.network_id.clone(),
-                genesis_commitment: vote.genesis_commitment.clone(),
-                protocol_version: vote.protocol_version.clone(),
-                validator_id: vote.validator_id.clone(),
-                pubkey_fingerprint: pubkey_fingerprint(&vote.validator_pubkey_hex)
+                classification: SupportEvidenceClassification::InvalidObservedSupport,
+                network_id: support.network_id.clone(),
+                genesis_commitment: support.genesis_commitment.clone(),
+                protocol_version: support.protocol_version.clone(),
+                signer_id: support.signer_id.clone(),
+                pubkey_fingerprint: pubkey_fingerprint(&support.signer_pubkey_hex)
                     .unwrap_or_default(),
-                epoch: vote.epoch,
-                height: vote.height,
-                round: vote.round,
-                vote_phase: vote.vote_phase,
+                epoch: support.epoch,
+                height: support.height,
+                round: support.round,
+                support_phase: support.support_phase,
                 existing_proposal_id: String::new(),
                 existing_proposal_digest: String::new(),
-                conflicting_proposal_id: vote.proposal_id.clone(),
-                conflicting_proposal_digest: vote.proposal_digest.clone(),
-                observed_vote: Some(vote.clone()),
-                reason: format!("invalid observed vote failed membership/signature check: {err}"),
+                conflicting_proposal_id: support.proposal_id.clone(),
+                conflicting_proposal_digest: support.proposal_digest.clone(),
+                observed_support: Some(support.clone()),
+                reason: format!("invalid observed support failed membership/signature check: {err}"),
                 detected_at_ms: timestamp_ms,
             };
             self.append_incident_fsync(inc)?;
             return Err(err);
         }
-        self.record_observed_vote(vote, timestamp_ms)
+        self.record_observed_support(support, timestamp_ms)
     }
 
-    pub fn record_observed_vote(&mut self, vote: &ConsensusVote, timestamp_ms: u64) -> VResult<()> {
-        let slot = match verify_standalone_vote_signature_and_fields(vote) {
+    pub fn record_observed_support(&mut self, support: &ConsensusSupport, timestamp_ms: u64) -> VResult<()> {
+        let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {
                 let inc = SigningConflictIncident {
-                    classification: VoteEvidenceClassification::InvalidObservedVote,
-                    network_id: vote.network_id.clone(),
-                    genesis_commitment: vote.genesis_commitment.clone(),
-                    protocol_version: vote.protocol_version.clone(),
-                    validator_id: vote.validator_id.clone(),
-                    pubkey_fingerprint: pubkey_fingerprint(&vote.validator_pubkey_hex)
+                    classification: SupportEvidenceClassification::InvalidObservedSupport,
+                    network_id: support.network_id.clone(),
+                    genesis_commitment: support.genesis_commitment.clone(),
+                    protocol_version: support.protocol_version.clone(),
+                    signer_id: support.signer_id.clone(),
+                    pubkey_fingerprint: pubkey_fingerprint(&support.signer_pubkey_hex)
                         .unwrap_or_default(),
-                    epoch: vote.epoch,
-                    height: vote.height,
-                    round: vote.round,
-                    vote_phase: vote.vote_phase,
+                    epoch: support.epoch,
+                    height: support.height,
+                    round: support.round,
+                    support_phase: support.support_phase,
                     existing_proposal_id: String::new(),
                     existing_proposal_digest: String::new(),
-                    conflicting_proposal_id: vote.proposal_id.clone(),
-                    conflicting_proposal_digest: vote.proposal_digest.clone(),
-                    observed_vote: Some(vote.clone()),
+                    conflicting_proposal_id: support.proposal_id.clone(),
+                    conflicting_proposal_digest: support.proposal_digest.clone(),
+                    observed_support: Some(support.clone()),
                     reason: format!(
-                        "invalid observed vote rejected without creating evidence: {err}"
+                        "invalid observed support rejected without creating evidence: {err}"
                     ),
                     detected_at_ms: timestamp_ms,
                 };
@@ -999,77 +999,77 @@ impl EquivocationStore {
         };
         let slot_id = slot.slot_id()?;
         if let Some(prev) = self.slots.get(&slot_id).cloned() {
-            if votes_conflict(
+            if supports_conflict(
                 &prev.proposal_id,
                 &prev.proposal_digest,
                 &prev.post_state_root,
-                &prev.validator_set_hash,
+                &prev.signer_set_hash,
                 &prev.consensus_parameters_hash,
                 &prev.parent_commitment,
                 prev.approve,
-                &vote.proposal_id,
-                &vote.proposal_digest,
-                &vote.post_state_root,
-                &vote.validator_set_hash,
-                &vote.consensus_parameters_hash,
-                &vote.parent_commitment,
-                vote.approve,
+                &support.proposal_id,
+                &support.proposal_digest,
+                &support.post_state_root,
+                &support.signer_set_hash,
+                &support.consensus_parameters_hash,
+                &support.parent_commitment,
+                support.approve,
             ) {
-                match prev.signed_vote {
-                    Some(prev_vote) if prev.status == PersistedVoteStatus::Signed => {
+                match prev.signed_support {
+                    Some(prev_support) if prev.status == PersistedSupportStatus::Signed => {
                         let ev = EquivocationEvidence {
-                            network_id: vote.network_id.clone(),
-                            genesis_commitment: vote.genesis_commitment.clone(),
-                            protocol_version: vote.protocol_version.clone(),
-                            validator_id: vote.validator_id.clone(),
+                            network_id: support.network_id.clone(),
+                            genesis_commitment: support.genesis_commitment.clone(),
+                            protocol_version: support.protocol_version.clone(),
+                            signer_id: support.signer_id.clone(),
                             pubkey_fingerprint: slot.pubkey_fingerprint,
-                            epoch: vote.epoch,
-                            height: vote.height,
-                            round: vote.round,
-                            vote_phase: vote.vote_phase,
+                            epoch: support.epoch,
+                            height: support.height,
+                            round: support.round,
+                            support_phase: support.support_phase,
                             reason: format!(
-                                "equivocation detected against durable signed vote `{}`",
+                                "equivocation detected against durable signed support `{}`",
                                 prev.proposal_id
                             ),
-                            vote_a: prev_vote,
-                            vote_b: vote.clone(),
+                            support_a: prev_support,
+                            support_b: support.clone(),
                             detected_at_ms: timestamp_ms,
                         };
                         self.append_evidence_fsync(ev)?;
                         return Err(VNetworkError::Consensus(format!(
-                            "equivocation detected from validator `{}` at height {} round {}",
-                            vote.validator_id, vote.height, vote.round
+                            "equivocation detected from signer `{}` at height {} round {}",
+                            support.signer_id, support.height, support.round
                         )));
                     }
                     _ => {
                         // Existing slot is an unsigned IntentPending reservation: preserve original intent
-                        // and record a ConflictingSigningIntent incident WITHOUT fabricating an empty-sig vote.
+                        // and record a ConflictingSigningIntent incident WITHOUT fabricating an empty-sig support.
                         let inc = SigningConflictIncident {
-                            classification: VoteEvidenceClassification::ConflictingSigningIntent,
-                            network_id: vote.network_id.clone(),
-                            genesis_commitment: vote.genesis_commitment.clone(),
-                            protocol_version: vote.protocol_version.clone(),
-                            validator_id: vote.validator_id.clone(),
+                            classification: SupportEvidenceClassification::ConflictingSigningIntent,
+                            network_id: support.network_id.clone(),
+                            genesis_commitment: support.genesis_commitment.clone(),
+                            protocol_version: support.protocol_version.clone(),
+                            signer_id: support.signer_id.clone(),
                             pubkey_fingerprint: slot.pubkey_fingerprint,
-                            epoch: vote.epoch,
-                            height: vote.height,
-                            round: vote.round,
-                            vote_phase: vote.vote_phase,
+                            epoch: support.epoch,
+                            height: support.height,
+                            round: support.round,
+                            support_phase: support.support_phase,
                             existing_proposal_id: prev.proposal_id.clone(),
                             existing_proposal_digest: prev.proposal_digest.clone(),
-                            conflicting_proposal_id: vote.proposal_id.clone(),
-                            conflicting_proposal_digest: vote.proposal_digest.clone(),
-                            observed_vote: Some(vote.clone()),
+                            conflicting_proposal_id: support.proposal_id.clone(),
+                            conflicting_proposal_digest: support.proposal_digest.clone(),
+                            observed_support: Some(support.clone()),
                             reason: format!(
-                                "observed signed vote `{}` conflicts with unsigned local IntentPending slot `{}`",
-                                vote.proposal_id, prev.proposal_id
+                                "observed signed support `{}` conflicts with unsigned local IntentPending slot `{}`",
+                                support.proposal_id, prev.proposal_id
                             ),
                             detected_at_ms: timestamp_ms,
                         };
                         self.append_incident_fsync(inc)?;
                         return Err(VNetworkError::Consensus(format!(
-                            "conflicting vote for validator `{}` against durable IntentPending slot `{}` at height {} round {}",
-                            vote.validator_id, prev.proposal_id, vote.height, vote.round
+                            "conflicting support for signer `{}` against durable IntentPending slot `{}` at height {} round {}",
+                            support.signer_id, prev.proposal_id, support.height, support.round
                         )));
                     }
                 }
@@ -1077,25 +1077,25 @@ impl EquivocationStore {
             return Ok(());
         }
 
-        let mut rec = PersistedVoteRecord {
+        let mut rec = PersistedSupportRecord {
             slot_id: slot_id.clone(),
             slot,
-            status: PersistedVoteStatus::Signed,
-            proposal_id: vote.proposal_id.clone(),
-            proposal_digest: vote.proposal_digest.clone(),
-            validator_set_hash: vote.validator_set_hash.clone(),
-            consensus_parameters_hash: vote.consensus_parameters_hash.clone(),
-            parent_commitment: vote.parent_commitment.clone(),
-            pre_state_root: vote.pre_state_root.clone(),
-            post_state_root: vote.post_state_root.clone(),
-            operation_scope: vote.operation_scope.clone(),
-            approve: vote.approve,
+            status: PersistedSupportStatus::Signed,
+            proposal_id: support.proposal_id.clone(),
+            proposal_digest: support.proposal_digest.clone(),
+            signer_set_hash: support.signer_set_hash.clone(),
+            consensus_parameters_hash: support.consensus_parameters_hash.clone(),
+            parent_commitment: support.parent_commitment.clone(),
+            pre_state_root: support.pre_state_root.clone(),
+            post_state_root: support.post_state_root.clone(),
+            operation_scope: support.operation_scope.clone(),
+            approve: support.approve,
             recorded_at_ms: timestamp_ms,
-            signed_vote: Some(vote.clone()),
+            signed_support: Some(support.clone()),
             record_hash: String::new(),
         };
         rec.record_hash = rec.compute_record_hash()?;
-        self.append_vote_record_fsync(&rec)?;
+        self.append_support_record_fsync(&rec)?;
         self.slots.insert(slot_id, rec);
         Ok(())
     }

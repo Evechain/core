@@ -1,30 +1,30 @@
-use crate::membership::ValidatorMembership;
+use crate::membership::SignerMembership;
 use vnetwork_types::*;
 
-pub fn sign_consensus_vote_with_provider(
+pub fn sign_consensus_support_with_provider(
     proposal: &ConsensusProposal,
-    validator: &ConsensusValidator,
+    signer: &ConsensusSigner,
     signer: &dyn SigningProvider,
     approve: bool,
-    vote_phase: VotePhase,
+    support_phase: SupportPhase,
     timestamp_ms: u64,
-) -> VResult<ConsensusVote> {
-    if !validator.active || validator.weight == 0 {
+) -> VResult<ConsensusSupport> {
+    if !signer.active || signer.weight == 0 {
         return Err(VNetworkError::Consensus(format!(
-            "validator `{}` is inactive or zero-weight",
-            validator.validator_id
+            "signer `{}` is inactive or zero-weight",
+            signer.signer_id
         )));
     }
-    let val_pk = validator.canonical_pubkey_bytes()?;
+    let val_pk = signer.canonical_pubkey_bytes()?;
     let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
     if val_pk != signer_pk {
         return Err(VNetworkError::Authorization(
-            "signing key does not match validator public key".to_string(),
+            "signing key does not match signer public key".to_string(),
         ));
     }
     proposal.verify_digest_and_metadata()?;
 
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: proposal.proposal_id.clone(),
         proposal_digest: proposal.proposal_digest.clone(),
         network_id: proposal.network_id.clone(),
@@ -33,49 +33,49 @@ pub fn sign_consensus_vote_with_provider(
         height: proposal.height,
         round: proposal.round,
         epoch: proposal.epoch,
-        validator_set_hash: proposal.validator_set_hash.clone(),
+        signer_set_hash: proposal.signer_set_hash.clone(),
         consensus_parameters_hash: proposal.consensus_parameters_hash.clone(),
         parent_commitment: proposal.parent_commitment.clone(),
         pre_state_root: proposal.pre_state_root.clone(),
         post_state_root: proposal.post_state_root.clone(),
         operation_scope: proposal.operation_scope.clone(),
-        vote_phase,
-        validator_id: validator.validator_id.clone(),
-        validator_pubkey_hex: validator.validator_pubkey_hex.clone(),
+        support_phase,
+        signer_id: signer.signer_id.clone(),
+        signer_pubkey_hex: signer.signer_pubkey_hex.clone(),
         approve,
         timestamp_ms,
         signature: String::new(),
     };
-    let bytes = vote.canonical_signing_bytes()?;
-    vote.signature = signer.sign(&bytes)?;
-    Ok(vote)
+    let bytes = support.canonical_signing_bytes()?;
+    support.signature = signer.sign(&bytes)?;
+    Ok(support)
 }
 
-pub fn sign_consensus_vote(
+pub fn sign_consensus_support(
     proposal: &ConsensusProposal,
-    validator: &ConsensusValidator,
+    signer: &ConsensusSigner,
     signing_key: &KeypairMaterial,
     approve: bool,
     timestamp_ms: u64,
-) -> VResult<ConsensusVote> {
+) -> VResult<ConsensusSupport> {
     let provider = signing_key.to_signing_provider()?;
-    sign_consensus_vote_with_provider(
+    sign_consensus_support_with_provider(
         proposal,
-        validator,
+        signer,
         &provider,
         approve,
-        VotePhase::Commit,
+        SupportPhase::Commit,
         timestamp_ms,
     )
 }
 
-pub fn verify_consensus_vote(
-    membership: &ValidatorMembership,
-    vote: &ConsensusVote,
-) -> VResult<ConsensusValidator> {
-    let val = membership.get(&vote.validator_id).ok_or_else(|| {
-        VNetworkError::Consensus(format!("unknown validator `{}`", vote.validator_id))
+pub fn verify_consensus_support(
+    membership: &SignerMembership,
+    support: &ConsensusSupport,
+) -> VResult<ConsensusSigner> {
+    let val = membership.get(&support.signer_id).ok_or_else(|| {
+        VNetworkError::Consensus(format!("unknown signer `{}`", support.signer_id))
     })?;
-    vote.verify(val)?;
+    support.verify(val)?;
     Ok(val.clone())
 }

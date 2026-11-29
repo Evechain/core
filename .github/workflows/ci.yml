@@ -182,11 +182,11 @@ jobs:
           cache: false
       - name: Install Node dependencies
         run: bun install --frozen-lockfile
-      - name: Boot validators and run live acceptance, SDK and failure-recovery scenarios
+      - name: Boot signers and run live acceptance, SDK and failure-recovery scenarios
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 
   deployment-readiness:
-    name: Testnet and production deployment readiness
+    name: Beta and live deployment readiness
     needs: [rust-format, rust, cross-sdk-and-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -215,27 +215,27 @@ jobs:
             "different_spaces": {"status": "CONFIGURED_BPS", "bps": 0}
           }
           JSON
-      - name: Generate throwaway TESTNET and PRODUCTION genesis/key sets
+      - name: Generate throwaway BETA and LIVE genesis/key sets
         run: |
           bash scripts/prepare-network-deployment.sh \
-            --profile TESTNET \
-            --network-id vector-ci-testnet-${{ github.run_id }} \
-            --output-dir deploy/testnet \
+            --profile BETA \
+            --network-id vector-ci-beta-${{ github.run_id }} \
+            --output-dir deploy/beta \
             --bootstrap-seeds 2 \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
           bash scripts/prepare-network-deployment.sh \
-            --profile PRODUCTION \
-            --network-id vector-ci-mainnet-${{ github.run_id }} \
-            --output-dir deploy/production \
+            --profile LIVE \
+            --network-id vector-ci-live-${{ github.run_id }} \
+            --output-dir deploy/live \
             --bootstrap-seeds 2 \
             --rpc-domain rpc.ci.vectornetwork.org \
             --public-host p2p.ci.vectornetwork.org \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
-      - name: Verify production genesis, key encryption and secret file modes
-        run: bash scripts/production-preflight.sh deploy/production
-      - name: Start and gracefully stop every generated production identity
+      - name: Verify live genesis, key encryption and secret file modes
+        run: bash scripts/live-preflight.sh deploy/live
+      - name: Start and gracefully stop every generated live identity
         run: |
           NODE_BIN="$GITHUB_WORKSPACE/target/release/vnetwork-node"
           run_node_identity() {
@@ -262,39 +262,39 @@ jobs:
             echo "$label loaded its genesis and encrypted keys, recovered storage, and shut down cleanly."
           }
           for i in 1 2 3 4; do
-            run_node_identity "validator-$i" \
-              NETWORK_PROFILE=PRODUCTION \
-              NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
-              NETWORK_NAME="Vector Network Production" \
+            run_node_identity "signer-$i" \
+              NETWORK_PROFILE=LIVE \
+              NETWORK_ID=vector-ci-live-${{ github.run_id }} \
+              NETWORK_NAME="Vector Network Live" \
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
               NETWORK_NODE_KIND=VALIDATOR_NODE \
               NETWORK_ENABLE_VALIDATOR=true \
-              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/production/genesis.json" \
-              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/production/validator-$i/node-identity.json" \
-              NETWORK_VALIDATOR_KEY_PATH="$GITHUB_WORKSPACE/deploy/production/validator-$i/validator-key.json" \
-              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/validator-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-validator-$i" \
+              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
+              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
+              NETWORK_VALIDATOR_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
+              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-signer-$i" \
               NETWORK_QUORUM_THRESHOLD_BPS=6667
           done
           for i in 1 2; do
             run_node_identity "bootstrap-$i" \
-              NETWORK_PROFILE=PRODUCTION \
-              NETWORK_ID=vector-ci-mainnet-${{ github.run_id }} \
-              NETWORK_NAME="Vector Network Production" \
+              NETWORK_PROFILE=LIVE \
+              NETWORK_ID=vector-ci-live-${{ github.run_id }} \
+              NETWORK_NAME="Vector Network Live" \
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
               NETWORK_NODE_KIND=BOOTSTRAP_SEED \
               NETWORK_ENABLE_VALIDATOR=false \
-              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/production/genesis.json" \
-              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/node-identity.json" \
-              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/production/bootstrap-seed-$i/key-passphrase" \
+              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
+              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
+              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
               NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-bootstrap-$i"
           done
       - name: Render both Docker Compose deployments
         run: |
-          docker compose --env-file deploy/testnet/compose.env -f deploy/docker-compose.testnet.yml config --quiet
-          docker compose --env-file deploy/production/compose.env -f deploy/docker-compose.public.yml config --quiet
+          docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
+          docker compose --env-file deploy/live/compose.env -f deploy/docker-compose.public.yml config --quiet
       - name: Build the deployable node and standalone API images
         run: |
           docker build --pull -f deploy/Dockerfile.node -t vnetwork-node:ci .
@@ -303,14 +303,14 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 scripts/validate-deployment-manifests.py
-      - name: Render Kubernetes testnet and production overlays
+      - name: Render Kubernetes beta and live overlays
         run: |
           go install sigs.k8s.io/kustomize/kustomize/v5@v5.4.2
-          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/vnetwork-testnet.yaml"
-          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes/production > "$RUNNER_TEMP/vnetwork-production.yaml"
-          test -s "$RUNNER_TEMP/vnetwork-testnet.yaml"
-          test -s "$RUNNER_TEMP/vnetwork-production.yaml"
+          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/vnetwork-beta.yaml"
+          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes/live > "$RUNNER_TEMP/vnetwork-live.yaml"
+          test -s "$RUNNER_TEMP/vnetwork-beta.yaml"
+          test -s "$RUNNER_TEMP/vnetwork-live.yaml"
       - name: Remove generated keys and local genesis from the runner workspace
         if: always()
         run: |
-          rm -rf deploy/testnet deploy/production
+          rm -rf deploy/beta deploy/live

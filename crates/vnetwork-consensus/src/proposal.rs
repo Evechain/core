@@ -1,12 +1,12 @@
 use crate::eligibility::verify_proposer_eligibility;
-use crate::membership::ValidatorMembership;
+use crate::membership::SignerMembership;
 use vnetwork_core::authorization::{
     commit_request_nonce_event, commit_signed_operation_intent_event, validate_signed_envelope,
 };
 use vnetwork_core::identity::{
     commit_participant_join_intent_event, verify_and_register_participant, JoinNetworkRequest,
 };
-use vnetwork_core::language::validator_verify_program_bundle;
+use vnetwork_core::language::signer_verify_program_bundle;
 use vnetwork_core::replay::apply_event_to_state;
 use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
 use vnetwork_core::transition::apply_network_operation_with_genesis;
@@ -15,7 +15,7 @@ use vnetwork_types::*;
 pub fn validate_proposal_against_state(
     state: &NetworkLedgerState,
     genesis: &GenesisConfig,
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     proposal: &ConsensusProposal,
 ) -> VResult<()> {
     genesis.validate()?;
@@ -48,16 +48,16 @@ pub fn validate_proposal_against_state(
             proposal.protocol_version, state.protocol_version
         )));
     }
-    if proposal.epoch != state.validator_epoch {
+    if proposal.epoch != state.signer_epoch {
         return Err(VNetworkError::Consensus(format!(
             "proposal epoch {} != active epoch {}",
-            proposal.epoch, state.validator_epoch
+            proposal.epoch, state.signer_epoch
         )));
     }
     let expected_params_hash = genesis.consensus_parameters.parameters_hash()?;
     if *membership.consensus_parameters() != genesis.consensus_parameters {
         return Err(VNetworkError::Consensus(
-            "validator membership consensus parameters diverge from genesis policy".to_string(),
+            "signer membership consensus parameters diverge from genesis policy".to_string(),
         ));
     }
     if proposal.consensus_parameters_hash != expected_params_hash
@@ -70,15 +70,15 @@ pub fn validate_proposal_against_state(
         )));
     }
 
-    let expected_vhash = membership.validator_set_hash()?;
-    if proposal.validator_set_hash != expected_vhash {
+    let expected_vhash = membership.signer_set_hash()?;
+    if proposal.signer_set_hash != expected_vhash {
         return Err(VNetworkError::Consensus(format!(
-            "proposal validator_set_hash `{}` != local `{expected_vhash}`",
-            proposal.validator_set_hash
+            "proposal signer_set_hash `{}` != local `{expected_vhash}`",
+            proposal.signer_set_hash
         )));
     }
 
-    let proposer = verify_proposer_eligibility(membership, &proposal.proposer_validator_id)?;
+    let proposer = verify_proposer_eligibility(membership, &proposal.proposer_signer_id)?;
     proposal.verify_proposer_signature(&proposer)?;
 
     if proposal.height != state.height + 1 {
@@ -111,7 +111,7 @@ pub fn validate_proposal_against_state(
                 "program proposal missing authenticated nonce_binding".to_string(),
             )
         })?;
-        validator_verify_program_bundle(state, genesis, bundle, proposal, actor_pubkey)?;
+        signer_verify_program_bundle(state, genesis, bundle, proposal, actor_pubkey)?;
     }
 
     if proposal.nonce_binding.is_none()
@@ -157,7 +157,7 @@ pub fn validate_proposal_against_state(
 
         // Challenges are short-lived transport state and are intentionally not
         // part of the replicated state root. Rehydrate the signed challenge
-        // carried by the join intent, then run the normal enrollment validator.
+        // carried by the join intent, then run the normal enrollment signer.
         let mut expected = state.clone();
         if let Some(existing) = expected.challenges.get(&challenge.challenge_id) {
             if existing != &challenge {
@@ -279,7 +279,7 @@ pub fn validate_proposal_against_state(
 
             // Re-execute the actor-signed command against the exact pre-state.
             // This re-runs authorization and semantic preconditions on every
-            // validator instead of trusting the proposer's resulting payloads.
+            // signer instead of trusting the proposer's resulting payloads.
             let mut expected = state.clone();
             let expected_intent = commit_signed_operation_intent_event(
                 &mut expected,

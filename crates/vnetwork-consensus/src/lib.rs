@@ -8,7 +8,7 @@ pub mod proposal;
 pub mod quorum;
 pub mod recovery;
 pub mod synchronization;
-pub mod vote;
+pub mod support;
 
 pub use certificate::*;
 pub use eligibility::*;
@@ -20,4 +20,4 @@ pub use proposal::*;
 pub use quorum::*;
 pub use recovery::*;
 pub use synchronization::*;
-pub use vote::*;
+pub use support::*;
