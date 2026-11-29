@@ -1,12 +1,12 @@
-# Local Testnet Operations
+# Local Beta Operations
 
-Start a 4-validator persistent local `libp2p` cluster:
+Start a 4-signer persistent local `libp2p` cluster:
 
 ```bash
-DEVNET_CLEAN=1 ./scripts/devnet-up.sh
+SANDBOX_CLEAN=1 ./scripts/sandbox-up.sh
 ./scripts/health-check.sh
 ./scripts/test-all-sdks.sh
-./scripts/devnet-down.sh
+./scripts/sandbox-down.sh
 ```
 
 To run the complete end-to-end acceptance suite (including BFT fault injection & WAL restart catch-up sync):

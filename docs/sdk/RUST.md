@@ -18,13 +18,13 @@ vnetwork-types = { path = "../../crates/vnetwork-types" }
 
 `ClientIdentity::generate("label")` creates two independent Ed25519 keypairs:
 - `participant_key`: signs participant join handshakes, `.vx` submissions, and protocol envelopes (`prt_*`).
-- `node_key`: identifies the local node identity (`nod_*`), never conflated with wallet or validator keys.
+- `node_key`: identifies the local node identity (`nod_*`), never conflated with wallet or signer keys.
 
 ## Live Workflow (`examples/rust/src/main.rs`)
 
 ```bash
 VNETWORK_ENDPOINT=http://127.0.0.1:18081 \
-VNETWORK_NETWORK_ID=vector-devnet-1 \
+VNETWORK_NETWORK_ID=vector-sandbox-1 \
 cargo run --manifest-path examples/rust/Cargo.toml
 ```
 
