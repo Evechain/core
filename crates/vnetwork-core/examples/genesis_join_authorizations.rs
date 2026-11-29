@@ -64,9 +64,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target_pubkey = args[2].trim();
     let output_path = Path::new(&args[3]);
     if target_pubkey.len() != 64
-        || hex::decode(target_pubkey).map(|bytes| bytes.len() != 32).unwrap_or(true)
+        || hex::decode(target_pubkey)
+            .map(|bytes| bytes.len() != 32)
+            .unwrap_or(true)
     {
-        return Err(invalid_input("target participant public key must be 32-byte Ed25519 hex").into());
+        return Err(
+            invalid_input("target participant public key must be 32-byte Ed25519 hex").into(),
+        );
     }
 
     let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(genesis_path)?)?;
