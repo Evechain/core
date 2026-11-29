@@ -34,6 +34,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
     container_name: vnetwork-live-bootstrap
     restart: unless-stopped
     init: true
@@ -82,6 +85,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
     container_name: vnetwork-live-signer-1
     restart: unless-stopped
     init: true
@@ -119,6 +125,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
     container_name: vnetwork-live-signer-2
     restart: unless-stopped
     init: true
@@ -156,6 +165,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
     container_name: vnetwork-live-signer-3
     restart: unless-stopped
     init: true
@@ -193,6 +205,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args:
+        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
+        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
     container_name: vnetwork-live-signer-4
     restart: unless-stopped
     init: true

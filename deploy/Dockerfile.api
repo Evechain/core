@@ -4,13 +4,15 @@ COPY . .
 RUN cargo build --locked --release -p vnetwork-api
 
 FROM debian:bookworm-slim
+ARG VNETWORK_RUNTIME_UID=10001
+ARG VNETWORK_RUNTIME_GID=10001
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 10001 vnetwork \
-    && useradd --system --uid 10001 --gid vnetwork --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin vnetwork
+    && groupadd --gid "$VNETWORK_RUNTIME_GID" vnetwork \
+    && useradd --uid "$VNETWORK_RUNTIME_UID" --gid vnetwork --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin vnetwork
 COPY --from=builder /app/target/release/vnetwork-api /usr/local/bin/vnetwork-api
 ENV RUST_LOG=info \
     NETWORK_API_LISTEN_ADDR=0.0.0.0:8080
-USER 10001:10001
+USER ${VNETWORK_RUNTIME_UID}:${VNETWORK_RUNTIME_GID}
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/vnetwork-api"]

@@ -90,6 +90,17 @@ HSM/KMS custody, external backups or live consensus.
 
 ## 4. Docker Compose staging topology
 
+The Compose provisioner writes `VNETWORK_RUNTIME_UID` and
+`VNETWORK_RUNTIME_GID` into `compose.env`. By default they match the
+unprivileged account running the provisioner. When provisioning as root, set
+both variables to a dedicated non-root account before running the script; UID
+and GID zero are rejected. The node image is built with that non-root identity,
+matching the owner of the generated mode-`0600` key and passphrase files and
+the writable data directory. Keep those values unchanged when restarting the
+same deployment; changing them requires rebuilding the image and migrating
+volume ownership. Published release images and the Kubernetes overlay retain
+the default UID/GID `10001:10001`.
+
 The supplied Compose topology includes four signers, one bootstrap seed and
 a Caddy TLS/RPC gateway. Validate configuration before starting it:
 
@@ -97,8 +108,10 @@ a Caddy TLS/RPC gateway. Validate configuration before starting it:
 docker compose --env-file deploy/live/compose.env \
   -f deploy/docker-compose.public.yml config --quiet
 
+# The provisioner writes the selected non-root UID/GID into compose.env. Compose
+# builds a non-root image with matching ownership for mode-0600 key files.
 docker compose --env-file deploy/live/compose.env \
-  -f deploy/docker-compose.public.yml up -d
+  -f deploy/docker-compose.public.yml up --build -d
 ```
 
 Open TCP 80/443 only for the RPC gateway and the configured public P2P ports for

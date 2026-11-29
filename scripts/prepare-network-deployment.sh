@@ -210,7 +210,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
 done
 
 python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
-import json, pathlib, sys, time
+import json, os, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
 signer_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
@@ -256,10 +256,23 @@ if drain_policy_path:
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
 (out / "genesis.json").chmod(0o644)
 
+runtime_uid = int(os.environ.get("VNETWORK_RUNTIME_UID", os.getuid()))
+runtime_gid = int(os.environ.get("VNETWORK_RUNTIME_GID", os.getgid()))
+if runtime_uid == 0 or runtime_gid == 0:
+    raise SystemExit(
+        "Docker Compose runtime identity must be non-root; run provisioning as an unprivileged operator "
+        "or set VNETWORK_RUNTIME_UID/GID to a dedicated non-root account."
+    )
+
 env = [
     f"NETWORK_ID={network_id}",
     f"NETWORK_PROFILE={profile}",
     f"NETWORK_NAME={genesis['network_name']}",
+    # Compose builds the non-root node image with the operator's UID/GID so
+    # mode-0600 bind-mounted passphrase files and the named data volumes work
+    # without running the node process as root. Kubernetes uses the default 10001.
+    f"VNETWORK_RUNTIME_UID={runtime_uid}",
+    f"VNETWORK_RUNTIME_GID={runtime_gid}",
 ]
 if rpc_domain:
     env.append(f"RPC_DOMAIN={rpc_domain}")
