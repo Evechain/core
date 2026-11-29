@@ -222,6 +222,7 @@ jobs:
             --network-id vector-ci-testnet-${{ github.run_id }} \
             --output-dir deploy/testnet \
             --bootstrap-seeds 0 \
+            --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
           scripts/prepare-network-deployment.sh \
             --profile PRODUCTION \
