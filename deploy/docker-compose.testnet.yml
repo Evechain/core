@@ -16,7 +16,6 @@ services:
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_VALIDATOR_ID: val_1
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -60,7 +59,6 @@ services:
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_VALIDATOR_ID: val_2
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -105,7 +103,6 @@ services:
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_VALIDATOR_ID: val_3
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
@@ -150,7 +147,6 @@ services:
       NETWORK_NAME: Vector Network Testnet
       NETWORK_PROTOCOL_VERSION: vector-network/1.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_VALIDATOR_ID: val_4
       NETWORK_NODE_KIND: VALIDATOR_NODE
       NETWORK_ENABLE_VALIDATOR: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
