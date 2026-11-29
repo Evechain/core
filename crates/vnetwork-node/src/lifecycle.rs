@@ -1629,7 +1629,10 @@ async fn run_node_loop(
                                                     round_deadline_ms = None;
                                                 }
                                                 Ok(None) => {
-                                                    if support_round == current_round.load(Ordering::Relaxed).saturating_add(1) {
+                                                    if support_round == current_round
+                                                        .load(Ordering::Relaxed)
+                                                        .saturating_add(1)
+                                                    {
                                                         arm_round_change_deadline(&mut round_deadline_ms, now);
                                                     }
                                                 }
@@ -1950,7 +1953,10 @@ async fn handle_gossip_or_relay_message(
                         );
                     }
                     Ok(None) => {
-                        if support_round == current_round.load(Ordering::Relaxed).saturating_add(1) {
+                        if support_round == current_round
+                                                        .load(Ordering::Relaxed)
+                                                        .saturating_add(1)
+                                                    {
                             // One valid next-round Support is enough to make this signer
                             // participate in the same view change if the leader is offline.
                             arm_round_change_deadline(round_deadline_ms, now);
