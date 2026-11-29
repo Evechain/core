@@ -16,12 +16,7 @@ pub fn evaluate_and_sign_proposal(
     equivocation_store: &mut EquivocationStore,
     timestamp_ms: u64,
 ) -> VResult<ConsensusVote> {
-    validate_proposal_against_state(
-        context.state,
-        context.genesis,
-        context.membership,
-        proposal,
-    )?;
+    validate_proposal_against_state(context.state, context.genesis, context.membership, proposal)?;
     let val = context.membership.get(validator_id).ok_or_else(|| {
         VNetworkError::Consensus(format!("local validator `{validator_id}` not in set"))
     })?;
