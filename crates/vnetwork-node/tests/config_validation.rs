@@ -182,7 +182,7 @@ fn test_validate_against_genesis_detects_conflicts() {
             ConsensusValidator {
                 validator_id: format!("val_{index}"),
                 node_id: format!("nod_{index}"),
-                validator_pubkey_hex: validator.public_key_hex,
+                validator_pubkey_hex: validator.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
@@ -220,7 +220,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         ConsensusValidator {
             validator_id: format!("val_{id}"),
             node_id: node_id.to_string(),
-            validator_pubkey_hex: key.public_key_hex,
+            validator_pubkey_hex: key.public_key_hex.clone(),
             weight,
             active: true,
             joined_epoch: 1,
