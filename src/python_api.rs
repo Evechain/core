@@ -219,6 +219,8 @@ impl PyKernelEngine {
         to_json(&validator)
     }
 
+    // Keep the flat positional signature exposed by the Python SDK.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_attestation(
         &mut self,
         event_hash: String,
