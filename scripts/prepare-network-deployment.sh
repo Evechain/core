@@ -138,7 +138,6 @@ for i in $(seq 1 "$VALIDATORS"); do
   NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
     --validator-key "$dir/validator-key.json" \
-    --validator-id "val_$i" \
     --validator \
     --profile "$(printf '%s' "$PROFILE" | tr '[:upper:]' '[:lower:]')" \
     > "$dir/init.json"
@@ -175,7 +174,7 @@ for i in range(1, validator_count + 1):
     if not vm or not nm:
         raise SystemExit(f"validator-{i} did not return both node and validator public metadata")
     validators.append({
-        "validator_id": f"val_{i}",
+        "validator_id": metadata["validator_id"],
         "node_id": metadata["node_id"],
         "validator_pubkey_hex": vm["public_key_hex"],
         "weight": 100,
