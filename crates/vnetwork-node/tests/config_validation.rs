@@ -85,7 +85,7 @@ fn test_apply_env_overrides_rejects_malformed_or_conflicting_values() {
     with_env_vars(
         &[
             ("NETWORK_NODE_KIND", "BOOTSTRAP_SEED"),
-            ("NETWORK_ENABLE_VALIDATOR", "true"),
+            ("NETWORK_ENABLE_SIGNER", "true"),
         ],
         || {
             let mut cfg = NodeConfig::default();

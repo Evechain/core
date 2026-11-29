@@ -241,20 +241,20 @@ impl NodeConfig {
             }
             self.node_identity_path = PathBuf::from(trimmed);
         }
-        if let Ok(v) = std::env::var("NETWORK_VALIDATOR_KEY_PATH") {
+        if let Ok(v) = std::env::var("NETWORK_SIGNER_KEY_PATH") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(VNetworkError::Validation(
-                    "NETWORK_VALIDATOR_KEY_PATH cannot be empty when set".to_string(),
+                    "NETWORK_SIGNER_KEY_PATH cannot be empty when set".to_string(),
                 ));
             }
             self.signer_key_path = Some(PathBuf::from(trimmed));
         }
-        if let Ok(v) = std::env::var("NETWORK_VALIDATOR_ID") {
+        if let Ok(v) = std::env::var("NETWORK_SIGNER_ID") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(VNetworkError::Validation(
-                    "NETWORK_VALIDATOR_ID cannot be empty when set".to_string(),
+                    "NETWORK_SIGNER_ID cannot be empty when set".to_string(),
                 ));
             }
             self.signer_id = Some(trimmed.to_string());
@@ -308,7 +308,7 @@ impl NodeConfig {
         let mut explicit_node_kind: Option<NodeKind> = None;
         if let Ok(v) = std::env::var("NETWORK_NODE_KIND") {
             let kind = match v.trim().to_ascii_uppercase().as_str() {
-                "VALIDATOR" | "VALIDATOR_NODE" | "VALIDATORNODE" => NodeKind::SignerNode,
+                "SIGNER" | "SIGNER_NODE" | "SIGNERNODE" => NodeKind::SignerNode,
                 "BOOTSTRAP" | "BOOTSTRAP_SEED" | "BOOTSTRAPSEED" | "BOOTSTRAP_NODE" => {
                     NodeKind::BootstrapSeed
                 }
@@ -329,18 +329,18 @@ impl NodeConfig {
             }
             explicit_node_kind = Some(kind);
         }
-        if let Ok(v) = std::env::var("NETWORK_ENABLE_VALIDATOR") {
-            let enabled = parse_strict_bool(&v, "NETWORK_ENABLE_VALIDATOR")?;
+        if let Ok(v) = std::env::var("NETWORK_ENABLE_SIGNER") {
+            let enabled = parse_strict_bool(&v, "NETWORK_ENABLE_SIGNER")?;
             if let Some(kind) = explicit_node_kind {
                 if enabled && kind != NodeKind::SignerNode {
                     return Err(VNetworkError::Validation(format!(
-                        "conflicting env configuration: NETWORK_ENABLE_VALIDATOR=true conflicts with NETWORK_NODE_KIND={:?}",
+                        "conflicting env configuration: NETWORK_ENABLE_SIGNER=true conflicts with NETWORK_NODE_KIND={:?}",
                         kind
                     )));
                 }
                 if !enabled && kind == NodeKind::SignerNode {
                     return Err(VNetworkError::Validation(
-                        "conflicting env configuration: NETWORK_ENABLE_VALIDATOR=false conflicts with NETWORK_NODE_KIND=VALIDATOR_NODE".to_string(),
+                        "conflicting env configuration: NETWORK_ENABLE_SIGNER=false conflicts with NETWORK_NODE_KIND=SIGNER_NODE".to_string(),
                     ));
                 }
             } else if enabled {
@@ -447,7 +447,7 @@ impl NodeConfig {
         }
         if !self.enable_signer && self.node_kind == NodeKind::SignerNode {
             return Err(VNetworkError::Validation(
-                "node_kind=VALIDATOR_NODE requires enable_signer=true".to_string(),
+                "node_kind=SIGNER_NODE requires enable_signer=true".to_string(),
             ));
         }
 

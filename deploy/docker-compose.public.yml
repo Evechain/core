@@ -13,8 +13,8 @@ x-signer-environment: &signer-environment
   NETWORK_NAME: Vector Network Live
   NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
   NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-  NETWORK_NODE_KIND: VALIDATOR_NODE
-  NETWORK_ENABLE_VALIDATOR: "true"
+  NETWORK_NODE_KIND: SIGNER_NODE
+  NETWORK_ENABLE_SIGNER: "true"
   NETWORK_ENABLE_PUBLIC_API: "true"
   NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
   NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
@@ -22,7 +22,7 @@ x-signer-environment: &signer-environment
   NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
   NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
   NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-  NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
+  NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
   NETWORK_BOOTSTRAP_PEERS: /dns4/bootstrap-seed/tcp/9000
   NETWORK_QUORUM_THRESHOLD_BPS: "6667"
   NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
@@ -51,7 +51,7 @@ services:
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: BOOTSTRAP_SEED
-      NETWORK_ENABLE_VALIDATOR: "false"
+      NETWORK_ENABLE_SIGNER: "false"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
       NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}

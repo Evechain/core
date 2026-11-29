@@ -7,7 +7,7 @@ profile = "BETA" # SANDBOX | BETA | LIVE
 protocol_version = "vector-network/2.0.0"
 
 node_name = "vn-node-1"
-node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | VALIDATOR_NODE | BOOTSTRAP_SEED
+node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | SIGNER_NODE | BOOTSTRAP_SEED
 enable_p2p = true
 enable_public_api = true
 enable_signer = false

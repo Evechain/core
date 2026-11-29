@@ -45,7 +45,7 @@ for i in range(1, 5):
     volumes = svc.get("volumes", [])
     require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
             f"beta node-{i} must load the shared genesis")
-    require(env.get("NETWORK_ENABLE_VALIDATOR") == "true",
+    require(env.get("NETWORK_ENABLE_SIGNER") == "true",
             f"beta node-{i} must be a signer")
     require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
             f"beta node-{i} must use a read-only root filesystem and drop Linux capabilities")

@@ -24,15 +24,15 @@ services:
       NETWORK_NAME: Vector Network Beta
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: VALIDATOR_NODE
-      NETWORK_ENABLE_VALIDATOR: "true"
+      NETWORK_NODE_KIND: SIGNER_NODE
+      NETWORK_ENABLE_SIGNER: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       NETWORK_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
       NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
+      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
       NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
       NETWORK_PUBLIC_API: http://127.0.0.1:8080
       NETWORK_QUORUM_THRESHOLD_BPS: "6667"
@@ -75,8 +75,8 @@ services:
       NETWORK_NAME: Vector Network Beta
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: VALIDATOR_NODE
-      NETWORK_ENABLE_VALIDATOR: "true"
+      NETWORK_NODE_KIND: SIGNER_NODE
+      NETWORK_ENABLE_SIGNER: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
@@ -84,7 +84,7 @@ services:
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
       NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
+      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
       NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
       NETWORK_PUBLIC_API: http://127.0.0.1:8080
       NETWORK_QUORUM_THRESHOLD_BPS: "6667"
@@ -127,8 +127,8 @@ services:
       NETWORK_NAME: Vector Network Beta
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: VALIDATOR_NODE
-      NETWORK_ENABLE_VALIDATOR: "true"
+      NETWORK_NODE_KIND: SIGNER_NODE
+      NETWORK_ENABLE_SIGNER: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
@@ -136,7 +136,7 @@ services:
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
       NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
+      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
       NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
       NETWORK_PUBLIC_API: http://127.0.0.1:8080
       NETWORK_QUORUM_THRESHOLD_BPS: "6667"
@@ -179,8 +179,8 @@ services:
       NETWORK_NAME: Vector Network Beta
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: VALIDATOR_NODE
-      NETWORK_ENABLE_VALIDATOR: "true"
+      NETWORK_NODE_KIND: SIGNER_NODE
+      NETWORK_ENABLE_SIGNER: "true"
       NETWORK_ENABLE_PUBLIC_API: "true"
       NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
       NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
@@ -188,7 +188,7 @@ services:
       NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
       NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_VALIDATOR_KEY_PATH: /etc/vnetwork/keys/signer-key.json
+      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
       NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
       NETWORK_PUBLIC_API: http://127.0.0.1:8080
       NETWORK_QUORUM_THRESHOLD_BPS: "6667"

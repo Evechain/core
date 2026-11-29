@@ -268,11 +268,11 @@ jobs:
               NETWORK_NAME="Vector Network Live" \
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
-              NETWORK_NODE_KIND=VALIDATOR_NODE \
-              NETWORK_ENABLE_VALIDATOR=true \
+              NETWORK_NODE_KIND=SIGNER_NODE \
+              NETWORK_ENABLE_SIGNER=true \
               NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
               NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
-              NETWORK_VALIDATOR_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
+              NETWORK_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
               NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-signer-$i" \
               NETWORK_QUORUM_THRESHOLD_BPS=6667
@@ -285,7 +285,7 @@ jobs:
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
               NETWORK_NODE_KIND=BOOTSTRAP_SEED \
-              NETWORK_ENABLE_VALIDATOR=false \
+              NETWORK_ENABLE_SIGNER=false \
               NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
               NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \

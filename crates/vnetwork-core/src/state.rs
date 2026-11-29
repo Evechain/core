@@ -105,7 +105,7 @@ impl GenesisConfig {
         if self.profile != NetworkProfile::Live {
             return Ok(());
         }
-        const MIN_LIVE_VALIDATORS: usize = 4;
+        const MIN_LIVE_SIGNERS: usize = 4;
         if self.initial_signers.is_empty() {
             return Err(VNetworkError::Consensus(
                 "LIVE genesis requires an explicit initial signer set".to_string(),
@@ -117,10 +117,10 @@ impl GenesisConfig {
             .iter()
             .filter(|signer| signer.active)
             .collect();
-        if active.len() < MIN_LIVE_VALIDATORS {
+        if active.len() < MIN_LIVE_SIGNERS {
             return Err(VNetworkError::Consensus(format!(
                 "LIVE genesis requires at least {} active signers; found {}",
-                MIN_LIVE_VALIDATORS,
+                MIN_LIVE_SIGNERS,
                 active.len()
             )));
         }

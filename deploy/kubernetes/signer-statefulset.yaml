@@ -98,8 +98,8 @@ spec:
             - name: NETWORK_GENESIS_FILE
               value: /etc/vnetwork/genesis/genesis.json
             - name: NETWORK_NODE_KIND
-              value: VALIDATOR_NODE
-            - name: NETWORK_ENABLE_VALIDATOR
+              value: SIGNER_NODE
+            - name: NETWORK_ENABLE_SIGNER
               value: "true"
             - name: NETWORK_ENABLE_PUBLIC_API
               value: "true"
@@ -115,7 +115,7 @@ spec:
               value: /dns4/$(POD_NAME).vnetwork-signer.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_NODE_IDENTITY
               value: /etc/vnetwork/keys/node-identity.json
-            - name: NETWORK_VALIDATOR_KEY_PATH
+            - name: NETWORK_SIGNER_KEY_PATH
               value: /etc/vnetwork/keys/signer-key.json
             - name: NETWORK_KEY_PASSPHRASE_FILE
               value: /etc/vnetwork/keys/key-passphrase

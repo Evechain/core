@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_BFT_QUORUM_BPS: u16 = 6667; // 2/3+ supermajority (e.g. 3 of 4 signers)
 pub const DEFAULT_CONSENSUS_ALGORITHM_VERSION: u16 = 1;
-pub const DEFAULT_VALIDATOR_FAULT_ASSUMPTION: &str = "BFT_ONE_THIRD_F";
+pub const DEFAULT_SIGNER_FAULT_ASSUMPTION: &str = "BFT_ONE_THIRD_F";
 
 fn default_quorum_threshold_bps() -> u16 {
     DEFAULT_BFT_QUORUM_BPS
@@ -22,7 +22,7 @@ fn default_consensus_algorithm_version() -> u16 {
 }
 
 fn default_fault_assumption() -> String {
-    DEFAULT_VALIDATOR_FAULT_ASSUMPTION.to_string()
+    DEFAULT_SIGNER_FAULT_ASSUMPTION.to_string()
 }
 
 fn default_initial_region_auth_ratio_bps() -> u64 {
@@ -62,7 +62,7 @@ impl Default for NetworkConsensusParameters {
         Self {
             quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
             consensus_algorithm_version: DEFAULT_CONSENSUS_ALGORITHM_VERSION,
-            signer_fault_assumption: DEFAULT_VALIDATOR_FAULT_ASSUMPTION.to_string(),
+            signer_fault_assumption: DEFAULT_SIGNER_FAULT_ASSUMPTION.to_string(),
             initial_region_auth_ratio_bps: 0,
         }
     }
@@ -92,9 +92,9 @@ impl NetworkConsensusParameters {
                 self.consensus_algorithm_version
             )));
         }
-        if self.signer_fault_assumption != DEFAULT_VALIDATOR_FAULT_ASSUMPTION {
+        if self.signer_fault_assumption != DEFAULT_SIGNER_FAULT_ASSUMPTION {
             return Err(VNetworkError::Consensus(format!(
-                "unsupported signer_fault_assumption `{}`; expected `{DEFAULT_VALIDATOR_FAULT_ASSUMPTION}`",
+                "unsupported signer_fault_assumption `{}`; expected `{DEFAULT_SIGNER_FAULT_ASSUMPTION}`",
                 self.signer_fault_assumption
             )));
         }

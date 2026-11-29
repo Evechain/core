@@ -92,7 +92,7 @@ spec:
               value: /etc/vnetwork/genesis/genesis.json
             - name: NETWORK_NODE_KIND
               value: BOOTSTRAP_SEED
-            - name: NETWORK_ENABLE_VALIDATOR
+            - name: NETWORK_ENABLE_SIGNER
               value: "false"
             - name: NETWORK_ENABLE_PUBLIC_API
               value: "true"

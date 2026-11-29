@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="BETA"
 NETWORK_ID="vector-beta-1"
 OUTPUT_DIR=""
-VALIDATORS=4
+SIGNERS=4
 BOOTSTRAP_SEEDS=""
 RPC_DOMAIN=""
 PUBLIC_HOST=""
@@ -41,7 +41,7 @@ while (($#)); do
     --profile) PROFILE="${2:?missing profile}"; shift 2 ;;
     --network-id) NETWORK_ID="${2:?missing network id}"; shift 2 ;;
     --output-dir) OUTPUT_DIR="${2:?missing output dir}"; shift 2 ;;
-    --signers) VALIDATORS="${2:?missing signer count}"; shift 2 ;;
+    --signers) SIGNERS="${2:?missing signer count}"; shift 2 ;;
     --bootstrap-seeds) BOOTSTRAP_SEEDS="${2:?missing bootstrap count}"; shift 2 ;;
     --rpc-domain) RPC_DOMAIN="${2:?missing RPC domain}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing public host}"; shift 2 ;;
@@ -62,7 +62,7 @@ if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
   echo "Invalid NETWORK_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
   exit 2
 fi
-if ! [[ "$VALIDATORS" =~ ^[0-9]+$ ]] || ((VALIDATORS != 4)); then
+if ! [[ "$SIGNERS" =~ ^[0-9]+$ ]] || ((SIGNERS != 4)); then
   echo "The supplied Compose and Kubernetes deployment manifests currently require exactly four signers." >&2
   exit 2
 fi
@@ -177,8 +177,8 @@ with os.fdopen(fd, "w", encoding="utf-8") as f:
 PY
 }
 
-echo "Creating $VALIDATORS encrypted signer identities..."
-for i in $(seq 1 "$VALIDATORS"); do
+echo "Creating $SIGNERS encrypted signer identities..."
+for i in $(seq 1 "$SIGNERS"); do
   dir="$OUTPUT_DIR/signer-$i"
   mkdir -m 0700 "$dir"
   pass_file="$dir/key-passphrase"
@@ -209,7 +209,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$VALIDATORS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
+python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
 import json, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
