@@ -242,18 +242,22 @@ minimum access needed to read its own key and write its own data:
 ```bash
 sudo useradd --system --home /var/lib/vnetwork --shell /usr/sbin/nologin vnetwork
 sudo install -d -o root -g vnetwork -m 0750 /etc/vnetwork
+sudo install -d -o vnetwork -g vnetwork -m 0700 /etc/vnetwork/keys
 sudo install -d -o vnetwork -g vnetwork -m 0700 /var/lib/vnetwork
 sudo install -o root -g vnetwork -m 0440 node.env /etc/vnetwork/node.env
 sudo install -o root -g vnetwork -m 0440 node.toml /etc/vnetwork/node.toml
-sudo install -o root -g vnetwork -m 0440 node-identity.json /etc/vnetwork/node-identity.json
-sudo install -o root -g vnetwork -m 0440 validator-key.json /etc/vnetwork/validator-key.json
-sudo install -o root -g vnetwork -m 0440 key-passphrase /etc/vnetwork/key-passphrase
+sudo install -o vnetwork -g vnetwork -m 0600 node-identity.json /etc/vnetwork/keys/node-identity.json
+sudo install -o vnetwork -g vnetwork -m 0600 validator-key.json /etc/vnetwork/keys/validator-key.json
+sudo install -o vnetwork -g vnetwork -m 0600 key-passphrase /etc/vnetwork/key-passphrase
 sudo systemctl enable --now vnetwork-node
 ```
 
 The `node.env` and `node.toml` files must reference the matching genesis,
-network ID/profile/name, node key, validator key, passphrase file and data
-directory. Keep the source identity directory and backups encrypted and access
-controlled. Validate the actual resulting file modes and ownership before
-starting the service.
+network ID/profile/name, `/etc/vnetwork/keys/node-identity.json`,
+`/etc/vnetwork/keys/validator-key.json`, `/etc/vnetwork/key-passphrase` and
+data directory. The key envelopes and passphrase are intentionally owned by the
+service account with mode `0600`: the node enforces strict owner-only
+permissions for both. Keep the source identity directory and backups encrypted
+and access controlled. Validate the actual resulting file modes and ownership
+before starting the service.
 
