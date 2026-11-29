@@ -217,24 +217,24 @@ jobs:
           JSON
       - name: Generate throwaway TESTNET and PRODUCTION genesis/key sets
         run: |
-          scripts/prepare-network-deployment.sh \
+          bash scripts/prepare-network-deployment.sh \
             --profile TESTNET \
             --network-id vector-ci-testnet-${{ github.run_id }} \
             --output-dir deploy/testnet \
-            --bootstrap-seeds 0 \
+            --bootstrap-seeds 2 \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
-          scripts/prepare-network-deployment.sh \
+          bash scripts/prepare-network-deployment.sh \
             --profile PRODUCTION \
             --network-id vector-ci-mainnet-${{ github.run_id }} \
             --output-dir deploy/production \
-            --bootstrap-seeds 1 \
+            --bootstrap-seeds 2 \
             --rpc-domain rpc.ci.vectornetwork.org \
             --public-host p2p.ci.vectornetwork.org \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
       - name: Verify production genesis, key encryption and secret file modes
-        run: scripts/production-preflight.sh deploy/production
+        run: bash scripts/production-preflight.sh deploy/production
       - name: Start and gracefully stop every generated production identity
         run: |
           NODE_BIN="$GITHUB_WORKSPACE/target/release/vnetwork-node"
