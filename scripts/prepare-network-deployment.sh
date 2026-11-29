@@ -9,6 +9,7 @@ VALIDATORS=4
 BOOTSTRAP_SEEDS=""
 RPC_DOMAIN=""
 PUBLIC_HOST=""
+DRAIN_POLICY_FILE=""
 NODE_BIN="${VNETWORK_NODE_BIN:-$ROOT/target/release/vnetwork-node}"
 
 usage() {
@@ -26,6 +27,7 @@ Options:
   --bootstrap-seeds N                Non-validator bootstrap nodes (default: 0 for TESTNET, 1 for PRODUCTION)
   --rpc-domain HOST                  Required for PRODUCTION (e.g. rpc.example.net)
   --public-host HOST                 Required for PRODUCTION (P2P DNS name)
+  --drain-policy-file PATH           Explicit policy JSON; required for PRODUCTION
   --node-bin PATH                    Existing vnetwork-node binary
   -h, --help                         Show this help
 
@@ -43,6 +45,7 @@ while (($#)); do
     --bootstrap-seeds) BOOTSTRAP_SEEDS="${2:?missing bootstrap count}"; shift 2 ;;
     --rpc-domain) RPC_DOMAIN="${2:?missing RPC domain}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing public host}"; shift 2 ;;
+    --drain-policy-file) DRAIN_POLICY_FILE="${2:?missing drain policy file}"; shift 2 ;;
     --node-bin) NODE_BIN="${2:?missing node binary}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -72,6 +75,10 @@ if ! [[ "$BOOTSTRAP_SEEDS" =~ ^[0-9]+$ ]] || ((BOOTSTRAP_SEEDS > 8)); then
 fi
 
 if [[ "$PROFILE" == "PRODUCTION" ]]; then
+  if [[ -z "$DRAIN_POLICY_FILE" ]]; then
+    echo "PRODUCTION requires --drain-policy-file; transfer drain rates must be explicitly approved." >&2
+    exit 2
+  fi
   for host in "$RPC_DOMAIN" "$PUBLIC_HOST"; do
     if [[ -z "$host" || "$host" == *"://"* || "$host" == */* || "$host" == *" "* ]]; then
       echo "PRODUCTION requires --rpc-domain and --public-host DNS names without schemes or paths." >&2
@@ -82,6 +89,13 @@ if [[ "$PROFILE" == "PRODUCTION" ]]; then
       exit 2
     fi
   done
+fi
+if [[ -n "$DRAIN_POLICY_FILE" ]]; then
+  if [[ "$DRAIN_POLICY_FILE" != /* ]]; then DRAIN_POLICY_FILE="$ROOT/$DRAIN_POLICY_FILE"; fi
+  if [[ ! -f "$DRAIN_POLICY_FILE" || -L "$DRAIN_POLICY_FILE" ]]; then
+    echo "Drain policy file is missing or symlinked: $DRAIN_POLICY_FILE" >&2
+    exit 2
+  fi
 fi
 
 if [[ -z "$OUTPUT_DIR" ]]; then
@@ -160,12 +174,12 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$VALIDATORS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" <<'PY'
+python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$VALIDATORS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
 import json, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
 validator_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
-rpc_domain, public_host = sys.argv[6:8]
+rpc_domain, public_host, drain_policy_path = sys.argv[6:9]
 validators = []
 for i in range(1, validator_count + 1):
     metadata = json.loads((out / f"validator-{i}" / "init.json").read_text())
@@ -202,6 +216,8 @@ genesis = {
         "initial_region_auth_ratio_bps": 0,
     },
 }
+if drain_policy_path:
+    genesis["drain_policy"] = json.loads(pathlib.Path(drain_policy_path).read_text(encoding="utf-8"))
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
 (out / "genesis.json").chmod(0o644)
 
