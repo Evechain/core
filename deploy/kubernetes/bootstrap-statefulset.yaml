@@ -55,9 +55,9 @@ spec:
             - name: NETWORK_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
             - name: NETWORK_ADVERTISED_ADDRS
+              value: /dns4/$(POD_NAME).vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_BOOTSTRAP_PEERS
               value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
-              value: /dns4/$(POD_NAME).vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
             - name: NETWORK_NODE_IDENTITY
               value: /etc/vnetwork/keys/node-identity.json
             - name: NETWORK_KEY_PASSPHRASE_FILE
