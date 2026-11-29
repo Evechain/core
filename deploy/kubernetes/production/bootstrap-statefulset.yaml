@@ -31,6 +31,7 @@ spec:
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
             seccompProfile:
@@ -113,6 +114,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/vnetwork
+            - name: tmp
+              mountPath: /tmp
             - name: genesis
               mountPath: /etc/vnetwork/genesis
               readOnly: true
@@ -125,6 +128,10 @@ spec:
               subPathExpr: $(POD_NAME)-passphrase
               readOnly: true
       volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
         - name: genesis
           configMap:
             name: vnetwork-genesis
