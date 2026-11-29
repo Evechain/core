@@ -96,6 +96,62 @@ impl GenesisConfig {
         if !self.initial_validators.is_empty() {
             validate_validator_set(&self.initial_validators)?;
         }
+        if self.profile == NetworkProfile::Production {
+            self.validate_production_validator_set()?;
+        }
+        Ok(())
+    }
+
+    /// Enforce the minimum independent voting set needed for the declared
+    /// one-third Byzantine fault assumption in production genesis.
+    fn validate_production_validator_set(&self) -> VResult<()> {
+        const MIN_PRODUCTION_VALIDATORS: usize = 4;
+        if self.initial_validators.is_empty() {
+            return Err(VNetworkError::Consensus(
+                "PRODUCTION genesis requires an explicit initial validator set".to_string(),
+            ));
+        }
+        let active: Vec<&ConsensusValidator> = self
+            .initial_validators
+            .iter()
+            .filter(|validator| validator.active)
+            .collect();
+        if active.len() < MIN_PRODUCTION_VALIDATORS {
+            return Err(VNetworkError::Consensus(format!(
+                "PRODUCTION genesis requires at least {} active validators; found {}",
+                MIN_PRODUCTION_VALIDATORS,
+                active.len()
+            )));
+        }
+
+        let mut seen_node_ids = BTreeSet::new();
+        for validator in &self.initial_validators {
+            if !seen_node_ids.insert(validator.node_id.as_str()) {
+                return Err(VNetworkError::Consensus(format!(
+                    "PRODUCTION genesis reuses node identity {} across validators",
+                    validator.node_id
+                )));
+            }
+        }
+
+        let total_weight = active.iter().try_fold(0u64, |sum, validator| {
+            sum.checked_add(validator.weight).ok_or_else(|| {
+                VNetworkError::Consensus("PRODUCTION validator weight overflow".to_string())
+            })
+        })?;
+        if total_weight == 0 {
+            return Err(VNetworkError::Consensus(
+                "PRODUCTION genesis requires positive active validator weight".to_string(),
+            ));
+        }
+        for validator in active {
+            if (validator.weight as u128) * 3 > total_weight as u128 {
+                return Err(VNetworkError::Consensus(format!(
+                    "PRODUCTION validator {} exceeds one-third of active voting weight",
+                    validator.validator_id
+                )));
+            }
+        }
         Ok(())
     }
 
