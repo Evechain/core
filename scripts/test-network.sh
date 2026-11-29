@@ -54,7 +54,12 @@ stop_verified_node() {
 
 cleanup() {
   echo "Stopping sandbox nodes..."
-  bash "$ROOT/scripts/sandbox-down.sh" || true
+  # Early failures can occur before sandbox-up creates its ownership marker.
+  # Only invoke the guarded shutdown script after this run initialized the directory.
+  if [[ -d "$SANDBOX_DIR" ]] &&
+    { [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" ]] || [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; }; then
+    bash "$ROOT/scripts/sandbox-down.sh" || true
+  fi
   if [[ -n "$CLI_HOME" && ! -L "$CLI_HOME" && "$CLI_HOME" == "${TMPDIR:-/tmp}/vnetwork-cli-"* && -d "$CLI_HOME" ]]; then
     rm -rf -- "$CLI_HOME"
   fi
