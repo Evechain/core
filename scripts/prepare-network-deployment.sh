@@ -259,6 +259,7 @@ if drain_policy_path:
 env = [
     f"NETWORK_ID={network_id}",
     f"NETWORK_PROFILE={profile}",
+    f"NETWORK_NAME={genesis['network_name']}",
 ]
 if rpc_domain:
     env.append(f"RPC_DOMAIN={rpc_domain}")
