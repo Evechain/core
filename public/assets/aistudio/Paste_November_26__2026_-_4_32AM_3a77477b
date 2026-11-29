@@ -31,7 +31,7 @@ Do not simply create missing directories or placeholder files.
 
 Do not claim that anything works without running the appropriate tests.
 
-Do not claim production readiness without the required evidence.
+Do not claim live readiness without the required evidence.
 
 Work through the entire task systematically, resolve all errors that you can reproduce, and leave the repository in its strongest coherent, buildable and tested state.
 
@@ -58,7 +58,7 @@ First establish:
 * All public APIs.
 * All dependencies and their versions.
 * Existing database and persistence mechanisms.
-* Existing consensus and validator implementation.
+* Existing consensus and signer implementation.
 * Existing node runtime and networking implementation.
 * Existing cryptographic operations.
 * Existing Vector Language integration.
@@ -111,11 +111,11 @@ Do not delete existing source files before understanding their responsibilities.
 
 Do not push directly to the main branch.
 
-Do not deploy production.
+Do not deploy live.
 
 Do not publish registry packages.
 
-Do not expose, request or commit private keys, tokens or production credentials.
+Do not expose, request or commit private keys, tokens or live credentials.
 
 ⸻
 
@@ -404,7 +404,7 @@ It must safely persist all related data, including:
 * Transaction status.
 * Entity indices.
 * Program execution records.
-* Relevant validator metadata.
+* Relevant signer metadata.
 
 Use a real transaction or a carefully designed journal with explicit commit records and crash recovery.
 
@@ -463,7 +463,7 @@ A recovery process must:
 
 1. Validate the Network identity.
 2. Validate the canonical genesis commitment.
-3. Validate the applicable validator-set information.
+3. Validate the applicable signer-set information.
 4. Load durable committed records.
 5. Verify the corresponding consensus certificates.
 6. Verify event hashes and ancestry.
@@ -523,7 +523,7 @@ Validate the relevant parent and authorization relationships.
 
 An invitation, Wallet authorization or other participation proof must be verifiable and tied to the correct entity and Network.
 
-New participants must not automatically become validators.
+New participants must not automatically become signers.
 
 Separate identity types
 
@@ -532,7 +532,7 @@ Maintain separate:
 1. Participant identity.
 2. Wallet participant key.
 3. Node identity key.
-4. Validator key.
+4. Signer key.
 
 They have different responsibilities.
 
@@ -678,7 +678,7 @@ Rust kernel validation
 Participant authorization
        |
        v
-Validator verification
+Signer verification
        |
        v
 Consensus
@@ -714,11 +714,11 @@ Do not leave modules or execution parameters outside the signed payload.
 
 Do not use ambiguous serialization as the signing format.
 
-The validator must verify that the same program, dependency set and execution parameters are being authorized and executed.
+The signer must verify that the same program, dependency set and execution parameters are being authorized and executed.
 
 Deterministic imports
 
-Never allow different validators to retrieve different code under the same module reference.
+Never allow different signers to retrieve different code under the same module reference.
 
 Use immutable content-addressed module identities or equivalent deterministic dependency resolution.
 
@@ -768,7 +768,7 @@ Create valid .vx and .vdx examples.
 
 Test every example against the actual parser and compiler.
 
-Required development examples
+Required sandbox examples
 
 examples/vector-language/
     connect.vx
@@ -802,40 +802,40 @@ Implement a genuine multi-node protocol rather than a local collection of signat
 
 Correctly implement:
 
-* Validator identity.
+* Signer identity.
 * Membership.
-* Validator eligibility.
-* Validator weights.
+* Signer eligibility.
+* Signer weights.
 * Membership epochs.
-* Validator-set commitments.
+* Signer-set commitments.
 * Proposal validation.
-* Signed votes.
-* Duplicate vote prevention.
-* Conflicting vote detection.
+* Signed supports.
+* Duplicate support prevention.
+* Conflicting support detection.
 * Equivocation evidence.
 * Quorum calculations.
 * Certificate verification.
 * Timeout handling.
 * View changes or leader replacement where required.
-* Validator admission.
-* Validator removal.
+* Signer admission.
+* Signer removal.
 * Key rotation.
 * Recovery.
 * Membership synchronization.
 
 Membership rules
 
-Validator membership must itself be authorized and committed through protocol rules.
+Signer membership must itself be authorized and committed through protocol rules.
 
-A single local method must not allow an operator to insert an arbitrary validator into the authoritative set.
+A single local method must not allow an operator to insert an arbitrary signer into the authoritative set.
 
-Use canonical validator-set hashes or equivalent cryptographic commitments.
+Use canonical signer-set hashes or equivalent cryptographic commitments.
 
-Every proposal and vote must bind to the applicable validator-set epoch.
+Every proposal and support must bind to the applicable signer-set epoch.
 
 Do not use a permanently fixed epoch when membership can change.
 
-Ensure that the Network’s canonical genesis hash commits to the actual genesis configuration, including the appropriate initial validator information.
+Ensure that the Network’s canonical genesis hash commits to the actual genesis configuration, including the appropriate initial signer information.
 
 Nodes must reject an unexpected genesis configuration.
 
@@ -843,18 +843,18 @@ Consensus assumptions
 
 Document the precise fault model, safety assumptions, liveness assumptions, quorum thresholds and network-partition behaviour.
 
-A BFT configuration of 3f + 1 validators and 2f + 1 approvals is only justified when the complete protocol and membership assumptions support it.
+A BFT configuration of 3f + 1 signers and 2f + 1 approvals is only justified when the complete protocol and membership assumptions support it.
 
 Do not simply implement a percentage threshold and claim Byzantine fault tolerance.
 
 Independent verification
 
-Every validator participating in a proposal must independently verify:
+Every signer participating in a proposal must independently verify:
 
 * Program.
 * Authorization.
 * Network identity.
-* Validator membership.
+* Signer membership.
 * Operation scope.
 * Token invariants.
 * Resulting state.
@@ -907,7 +907,7 @@ Do not simulate several nodes using shared in-memory objects.
 Support distinct:
 
 * full nodes;
-* validator nodes;
+* signer nodes;
 * light participant clients.
 
 A light participant does not automatically need to store the entire Network.
@@ -957,8 +957,8 @@ Inspect whether the state root includes or separately commits to:
 * Participants.
 * Node registry.
 * Participation grants.
-* Validator membership.
-* Validator-set epoch.
+* Signer membership.
+* Signer-set epoch.
 * Authorization state.
 * Other authoritative protocol records.
 
@@ -1177,7 +1177,7 @@ Check:
 * Advertised addresses.
 * API binding.
 * TLS configuration.
-* Validator configuration.
+* Signer configuration.
 * Protocol version.
 * Discovery configuration.
 * Environment profile.
@@ -1192,7 +1192,7 @@ Include:
 
 deploy/Dockerfile.node
 deploy/Dockerfile.api
-deploy/docker-compose.testnet.yml
+deploy/docker-compose.beta.yml
 deploy/docker-compose.public.yml
 deploy/reverse-proxy/
 deploy/systemd/
@@ -1200,19 +1200,19 @@ deploy/kubernetes/
 config/
 docs/operations/
 
-Do not deploy production infrastructure or consume cloud resources without authorization.
+Do not deploy live infrastructure or consume cloud resources without authorization.
 
 Provide self-hosting instructions.
 
 Clearly distinguish:
 
-DEVELOPMENT
-TESTNET
-PRODUCTION
+SANDBOX
+BETA
+LIVE
 
 Each must use separate Network identities, genesis configurations, storage and keys.
 
-Never automatically include development ATLAS data in a production Network.
+Never automatically include sandbox ATLAS data in a live Network.
 
 ⸻
 
@@ -1236,7 +1236,7 @@ Monitor:
 * Sync progress.
 * Node identity.
 * Participation.
-* Validator eligibility.
+* Signer eligibility.
 * Consensus rounds.
 * Finality certificates.
 * Pending proposals.
@@ -1266,8 +1266,8 @@ Search for:
 
 * let _ =
 * ignored Result values;
-* .unwrap() in production execution paths;
-* .expect() in production execution paths;
+* .unwrap() in live execution paths;
+* .expect() in live execution paths;
 * unchecked conversions;
 * saturating arithmetic in authoritative operations;
 * panicking code;
@@ -1280,7 +1280,7 @@ Search for:
 
 Do not ban useful test assertions or safe construction-time invariants without reason.
 
-However, production paths must handle recoverable errors explicitly.
+However, live paths must handle recoverable errors explicitly.
 
 Use typed errors with meaningful context.
 
@@ -1325,9 +1325,9 @@ Errors must be returned consistently through the Rust API and all SDKs.
 
 ⸻
 
-21. MAKE THE DEVELOPMENT TEST NETWORK SAFE
+21. MAKE THE SANDBOX TEST NETWORK SAFE
 
-Build and execute the real multi-node development network.
+Build and execute the real multi-node sandbox network.
 
 Use at least four independent node processes or containers.
 
@@ -1350,7 +1350,7 @@ Never delete an existing developer directory by default.
 
 Do not use unrestricted:
 
-rm -rf "$DEVNET_DIR"
+rm -rf "$SANDBOX_DIR"
 
 without strict validation.
 
@@ -1358,7 +1358,7 @@ The acceptance test must create a unique temporary directory and only remove dir
 
 If a user-supplied directory already exists, preserve it.
 
-Provide an explicit development reset operation with strict safety checks.
+Provide an explicit sandbox reset operation with strict safety checks.
 
 The ordinary test command must be safe to run without risking unrelated data.
 
@@ -1368,8 +1368,8 @@ The ordinary test command must be safe to run without risking unrelated data.
 
 Create or repair:
 
-scripts/devnet-up.sh
-scripts/devnet-down.sh
+scripts/sandbox-up.sh
+scripts/sandbox-down.sh
 scripts/test-network.sh
 scripts/test-all-sdks.sh
 scripts/health-check.sh
@@ -1467,16 +1467,16 @@ Vector Language
 
 Consensus
 
-* Duplicate votes.
-* Invalid vote signatures.
-* Stale validator epoch.
+* Duplicate supports.
+* Invalid support signatures.
+* Stale signer epoch.
 * Incorrect membership commitment.
 * Insufficient quorum.
 * Conflicting proposals.
 * Equivocation.
-* Validator restart.
+* Signer restart.
 * Network partition.
-* Rejoining validator with stale state.
+* Rejoining signer with stale state.
 
 Storage
 
@@ -1538,7 +1538,7 @@ Test real communication with the Network API and actual protocol execution.
 
 ⸻
 
-25. ATLAS DEVELOPMENT BOOTSTRAP
+25. ATLAS SANDBOX BOOTSTRAP
 
 Provide a real, tested Vector Language bootstrap program.
 
@@ -1546,7 +1546,7 @@ Path:
 
 examples/vector-language/bootstrap-atlas.vx
 
-Required development configuration:
+Required sandbox configuration:
 
 Region name: ATLAS
 Region prefix: ATL
@@ -1555,14 +1555,14 @@ Visibility: Public
 Section: 1
 Token name: ATLAS TOKEN
 Token symbol: ATLAS
-Purpose: Development/bootstrap
+Purpose: Sandbox/bootstrap
 External monetary value: None
 
 The Token uses exactly:
 
 [token, authratio(au), energy]
 
-Its initial values must be explicitly declared in development genesis configuration.
+Its initial values must be explicitly declared in sandbox genesis configuration.
 
 Do not invent final economic parameters.
 
@@ -1580,7 +1580,7 @@ The bootstrap program must:
 * Survive restart.
 * Support reconstruction.
 
-Never create the ATLAS entities through direct database insertion or a hard-coded production shortcut.
+Never create the ATLAS entities through direct database insertion or a hard-coded live shortcut.
 
 ⸻
 
@@ -1672,16 +1672,16 @@ docs/
         SECURITY_REVIEW.md
         TESTING_STRATEGY.md
     operations/
-        LOCAL_TESTNET.md
-        PUBLIC_TESTNET.md
-        PRODUCTION_DEPLOYMENT.md
+        LOCAL_BETA.md
+        PUBLIC_BETA.md
+        LIVE_DEPLOYMENT.md
         NODE_SETUP.md
         NODE_RECOVERY.md
         MONITORING.md
 
 Provide working examples and commands.
 
-Clearly identify development-only and production functionality.
+Clearly identify sandbox-only and live functionality.
 
 Do not describe a planned feature as implemented.
 
@@ -1715,7 +1715,7 @@ Correct source signing, import commitments, compiler compatibility, deterministi
 
 Stage 6 — Consensus
 
-Complete validator membership, epochs, quorum, finality, recovery and fault handling.
+Complete signer membership, epochs, quorum, finality, recovery and fault handling.
 
 Stage 7 — Node runtime
 
@@ -1791,8 +1791,8 @@ Do not declare the repository complete while:
 * Participants can grant themselves unauthorized scopes.
 * Wallet role restrictions are not enforced.
 * Signed Vector Language submissions omit execution dependencies or parameters.
-* Genesis or validator membership cannot be independently verified.
-* Production health checks report fabricated success.
+* Genesis or signer membership cannot be independently verified.
+* Live health checks report fabricated success.
 * Public deployment configuration is inconsistent.
 * The acceptance script can delete unrelated developer data.
 
@@ -1830,7 +1830,7 @@ Provide test evidence for:
 * Participant authorization.
 * Wallet key permissions.
 * Vector Language program signature completeness.
-* Validator-set integrity.
+* Signer-set integrity.
 * Consensus finality.
 * Atomic durable persistence.
 * Safe recovery.
@@ -1893,7 +1893,7 @@ Clearly distinguish:
 IMPLEMENTED
 TESTED
 INTEGRATION VERIFIED
-PRODUCTION CANDIDATE
+LIVE CANDIDATE
 NOT COMPLETED
 BLOCKED BY ENVIRONMENT
 
@@ -1915,7 +1915,7 @@ The Vector Language compiler must integrate with the Rust kernel.
 
 The Rust kernel must authorize and execute the programs.
 
-Validators must independently verify operations.
+Signers must independently verify operations.
 
 Consensus must establish finality.
 

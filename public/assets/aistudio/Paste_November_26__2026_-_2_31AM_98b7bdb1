@@ -162,7 +162,7 @@ If using a Git dependency:
 
 If workspace or vendored integration is preferable, preserve the upstream origin and establish how changes are synchronized.
 
-Do not use an unstable dependency configuration that only happens to compile on one development machine.
+Do not use an unstable dependency configuration that only happens to compile on one sandbox machine.
 
 ⸻
 
@@ -256,7 +256,7 @@ Hierarchy validation
 Protocol validation
            |
            v
-Distributed validator verification
+Distributed signer verification
            |
            v
 Consensus
@@ -290,9 +290,9 @@ A program submission should bind together:
 * consensus certificate;
 * final state root.
 
-A validator must never need to trust the submitter’s claim that their program was compiled correctly.
+A signer must never need to trust the submitter’s claim that their program was compiled correctly.
 
-Where validators receive compiled operations, they must be able to verify the canonical program representation against the agreed language/compiler version and source commitment.
+Where signers receive compiled operations, they must be able to verify the canonical program representation against the agreed language/compiler version and source commitment.
 
 The program must be deterministic and replayable.
 
@@ -391,7 +391,7 @@ v-kernelx/
 │   │       ├── membership.rs
 │   │       ├── eligibility.rs
 │   │       ├── proposal.rs
-│   │       ├── vote.rs
+│   │       ├── support.rs
 │   │       ├── quorum.rs
 │   │       ├── finality.rs
 │   │       ├── certificate.rs
@@ -415,7 +415,7 @@ v-kernelx/
 │   │       ├── networking.rs
 │   │       ├── synchronization.rs
 │   │       ├── replication.rs
-│   │       ├── validator.rs
+│   │       ├── signer.rs
 │   │       ├── bootstrap.rs
 │   │       ├── health.rs
 │   │       ├── metrics.rs
@@ -500,7 +500,7 @@ v-kernelx/
 ├── deploy/
 │   ├── Dockerfile.node
 │   ├── Dockerfile.api
-│   ├── docker-compose.testnet.yml
+│   ├── docker-compose.beta.yml
 │   ├── docker-compose.public.yml
 │   ├── reverse-proxy/
 │   ├── systemd/
@@ -514,8 +514,8 @@ v-kernelx/
 │   └── e2e/
 │
 ├── scripts/
-│   ├── devnet-up.sh
-│   ├── devnet-down.sh
+│   ├── sandbox-up.sh
+│   ├── sandbox-down.sh
 │   ├── health-check.sh
 │   ├── test-network.sh
 │   ├── test-all-sdks.sh
@@ -547,7 +547,7 @@ The core must be buildable as a Rust workspace without breaking its existing sup
 
 This is a mandatory final-product feature.
 
-A developer must not need access to the repository, source code or a manually configured private development environment merely to connect to an operational public Vector Network.
+A developer must not need access to the repository, source code or a manually configured private sandbox environment merely to connect to an operational public Vector Network.
 
 The software must provide a real network connection and participation protocol.
 
@@ -680,7 +680,7 @@ Implement the established participation principle:
 
 Everyone who participates in Vector Network is a node. Node scope is determined by verified participation. Nodes are not manually created by an administrator.
 
-A connection must not simply create an unrestricted validator.
+A connection must not simply create an unrestricted signer.
 
 Implement explicit participation levels:
 
@@ -725,11 +725,11 @@ ACTIVE PARTICIPANT NODE
 
 Support light participant nodes as well as full nodes.
 
-A participant using a mobile app or browser must not automatically be required to run a complete validator.
+A participant using a mobile app or browser must not automatically be required to run a complete signer.
 
 However, their network participation must have a real identity and verifiable scope.
 
-Validator eligibility remains a separate protocol decision.
+Signer eligibility remains a separate protocol decision.
 
 Implement:
 
@@ -742,9 +742,9 @@ Implement:
 * recovery;
 * rejoining;
 * revocation;
-* validator eligibility.
+* signer eligibility.
 
-Do not confuse a participant’s Wallet keys, node identity key and validator key.
+Do not confuse a participant’s Wallet keys, node identity key and signer key.
 
 ⸻
 
@@ -906,9 +906,9 @@ When the developer submits the program:
 * symbols and references are resolved;
 * types and permissions are checked;
 * the kernel verifies the requested hierarchy;
-* creation operations require the relevant authorization and validator scope;
+* creation operations require the relevant authorization and signer scope;
 * transfer requests enforce the Token-only dimension rule;
-* required validators independently verify the proposal;
+* required signers independently verify the proposal;
 * the operation enters consensus;
 * commitment occurs atomically;
 * event history and resulting state roots are recorded;
@@ -956,7 +956,7 @@ Regions
 
 A valid program must be able to request creation of a Region under an existing verified Space.
 
-The Region must be committed under the parent Space’s authorization and validator scope.
+The Region must be committed under the parent Space’s authorization and signer scope.
 
 Wallets
 
@@ -1107,7 +1107,7 @@ TypeScript SDK
 
 Provide typed requests, responses, identifiers, amounts, operation results and errors.
 
-The SDK must be suitable for real application development.
+The SDK must be suitable for real application sandbox.
 
 Browser JavaScript/TypeScript
 
@@ -1172,7 +1172,7 @@ Provide environment-independent configuration.
 
 The CLI must never silently use a simulated local network.
 
-Provide an explicit development network selection when running test infrastructure.
+Provide an explicit sandbox network selection when running test infrastructure.
 
 ⸻
 
@@ -1180,15 +1180,15 @@ Provide an explicit development network selection when running test infrastructu
 
 Do not conclude that Vector Network works because one process can execute a transfer.
 
-Build a genuine development test network.
+Build a genuine sandbox test network.
 
 Create:
 
-deploy/docker-compose.testnet.yml
+deploy/docker-compose.beta.yml
 deploy/Dockerfile.node
 deploy/Dockerfile.api
-scripts/devnet-up.sh
-scripts/devnet-down.sh
+scripts/sandbox-up.sh
+scripts/sandbox-down.sh
 scripts/test-network.sh
 tests/e2e/full-network.test.*
 tests/e2e/sdk-join.test.*
@@ -1197,7 +1197,7 @@ tests/e2e/consensus-recovery.test.*
 
 Adapt the exact test framework to the implementation.
 
-Required development network
+Required sandbox network
 
 Start at least four independent node processes.
 
@@ -1246,7 +1246,7 @@ Test:
 
 Consensus fault tests
 
-For a four-validator BFT configuration, test the actual fault assumptions of the chosen protocol.
+For a four-signer BFT configuration, test the actual fault assumptions of the chosen protocol.
 
 Demonstrate what happens when one node is unavailable.
 
@@ -1254,7 +1254,7 @@ Demonstrate insufficient quorum.
 
 Demonstrate that an isolated minority cannot create finality.
 
-Demonstrate that a rejoining validator verifies history before accepting new state.
+Demonstrate that a rejoining signer verifies history before accepting new state.
 
 Do not claim Byzantine fault tolerance unless the algorithm and membership assumptions actually justify it.
 
@@ -1306,9 +1306,9 @@ All nodes must eventually agree on the committed state and its verification evid
 
 15. MAKE PUBLIC NETWORK DEPLOYMENT POSSIBLE
 
-Local development tests alone do not demonstrate that people worldwide can join.
+Local sandbox tests alone do not demonstrate that people worldwide can join.
 
-Build the production deployment capability.
+Build the live deployment capability.
 
 Add:
 
@@ -1342,7 +1342,7 @@ Support:
 * backup and recovery;
 * node restart;
 * peer synchronization;
-* validator configuration;
+* signer configuration;
 * network version configuration;
 * network upgrade procedures;
 * resource limits;
@@ -1360,7 +1360,7 @@ Do not pretend that a public network is reachable until public nodes have actual
 
 Do not deploy anything or consume cloud resources without authorization.
 
-Provide a production deployment checklist that explains exactly what external infrastructure is required.
+Provide a live deployment checklist that explains exactly what external infrastructure is required.
 
 The system should be self-hostable.
 
@@ -1368,15 +1368,15 @@ Anyone with the right hardware and permissions should be able to run a full node
 
 ⸻
 
-16. PUBLIC NETWORK AND DEVELOPMENT NETWORK MUST BE DISTINCT
+16. PUBLIC NETWORK AND SANDBOX NETWORK MUST BE DISTINCT
 
 Provide explicit network profiles.
 
 At minimum:
 
-DEVELOPMENT
-TESTNET
-PRODUCTION
+SANDBOX
+BETA
+LIVE
 
 Each must have its own:
 
@@ -1385,17 +1385,17 @@ Each must have its own:
 * protocol parameters;
 * storage directory;
 * bootstrap peers;
-* validator membership;
+* signer membership;
 * keys;
 * connection configuration.
 
-Never accidentally connect a development client to production.
+Never accidentally connect a sandbox client to live.
 
-Never allow a development ATLAS fixture to appear in a production genesis state unless the production genesis explicitly authorizes it.
+Never allow a sandbox ATLAS fixture to appear in a live genesis state unless the live genesis explicitly authorizes it.
 
-Do not ship a production node with development keys or simulated data.
+Do not ship a live node with sandbox keys or simulated data.
 
-A production client must never mistake a local in-memory test network for the live Network.
+A live client must never mistake a local in-memory test network for the live Network.
 
 ⸻
 
@@ -1442,7 +1442,7 @@ A malicious developer must not be able to:
 * transfer a Token from a Wallet they cannot authorize;
 * exceed their registered Token allocation permissions;
 * use a vContract to bypass consensus;
-* import different code on different validators;
+* import different code on different signers;
 * replay an old program submission;
 * alter the source code after compilation without changing its commitment;
 * submit arbitrary low-level kernel operations that bypass language and kernel validation.
@@ -1457,7 +1457,7 @@ Create a tested ATLAS .vx bootstrap program under:
 
 examples/vector-language/bootstrap-atlas.vx
 
-It must request the initial development Region and Token through the actual Vector Language submission pipeline.
+It must request the initial sandbox Region and Token through the actual Vector Language submission pipeline.
 
 Required properties:
 
@@ -1468,21 +1468,21 @@ Visibility: Public
 Section: 1
 Token name: ATLAS TOKEN
 Symbol: ATLAS
-Purpose: Development/bootstrap
+Purpose: Sandbox/bootstrap
 External monetary value: None
 
 Its vector must use the exact three dimensions:
 
 [token, authratio(au), energy]
 
-The initial numeric configuration must be explicitly declared as development genesis configuration, not silently invented or hard-coded in the production kernel.
+The initial numeric configuration must be explicitly declared as sandbox genesis configuration, not silently invented or hard-coded in the live kernel.
 
 The bootstrap program must:
 
 * compile;
 * parse;
 * pass semantic validation;
-* submit to the development Network;
+* submit to the sandbox Network;
 * receive required authorization;
 * pass the correct consensus scope;
 * create the event history;
@@ -1509,7 +1509,7 @@ Track actual:
 * synchronization height or equivalent state position;
 * committed events;
 * pending transactions;
-* validator availability;
+* signer availability;
 * consensus rounds;
 * finality certificates;
 * rejected proposals;
@@ -1528,7 +1528,7 @@ GET /v1/nodes/{node_id}/status
 
 Only expose metrics that are actually measured.
 
-Do not display fictional node counts or simulated validator data.
+Do not display fictional node counts or simulated signer data.
 
 If an Explorer UI already exists in the repository, connect it to these actual APIs rather than replacing its frontend with dummy data.
 
@@ -1561,9 +1561,9 @@ docs/language/
     MODULE_IMPORTS.md
     EXAMPLES.md
 docs/operations/
-    LOCAL_TESTNET.md
-    PUBLIC_TESTNET.md
-    PRODUCTION_DEPLOYMENT.md
+    LOCAL_BETA.md
+    PUBLIC_BETA.md
+    LIVE_DEPLOYMENT.md
     NODE_CONFIGURATION.md
     NODE_MONITORING.md
     NODE_RECOVERY.md
@@ -1582,9 +1582,9 @@ Do not document a hypothetical feature as operational.
 
 This is the most important part of this directive.
 
-Do not declare the task complete until the complete integration test has been executed successfully in the available development environment.
+Do not declare the task complete until the complete integration test has been executed successfully in the available sandbox environment.
 
-Create one command that runs the integrated development Network and acceptance test:
+Create one command that runs the integrated sandbox Network and acceptance test:
 
 ./scripts/test-network.sh
 
@@ -1597,7 +1597,7 @@ The command must:
 3. Start four independent persistent nodes.
 4. Establish authenticated P2P connections.
 5. Synchronize the test Network.
-6. Start the public development API.
+6. Start the public sandbox API.
 7. Connect Rust SDK.
 8. Connect JavaScript SDK.
 9. Connect TypeScript SDK.
@@ -1615,7 +1615,7 @@ The command must:
 21. Create and verify a vContract.
 22. Transfer Tokens between authorized Wallets.
 23. Verify Token-only dimension changes.
-24. Verify validator signatures and finality.
+24. Verify signer signatures and finality.
 25. Verify identical committed history across replicas.
 26. Stop one node.
 27. Restart it.
@@ -1635,7 +1635,7 @@ All must receive consistent operation results and proof data.
 
 No mocks
 
-Do not use mocked API responses, fake validators, fake transactions, fake committed events or fabricated Network counters in this acceptance suite.
+Do not use mocked API responses, fake signers, fake transactions, fake committed events or fabricated Network counters in this acceptance suite.
 
 Unit tests may use controlled test fixtures.
 
@@ -1711,7 +1711,7 @@ Data integrity
 
 Deployment
 
-* Local multi-node development network starts reliably.
+* Local multi-node sandbox network starts reliably.
 * Public deployment templates exist.
 * Bootstrap configuration works.
 * Public API deployment is documented.
@@ -1750,7 +1750,7 @@ When the work is complete, report:
 8. How P2P discovery and synchronization work.
 9. How consensus reaches finality.
 10. How durable storage and recovery work.
-11. How to start the development Network.
+11. How to start the sandbox Network.
 12. How to connect with every SDK.
 13. How to submit a Vector Language program.
 14. The exact final acceptance command and its results.
@@ -1760,7 +1760,7 @@ Never invent a passed test.
 
 Never represent a local-only network as publicly accessible.
 
-Never call a network production-ready just because the source code compiles.
+Never call a network live-ready just because the source code compiles.
 
 ⸻
 

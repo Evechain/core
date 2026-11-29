@@ -10,7 +10,7 @@ Your job is to find and fix everything that is incomplete, incorrect, insecure, 
 
 Do not stop after fixing the defects listed in this prompt. Perform a complete engineering audit, discover additional defects independently, and fix those as well.
 
-Do not simply make the tests pass by weakening validation, disabling functionality, skipping tests, introducing mocks into production paths or changing the specifications to accommodate broken implementations.
+Do not simply make the tests pass by weakening validation, disabling functionality, skipping tests, introducing mocks into live paths or changing the specifications to accommodate broken implementations.
 
 The final result must be working software whose behavior is demonstrated by executable tests and real distributed processes.
 
@@ -48,7 +48,7 @@ The standalone Vector Language repository, the version consumed by the kernel, a
 14. Do not introduce undocumented protocol assumptions, invented economic values or arbitrary security exceptions.
 15. Preserve valid existing functionality and user work.
 16. Do not force-push, rewrite history, reset away user changes or discard unrelated work.
-17. Do not deploy to production, move real assets or modify production infrastructure.
+17. Do not deploy to live, move real assets or modify live infrastructure.
 18. Do not expose private keys, secrets, credentials or populated environment files in source control, logs or reports.
 
 Do not stop when the first test passes. Continue through the entire acceptance process.
@@ -75,7 +75,7 @@ Every layer must have its own:
 * Cryptographic commitments.
 * Reconstruction and replay capabilities.
 * Relationship to its parent.
-* Appropriate participants and validators.
+* Appropriate participants and signers.
 
 Ensure that these relationships are consistent throughout the Rust kernel, API, database, Explorer, Vector Language, SDKs and documentation.
 
@@ -113,7 +113,7 @@ Keep separate:
 * Participant identity.
 * Wallet authorization keys.
 * Node identity.
-* Validator identity and signing keys.
+* Signer identity and signing keys.
 
 A participant proves possession of a key through cryptographic challenge signing.
 
@@ -137,20 +137,20 @@ A participant can have multiple authorized scopes. Possessing multiple keys must
 
 6. Separate consensus authority from application authorization
 
-A validator’s ability to verify and vote on proposals must not automatically make it an administrator of every Network, Space, Region, Wallet or Token.
+A signer’s ability to verify and support on proposals must not automatically make it an administrator of every Network, Space, Region, Wallet or Token.
 
 Implement strict separation between:
 
 * Participant authorization.
 * Owner authorization.
-* Validator eligibility.
-* Validator voting.
+* Signer eligibility.
+* Signer supporting.
 * Administrative permissions.
 * Protocol-level operations.
 
 Every state-changing operation must enforce the relevant scope and target.
 
-A validator must not gain unrestricted authority merely because it is active.
+A signer must not gain unrestricted authority merely because it is active.
 
 Token dimension changes must require the appropriate token authority or explicitly authorized protocol mechanism.
 
@@ -173,20 +173,20 @@ Requirements:
 
 * Genesis-bound Network identity.
 * Genesis-bound consensus parameters.
-* Authenticated validator membership.
+* Authenticated signer membership.
 * Versioned membership transitions.
-* Epoch and validator-set binding.
+* Epoch and signer-set binding.
 * Explicit quorum calculation.
 * Deterministic proposal digests.
-* Canonical vote ordering.
+* Canonical support ordering.
 * Signature verification.
-* Duplicate validator and key rejection.
+* Duplicate signer and key rejection.
 * Equivocation detection.
 * Anti-equivocation persistence.
 * View changes and leader replacement.
 * Finality certificates.
 * Historical certificate verification.
-* Validator admission and removal.
+* Signer admission and removal.
 * Key rotation.
 * Restart and crash safety.
 * Network partitions and minority rejection.
@@ -195,33 +195,33 @@ The certificate must not choose its own weaker quorum threshold.
 
 Quorum must be computed from authoritative, committed Network policy.
 
-Bind certificates and membership transitions to the correct Network ID, genesis hash, epoch, validator-set hash and consensus parameters.
+Bind certificates and membership transitions to the correct Network ID, genesis hash, epoch, signer-set hash and consensus parameters.
 
 Avoid circular certificate IDs. Derive identifiers from canonical payloads that exclude the identifier itself.
 
 Do not confuse:
 
 * Participant signatures with consensus.
-* Validator votes with ownership proof.
+* Signer supports with ownership proof.
 * Hashes with authorization.
 * A recorded certificate with a verified certificate.
 * A proposed transaction with a committed transaction.
 
-Every eligible validator must independently verify the proposal before voting.
+Every eligible signer must independently verify the proposal before supporting.
 
 8. Complete anti-equivocation safety
 
-Audit all vote signing, persistence, broadcast, restart and recovery paths.
+Audit all support signing, persistence, broadcast, restart and recovery paths.
 
 Ensure:
 
 * Signing intent is durably recorded before signing.
-* A signed vote is durably persisted before broadcast.
+* A signed support is durably persisted before broadcast.
 * Conflicting proposals cannot be signed for the same restricted consensus context.
 * Multiple processes cannot race around the same signing identity.
-* Observed votes are cryptographically verified.
-* Persisted votes are cryptographically verified.
-* Equivocation evidence contains genuine conflicting signed votes.
+* Observed supports are cryptographically verified.
+* Persisted supports are cryptographically verified.
+* Equivocation evidence contains genuine conflicting signed supports.
 * Unsigned placeholders cannot be treated as proof of equivocation.
 * Recovery cannot forget previous signing commitments.
 
@@ -235,7 +235,7 @@ Implement and validate:
 * Secure node identities.
 * Authenticated communications.
 * Peer admission.
-* Validator messaging.
+* Signer messaging.
 * Network synchronization.
 * Replication.
 * Reconnection.
@@ -246,7 +246,7 @@ Implement and validate:
 * Protocol version compatibility.
 * Safe upgrades.
 
-Permissionless network participation must not imply unrestricted validator membership or consensus power.
+Permissionless network participation must not imply unrestricted signer membership or consensus power.
 
 Public gateways may provide connectivity but must not control finality.
 
@@ -261,7 +261,7 @@ Every committed operation must have a verifiable relationship between:
 * Authorized proposal.
 * Deterministic execution.
 * Resulting events.
-* Validator votes.
+* Signer supports.
 * Finality certificate.
 * Committed state.
 * Updated state roots.
@@ -453,7 +453,7 @@ Verify total supply conservation across holdings, escrow, locked collateral, res
 
 PART V — LEDGERS, STORAGE AND RECOVERY
 
-17. Make storage production-capable
+17. Make storage live-capable
 
 Inspect the entire storage architecture.
 
@@ -554,7 +554,7 @@ It must correctly show:
 * Ghost entities.
 * Participants.
 * Nodes.
-* Validators.
+* Signers.
 * Transactions.
 * Token dimensions.
 * Drains.
@@ -583,7 +583,7 @@ Never fabricate or hardcode:
 * Certificates.
 * Verification results.
 
-Do not infer that a certificate is valid from a nonempty ID, digest or vote count.
+Do not infer that a certificate is valid from a nonempty ID, digest or support count.
 
 The Rust verification layer must provide authoritative verification results.
 
@@ -689,7 +689,7 @@ Ensure the full pipeline covers:
 * TypeScript tests.
 * Explorer type checks.
 * Explorer linting.
-* Explorer production build.
+* Explorer live build.
 * Python tests.
 * Go tests.
 * SDK conformance.
@@ -752,7 +752,7 @@ Do not silently ignore malformed environment values.
 
 Use typed, strict configuration parsing.
 
-Reject invalid production configurations.
+Reject invalid live configurations.
 
 Ensure consensus-critical values cannot override the committed genesis policy.
 
@@ -771,11 +771,11 @@ At minimum, test:
 * Unauthorized state changes.
 * Unauthorized Wallet transfers.
 * Unauthorized Token dimension changes.
-* Validator privilege escalation.
+* Signer privilege escalation.
 * Invalid membership transitions.
 * Forged certificates.
 * Weak quorum certificates.
-* Duplicate votes.
+* Duplicate supports.
 * Equivocation.
 * Replay attacks.
 * Cross-Network replay.
@@ -818,8 +818,8 @@ Demonstrate:
 1. All four nodes start.
 2. Nodes discover and connect to each other.
 3. Network identities are correct.
-4. Validator identities and keys are distinct.
-5. Validator membership is verified.
+4. Signer identities and keys are distinct.
+5. Signer membership is verified.
 6. Nodes synchronize.
 7. Authorized proposals are accepted.
 8. Insufficient-quorum proposals are rejected.
@@ -947,7 +947,7 @@ The work is complete only when:
 * No fake, placeholder or simulated success is represented as real protocol functionality.
 * No known unresolved critical or high-severity defect remains.
 
-If one of these conditions cannot be met, do not label the project fully accepted or production-ready.
+If one of these conditions cannot be met, do not label the project fully accepted or live-ready.
 
 32. Final report to the user
 
@@ -961,8 +961,8 @@ When implementation and validation are finished, return:
 6. Cross-language test results.
 7. Security test results.
 8. Remaining blocked items, if any.
-9. Exact instructions for the next safe development step.
-10. A clear statement of whether the network is fully accepted, still in development or blocked.
+9. Exact instructions for the next safe sandbox step.
+10. A clear statement of whether the network is fully accepted, still in sandbox or blocked.
 
 Do not claim that something has been implemented, fixed, tested or deployed unless you have evidence.
 
