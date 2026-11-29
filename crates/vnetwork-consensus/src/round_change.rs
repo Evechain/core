@@ -42,10 +42,7 @@ impl RoundChangeTracker {
         self.supports.clear();
     }
 
-    pub fn expected_proposer_signer_id(
-        &self,
-        membership: &SignerMembership,
-    ) -> VResult<String> {
+    pub fn expected_proposer_signer_id(&self, membership: &SignerMembership) -> VResult<String> {
         Ok(proposer_for_round(membership, self.current_round)?.signer_id)
     }
 
@@ -61,9 +58,10 @@ impl RoundChangeTracker {
                 "round-change target must be >= 1".to_string(),
             ));
         }
-        let height = state.height.checked_add(1).ok_or_else(|| {
-            VNetworkError::Consensus("round-change height overflow".to_string())
-        })?;
+        let height = state
+            .height
+            .checked_add(1)
+            .ok_or_else(|| VNetworkError::Consensus("round-change height overflow".to_string()))?;
         let root = state.compute_state_root()?;
         let proposer = proposer_for_round(membership, target_round)?;
         let mut proposal = ConsensusProposal {
@@ -107,12 +105,15 @@ impl RoundChangeTracker {
         store: &mut EquivocationStore,
         timestamp_ms: u64,
     ) -> VResult<(ConsensusSupport, Option<u64>)> {
-        let target_round = self.current_round.checked_add(1).ok_or_else(|| {
-            VNetworkError::Consensus("consensus round overflow".to_string())
-        })?;
+        let target_round = self
+            .current_round
+            .checked_add(1)
+            .ok_or_else(|| VNetworkError::Consensus("consensus round overflow".to_string()))?;
         let proposal = Self::round_change_proposal(state, membership, target_round)?;
         let consensus_signer = membership.get(signer_id).ok_or_else(|| {
-            VNetworkError::Consensus(format!("local signer `{signer_id}` is not in the active signer set"))
+            VNetworkError::Consensus(format!(
+                "local signer `{signer_id}` is not in the active signer set"
+            ))
         })?;
         let support = store.sign_support_safely(
             consensus_signer,
@@ -122,13 +123,8 @@ impl RoundChangeTracker {
             SupportPhase::RoundChange,
             timestamp_ms,
         )?;
-        let advanced = self.observe_support(
-            state,
-            membership,
-            store,
-            support.clone(),
-            timestamp_ms,
-        )?;
+        let advanced =
+            self.observe_support(state, membership, store, support.clone(), timestamp_ms)?;
         Ok((support, advanced))
     }
 
@@ -150,9 +146,10 @@ impl RoundChangeTracker {
         if support.round < self.current_round {
             return Ok(None);
         }
-        let next_round = self.current_round.checked_add(1).ok_or_else(|| {
-            VNetworkError::Consensus("consensus round overflow".to_string())
-        })?;
+        let next_round = self
+            .current_round
+            .checked_add(1)
+            .ok_or_else(|| VNetworkError::Consensus("consensus round overflow".to_string()))?;
         if support.round > next_round {
             return Err(VNetworkError::Consensus(format!(
                 "round-change Support for round {} skips the next round {}",
@@ -163,7 +160,8 @@ impl RoundChangeTracker {
         let proposal = Self::round_change_proposal(state, membership, support.round)?;
         if !support_matches_round_change(&support, &proposal) {
             return Err(VNetworkError::Consensus(
-                "round-change Support does not match the deterministic round commitment".to_string(),
+                "round-change Support does not match the deterministic round commitment"
+                    .to_string(),
             ));
         }
         verify_consensus_support(membership, &support)?;
@@ -187,26 +185,30 @@ impl RoundChangeTracker {
             supports.insert(support.signer_id.clone(), support);
         }
 
-        if self.supports[&proposal.round].keys().any(|id| membership.get(id).is_none()) {
+        if self.supports[&proposal.round]
+            .keys()
+            .any(|id| membership.get(id).is_none())
+        {
             return Err(VNetworkError::Consensus(
                 "round-change Support set contains an unknown signer".to_string(),
             ));
         }
-        let approving_weight = self.supports[&proposal.round]
-            .keys()
-            .try_fold(0u64, |weight, id| {
-                let signer = membership.get(id).ok_or_else(|| {
-                    VNetworkError::Consensus(format!("unknown round-change signer `{id}`"))
+        let approving_weight =
+            self.supports[&proposal.round]
+                .keys()
+                .try_fold(0u64, |weight, id| {
+                    let signer = membership.get(id).ok_or_else(|| {
+                        VNetworkError::Consensus(format!("unknown round-change signer `{id}`"))
+                    })?;
+                    if !signer.active || signer.weight == 0 {
+                        return Err(VNetworkError::Consensus(format!(
+                            "inactive signer `{id}` cannot count toward round change"
+                        )));
+                    }
+                    weight.checked_add(signer.weight).ok_or_else(|| {
+                        VNetworkError::Consensus("round-change weight overflow".to_string())
+                    })
                 })?;
-                if !signer.active || signer.weight == 0 {
-                    return Err(VNetworkError::Consensus(format!(
-                        "inactive signer `{id}` cannot count toward round change"
-                    )));
-                }
-                weight.checked_add(signer.weight).ok_or_else(|| {
-                    VNetworkError::Consensus("round-change weight overflow".to_string())
-                })
-            })?;
 
         if support_round == next_round && approving_weight >= membership.required_weight()? {
             self.current_round = next_round;
@@ -223,10 +225,7 @@ impl RoundChangeTracker {
     }
 }
 
-fn support_matches_round_change(
-    support: &ConsensusSupport,
-    proposal: &ConsensusProposal,
-) -> bool {
+fn support_matches_round_change(support: &ConsensusSupport, proposal: &ConsensusProposal) -> bool {
     support.proposal_id == proposal.proposal_id
         && support.proposal_digest == proposal.proposal_digest
         && support.network_id == proposal.network_id

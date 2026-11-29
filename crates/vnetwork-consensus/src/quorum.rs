@@ -100,8 +100,16 @@ impl QuorumTracker {
             )));
         }
         if let Some(store) = durable_store {
-            let expected_prop = self.proposals.get(&support.proposal_id).map(|c| &c.proposal);
-            store.record_verified_observed_support(membership, expected_prop, &support, timestamp_ms)?;
+            let expected_prop = self
+                .proposals
+                .get(&support.proposal_id)
+                .map(|c| &c.proposal);
+            store.record_verified_observed_support(
+                membership,
+                expected_prop,
+                &support,
+                timestamp_ms,
+            )?;
         }
         self.equivocation.check_and_record(&support, timestamp_ms)?;
 

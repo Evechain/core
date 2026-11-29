@@ -6,7 +6,12 @@ use vnetwork_consensus::{
 use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
 use vnetwork_types::*;
 
-fn fixture() -> (GenesisConfig, NetworkLedgerState, SignerMembership, Vec<KeypairMaterial>) {
+fn fixture() -> (
+    GenesisConfig,
+    NetworkLedgerState,
+    SignerMembership,
+    Vec<KeypairMaterial>,
+) {
     let keys: Vec<KeypairMaterial> = (0..4)
         .map(|_| KeypairMaterial::generate("signer"))
         .collect();
@@ -45,11 +50,26 @@ fn temp_store_dir() -> std::path::PathBuf {
 fn proposer_schedule_is_deterministic_and_round_robin() {
     let (_genesis, _state, membership, _keys) = fixture();
 
-    assert_eq!(proposer_for_round(&membership, 1).unwrap().signer_id, "signer_1");
-    assert_eq!(proposer_for_round(&membership, 2).unwrap().signer_id, "signer_2");
-    assert_eq!(proposer_for_round(&membership, 3).unwrap().signer_id, "signer_3");
-    assert_eq!(proposer_for_round(&membership, 4).unwrap().signer_id, "signer_4");
-    assert_eq!(proposer_for_round(&membership, 5).unwrap().signer_id, "signer_1");
+    assert_eq!(
+        proposer_for_round(&membership, 1).unwrap().signer_id,
+        "signer_1"
+    );
+    assert_eq!(
+        proposer_for_round(&membership, 2).unwrap().signer_id,
+        "signer_2"
+    );
+    assert_eq!(
+        proposer_for_round(&membership, 3).unwrap().signer_id,
+        "signer_3"
+    );
+    assert_eq!(
+        proposer_for_round(&membership, 4).unwrap().signer_id,
+        "signer_4"
+    );
+    assert_eq!(
+        proposer_for_round(&membership, 5).unwrap().signer_id,
+        "signer_1"
+    );
     assert!(proposer_for_round(&membership, 0).is_err());
 }
 
@@ -59,8 +79,7 @@ fn round_change_requires_supermajority_and_recovers_from_durable_supports() {
     let directory = temp_store_dir();
     let mut store = EquivocationStore::open(&directory).unwrap();
     let mut tracker = RoundChangeTracker::new(1);
-    let proposal =
-        RoundChangeTracker::round_change_proposal(&state, &membership, 2).unwrap();
+    let proposal = RoundChangeTracker::round_change_proposal(&state, &membership, 2).unwrap();
 
     for index in 0..2 {
         let provider = keys[index].to_signing_provider().unwrap();
@@ -82,7 +101,10 @@ fn round_change_requires_supermajority_and_recovers_from_durable_supports() {
                 1_000 + index as u64,
             )
             .unwrap();
-        assert_eq!(advanced, None, "two of four signers must not advance the round");
+        assert_eq!(
+            advanced, None,
+            "two of four signers must not advance the round"
+        );
         assert_eq!(tracker.current_round(), 1);
     }
 
@@ -98,13 +120,7 @@ fn round_change_requires_supermajority_and_recovers_from_durable_supports() {
     .unwrap();
     assert_eq!(
         tracker
-            .observe_support(
-                &state,
-                &membership,
-                &mut store,
-                third_support,
-                1_003,
-            )
+            .observe_support(&state, &membership, &mut store, third_support, 1_003,)
             .unwrap(),
         Some(2)
     );
@@ -166,13 +182,7 @@ fn round_change_rejects_supports_for_an_unrelated_phase() {
     .unwrap();
     let mut tracker = RoundChangeTracker::new(1);
     assert!(tracker
-        .observe_support(
-            &state,
-            &membership,
-            &mut store,
-            ordinary_support,
-            3_000,
-        )
+        .observe_support(&state, &membership, &mut store, ordinary_support, 3_000,)
         .is_err());
     drop(store);
     fs::remove_dir_all(directory).unwrap();

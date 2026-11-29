@@ -21,8 +21,7 @@ fn test_bft_supermajority_quorum_and_equivocation() {
         })
         .collect();
 
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     assert_eq!(membership.total_active_weight().unwrap(), 400);
     // ceil(400 * 6667 / 10000) = 267 -> 3 signers (weight 300) required; 2 (200) insufficient!
     assert_eq!(membership.required_weight().unwrap(), 267);

@@ -94,7 +94,9 @@ fn supports_conflict(
         || a_approve != b_approve
 }
 
-fn verify_standalone_support_signature_and_fields(support: &ConsensusSupport) -> VResult<SupportSlotKey> {
+fn verify_standalone_support_signature_and_fields(
+    support: &ConsensusSupport,
+) -> VResult<SupportSlotKey> {
     if support.network_id.trim().is_empty()
         || support.genesis_commitment.trim().is_empty()
         || support.protocol_version.trim().is_empty()
@@ -129,7 +131,11 @@ impl EquivocationDetector {
         Self::default()
     }
 
-    pub fn check_and_record(&mut self, support: &ConsensusSupport, timestamp_ms: u64) -> VResult<()> {
+    pub fn check_and_record(
+        &mut self,
+        support: &ConsensusSupport,
+        timestamp_ms: u64,
+    ) -> VResult<()> {
         let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {
@@ -1033,7 +1039,9 @@ impl EquivocationStore {
                 conflicting_proposal_id: support.proposal_id.clone(),
                 conflicting_proposal_digest: support.proposal_digest.clone(),
                 observed_support: Some(support.clone()),
-                reason: format!("invalid observed support failed membership/signature check: {err}"),
+                reason: format!(
+                    "invalid observed support failed membership/signature check: {err}"
+                ),
                 detected_at_ms: timestamp_ms,
             };
             self.append_incident_fsync(inc)?;
@@ -1042,7 +1050,11 @@ impl EquivocationStore {
         self.record_observed_support(support, timestamp_ms)
     }
 
-    pub fn record_observed_support(&mut self, support: &ConsensusSupport, timestamp_ms: u64) -> VResult<()> {
+    pub fn record_observed_support(
+        &mut self,
+        support: &ConsensusSupport,
+        timestamp_ms: u64,
+    ) -> VResult<()> {
         let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {

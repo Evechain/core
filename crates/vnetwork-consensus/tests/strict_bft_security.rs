@@ -16,10 +16,7 @@ use vnetwork_core::identity::{
 use vnetwork_core::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition};
 use vnetwork_types::*;
 
-fn make_signers(
-    count: usize,
-    joined_epoch: u64,
-) -> (Vec<KeypairMaterial>, Vec<ConsensusSigner>) {
+fn make_signers(count: usize, joined_epoch: u64) -> (Vec<KeypairMaterial>, Vec<ConsensusSigner>) {
     let keys: Vec<KeypairMaterial> = (0..count)
         .map(|_| KeypairMaterial::generate("signer"))
         .collect();
@@ -50,8 +47,7 @@ fn test_qc_rejects_empty_vset_hash_low_threshold_wrong_policy_and_duplicate_pubk
     dup_signers[1].signer_pubkey_hex = signers[0].signer_pubkey_hex.clone();
     assert!(validate_signer_set(&dup_signers).is_err());
 
-    let membership =
-        SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
+    let membership = SignerMembership::try_new(signers.clone(), DEFAULT_BFT_QUORUM_BPS).unwrap();
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Beta,
         "vector-beta-1",
@@ -163,7 +159,9 @@ fn test_qc_rejects_empty_vset_hash_low_threshold_wrong_policy_and_duplicate_pubk
 
     // Certificate digest MUST reject duplicate supports with same pubkey/signer
     let mut dup_support_qc = base_qc.clone();
-    dup_support_qc.supports.push(dup_support_qc.supports[0].clone());
+    dup_support_qc
+        .supports
+        .push(dup_support_qc.supports[0].clone());
     assert!(dup_support_qc.certificate_digest().is_err());
 
     // Wrong proposal digest MUST fail

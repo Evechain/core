@@ -8,10 +8,7 @@ pub struct SignerMembership {
 }
 
 impl SignerMembership {
-    pub fn try_new(
-        signers: Vec<ConsensusSigner>,
-        quorum_threshold_bps: u16,
-    ) -> VResult<Self> {
+    pub fn try_new(signers: Vec<ConsensusSigner>, quorum_threshold_bps: u16) -> VResult<Self> {
         let params = NetworkConsensusParameters::with_quorum_threshold_bps(quorum_threshold_bps)?;
         Self::try_new_with_parameters(signers, params)
     }

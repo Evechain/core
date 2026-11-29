@@ -17,8 +17,7 @@ pub fn verify_certificate_strict(
 ) -> VResult<()> {
     if membership.consensus_parameters() != &ctx.consensus_parameters {
         return Err(VNetworkError::Consensus(
-            "signer membership consensus parameters diverge from verification context"
-                .to_string(),
+            "signer membership consensus parameters diverge from verification context".to_string(),
         ));
     }
     let all = membership.all_signers();
