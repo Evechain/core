@@ -1,0 +1,153 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vnetwork-validator
+  namespace: vnetwork
+spec:
+  serviceName: vnetwork-validator
+  replicas: 4
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: vnetwork-validator
+  template:
+    metadata:
+      labels:
+        app: vnetwork-validator
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: vnetwork-validator
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: vnetwork-validator
+      containers:
+        - name: vnetwork-node
+          image: ghcr.io/vnetworkx/vnetwork-node:0.2.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NETWORK_PROFILE
+              value: PRODUCTION
+            - name: NETWORK_NAME
+              value: Vector Network Production
+            - name: NETWORK_ID
+              value: vector-main
+            - name: NETWORK_PROTOCOL_VERSION
+              value: vector-network/1.0.0
+            - name: NETWORK_GENESIS_FILE
+              value: /etc/vnetwork/genesis/genesis.json
+            - name: NETWORK_NODE_KIND
+              value: VALIDATOR_NODE
+            - name: NETWORK_ENABLE_VALIDATOR
+              value: "true"
+            - name: NETWORK_ENABLE_PUBLIC_API
+              value: "true"
+            - name: NETWORK_PUBLIC_API_BIND
+              value: 0.0.0.0:8080
+            - name: NETWORK_PUBLIC_API
+              value: https://rpc.your-domain.tld
+            - name: NETWORK_CORS_ALLOWED_ORIGINS
+              value: https://rpc.your-domain.tld
+            - name: NETWORK_TLS_CONFIGURATION
+              value: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+            - name: NETWORK_BOOTSTRAP_PEERS
+              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
+            - name: NETWORK_P2P_LISTEN_ADDRS
+              value: /ip4/0.0.0.0/tcp/9000
+            - name: NETWORK_ADVERTISED_ADDRS
+              value: /dns4/$(POD_NAME).vnetwork-validator.vnetwork.svc.cluster.local/tcp/9000
+            - name: NETWORK_NODE_IDENTITY
+              value: /etc/vnetwork/keys/node-identity.json
+            - name: NETWORK_VALIDATOR_KEY_PATH
+              value: /etc/vnetwork/keys/validator-key.json
+            - name: NETWORK_KEY_PASSPHRASE_FILE
+              value: /run/vnetwork/key-passphrase
+            - name: NETWORK_STORAGE_PATH
+              value: /var/lib/vnetwork/data
+            - name: NETWORK_QUORUM_THRESHOLD_BPS
+              value: "6667"
+            - name: NETWORK_ALLOW_BOOTSTRAP_ATLAS
+              value: "false"
+            - name: NETWORK_ALLOW_LOCAL_P2P
+              value: "false"
+          ports:
+            - containerPort: 9000
+              name: p2p
+            - containerPort: 8080
+              name: http
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          volumeMounts:
+            - name: genesis
+              mountPath: /etc/vnetwork/genesis
+              readOnly: true
+            - name: validator-secrets
+              mountPath: /etc/vnetwork/keys/node-identity.json
+              subPathExpr: $(POD_NAME)-node-identity.json
+              readOnly: true
+            - name: validator-secrets
+              mountPath: /etc/vnetwork/keys/validator-key.json
+              subPathExpr: $(POD_NAME)-validator-key.json
+              readOnly: true
+            - name: validator-secrets
+              mountPath: /run/vnetwork/key-passphrase
+              subPathExpr: $(POD_NAME)-passphrase
+              readOnly: true
+      volumes:
+        - name: genesis
+          configMap:
+            name: vnetwork-genesis
+        - name: validator-secrets
+          secret:
+            secretName: vnetwork-validator-identities
+            defaultMode: 0400
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 50Gi
