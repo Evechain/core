@@ -1,0 +1,15 @@
+{
+  "policy_version": 1,
+  "same_wallet": {
+    "status": "UNCONFIGURED"
+  },
+  "different_wallets_same_region": {
+    "status": "UNCONFIGURED"
+  },
+  "different_regions_same_space": {
+    "status": "UNCONFIGURED"
+  },
+  "different_spaces": {
+    "status": "UNCONFIGURED"
+  }
+}
