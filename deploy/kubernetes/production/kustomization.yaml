@@ -2,33 +2,8 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: vnetwork
 resources:
-  - ../namespace.yaml
-  - ../bootstrap-statefulset.yaml
-  - ../validator-statefulset.yaml
-  - ../api-service.yaml
-  - ../ingress.yaml
-patches:
-  - path: bootstrap-production-patch.yaml
-    target:
-      group: apps
-      version: v1
-      kind: StatefulSet
-      name: vnetwork-bootstrap
-  - path: validator-production-patch.yaml
-    target:
-      group: apps
-      version: v1
-      kind: StatefulSet
-      name: vnetwork-validator
-  - target:
-      group: networking.k8s.io
-      version: v1
-      kind: Ingress
-      name: vnetwork-api-ingress
-    patch: |-
-      - op: replace
-        path: /spec/tls/0/hosts/0
-        value: rpc.your-domain.tld
-      - op: replace
-        path: /spec/rules/0/host
-        value: rpc.your-domain.tld
+  - namespace.yaml
+  - bootstrap-statefulset.yaml
+  - validator-statefulset.yaml
+  - api-service.yaml
+  - ingress.yaml
