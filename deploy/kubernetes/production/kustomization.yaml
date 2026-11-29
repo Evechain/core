@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vnetwork
+resources:
+  - ../namespace.yaml
+  - ../bootstrap-statefulset.yaml
+  - ../validator-statefulset.yaml
+  - ../api-service.yaml
+  - ../ingress.yaml
+patches:
+  - path: bootstrap-production-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: StatefulSet
+      name: vnetwork-bootstrap
+  - path: validator-production-patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: StatefulSet
+      name: vnetwork-validator
+  - path: ingress-production-patch.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: vnetwork-api-ingress
