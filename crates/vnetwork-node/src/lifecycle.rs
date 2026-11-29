@@ -1085,8 +1085,24 @@ async fn run_node_loop(
                             )));
                             continue;
                         };
+                        let membership = shared_membership.read().await.clone();
+                        let round = current_round.load(Ordering::Relaxed);
+                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            let _ = reply.send(Err(error));
+                            continue;
+                        }
                         match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
-                            Ok((participant, node, proposal, receipt)) => {
+                            Ok((participant, node, mut proposal, receipt)) => {
+                                if let Err(error) = bind_proposal_to_round(
+                                    &mut proposal,
+                                    round,
+                                    signer_id,
+                                    signer_provider.as_ref(),
+                                    &membership,
+                                ) {
+                                    let _ = reply.send(Err(ApiError::from(error)));
+                                    continue;
+                                }
                                 if let Err(e) = quorum_tracker.register_proposal(proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
                                     continue;
@@ -1150,8 +1166,24 @@ async fn run_node_loop(
                             )));
                             continue;
                         };
+                        let membership = shared_membership.read().await.clone();
+                        let round = current_round.load(Ordering::Relaxed);
+                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            let _ = reply.send(Err(error));
+                            continue;
+                        }
                         match engine.stage_program_submission(&req, None, signer_id, |b| signer_provider.sign(b), now) {
-                            Ok(Ok(staged)) => {
+                            Ok(Ok(mut staged)) => {
+                                if let Err(error) = bind_proposal_to_round(
+                                    &mut staged.proposal,
+                                    round,
+                                    signer_id,
+                                    signer_provider.as_ref(),
+                                    &membership,
+                                ) {
+                                    let _ = reply.send(Err(ApiError::from(error)));
+                                    continue;
+                                }
                                 if let Err(e) = quorum_tracker.register_proposal(staged.proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
                                     continue;
@@ -1237,8 +1269,24 @@ async fn run_node_loop(
                             )));
                             continue;
                         };
+                        let membership = shared_membership.read().await.clone();
+                        let round = current_round.load(Ordering::Relaxed);
+                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            let _ = reply.send(Err(error));
+                            continue;
+                        }
                         match engine.stage_signed_operation(&env, &req.operation, signer_id, |b| signer_provider.sign(b), now) {
-                            Ok(staged) => {
+                            Ok(mut staged) => {
+                                if let Err(error) = bind_proposal_to_round(
+                                    &mut staged.proposal,
+                                    round,
+                                    signer_id,
+                                    signer_provider.as_ref(),
+                                    &membership,
+                                ) {
+                                    let _ = reply.send(Err(ApiError::from(error)));
+                                    continue;
+                                }
                                 if let Err(e) = quorum_tracker.register_proposal(staged.proposal.clone()) {
                                     let _ = reply.send(Err(ApiError::from(e)));
                                     continue;
