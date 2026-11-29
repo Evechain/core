@@ -48,6 +48,19 @@ require(isinstance(quorum, int) and quorum >= 6667 and quorum <= 10000,
 require(params.get("validator_fault_assumption") == "BFT_ONE_THIRD_F",
         "genesis must declare the supported BFT_ONE_THIRD_F fault assumption")
 
+drain_policy = genesis.get("drain_policy") or {}
+require(drain_policy.get("policy_version", 0) == 1, "production genesis requires drain policy version 1")
+for scope in (
+    "same_wallet",
+    "different_wallets_same_region",
+    "different_regions_same_space",
+    "different_spaces",
+):
+    rate = drain_policy.get(scope) or {}
+    bps = rate.get("bps")
+    require(rate.get("status") == "CONFIGURED_BPS" and isinstance(bps, int) and 0 <= bps <= 10000,
+            f"production drain policy scope {scope} must have an explicitly approved CONFIGURED_BPS value")
+
 validators = genesis.get("initial_validators") or []
 require(len(validators) >= 4, "production requires at least four initial validators")
 ids = [v.get("validator_id") for v in validators]
