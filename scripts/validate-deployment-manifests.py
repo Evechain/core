@@ -148,8 +148,15 @@ for workload, secret_name, required_files in [
     require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in mounts),
             f"{workload['metadata']['name']} must mount its bounded writable temporary directory")
     volumes = template.get("volumes", [])
-    require(any(v.get("secret", {}).get("secretName") == secret_name for v in volumes),
-            f"{workload['metadata']['name']} must define {secret_name}")
+    secret_volumes = [
+        volume for volume in volumes
+        if volume.get("secret", {}).get("secretName") == secret_name
+    ]
+    require(len(secret_volumes) == 1,
+            f"{workload['metadata']['name']} must define exactly one volume backed by Secret {secret_name}")
+    secret_volume_name = secret_volumes[0].get("name")
+    require(bool(secret_volume_name),
+            f"{workload['metadata']['name']} Secret volume {secret_name} must have a volume name")
     require(any(v.get("emptyDir", {}).get("medium") == "Memory" and v.get("name") == "key-material" for v in volumes),
             f"{workload['metadata']['name']} must stage key material in a memory-backed volume")
     require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
@@ -173,8 +180,12 @@ for workload, secret_name, required_files in [
             and "ALL" in init_security.get("capabilities", {}).get("drop", []),
             f"{workload['metadata']['name']} key preparation init container must not need elevated capabilities")
     init_mounts = init.get("volumeMounts", [])
-    require(any(m.get("name") == secret_name and m.get("mountPath") == "/source" and m.get("readOnly") is True for m in init_mounts),
-            f"{workload['metadata']['name']} init container must read the pod's Secret volume read-only")
+    require(any(
+        mount.get("name") == secret_volume_name
+        and mount.get("mountPath") == "/source"
+        and mount.get("readOnly") is True
+        for mount in init_mounts
+    ), f"{workload['metadata']['name']} init container must read the pod's Secret volume read-only")
     require(any(m.get("name") == "key-material" and m.get("mountPath") == "/key-material" for m in init_mounts),
             f"{workload['metadata']['name']} init container must write to the private key-material volume")
     args = "\\n".join(init.get("args", []))
