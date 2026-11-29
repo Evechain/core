@@ -214,9 +214,6 @@ fn test_validate_against_genesis_detects_conflicts() {
 }
 
 #[test]
-
-
-#[test]
 fn test_production_genesis_requires_four_distinct_weighted_validators() {
     let make_validator = |id: usize, node_id: &str, weight: u64| {
         let key = KeypairMaterial::generate("validator");
@@ -248,7 +245,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         make_validator(3, "node-3", 100),
         make_validator(4, "node-4", 100),
     ];
-    assert!(make_genesis(duplicate_node).validate().is_err());
+    assert!(make_genesis(duplicate_node).validate_production_safety().is_err());
 
     let concentrated_weight = vec![
         make_validator(1, "node-1", 200),
@@ -256,7 +253,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
         make_validator(3, "node-3", 100),
         make_validator(4, "node-4", 100),
     ];
-    assert!(make_genesis(concentrated_weight).validate().is_err());
+    assert!(make_genesis(concentrated_weight).validate_production_safety().is_err());
 
     let balanced = vec![
         make_validator(1, "node-1", 100),
@@ -267,6 +264,7 @@ fn test_production_genesis_requires_four_distinct_weighted_validators() {
     assert!(make_genesis(balanced).validate_production_safety().is_ok());
 }
 
+#[test]
 fn test_peer_dial_multiaddr_ssrf_guard() {
     use libp2p::Multiaddr;
     use vnetwork_node::config::validate_peer_dial_multiaddr;
