@@ -18,6 +18,8 @@ import json, os, pathlib, re, stat, sys
 
 root = pathlib.Path(sys.argv[1]).resolve()
 genesis = json.loads((root / "genesis.json").read_text(encoding="utf-8"))
+secure_directory(root)
+secure_file(root / "compose.env")
 env = {}
 for line in (root / "compose.env").read_text(encoding="utf-8").splitlines():
     if line and not line.lstrip().startswith("#") and "=" in line:
@@ -35,12 +37,18 @@ def secure_file(path, required=True):
     if required:
         require(path.stat().st_size > 0, f"{path.name} is empty")
 
+def secure_directory(path):
+    require(path.is_dir() and not path.is_symlink(), f"missing real directory: {path.name}")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    require(mode & 0o077 == 0, f"{path.name} directory is accessible by group/others (mode {mode:04o}); require 0700 or stricter")
+
 network_id = genesis.get("network_id", "")
 require(genesis.get("profile") == "PRODUCTION", "genesis profile must be PRODUCTION")
 require(network_id and "devnet" not in network_id.lower() and "testnet" not in network_id.lower(),
         "production network_id must not contain devnet or testnet")
 require(env.get("NETWORK_ID") == network_id, "compose.env NETWORK_ID does not match genesis")
 require(env.get("NETWORK_PROFILE") == "PRODUCTION", "compose.env NETWORK_PROFILE must be PRODUCTION")
+require(env.get("NETWORK_NAME") == genesis.get("network_name"), "compose.env NETWORK_NAME does not match genesis")
 require(genesis.get("allow_bootstrap_atlas") is False, "allow_bootstrap_atlas must be false")
 params = genesis.get("consensus_parameters") or {}
 quorum = params.get("quorum_threshold_bps", 0)
@@ -82,7 +90,7 @@ for v in validators:
 
 for i, validator in enumerate(validators, 1):
     directory = root / f"validator-{i}"
-    require(directory.is_dir() and not directory.is_symlink(), f"missing validator-{i} directory")
+    secure_directory(directory)
     node_key = directory / "node-identity.json"
     validator_key = directory / "validator-key.json"
     passphrase = directory / "key-passphrase"
@@ -121,6 +129,7 @@ require(seed_dirs, "at least one separately provisioned bootstrap seed is requir
 validator_node_ids = set(nodes)
 bootstrap_node_ids = set()
 for seed in seed_dirs:
+    secure_directory(seed)
     secure_file(seed / "node-identity.json")
     secure_file(seed / "key-passphrase")
     secure_file(seed / "init.json")
