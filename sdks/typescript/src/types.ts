@@ -1,6 +1,6 @@
 export type ParticipationLevel = "NETWORK" | "SPACE" | "REGION" | "WALLET" | "TOKEN";
 
-export type NetworkProfile = "DEVELOPMENT" | "TESTNET" | "PRODUCTION";
+export type NetworkProfile = "SANDBOX" | "BETA" | "LIVE";
 
 export type ProgramLifecycleStatus =
   | "RECEIVED"
@@ -35,7 +35,7 @@ export interface NetworkInfo {
   height: number;
   state_root: string;
   quorum_threshold_bps: number;
-  validator_count: number;
+  signer_count: number;
   allow_bootstrap_atlas: boolean;
 }
 
@@ -57,9 +57,9 @@ export interface NetworkStatus {
   contracts: number;
   loans: number;
   programs: number;
-  active_validators: number;
+  active_signers: number;
   required_quorum_weight: number;
-  total_validator_weight: number;
+  total_signer_weight: number;
   state_root: string;
   replay_hash: string;
 }
@@ -76,15 +76,15 @@ export interface QuorumCertificate {
   proposal_id: string;
   height: number;
   epoch: number;
-  validator_set_hash?: string;
+  signer_set_hash?: string;
   state_root: string;
   event_root: string;
   approved_weight: number;
   total_weight: number;
   quorum_threshold_bps: number;
   signatures: Array<{
-    validator_id: string;
-    validator_pubkey_hex: string;
+    signer_id: string;
+    signer_pubkey_hex: string;
     signature: string;
   }>;
   finalized_at_ms: number;

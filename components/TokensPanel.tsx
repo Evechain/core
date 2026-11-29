@@ -313,7 +313,7 @@ export function TokensPanel({
                 Drain Fee Reward Ledger &amp; Split
               </h3>
               <p className="text-xs text-slate-500">
-                Fees split across hierarchical creators and active validators
+                Fees split across hierarchical creators and active signers
               </p>
             </div>
             {rewards.length === 0 ? (

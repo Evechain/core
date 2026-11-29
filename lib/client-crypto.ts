@@ -175,7 +175,7 @@ export async function signOperationRequest(
   return signBytesWithPrivateKey(privateKeyHex, bytes);
 }
 
-export const PROTOCOL_VERSION = "vector-network/1.0.0";
+export const PROTOCOL_VERSION = "vector-network/2.0.0";
 export const LANGUAGE_VERSION = "v-langx/1.2.0";
 export const COMPILER_VERSION = "vectorspace-compiler/1.2.0";
 export const DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1";
@@ -268,9 +268,9 @@ export function canonicalTransferApprovalBytesClient(params: {
 
 export function canonicalAttestationSigningBytesClient(params: {
   event_hash: string;
-  validator_id: string;
-  validator_pubkey: string;
-  vote_accept: boolean;
+  signer_id: string;
+  signer_pubkey: string;
+  support_accept: boolean;
   state_root_hash: string;
   timestamp_ms: number;
 }): Uint8Array {
@@ -279,9 +279,9 @@ export function canonicalAttestationSigningBytesClient(params: {
       event_hash: params.event_hash,
       state_root_hash: params.state_root_hash,
       timestamp_ms: params.timestamp_ms,
-      validator_id: params.validator_id,
-      validator_pubkey: params.validator_pubkey,
-      vote_accept: params.vote_accept,
+      signer_id: params.signer_id,
+      signer_pubkey: params.signer_pubkey,
+      support_accept: params.support_accept,
     }),
   );
 }

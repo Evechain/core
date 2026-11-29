@@ -17,7 +17,7 @@ import type {
   SpaceDto,
   TokenBalanceDto,
   TokenDto,
-  ValidatorNodeDto,
+  SignerNodeDto,
   VectorRecordDto,
   VectorStateDto,
   VerificationStatus,
@@ -33,7 +33,7 @@ export interface WorkbenchInitialProps {
   initialTokens: TokenDto[];
   initialVectors: VectorStateDto[];
   initialRewards: DrainRewardDto[];
-  initialValidators: ValidatorNodeDto[];
+  initialSigners: SignerNodeDto[];
   initialParticipants: ParticipantDto[];
   initialNodes: NodeDto[];
   initialContracts: ContractDto[];
@@ -73,7 +73,7 @@ export function disconnectedStatusDto(endpoint: string): NodeStatusDto {
     region_count: 0,
     wallet_count: 0,
     token_count: 0,
-    validator_count: 0,
+    signer_count: 0,
     certificate_count: 0,
     finalized_event_count: 0,
     total_drain_rewards_count: 0,
@@ -156,7 +156,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
       initialTokens: [],
       initialVectors: [],
       initialRewards: [],
-      initialValidators: [],
+      initialSigners: [],
       initialParticipants: [],
       initialNodes: [],
       initialContracts: [],
@@ -202,8 +202,8 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
   const rawLoans = Array.isArray(d.loans) ? (d.loans as Array<Record<string, unknown>>) : [];
   const rawPrograms = Array.isArray(d.programs) ? (d.programs as Array<Record<string, unknown>>) : [];
   const rawConsensus = (d.consensus ?? {}) as Record<string, unknown>;
-  const rawValidators = Array.isArray(rawConsensus.validators)
-    ? (rawConsensus.validators as Array<Record<string, unknown>>)
+  const rawSigners = Array.isArray(rawConsensus.signers)
+    ? (rawConsensus.signers as Array<Record<string, unknown>>)
     : [];
 
   const kernelVersion =
@@ -655,10 +655,10 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
     };
   });
 
-  const initialValidators: ValidatorNodeDto[] = rawValidators.map((v) => ({
-    node_id: String(v.validator_id ?? v.node_id ?? ""),
-    public_key_hex: String(v.validator_pubkey_hex ?? v.pubkey_hex ?? v.public_key_hex ?? ""),
-    label: String(v.validator_id ?? "validator"),
+  const initialSigners: SignerNodeDto[] = rawSigners.map((v) => ({
+    node_id: String(v.signer_id ?? v.node_id ?? ""),
+    public_key_hex: String(v.signer_pubkey_hex ?? v.pubkey_hex ?? v.public_key_hex ?? ""),
+    label: String(v.signer_id ?? "signer"),
     weight: Number(v.weight ?? 1),
     active: v.active !== false,
     joined_at_ms: Number(v.joined_epoch ?? 0),
@@ -812,7 +812,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
     kernel_version: kernelVersion,
     protocol_version: protocolVersion,
     network_name: String(rawStatus.network_id ?? "vector-network"),
-    network_mode: String(rawStatus.profile ?? "DEVELOPMENT"),
+    network_mode: String(rawStatus.profile ?? "SANDBOX"),
     node_id: String(rawStatus.node_id ?? ""),
     node_pubkey: String(rawHealth.node_pubkey ?? ""),
     storage_engine: storageEngine,
@@ -831,7 +831,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
     region_count: rawRegions.length,
     wallet_count: rawWallets.length,
     token_count: rawTokens.length,
-    validator_count: rawValidators.length || Number(rawStatus.active_validators ?? 0),
+    signer_count: rawSigners.length || Number(rawStatus.active_signers ?? 0),
     certificate_count: rawCerts.length,
     finalized_event_count: verifiedEventCount,
     total_drain_rewards_count: 0,
@@ -852,7 +852,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
     initialTokens,
     initialVectors: [],
     initialRewards: [],
-    initialValidators,
+    initialSigners,
     initialParticipants,
     initialNodes,
     initialContracts,

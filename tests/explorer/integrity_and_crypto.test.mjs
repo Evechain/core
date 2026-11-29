@@ -35,8 +35,8 @@ function buildValidExplorerSnapshot(overrides = {}) {
     replay_hash: replayHash,
     event_history_root: eventHistoryRoot,
     status: {
-      network_id: "vector-mainnet-1",
-      profile: "PRODUCTION",
+      network_id: "vector-live-1",
+      profile: "LIVE",
       node_id: "nod_alpha",
       kernel_version: "vnetwork-node/0.2.0",
       protocol_version: "1.0.0",
@@ -49,7 +49,7 @@ function buildValidExplorerSnapshot(overrides = {}) {
       state_root: rootHash,
       replay_hash: replayHash,
       event_history_root: eventHistoryRoot,
-      active_validators: 4,
+      active_signers: 4,
     },
     health: {
       healthy: true,
@@ -69,7 +69,7 @@ function buildValidExplorerSnapshot(overrides = {}) {
       protocol_version: "1.0.0",
     },
     proofs: {
-      network_id: "vector-mainnet-1",
+      network_id: "vector-live-1",
       protocol_version: "1.0.0",
       chain_valid: true,
       certified_event_count: 1,
@@ -189,14 +189,14 @@ function buildValidExplorerSnapshot(overrides = {}) {
         proposal_digest: proposalDigest,
         event_hashes: [evRegionHash],
         finalized_at_ms: 1_700_000_000_001,
-        votes: [],
+        supports: [],
       },
     ],
     consensus: {
-      validators: [
+      signers: [
         {
-          validator_id: "val_1",
-          validator_pubkey_hex: "44".repeat(32),
+          signer_id: "val_1",
+          signer_pubkey_hex: "44".repeat(32),
           weight: 100,
           active: true,
         },
@@ -215,7 +215,7 @@ function buildValidExplorerSnapshot(overrides = {}) {
 
 test("JavaScript SDK canonicalTransferApprovalObject includes domain and omits drain_bps", () => {
   const obj = canonicalTransferApprovalObject({
-    networkId: "vector-devnet-1",
+    networkId: "vector-sandbox-1",
     tokenId: "tok_demo",
     fromWalletId: "wal_a",
     toWalletId: "wal_b",
@@ -314,13 +314,13 @@ test("Explorer mapper: 3. missing certificate verification yields UNVERIFIED (ne
   assert.equal(props.initialEvents[0].verification_status, "UNVERIFIED");
 });
 
-test("Explorer mapper: 4. invalid validator signature (marked INVALID in certificate_verifications) rejects verification", () => {
+test("Explorer mapper: 4. invalid signer signature (marked INVALID in certificate_verifications) rejects verification", () => {
   const snap = buildValidExplorerSnapshot();
   snap.data.proofs.certificate_verifications = [
     {
       certificate_id: "cert_0001",
       verification_status: "INVALID",
-      verification_reason: "Invalid validator signature",
+      verification_reason: "Invalid signer signature",
       event_hashes: ["e".repeat(64)],
       ordered_event_ids: ["evt_reg_1"],
     },
@@ -331,12 +331,12 @@ test("Explorer mapper: 4. invalid validator signature (marked INVALID in certifi
   assert.equal(props.initialEvents[0].certified, false);
 });
 
-test("Explorer mapper: 5. insufficient quorum cannot be spoofed by non-empty votes array", () => {
+test("Explorer mapper: 5. insufficient quorum cannot be spoofed by non-empty supports array", () => {
   const snap = buildValidExplorerSnapshot();
-  snap.data.certificates[0].votes = [
-    { validator_id: "v1" },
-    { validator_id: "v2" },
-    { validator_id: "v3" },
+  snap.data.certificates[0].supports = [
+    { signer_id: "v1" },
+    { signer_id: "v2" },
+    { signer_id: "v3" },
   ];
   snap.data.proofs.chain_valid = false;
   snap.data.proofs.certificate_verifications = [
@@ -355,7 +355,7 @@ test("Explorer mapper: 5. insufficient quorum cannot be spoofed by non-empty vot
 
 test("Explorer mapper: 6. incorrect network_id in proofs marks node status and replay INVALID", () => {
   const snap = buildValidExplorerSnapshot();
-  snap.data.proofs.network_id = "rogue-testnet-99";
+  snap.data.proofs.network_id = "rogue-beta-99";
   const props = mapNetworkSnapshotToWorkbenchProps(snap);
   assert.equal(props.initialStatus.replay_status, "INVALID");
   assert.equal(props.initialStatus.replay_verified, false);
@@ -520,7 +520,7 @@ test("Explorer mapper: 14. Ghost custody balances & extended network entities ma
     },
   ];
   snap.data.ghost_assessment = {
-    network_id: "vector-mainnet-1",
+    network_id: "vector-live-1",
     total_ghost_entities: 1,
     ghost_spaces: [],
     ghost_regions: [],
@@ -577,7 +577,7 @@ test("Client crypto recursively sorts arrays of objects and signs Rust SignedTra
   const env = await signTransactionEnvelopeClient({
     privateKeyHex: seed,
     actorPubkey: pub,
-    networkId: "vector-devnet-1",
+    networkId: "vector-sandbox-1",
     requestId: "req_test_1",
     nonce: 7,
     timestampMs: 1_700_000_000_000,
@@ -587,7 +587,7 @@ test("Client crypto recursively sorts arrays of objects and signs Rust SignedTra
   const expectedBytes = Buffer.from(
     JSON.stringify({
       actor_pubkey: pub,
-      network_id: "vector-devnet-1",
+      network_id: "vector-sandbox-1",
       nonce: 7,
       payload_hash: payloadHash,
       request_id: "req_test_1",

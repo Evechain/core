@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use vnetwork_core::consensus_gate::{
-    commit_verified_proposal, replay_validator_epoch_history, verify_membership_chain_from_genesis,
+    commit_verified_proposal, replay_signer_epoch_history, verify_membership_chain_from_genesis,
     verify_quorum_certificate_strict,
 };
 use vnetwork_core::events::verify_event_chain;
@@ -135,7 +135,7 @@ pub fn verify_wal_exact_alignment(
             || rec.certificate.height != rec.proposal.height
             || rec.certificate.round != rec.proposal.round
             || rec.certificate.epoch != rec.proposal.epoch
-            || rec.certificate.validator_set_hash != rec.proposal.validator_set_hash
+            || rec.certificate.signer_set_hash != rec.proposal.signer_set_hash
             || rec.certificate.parent_commitment != rec.proposal.parent_commitment
             || rec.certificate.pre_state_root != rec.proposal.pre_state_root
             || rec.certificate.ordered_event_ids != rec.proposal.ordered_event_ids()
@@ -405,19 +405,19 @@ pub fn recover_state_from_disk(
     // 4. Verify cryptographic QCs and proposer signatures on ALL commits at or below checkpoint height
     if recovered_from_snapshot && state.height > 0 {
         let genesis_ctx = expected_genesis.consensus_context()?;
-        let (_, _, epoch_validators) = replay_validator_epoch_history(
-            &expected_genesis.initial_validators,
+        let (_, _, epoch_signers) = replay_signer_epoch_history(
+            &expected_genesis.initial_signers,
             expected_genesis.genesis_epoch,
             &genesis_ctx,
-            &state.validator_membership_history,
+            &state.signer_membership_history,
         )?;
         for rec in committed_proposals
             .iter()
             .filter(|c| c.proposal.height <= state.height)
         {
-            let vals = epoch_validators.get(&rec.proposal.epoch).ok_or_else(|| {
+            let vals = epoch_signers.get(&rec.proposal.epoch).ok_or_else(|| {
                 VNetworkError::Consensus(format!(
-                    "historical commit at height {} references unproven validator epoch {}",
+                    "historical commit at height {} references unproven signer epoch {}",
                     rec.proposal.height, rec.proposal.epoch
                 ))
             })?;
@@ -426,12 +426,12 @@ pub fn recover_state_from_disk(
             let proposer = vals
                 .iter()
                 .find(|v| {
-                    v.active && v.weight > 0 && v.validator_id == rec.proposal.proposer_validator_id
+                    v.active && v.weight > 0 && v.signer_id == rec.proposal.proposer_signer_id
                 })
                 .ok_or_else(|| {
                     VNetworkError::Consensus(format!(
                         "historical commit at height {} has ineligible proposer `{}`",
-                        rec.proposal.height, rec.proposal.proposer_validator_id
+                        rec.proposal.height, rec.proposal.proposer_signer_id
                     ))
                 })?;
             rec.proposal.verify_proposer_signature(proposer)?;
@@ -442,22 +442,22 @@ pub fn recover_state_from_disk(
     let mut proposals_replayed = 0usize;
     for rec in &committed_proposals {
         if rec.proposal.height > state.height {
-            let vset_hash = validate_validator_set(&state.validators)?;
-            let ctx = expected_genesis.consensus_context_for_epoch(state.validator_epoch)?;
-            let proven_validators = verify_membership_chain_from_genesis(
-                &expected_genesis.initial_validators,
+            let vset_hash = validate_signer_set(&state.signers)?;
+            let ctx = expected_genesis.consensus_context_for_epoch(state.signer_epoch)?;
+            let proven_signers = verify_membership_chain_from_genesis(
+                &expected_genesis.initial_signers,
                 expected_genesis.genesis_epoch,
                 &ctx,
-                &state.validator_membership_history,
-                state.validator_epoch,
+                &state.signer_membership_history,
+                state.signer_epoch,
                 &vset_hash,
-                &state.validators,
+                &state.signers,
             )?;
             commit_verified_proposal(
                 &mut state,
                 &rec.proposal,
                 &rec.certificate,
-                &proven_validators,
+                &proven_signers,
             )?;
             proposals_replayed += 1;
         }

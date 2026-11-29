@@ -11,7 +11,7 @@ fn single_val_qc(
     _qc_id: &str,
     ts: u64,
 ) -> QuorumCertificate {
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
         proposal_digest: prop.proposal_digest.clone(),
         network_id: prop.network_id.clone(),
@@ -20,21 +20,21 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: "val_1".to_string(),
-        validator_pubkey_hex: val_kp.public_key_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: "val_1".to_string(),
+        signer_pubkey_hex: val_kp.public_key_hex.clone(),
         approve: true,
         timestamp_ms: ts,
         signature: String::new(),
     };
-    vote.signature = val_kp
-        .sign(&vote.canonical_signing_bytes().unwrap())
+    support.signature = val_kp
+        .sign(&support.canonical_signing_bytes().unwrap())
         .unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
@@ -46,19 +46,19 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: prop.ordered_event_ids(),
         event_hashes: prop.ordered_event_hashes(),
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote],
+        supports: vec![support],
         finalized_at_ms: ts,
     };
     qc.finalize_certificate_id().unwrap();
@@ -73,15 +73,15 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
         now_ms()
     ));
     let _ = fs::remove_dir_all(&dir);
-    let val_kp = KeypairMaterial::generate("validator");
+    let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Testnet,
-        "vector-testnet-1",
+        NetworkProfile::Beta,
+        "vector-beta-1",
         "Strict Storage Test",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -121,7 +121,7 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
     let extra_ev = LedgerEvent::build(
         2,
         vec![engine.state.events[0].event_hash.clone()],
-        "vector-testnet-1",
+        "vector-beta-1",
         "space",
         "spc_injected",
         "SPACE_CREATE",
@@ -174,7 +174,7 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
     let mut commits = vnetwork_storage::ConsensusWal::new(&dir)
         .read_all()
         .unwrap();
-    commits[0].certificate.votes[0].signature = "00".repeat(64);
+    commits[0].certificate.supports[0].signature = "00".repeat(64);
     vnetwork_storage::ConsensusWal::new(&dir)
         .rewrite_all(&commits)
         .unwrap();

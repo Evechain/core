@@ -9,7 +9,7 @@ export async function GET() {
   if (!upstream.ok || !upstream.data) {
     return NextResponse.json(
       {
-        validators: [],
+        signers: [],
         rounds: [],
         equivocations: [],
         equivocation_count: 0,
@@ -19,17 +19,17 @@ export async function GET() {
       { status: upstream.status },
     );
   }
-  const rawVals = Array.isArray(upstream.data.validators)
-    ? (upstream.data.validators as Array<Record<string, unknown>>)
+  const rawVals = Array.isArray(upstream.data.signers)
+    ? (upstream.data.signers as Array<Record<string, unknown>>)
     : [];
   const rawEquivocations = Array.isArray(upstream.data.equivocations)
     ? (upstream.data.equivocations as Array<Record<string, unknown>>)
     : [];
   return NextResponse.json({
-    validators: rawVals.map((v) => ({
-      node_id: String(v.validator_id ?? v.node_id ?? ""),
-      public_key_hex: String(v.validator_pubkey_hex ?? v.pubkey_hex ?? v.public_key_hex ?? ""),
-      label: String(v.validator_id ?? "validator"),
+    signers: rawVals.map((v) => ({
+      node_id: String(v.signer_id ?? v.node_id ?? ""),
+      public_key_hex: String(v.signer_pubkey_hex ?? v.pubkey_hex ?? v.public_key_hex ?? ""),
+      label: String(v.signer_id ?? "signer"),
       weight: Number(v.weight ?? 1),
       active: v.active !== false,
       joined_at_ms: Number(v.joined_epoch ?? 0),
@@ -47,7 +47,7 @@ export async function POST() {
   return NextResponse.json(
     {
       error:
-        "Consensus rounds are driven exclusively by validator P2P proposals and quorum votes in vnetwork-node",
+        "Consensus rounds are driven exclusively by signer P2P proposals and quorum supports in vnetwork-node",
     },
     { status: 405 },
   );
