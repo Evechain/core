@@ -1,4 +1,4 @@
-use vnetwork_consensus::{apply_verified_sync_batch, ValidatorMembership};
+use vnetwork_consensus::{apply_verified_sync_batch, SignerMembership};
 use vnetwork_core::engine::ProtocolEngine;
 use vnetwork_storage::{CommittedProposalRecord, StorageDatabase};
 use vnetwork_types::*;
@@ -8,7 +8,7 @@ use vnetwork_types::*;
 pub fn reconcile_sync_commits(
     engine: &mut ProtocolEngine,
     storage: &StorageDatabase,
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     commits: &[CommittedProposalRecord],
     timestamp_ms: u64,
 ) -> VResult<usize> {

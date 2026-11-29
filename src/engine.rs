@@ -1,7 +1,7 @@
 use crate::certification::certify_state;
 use crate::consensus::{
     accept_record, ConsensusPolicy, ConsensusRound, EventAttestation, QuorumConsensusState,
-    ValidatorNode, DEFAULT_QUORUM_BPS,
+    SignerNode, DEFAULT_QUORUM_BPS,
 };
 use crate::drain::{apply_drain, DrainRewardDistribution};
 use crate::error::KernelXError;
@@ -63,8 +63,8 @@ impl<S: KernelStore> KernelEngine<S> {
         WalletContext::generate().export_keypair()
     }
 
-    pub fn register_validator(&mut self, validator: ValidatorNode) -> Result<(), KernelXError> {
-        self.quorum_consensus.register_validator(validator)
+    pub fn register_signer(&mut self, signer: SignerNode) -> Result<(), KernelXError> {
+        self.quorum_consensus.register_signer(signer)
     }
 
     pub fn record_attestation(

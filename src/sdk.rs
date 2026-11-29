@@ -1,4 +1,4 @@
-use crate::consensus::{ConsensusRound, EventAttestation, ValidatorNode};
+use crate::consensus::{ConsensusRound, EventAttestation, SignerNode};
 use crate::drain::DrainRewardDistribution;
 use crate::engine::KernelEngine;
 use crate::error::KernelXError;
@@ -26,8 +26,8 @@ impl VectorKernel {
         self.engine.create_open_wallet()
     }
 
-    pub fn register_validator(&mut self, validator: ValidatorNode) -> Result<(), KernelXError> {
-        self.engine.register_validator(validator)
+    pub fn register_signer(&mut self, signer: SignerNode) -> Result<(), KernelXError> {
+        self.engine.register_signer(signer)
     }
 
     pub fn record_attestation(

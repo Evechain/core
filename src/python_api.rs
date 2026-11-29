@@ -1,4 +1,4 @@
-use crate::consensus::{EventAttestation, ValidatorNode};
+use crate::consensus::{EventAttestation, SignerNode};
 use crate::engine::KernelEngine;
 use crate::reconstruction::SettlementOutcome;
 use crate::region::{RegionCreateRequest, RegionVisibility};
@@ -200,23 +200,23 @@ impl PyKernelEngine {
         to_json(&kp)
     }
 
-    pub fn register_validator(
+    pub fn register_signer(
         &mut self,
         node_id: String,
         public_key_hex: String,
         weight: u64,
         active: bool,
     ) -> PyResult<String> {
-        let validator = ValidatorNode {
+        let signer = SignerNode {
             node_id,
             public_key_hex,
             weight,
             active,
         };
         self.inner
-            .register_validator(validator.clone())
+            .register_signer(signer.clone())
             .map_err(map_err)?;
-        to_json(&validator)
+        to_json(&signer)
     }
 
     // Keep the flat positional signature exposed by the Python SDK.
@@ -224,9 +224,9 @@ impl PyKernelEngine {
     pub fn record_attestation(
         &mut self,
         event_hash: String,
-        validator_id: String,
-        validator_pubkey: String,
-        vote_accept: bool,
+        signer_id: String,
+        signer_pubkey: String,
+        support_accept: bool,
         state_root_hash: String,
         signature: String,
         timestamp_ms: u64,
@@ -235,9 +235,9 @@ impl PyKernelEngine {
             .inner
             .record_attestation(EventAttestation {
                 event_hash,
-                validator_id,
-                validator_pubkey,
-                vote_accept,
+                signer_id,
+                signer_pubkey,
+                support_accept,
                 state_root_hash,
                 signature,
                 timestamp_ms,

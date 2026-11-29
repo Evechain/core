@@ -5,7 +5,7 @@ use vnetwork_types::*;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum P2pGossipMessage {
     Proposal(Box<ConsensusProposal>),
-    Vote(ConsensusVote),
+    Support(ConsensusSupport),
     Certificate {
         proposal_id: String,
         certificate: QuorumCertificate,
@@ -25,7 +25,7 @@ pub enum P2pSyncRequest {
         from_height: u64,
     },
     RelayProposal(Box<ConsensusProposal>),
-    RelayVote(ConsensusVote),
+    RelaySupport(ConsensusSupport),
     RelayCertificate {
         proposal_id: String,
         certificate: QuorumCertificate,

@@ -9,7 +9,7 @@ use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::synchronization::reconcile_sync_commits;
 use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
-use crate::validator::{evaluate_and_sign_proposal, ProposalValidationContext};
+use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use async_trait::async_trait;
 use futures::StreamExt;
 use libp2p::{
@@ -25,7 +25,7 @@ use vnetwork_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
 };
 use vnetwork_consensus::{
-    finalize_and_commit, EquivocationStore, QuorumTracker, ValidatorMembership,
+    finalize_and_commit, EquivocationStore, QuorumTracker, SignerMembership,
 };
 use vnetwork_core::engine::ProtocolEngine;
 use vnetwork_core::identity::JoinNetworkRequest;
@@ -98,7 +98,7 @@ pub struct NodeHandle {
     pub cmd_tx: mpsc::Sender<NodeCommand>,
     pub shared_state: Arc<RwLock<NetworkLedgerState>>,
     pub shared_peers: Arc<RwLock<PeerRegistry>>,
-    pub shared_membership: Arc<RwLock<ValidatorMembership>>,
+    pub shared_membership: Arc<RwLock<SignerMembership>>,
     pub shared_equivocations: Arc<RwLock<Vec<EquivocationEvidence>>>,
     pub storage: StorageDatabase,
     pub storage_healthy: Arc<AtomicBool>,
@@ -143,7 +143,7 @@ impl NetworkNodeBackend for NodeHandle {
             height: state.height,
             state_root,
             connected_peers: peers.connected_count(),
-            validator_active: self.config.enable_validator,
+            signer_active: self.config.enable_signer,
             storage_ok,
             wal_consistency_ok: wal_ok,
             equivocation_store_ok: eq_ok,
@@ -206,7 +206,7 @@ impl NetworkNodeBackend for NodeHandle {
             state.height,
             state.events.len(),
             peers.connected_count(),
-            membership.active_validators().len(),
+            membership.active_signers().len(),
         )
     }
 
@@ -225,18 +225,18 @@ impl NetworkNodeBackend for NodeHandle {
             "node_id": self.identity.node_id,
             "peer_id": self.identity.libp2p_peer_id.to_string(),
             "node_metadata": self.identity.node_metadata,
-            "validator_metadata": self.identity.validator_metadata,
+            "signer_metadata": self.identity.signer_metadata,
             "key_storage_mode": self.identity.storage_security_mode,
             "listen_addresses": *addrs,
             "advertised_addresses": self.config.advertised_addresses,
             "bootstrap_peers": self.config.bootstrap_peers,
             "height": state.height,
-            "epoch": state.validator_epoch,
+            "epoch": state.signer_epoch,
             "state_root": state_root,
             "event_history_root": state.event_history_root,
             "drain_policy": state.drain_policy,
             "quorum_threshold_bps": membership.quorum_threshold_bps(),
-            "validator_count": membership.active_validators().len(),
+            "signer_count": membership.active_signers().len(),
             "allow_bootstrap_atlas": self.genesis.allow_bootstrap_atlas,
         })
     }
@@ -257,7 +257,7 @@ impl NetworkNodeBackend for NodeHandle {
             "peer_id": self.identity.libp2p_peer_id.to_string(),
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
-            "epoch": state.validator_epoch,
+            "epoch": state.signer_epoch,
             "logical_clock": state.logical_clock,
             "committed_events": state.events.len(),
             "certificates": state.certificates.len(),
@@ -270,9 +270,9 @@ impl NetworkNodeBackend for NodeHandle {
             "contracts": state.contracts.len(),
             "loans": state.loans.len(),
             "programs": state.programs.len(),
-            "active_validators": membership.active_validators().len(),
+            "active_signers": membership.active_signers().len(),
             "required_quorum_weight": membership.required_weight().unwrap_or(0),
-            "total_validator_weight": membership.total_active_weight().unwrap_or(0),
+            "total_signer_weight": membership.total_active_weight().unwrap_or(0),
             "state_root": state.compute_state_root().ok(),
             "event_history_root": state.event_history_root,
             "replay_hash": state.compute_replay_hash(),
@@ -473,19 +473,19 @@ impl NetworkNodeBackend for NodeHandle {
             "network_id": self.config.network_id,
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
-            "epoch": state.validator_epoch,
-            "validator_set_hash": compute_validator_set_hash(&state.validators).ok(),
+            "epoch": state.signer_epoch,
+            "signer_set_hash": compute_signer_set_hash(&state.signers).ok(),
             "quorum_threshold_bps": membership.quorum_threshold_bps(),
             "required_weight": membership.required_weight().unwrap_or(0),
             "total_active_weight": membership.total_active_weight().unwrap_or(0),
-            "validators": membership.all_validators(),
+            "signers": membership.all_signers(),
             "certificate_count": state.certificates.len(),
             "equivocation_count": equivocations.len(),
             "equivocations": *equivocations,
             "equivocation_store_ok": self.equivocation_store_healthy.load(Ordering::Relaxed),
             "proposals_committed": self.metrics.proposals_committed.load(Ordering::Relaxed),
             "proposals_rejected": self.metrics.proposals_rejected.load(Ordering::Relaxed),
-            "votes_cast": self.metrics.votes_cast.load(Ordering::Relaxed),
+            "supports_cast": self.metrics.supports_cast.load(Ordering::Relaxed),
         })
     }
 
@@ -538,13 +538,13 @@ pub fn build_genesis_from_config(
     cfg: &NodeConfig,
     identity: &NodeIdentity,
 ) -> VResult<GenesisConfig> {
-    let mut validators = cfg.genesis_validators.clone();
-    if validators.is_empty() && cfg.enable_validator {
-        if let (Some(vid), Some(vmeta)) = (&identity.validator_id, &identity.validator_metadata) {
-            validators.push(ConsensusValidator {
-                validator_id: vid.clone(),
+    let mut signers = cfg.genesis_signers.clone();
+    if signers.is_empty() && cfg.enable_signer {
+        if let (Some(vid), Some(vmeta)) = (&identity.signer_id, &identity.signer_metadata) {
+            signers.push(ConsensusSigner {
+                signer_id: vid.clone(),
                 node_id: identity.node_id.clone(),
-                validator_pubkey_hex: vmeta.public_key_hex.clone(),
+                signer_pubkey_hex: vmeta.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
@@ -553,13 +553,13 @@ pub fn build_genesis_from_config(
     }
     let params = NetworkConsensusParameters::with_quorum_threshold_bps(cfg.quorum_threshold_bps)?;
     let mut g =
-        GenesisConfig::for_profile(cfg.profile, &cfg.network_id, &cfg.network_name, validators)
+        GenesisConfig::for_profile(cfg.profile, &cfg.network_id, &cfg.network_name, signers)
             .with_drain_policy(cfg.drain_policy.clone())
             .with_consensus_parameters(params)?;
     if let Some(allow) = cfg.allow_bootstrap_atlas {
-        if cfg.profile == NetworkProfile::Production && allow {
+        if cfg.profile == NetworkProfile::Live && allow {
             return Err(VNetworkError::Authorization(
-                "allow_bootstrap_atlas cannot be enabled in PRODUCTION".to_string(),
+                "allow_bootstrap_atlas cannot be enabled in LIVE".to_string(),
             ));
         }
         g.allow_bootstrap_atlas = allow;
@@ -571,7 +571,7 @@ pub fn build_genesis_from_config(
 fn requires_shared_genesis(profile: NetworkProfile) -> bool {
     matches!(
         profile,
-        NetworkProfile::Testnet | NetworkProfile::Production
+        NetworkProfile::Beta | NetworkProfile::Live
     )
 }
 
@@ -583,10 +583,10 @@ pub async fn start_node_runtime(
     cfg.validate()?;
     if requires_shared_genesis(cfg.profile)
         && explicit_genesis.is_none()
-        && cfg.genesis_validators.is_empty()
+        && cfg.genesis_signers.is_empty()
     {
         return Err(Box::new(VNetworkError::Validation(format!(
-            "{} profile requires a shared genesis_file or a configured genesis_validators set; per-node key-derived genesis is development-only",
+            "{} profile requires a shared genesis_file or a configured genesis_signers set; per-node key-derived genesis is sandbox-only",
             cfg.profile.as_str()
         ))));
     }
@@ -597,14 +597,14 @@ pub async fn start_node_runtime(
         kdf_params: None,
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_validator_signer: None,
+        external_signer_signer: None,
         transport_key_path: None,
     };
     let identity = NodeIdentity::load_or_create_secure(
         &cfg.node_identity_path,
-        cfg.validator_key_path.as_deref(),
-        cfg.validator_id.as_deref(),
-        cfg.enable_validator,
+        cfg.signer_key_path.as_deref(),
+        cfg.signer_id.as_deref(),
+        cfg.enable_signer,
         &id_opts,
     )?;
 
@@ -627,13 +627,13 @@ pub async fn start_node_runtime(
         "recovered durable node state"
     );
 
-    let active_validators = if recovered_state.validators.is_empty() {
-        genesis.initial_validators.clone()
+    let active_signers = if recovered_state.signers.is_empty() {
+        genesis.initial_signers.clone()
     } else {
-        recovered_state.validators.clone()
+        recovered_state.signers.clone()
     };
-    let membership = ValidatorMembership::try_new(
-        active_validators,
+    let membership = SignerMembership::try_new(
+        active_signers,
         genesis.consensus_parameters.quorum_threshold_bps,
     )?;
     let engine = ProtocolEngine::from_restored(genesis.clone(), recovered_state.clone());
@@ -702,7 +702,7 @@ async fn run_node_loop(
     equivocation_store_healthy: Arc<AtomicBool>,
     shared_state: Arc<RwLock<NetworkLedgerState>>,
     shared_peers: Arc<RwLock<PeerRegistry>>,
-    shared_membership: Arc<RwLock<ValidatorMembership>>,
+    shared_membership: Arc<RwLock<SignerMembership>>,
     shared_equivocations: Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: Arc<NodeMetrics>,
     ws_tx: broadcast::Sender<NetworkWsEvent>,
@@ -788,10 +788,10 @@ async fn run_node_loop(
                     if let Some(w) = pending_waiters.remove(&pid) {
                         metrics.proposals_rejected.fetch_add(1, Ordering::Relaxed);
                         let err_msg = format!(
-                            "consensus quorum not reached for proposal {} (votes={}/{})",
+                            "consensus quorum not reached for proposal {} (supports={}/{})",
                             pid,
-                            quorum_tracker.vote_count(&pid),
-                            shared_membership.read().await.active_validators().len()
+                            quorum_tracker.support_count(&pid),
+                            shared_membership.read().await.active_signers().len()
                         );
                         match &w.kind {
                             PendingKind::Program { program_id, .. } => {
@@ -922,13 +922,13 @@ async fn run_node_loop(
                         let _ = reply.send(Ok(ch));
                     }
                     NodeCommand::JoinParticipant { req, reply } => {
-                        let Some((val_id, val_signer)) = (&identity.validator_id, &identity.validator_signer)
+                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
                                 "NOT_VALIDATOR",
-                                "join must be submitted to an active validator endpoint",
+                                "join must be submitted to an active signer endpoint",
                             )));
                             continue;
                         };
@@ -984,13 +984,13 @@ async fn run_node_loop(
                         }
                     }
                     NodeCommand::SubmitProgram { req, reply } => {
-                        let Some((val_id, val_signer)) = (&identity.validator_id, &identity.validator_signer)
+                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
                                 "NOT_VALIDATOR",
-                                "program submission requires an active validator proposer endpoint",
+                                "program submission requires an active signer proposer endpoint",
                             )));
                             continue;
                         };
@@ -1068,13 +1068,13 @@ async fn run_node_loop(
                                 continue;
                             }
                         };
-                        let Some((val_id, val_signer)) = (&identity.validator_id, &identity.validator_signer)
+                        let Some((val_id, val_signer)) = (&identity.signer_id, &identity.signer_signer)
                             .into_opt_pair()
                         else {
                             let _ = reply.send(Err(ApiError::new(
                                 StatusCode::BAD_REQUEST,
                                 "NOT_VALIDATOR",
-                                "transaction requires an active validator proposer endpoint",
+                                "transaction requires an active signer proposer endpoint",
                             )));
                             continue;
                         };
@@ -1276,13 +1276,13 @@ async fn run_node_loop(
                                             now,
                                         ).await;
                                     }
-                                    P2pSyncRequest::RelayVote(vote) => {
+                                    P2pSyncRequest::RelaySupport(support) => {
                                         let _ = swarm.behaviour_mut().sync.send_response(
                                             channel,
                                             P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
                                         );
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Vote(vote),
+                                            P2pGossipMessage::Support(support),
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -1339,7 +1339,7 @@ async fn run_node_loop(
                                     P2pSyncRequest::RelayProgramSubmission { .. } => {
                                         let _ = swarm.behaviour_mut().sync.send_response(
                                             channel,
-                                            P2pSyncResponse::Ack { accepted: false, message: "submit directly to validator API".to_string() },
+                                            P2pSyncResponse::Ack { accepted: false, message: "submit directly to signer API".to_string() },
                                         );
                                     }
                                 }
@@ -1389,7 +1389,7 @@ async fn process_new_proposal(
     storage_healthy: &Arc<AtomicBool>,
     equivocation_store_healthy: &Arc<AtomicBool>,
     shared_state: &Arc<RwLock<NetworkLedgerState>>,
-    shared_membership: &Arc<RwLock<ValidatorMembership>>,
+    shared_membership: &Arc<RwLock<SignerMembership>>,
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
@@ -1412,8 +1412,8 @@ async fn process_new_proposal(
         P2pSyncRequest::RelayProposal(Box::new(proposal.clone())),
     );
 
-    // Self-vote if local node is an active validator, ALWAYS through durable EquivocationStore
-    if let (Some(val_id), Some(val_signer)) = (&identity.validator_id, &identity.validator_signer) {
+    // Self-support if local node is an active signer, ALWAYS through durable EquivocationStore
+    if let (Some(val_id), Some(val_signer)) = (&identity.signer_id, &identity.signer_signer) {
         let membership = shared_membership.read().await.clone();
         match evaluate_and_sign_proposal(
             ProposalValidationContext {
@@ -1427,20 +1427,20 @@ async fn process_new_proposal(
             equivocation_store,
             now,
         ) {
-            Ok(vote) => {
+            Ok(support) => {
                 equivocation_store_healthy.store(true, Ordering::Relaxed);
-                metrics.votes_cast.fetch_add(1, Ordering::Relaxed);
+                metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                 broadcast_gossip_and_direct(
                     cfg,
                     swarm,
                     topic,
                     connected_peers,
-                    P2pGossipMessage::Vote(vote.clone()),
-                    P2pSyncRequest::RelayVote(vote.clone()),
+                    P2pGossipMessage::Support(support.clone()),
+                    P2pSyncRequest::RelaySupport(support.clone()),
                 );
-                match quorum_tracker.record_vote_with_store(
+                match quorum_tracker.record_support_with_store(
                     &membership,
-                    vote,
+                    support,
                     Some(equivocation_store),
                     now,
                 ) {
@@ -1469,7 +1469,7 @@ async fn process_new_proposal(
                     Err(e) => {
                         *shared_equivocations.write().await =
                             equivocation_store.evidence().to_vec();
-                        tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "rejected self-vote in quorum tracker");
+                        tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "rejected self-support in quorum tracker");
                     }
                 }
             }
@@ -1477,7 +1477,7 @@ async fn process_new_proposal(
                 if matches!(e, VNetworkError::Storage(_)) {
                     equivocation_store_healthy.store(false, Ordering::Relaxed);
                 }
-                tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "failed or refused self-vote in equivocation store");
+                tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "failed or refused self-support in equivocation store");
             }
         }
     }
@@ -1495,7 +1495,7 @@ async fn handle_gossip_or_relay_message(
     storage_healthy: &Arc<AtomicBool>,
     equivocation_store_healthy: &Arc<AtomicBool>,
     shared_state: &Arc<RwLock<NetworkLedgerState>>,
-    shared_membership: &Arc<RwLock<ValidatorMembership>>,
+    shared_membership: &Arc<RwLock<SignerMembership>>,
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
@@ -1534,7 +1534,7 @@ async fn handle_gossip_or_relay_message(
             pending_proposals.insert(proposal.proposal_id.clone(), proposal.clone());
 
             if let (Some(val_id), Some(val_signer)) =
-                (&identity.validator_id, &identity.validator_signer)
+                (&identity.signer_id, &identity.signer_signer)
             {
                 match evaluate_and_sign_proposal(
                     ProposalValidationContext {
@@ -1548,20 +1548,20 @@ async fn handle_gossip_or_relay_message(
                     equivocation_store,
                     now,
                 ) {
-                    Ok(vote) => {
+                    Ok(support) => {
                         equivocation_store_healthy.store(true, Ordering::Relaxed);
-                        metrics.votes_cast.fetch_add(1, Ordering::Relaxed);
+                        metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                         broadcast_gossip_and_direct(
                             cfg,
                             swarm,
                             topic,
                             connected_peers,
-                            P2pGossipMessage::Vote(vote.clone()),
-                            P2pSyncRequest::RelayVote(vote.clone()),
+                            P2pGossipMessage::Support(support.clone()),
+                            P2pSyncRequest::RelaySupport(support.clone()),
                         );
-                        match quorum_tracker.record_vote_with_store(
+                        match quorum_tracker.record_support_with_store(
                             &membership,
-                            vote,
+                            support,
                             Some(equivocation_store),
                             now,
                         ) {
@@ -1590,7 +1590,7 @@ async fn handle_gossip_or_relay_message(
                             Err(e) => {
                                 *shared_equivocations.write().await =
                                     equivocation_store.evidence().to_vec();
-                                tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "rejected peer proposal vote");
+                                tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "rejected peer proposal support");
                             }
                         }
                     }
@@ -1598,19 +1598,19 @@ async fn handle_gossip_or_relay_message(
                         if matches!(e, VNetworkError::Storage(_)) {
                             equivocation_store_healthy.store(false, Ordering::Relaxed);
                         }
-                        tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "refused vote signing via durable equivocation store");
+                        tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "refused support signing via durable equivocation store");
                     }
                 }
             }
         }
-        P2pGossipMessage::Vote(vote) => {
-            if vote.network_id != cfg.network_id || vote.height <= engine.state.height {
+        P2pGossipMessage::Support(support) => {
+            if support.network_id != cfg.network_id || support.height <= engine.state.height {
                 return;
             }
             let membership = shared_membership.read().await.clone();
-            match quorum_tracker.record_vote_with_store(
+            match quorum_tracker.record_support_with_store(
                 &membership,
-                vote.clone(),
+                support.clone(),
                 Some(equivocation_store),
                 now,
             ) {
@@ -1629,7 +1629,7 @@ async fn handle_gossip_or_relay_message(
                         connected_peers,
                         pending_proposals,
                         pending_waiters,
-                        &vote.proposal_id,
+                        &support.proposal_id,
                         qc,
                         now,
                     )
@@ -1641,7 +1641,7 @@ async fn handle_gossip_or_relay_message(
                         equivocation_store_healthy.store(false, Ordering::Relaxed);
                     }
                     *shared_equivocations.write().await = equivocation_store.evidence().to_vec();
-                    tracing::warn!(proposal_id = %vote.proposal_id, validator_id = %vote.validator_id, error = %e, "rejected incoming vote");
+                    tracing::warn!(proposal_id = %support.proposal_id, signer_id = %support.signer_id, error = %e, "rejected incoming support");
                 }
             }
         }
@@ -1711,7 +1711,7 @@ async fn finalize_proposal_everywhere(
     storage: &StorageDatabase,
     storage_healthy: &Arc<AtomicBool>,
     shared_state: &Arc<RwLock<NetworkLedgerState>>,
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
     swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
@@ -1902,9 +1902,9 @@ mod shared_genesis_policy_tests {
     use vnetwork_types::NetworkProfile;
 
     #[test]
-    fn testnet_and_production_require_shared_genesis() {
-        assert!(requires_shared_genesis(NetworkProfile::Testnet));
-        assert!(requires_shared_genesis(NetworkProfile::Production));
-        assert!(!requires_shared_genesis(NetworkProfile::Development));
+    fn beta_and_live_require_shared_genesis() {
+        assert!(requires_shared_genesis(NetworkProfile::Beta));
+        assert!(requires_shared_genesis(NetworkProfile::Live));
+        assert!(!requires_shared_genesis(NetworkProfile::Sandbox));
     }
 }

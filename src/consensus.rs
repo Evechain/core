@@ -31,7 +31,7 @@ pub fn accept_record(record: &VectorRecordV1, policy: &ConsensusPolicy) -> bool 
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ValidatorNode {
+pub struct SignerNode {
     pub node_id: String,
     pub public_key_hex: String,
     pub weight: u64,
@@ -41,9 +41,9 @@ pub struct ValidatorNode {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EventAttestation {
     pub event_hash: String,
-    pub validator_id: String,
-    pub validator_pubkey: String,
-    pub vote_accept: bool,
+    pub signer_id: String,
+    pub signer_pubkey: String,
+    pub support_accept: bool,
     pub state_root_hash: String,
     pub signature: String,
     pub timestamp_ms: u64,
@@ -61,9 +61,9 @@ pub struct ConsensusRound {
 
 pub fn canonical_attestation_bytes(
     event_hash: &str,
-    validator_id: &str,
-    validator_pubkey: &str,
-    vote_accept: bool,
+    signer_id: &str,
+    signer_pubkey: &str,
+    support_accept: bool,
     state_root_hash: &str,
     timestamp_ms: u64,
 ) -> Vec<u8> {
@@ -71,35 +71,35 @@ pub fn canonical_attestation_bytes(
         "event_hash": event_hash,
         "state_root_hash": state_root_hash,
         "timestamp_ms": timestamp_ms,
-        "validator_id": validator_id,
-        "validator_pubkey": validator_pubkey,
-        "vote_accept": vote_accept,
+        "signer_id": signer_id,
+        "signer_pubkey": signer_pubkey,
+        "support_accept": support_accept,
     });
     serde_json::to_vec(&payload).unwrap_or_default()
 }
 
 pub fn verify_attestation(
     attestation: &EventAttestation,
-    validator: &ValidatorNode,
+    signer: &SignerNode,
 ) -> Result<(), KernelXError> {
-    if !validator.active {
-        return Err(KernelXError::Rejected("validator is inactive".to_string()));
+    if !signer.active {
+        return Err(KernelXError::Rejected("signer is inactive".to_string()));
     }
-    if attestation.validator_id != validator.node_id
-        || attestation.validator_pubkey != validator.public_key_hex
+    if attestation.signer_id != signer.node_id
+        || attestation.signer_pubkey != signer.public_key_hex
     {
         return Err(KernelXError::Signature);
     }
     let bytes = canonical_attestation_bytes(
         &attestation.event_hash,
-        &attestation.validator_id,
-        &attestation.validator_pubkey,
-        attestation.vote_accept,
+        &attestation.signer_id,
+        &attestation.signer_pubkey,
+        attestation.support_accept,
         &attestation.state_root_hash,
         attestation.timestamp_ms,
     );
     verify_signature(
-        &attestation.validator_pubkey,
+        &attestation.signer_pubkey,
         &bytes,
         &attestation.signature,
     )
@@ -107,7 +107,7 @@ pub fn verify_attestation(
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct QuorumConsensusState {
-    pub validators: BTreeMap<String, ValidatorNode>,
+    pub signers: BTreeMap<String, SignerNode>,
     pub attestations: BTreeMap<String, Vec<EventAttestation>>,
     pub quorum_threshold_bps: u16,
 }
@@ -116,7 +116,7 @@ impl QuorumConsensusState {
     pub fn new(quorum_threshold_bps: u16) -> Self {
         let validated = quorum_threshold_bps.clamp(DEFAULT_QUORUM_BPS, 10_000);
         Self {
-            validators: BTreeMap::new(),
+            signers: BTreeMap::new(),
             attestations: BTreeMap::new(),
             quorum_threshold_bps: validated,
         }
@@ -129,40 +129,40 @@ impl QuorumConsensusState {
             )));
         }
         Ok(Self {
-            validators: BTreeMap::new(),
+            signers: BTreeMap::new(),
             attestations: BTreeMap::new(),
             quorum_threshold_bps,
         })
     }
 
-    pub fn register_validator(&mut self, validator: ValidatorNode) -> Result<(), KernelXError> {
-        if validator.node_id.trim().is_empty() || validator.public_key_hex.trim().is_empty() {
+    pub fn register_signer(&mut self, signer: SignerNode) -> Result<(), KernelXError> {
+        if signer.node_id.trim().is_empty() || signer.public_key_hex.trim().is_empty() {
             return Err(KernelXError::InvalidState(
-                "validator node_id and public_key_hex are required".to_string(),
+                "signer node_id and public_key_hex are required".to_string(),
             ));
         }
-        if validator.weight == 0 {
+        if signer.weight == 0 {
             return Err(KernelXError::InvalidState(
-                "validator weight must be > 0".to_string(),
+                "signer weight must be > 0".to_string(),
             ));
         }
-        let vk = crate::wallet::verifying_key_from_hex(&validator.public_key_hex)?;
+        let vk = crate::wallet::verifying_key_from_hex(&signer.public_key_hex)?;
         let canonical_pk = vk.to_bytes();
-        for existing in self.validators.values() {
-            if existing.node_id != validator.node_id {
+        for existing in self.signers.values() {
+            if existing.node_id != signer.node_id {
                 if let Ok(other_vk) =
                     crate::wallet::verifying_key_from_hex(&existing.public_key_hex)
                 {
                     if other_vk.to_bytes() == canonical_pk {
                         return Err(KernelXError::Rejected(format!(
-                            "duplicate canonical validator public key across `{}` and `{}`",
-                            existing.node_id, validator.node_id
+                            "duplicate canonical signer public key across `{}` and `{}`",
+                            existing.node_id, signer.node_id
                         )));
                     }
                 }
             }
         }
-        self.validators.insert(validator.node_id.clone(), validator);
+        self.signers.insert(signer.node_id.clone(), signer);
         Ok(())
     }
 
@@ -170,12 +170,12 @@ impl QuorumConsensusState {
         &mut self,
         attestation: EventAttestation,
     ) -> Result<ConsensusRound, KernelXError> {
-        let validator = self
-            .validators
-            .get(&attestation.validator_id)
+        let signer = self
+            .signers
+            .get(&attestation.signer_id)
             .ok_or(KernelXError::WalletNotFound)?
             .clone();
-        verify_attestation(&attestation, &validator)?;
+        verify_attestation(&attestation, &signer)?;
 
         let list = self
             .attestations
@@ -183,14 +183,14 @@ impl QuorumConsensusState {
             .or_default();
         if let Some(existing) = list
             .iter()
-            .find(|a| a.validator_id == attestation.validator_id)
+            .find(|a| a.signer_id == attestation.signer_id)
         {
-            if existing.vote_accept != attestation.vote_accept
+            if existing.support_accept != attestation.support_accept
                 || existing.state_root_hash != attestation.state_root_hash
             {
                 return Err(KernelXError::Rejected(format!(
-                    "validator `{}` attempted conflicting attestation for event `{}`",
-                    attestation.validator_id, attestation.event_hash
+                    "signer `{}` attempted conflicting attestation for event `{}`",
+                    attestation.signer_id, attestation.event_hash
                 )));
             }
             // Idempotent identical retry: do not overwrite existing signed record
@@ -203,7 +203,7 @@ impl QuorumConsensusState {
 
     pub fn evaluate_round(&self, event_hash: &str) -> ConsensusRound {
         let total_weight: u64 = self
-            .validators
+            .signers
             .values()
             .filter(|v| v.active)
             .map(|v| v.weight)
@@ -215,8 +215,8 @@ impl QuorumConsensusState {
             .unwrap_or_default();
         let approving_weight: u64 = attestations
             .iter()
-            .filter(|a| a.vote_accept)
-            .filter_map(|a| self.validators.get(&a.validator_id))
+            .filter(|a| a.support_accept)
+            .filter_map(|a| self.signers.get(&a.signer_id))
             .filter(|v| v.active)
             .map(|v| v.weight)
             .sum();
@@ -240,18 +240,18 @@ impl QuorumConsensusState {
     }
 
     pub fn build_local_attestation(
-        validator_id: impl Into<String>,
-        validator_pubkey: impl Into<String>,
+        signer_id: impl Into<String>,
+        signer_pubkey: impl Into<String>,
         event_hash: impl Into<String>,
         state_root_hash: impl Into<String>,
-        vote_accept: bool,
+        support_accept: bool,
         signature: impl Into<String>,
     ) -> EventAttestation {
         EventAttestation {
             event_hash: event_hash.into(),
-            validator_id: validator_id.into(),
-            validator_pubkey: validator_pubkey.into(),
-            vote_accept,
+            signer_id: signer_id.into(),
+            signer_pubkey: signer_pubkey.into(),
+            support_accept,
             state_root_hash: state_root_hash.into(),
             signature: signature.into(),
             timestamp_ms: now_ms(),
