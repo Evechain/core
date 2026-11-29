@@ -118,6 +118,11 @@ for workload, secret_name, required_files in [
     require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
             f"{workload['metadata']['name']} must mount the shared vnetwork-genesis ConfigMap")
     mounts = template["containers"][0]["volumeMounts"]
+    require(any(m.get("name") == "data" and m.get("mountPath") == "/var/lib/vnetwork" for m in mounts),
+            f"{workload['metadata']['name']} must mount its persistent volume at /var/lib/vnetwork")
+    claims = workload["spec"].get("volumeClaimTemplates", [])
+    require(any(claim.get("metadata", {}).get("name") == "data" for claim in claims),
+            f"{workload['metadata']['name']} must declare a data PersistentVolumeClaim template")
     subpaths = [m.get("subPathExpr", "") for m in mounts]
     for required in required_files:
         require(any(required in value and "$(POD_NAME)" in value for value in subpaths),
