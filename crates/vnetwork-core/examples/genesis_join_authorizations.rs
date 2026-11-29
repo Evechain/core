@@ -22,7 +22,7 @@ fn sign_authorization(
 ) -> Result<SignedScopeAuthorization, Box<dyn std::error::Error>> {
     let mut authorization = SignedScopeAuthorization {
         target_participant_pubkey: target_pubkey.to_string(),
-        grantor_pubkey: signer.public_key_hex.clone(),
+        grantor_pubkey: signer.signer_pubkey_hex.clone(),
         scopes,
         target_id: None,
         expires_at_ms: None,
@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !genesis.initial_signers.iter().any(|signer| {
         signer.active
             && signer.joined_epoch == genesis.genesis_epoch
-            && signer.signer_pubkey_hex == signer.public_key_hex
+            && signer.signer_pubkey_hex == signer.signer_pubkey_hex
     }) {
         return Err(invalid_input(
             "the decrypted key does not belong to an active genesis signer in the initial epoch",

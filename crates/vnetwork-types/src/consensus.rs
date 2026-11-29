@@ -527,11 +527,7 @@ impl ConsensusProposal {
         }
         self.verify_digest_and_metadata()?;
         let bytes = self.canonical_signing_bytes()?;
-        verify_ed25519(
-            &signer.signer_pubkey_hex,
-            &bytes,
-            &self.proposer_signature,
-        )
+        verify_ed25519(&signer.signer_pubkey_hex, &bytes, &self.proposer_signature)
     }
 }
 
@@ -596,8 +592,7 @@ impl ConsensusSupport {
     }
 
     pub fn verify(&self, signer: &ConsensusSigner) -> VResult<()> {
-        if !signer.active || signer.weight == 0 || signer.signer_id != self.signer_id
-        {
+        if !signer.active || signer.weight == 0 || signer.signer_id != self.signer_id {
             return Err(VNetworkError::Consensus(
                 "signer inactive, zero-weight, or mismatched".to_string(),
             ));
@@ -682,7 +677,8 @@ impl QuorumCertificate {
     pub fn certificate_digest(&self) -> VResult<String> {
         let mut seen_signers = BTreeSet::new();
         let mut seen_pubkeys: BTreeSet<[u8; 32]> = BTreeSet::new();
-        let mut support_sigs: Vec<(String, String, String)> = Vec::with_capacity(self.supports.len());
+        let mut support_sigs: Vec<(String, String, String)> =
+            Vec::with_capacity(self.supports.len());
 
         for v in &self.supports {
             if v.signer_id.trim().is_empty() {
@@ -745,8 +741,7 @@ impl QuorumCertificate {
     }
 
     pub fn finalize_certificate_id(&mut self) -> VResult<()> {
-        self.supports
-            .sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
+        self.supports.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         self.certificate_id = self.compute_certificate_id()?;
         Ok(())
     }
@@ -836,7 +831,10 @@ impl EquivocationEvidence {
                     .to_string(),
             ));
         }
-        for (label, v) in [("support_a", &self.support_a), ("support_b", &self.support_b)] {
+        for (label, v) in [
+            ("support_a", &self.support_a),
+            ("support_b", &self.support_b),
+        ] {
             if v.signature.trim().is_empty() {
                 return Err(VNetworkError::Consensus(format!(
                     "equivocation evidence {label} has empty signature (not cryptographically signed)"
