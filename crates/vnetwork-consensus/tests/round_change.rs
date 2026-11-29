@@ -86,8 +86,8 @@ fn round_change_requires_supermajority_and_recovers_from_durable_supports() {
     let mut tracker = RoundChangeTracker::new(1);
     let proposal = RoundChangeTracker::round_change_proposal(&state, &membership, 2).unwrap();
 
-    for index in 0..2 {
-        let provider = keys[index].to_signing_provider().unwrap();
+    for (index, key) in keys.iter().take(2).enumerate() {
+        let provider = key.to_signing_provider().unwrap();
         let support = sign_consensus_support_with_provider(
             &proposal,
             membership.get(&format!("signer_{}", index + 1)).unwrap(),
