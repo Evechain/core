@@ -417,6 +417,112 @@ for i in range(1, 5):
     assert equivs.get("count", len(equivs.get("equivocations", []))) == 0, f"unexpected equivocations on node {i}"
 PY
 
+echo "=================================================================="
+echo "STEP 10: Round-change failover when the scheduled signer is offline"
+echo "=================================================================="
+# Signer 1 is the deterministic proposer for round 1. Stop it before the
+# next proposal, then submit to signer 2 to trigger the bounded round-change
+# timer on the live cluster.
+stop_verified_node 1
+HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint http://127.0.0.1:18082 >/dev/null
+cat > "$SANDBOX_DIR/signer-failover.vx" <<'VX'
+space create SignerFailoverSpace { name = "Signer Failover Recovery"; visibility = "public"; }
+VX
+set +e
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+  > "$SANDBOX_DIR/signer-failover-first.stdout" \
+  2> "$SANDBOX_DIR/signer-failover-first.stderr"
+FAILOVER_FIRST_EXIT=$?
+set -e
+if [[ "$FAILOVER_FIRST_EXIT" -eq 0 ]]; then
+  echo "A non-scheduled round-1 signer unexpectedly accepted a proposal." >&2
+  exit 1
+fi
+python3 - <<'PY'
+import json, time, urllib.request
+
+urls = {i: f"http://127.0.0.1:{18080+i}/v1/consensus/status" for i in (2, 3, 4)}
+deadline = time.monotonic() + 30
+last = {}
+while time.monotonic() < deadline:
+    last = {
+        i: json.loads(urllib.request.urlopen(url, timeout=5).read().decode())
+        for i, url in urls.items()
+    }
+    if all(
+        status["current_round"] == 2
+        and status["expected_proposer_signer_id"] == "signer_2"
+        for status in last.values()
+    ):
+        break
+    time.sleep(0.25)
+else:
+    raise SystemExit(
+        "The 3 available signers did not advance to round 2 after signer_1 went offline: "
+        + repr({i: (v.get("current_round"), v.get("expected_proposer_signer_id")) for i, v in last.items()})
+    )
+print("Three remaining signers reached round 2 and elected signer_2.")
+PY
+
+FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" > "$FAILOVER_COMMIT"
+python3 - "$FAILOVER_COMMIT" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "round-2 signer failover did not commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "round-2 failover commit missing quorum certificate"
+assert submission.get("final_state_root"), "round-2 failover commit missing final state root"
+print("Round-2 signer failover committed with a verified quorum certificate.")
+PY
+
+# Restart signer 1 and verify that it recovers its WAL and catches up from the
+# three live peers without changing the finalized state.
+cfg_path="$SANDBOX_DIR/node1/node.toml"
+NETWORK_CONSENSUS_TIMEOUT_MS=3500 \
+NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+  "$NODE_BIN" \
+  --config "$cfg_path" \
+  --genesis-file "$SANDBOX_DIR/genesis.json" \
+  run >> "$SANDBOX_DIR/node1/node.log" 2>&1 &
+pid=$!
+echo "$pid" > "$SANDBOX_DIR/node1/node.pid"
+cat > "$SANDBOX_DIR/node1/node.meta" <<EOF
+pid=${pid}
+binary=${NODE_BIN}
+config=${cfg_path}
+sandbox_dir=${SANDBOX_DIR}
+EOF
+for _ in $(seq 1 80); do
+  if curl -fsS "http://127.0.0.1:18081/healthz" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+python3 - <<'PY'
+import json, time, urllib.request
+
+for attempt in range(120):
+    statuses = {}
+    for i in range(1, 5):
+        statuses[i] = json.loads(
+            urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/network/status", timeout=5).read().decode()
+        )
+    heights = {i: statuses[i]["height"] for i in range(1, 5)}
+    roots = {i: statuses[i]["state_root"] for i in range(1, 5)}
+    if len(set(heights.values())) == 1 and len(set(roots.values())) == 1:
+        break
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"Recovered signer did not catch up after failover: heights={heights}, roots={roots}")
+for i in range(1, 5):
+    proofs = json.loads(
+        urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/ledger/proofs", timeout=5).read().decode()
+    )
+    assert proofs["chain_valid"] is True, f"node {i} has invalid proofs after signer failover"
+print("Recovered signer_1 caught up; all four nodes have identical height and state root.")
+PY
+
 echo "Checking node logs for secret/passphrase leakage..."
 for i in 1 2 3 4; do
   if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
