@@ -27,7 +27,7 @@ Options:
   --bootstrap-seeds N                Non-validator bootstrap nodes (default: 0 for TESTNET, 1 for PRODUCTION)
   --rpc-domain HOST                  Required for PRODUCTION (e.g. rpc.example.net)
   --public-host HOST                 Required for PRODUCTION (P2P DNS name)
-  --drain-policy-file PATH           Explicit policy JSON; required for PRODUCTION
+  --drain-policy-file PATH           Explicit operator-approved policy JSON; required for TESTNET and PRODUCTION
   --node-bin PATH                    Existing vnetwork-node binary
   -h, --help                         Show this help
 
@@ -74,11 +74,12 @@ if ! [[ "$BOOTSTRAP_SEEDS" =~ ^[0-9]+$ ]] || ((BOOTSTRAP_SEEDS > 8)); then
   exit 2
 fi
 
+if [[ -z "$DRAIN_POLICY_FILE" ]]; then
+  echo "$PROFILE provisioning requires --drain-policy-file; transfer drain rates must be explicitly configured." >&2
+  exit 2
+fi
+
 if [[ "$PROFILE" == "PRODUCTION" ]]; then
-  if [[ -z "$DRAIN_POLICY_FILE" ]]; then
-    echo "PRODUCTION requires --drain-policy-file; transfer drain rates must be explicitly approved." >&2
-    exit 2
-  fi
   for host in "$RPC_DOMAIN" "$PUBLIC_HOST"; do
     if [[ -z "$host" || "$host" == *"://"* || "$host" == */* || "$host" == *" "* ]]; then
       echo "PRODUCTION requires --rpc-domain and --public-host DNS names without schemes or paths." >&2
@@ -90,13 +91,27 @@ if [[ "$PROFILE" == "PRODUCTION" ]]; then
     fi
   done
 fi
-if [[ -n "$DRAIN_POLICY_FILE" ]]; then
-  if [[ "$DRAIN_POLICY_FILE" != /* ]]; then DRAIN_POLICY_FILE="$ROOT/$DRAIN_POLICY_FILE"; fi
-  if [[ ! -f "$DRAIN_POLICY_FILE" || -L "$DRAIN_POLICY_FILE" ]]; then
-    echo "Drain policy file is missing or symlinked: $DRAIN_POLICY_FILE" >&2
-    exit 2
-  fi
+if [[ "$DRAIN_POLICY_FILE" != /* ]]; then DRAIN_POLICY_FILE="$ROOT/$DRAIN_POLICY_FILE"; fi
+if [[ ! -f "$DRAIN_POLICY_FILE" || -L "$DRAIN_POLICY_FILE" ]]; then
+  echo "Drain policy file is missing or symlinked: $DRAIN_POLICY_FILE" >&2
+  exit 2
 fi
+python3 - "$DRAIN_POLICY_FILE" <<'PY'
+import json, pathlib, sys
+policy = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+if policy.get("policy_version") != 1:
+    raise SystemExit("drain policy must declare policy_version=1")
+for scope in (
+    "same_wallet",
+    "different_wallets_same_region",
+    "different_regions_same_space",
+    "different_spaces",
+):
+    rate = policy.get(scope) or {}
+    bps = rate.get("bps")
+    if rate.get("status") != "CONFIGURED_BPS" or not isinstance(bps, int) or not 0 <= bps <= 10000:
+        raise SystemExit(f"drain policy {scope} must be explicitly CONFIGURED_BPS with integer bps 0..10000")
+PY
 
 if [[ -z "$OUTPUT_DIR" ]]; then
   if [[ "$PROFILE" == "PRODUCTION" ]]; then
