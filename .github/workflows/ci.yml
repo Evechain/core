@@ -11,10 +11,10 @@ on:
 permissions:
   contents: read
 
-# Isolate each source revision so an obsolete queued run cannot block
-# validation of the current head. Retries of the same commit still cancel each other.
+# Keep one active validation pipeline per PR/branch. New pushes cancel
+# both stale in-progress and queued runs so only the newest source revision runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
