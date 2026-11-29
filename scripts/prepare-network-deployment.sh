@@ -124,7 +124,7 @@ path = pathlib.Path(sys.argv[1])
 path.parent.mkdir(parents=True, exist_ok=True)
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as f:
-    f.write(secrets.token_urlsafe(48) + "\\n")
+    f.write(secrets.token_urlsafe(48) + "\n")
 PY
 }
 
@@ -202,7 +202,7 @@ genesis = {
         "initial_region_auth_ratio_bps": 0,
     },
 }
-(out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\\n", encoding="utf-8")
+(out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
 (out / "genesis.json").chmod(0o644)
 
 env = [
@@ -213,7 +213,7 @@ if rpc_domain:
     env.append(f"RPC_DOMAIN={rpc_domain}")
 if public_host:
     env.append(f"PUBLIC_HOST={public_host}")
-(out / "compose.env").write_text("\\n".join(env) + "\\n", encoding="utf-8")
+(out / "compose.env").write_text("\n".join(env) + "\n", encoding="utf-8")
 (out / "compose.env").chmod(0o600)
 print(f"Generated shared {profile} genesis for {len(validators)} validators and {seed_count} bootstrap seeds.")
 print("Validator private keys and passphrases remain in the protected output directory.")
