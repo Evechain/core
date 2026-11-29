@@ -40,6 +40,7 @@ require(genesis.get("profile") == "PRODUCTION", "genesis profile must be PRODUCT
 require(network_id and "devnet" not in network_id.lower() and "testnet" not in network_id.lower(),
         "production network_id must not contain devnet or testnet")
 require(env.get("NETWORK_ID") == network_id, "compose.env NETWORK_ID does not match genesis")
+require(env.get("NETWORK_PROFILE") == "PRODUCTION", "compose.env NETWORK_PROFILE must be PRODUCTION")
 require(genesis.get("allow_bootstrap_atlas") is False, "allow_bootstrap_atlas must be false")
 params = genesis.get("consensus_parameters") or {}
 quorum = params.get("quorum_threshold_bps", 0)
@@ -88,16 +89,27 @@ for i, validator in enumerate(validators, 1):
     for path in (node_key, validator_key, passphrase, metadata_file):
         secure_file(path)
     require(passphrase.read_text(encoding="utf-8").strip(), f"empty passphrase for validator-{i}")
-    for key_path in (node_key, validator_key):
+    envelopes = {}
+    for key_path, expected_role in ((node_key, "node"), (validator_key, "validator")):
         envelope = json.loads(key_path.read_text(encoding="utf-8"))
         require(envelope.get("cipher") == "AES-256-GCM" and envelope.get("kdf") == "Argon2id",
                 f"{key_path.name} is not an Argon2id/AES-256-GCM encrypted key envelope")
+        require(envelope.get("key_role") == expected_role,
+                f"{key_path.name} has an unexpected key role")
         require(bool(envelope.get("ciphertext_hex")) and bool(envelope.get("salt_hex")) and bool(envelope.get("nonce_hex")),
                 f"{key_path.name} is missing encrypted key material")
         require("private_key_hex" not in envelope, f"plaintext private key found in {key_path.name}")
+        envelopes[expected_role] = envelope
     metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
-    require(metadata.get("node_id") == validator.get("node_id"), f"validator-{i} node ID does not match genesis")
+    node_metadata = metadata.get("node_metadata") or {}
     vm = metadata.get("validator_metadata") or {}
+    require(metadata.get("node_id") == validator.get("node_id"), f"validator-{i} node ID does not match genesis")
+    require(node_metadata.get("public_key_hex") == envelopes["node"].get("public_key_hex"),
+            f"validator-{i} encrypted node key does not match init metadata")
+    require(vm.get("public_key_hex") == envelopes["validator"].get("public_key_hex"),
+            f"validator-{i} encrypted validator key does not match init metadata")
+    require(envelopes["node"].get("public_key_hex") != envelopes["validator"].get("public_key_hex"),
+            f"validator-{i} node and validator keys must be distinct")
     require(vm.get("public_key_hex") == validator.get("validator_pubkey_hex"),
             f"validator-{i} public key does not match genesis")
     require(metadata.get("validator_id") == validator.get("validator_id"),
