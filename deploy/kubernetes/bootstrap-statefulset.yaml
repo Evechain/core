@@ -34,6 +34,8 @@ spec:
                   fieldPath: metadata.name
             - name: NETWORK_PROFILE
               value: TESTNET
+            - name: NETWORK_NAME
+              value: Vector Network Testnet
             - name: NETWORK_ID
               value: vector-testnet-1
             - name: NETWORK_PROTOCOL_VERSION
@@ -50,10 +52,6 @@ spec:
               value: 0.0.0.0:8080
             - name: NETWORK_PUBLIC_API
               value: http://127.0.0.1:8080
-            - name: NETWORK_CORS_ALLOWED_ORIGINS
-              value: https://rpc.vectornetwork.example
-            - name: NETWORK_TLS_CONFIGURATION
-              value: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
             - name: NETWORK_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
             - name: NETWORK_ADVERTISED_ADDRS
