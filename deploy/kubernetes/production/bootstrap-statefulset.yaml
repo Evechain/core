@@ -23,6 +23,8 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: vnetwork-node
           image: ghcr.io/vnetworkx/vnetwork-node:0.2.0
