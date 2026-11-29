@@ -140,46 +140,49 @@ impl NodeIdentity {
         let libp2p_keypair = to_libp2p_ed25519(&transport_protected)?;
         let libp2p_peer_id = libp2p::PeerId::from(libp2p_keypair.public());
 
-        let (signer_provider, signer_metadata, signer_id, storage_security_mode) =
-            if enable_signer {
-                let (signer_provider, signer_meta) = if let Some(ext_val) = &options.external_signer_provider {
-                    let meta = ext_val.metadata.clone();
-                    let provider: Arc<dyn SigningProvider> = Arc::new(ext_val.clone());
-                    (provider, meta)
-                } else {
-                    let signer_path = signer_key_path
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| {
-                            node_key_path
-                                .parent()
-                                .unwrap_or_else(|| Path::new("."))
-                                .join("signer.key.json")
-                        });
-                    let (signer_key_material, signer_meta) =
-                        load_or_generate_encrypted_key(&signer_path, "signer", options)?;
-                    let provider: Arc<dyn SigningProvider> =
-                        Arc::new(LocalEncryptedSigningProvider::new(signer_key_material, &signer_meta.storage_mode));
-                    (provider, signer_meta)
-                };
-
-                let node_pk = canonical_ed25519_pubkey_bytes(&node_metadata.public_key_hex)?;
-                let consensus_signer_pk = canonical_ed25519_pubkey_bytes(&signer_meta.public_key_hex)?;
-                if node_pk == consensus_signer_pk {
-                    return Err(VNetworkError::Authorization(
-                        "signer key must remain distinct from node identity key".to_string(),
-                    ));
-                }
-                let vid = explicit_signer_id
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| format!("signer_{}", &signer_meta.public_key_hex[..16]));
-                let mode = format!(
-                    "node:{};signer:{}",
-                    node_metadata.storage_mode, signer_meta.storage_mode
-                );
-                (Some(signer_provider), Some(signer_meta), Some(vid), mode)
+        let (signer_provider, signer_metadata, signer_id, storage_security_mode) = if enable_signer
+        {
+            let (signer_provider, signer_meta) = if let Some(ext_val) =
+                &options.external_signer_provider
+            {
+                let meta = ext_val.metadata.clone();
+                let provider: Arc<dyn SigningProvider> = Arc::new(ext_val.clone());
+                (provider, meta)
             } else {
-                (None, None, None, node_metadata.storage_mode.clone())
+                let signer_path = signer_key_path.map(|p| p.to_path_buf()).unwrap_or_else(|| {
+                    node_key_path
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join("signer.key.json")
+                });
+                let (signer_key_material, signer_meta) =
+                    load_or_generate_encrypted_key(&signer_path, "signer", options)?;
+                let provider: Arc<dyn SigningProvider> =
+                    Arc::new(LocalEncryptedSigningProvider::new(
+                        signer_key_material,
+                        &signer_meta.storage_mode,
+                    ));
+                (provider, signer_meta)
             };
+
+            let node_pk = canonical_ed25519_pubkey_bytes(&node_metadata.public_key_hex)?;
+            let consensus_signer_pk = canonical_ed25519_pubkey_bytes(&signer_meta.public_key_hex)?;
+            if node_pk == consensus_signer_pk {
+                return Err(VNetworkError::Authorization(
+                    "signer key must remain distinct from node identity key".to_string(),
+                ));
+            }
+            let vid = explicit_signer_id
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("signer_{}", &signer_meta.public_key_hex[..16]));
+            let mode = format!(
+                "node:{};signer:{}",
+                node_metadata.storage_mode, signer_meta.storage_mode
+            );
+            (Some(signer_provider), Some(signer_meta), Some(vid), mode)
+        } else {
+            (None, None, None, node_metadata.storage_mode.clone())
+        };
 
         Ok(Self {
             node_signer,
@@ -265,9 +268,7 @@ pub fn load_or_generate_encrypted_key(
         }
 
         if val.get("private_key_hex").is_some() {
-            if options.profile == NetworkProfile::Live
-                || !options.allow_plaintext_key_fallback
-            {
+            if options.profile == NetworkProfile::Live || !options.allow_plaintext_key_fallback {
                 return Err(VNetworkError::Authorization(format!(
                     "plaintext private key file `{:?}` refused (profile={}): run offline `migrate-key` to convert to an encrypted envelope",
                     path,

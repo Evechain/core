@@ -573,12 +573,9 @@ impl NodeConfig {
                 self.quorum_threshold_bps, genesis.consensus_parameters.quorum_threshold_bps
             )));
         }
-        if !self.genesis_signers.is_empty()
-            && self.genesis_signers != genesis.initial_signers
-        {
+        if !self.genesis_signers.is_empty() && self.genesis_signers != genesis.initial_signers {
             return Err(VNetworkError::ProfileMismatch(
-                "config genesis_signers list conflicts with genesis initial_signers"
-                    .to_string(),
+                "config genesis_signers list conflicts with genesis initial_signers".to_string(),
             ));
         }
         if self.drain_policy != DrainPolicy::unconfigured()

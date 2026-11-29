@@ -10,9 +10,9 @@ pub mod participation;
 pub mod peer;
 pub mod replication;
 pub mod shutdown;
+pub mod signer;
 pub mod synchronization;
 pub mod transport;
-pub mod signer;
 
 pub use bootstrap::*;
 pub use config::*;
@@ -26,6 +26,6 @@ pub use participation::*;
 pub use peer::*;
 pub use replication::*;
 pub use shutdown::*;
+pub use signer::*;
 pub use synchronization::*;
 pub use transport::*;
-pub use signer::*;

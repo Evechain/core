@@ -189,12 +189,8 @@ fn test_validate_against_genesis_detects_conflicts() {
             }
         })
         .collect();
-    let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Live,
-        "vector-main",
-        "Vector Main",
-        signers,
-    );
+    let genesis =
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-main", "Vector Main", signers);
     let mut cfg = NodeConfig {
         profile: NetworkProfile::Live,
         network_id: "vector-main".to_string(),
@@ -227,12 +223,7 @@ fn test_live_genesis_requires_four_distinct_weighted_signers() {
         }
     };
     let make_genesis = |signers| {
-        GenesisConfig::for_profile(
-            NetworkProfile::Live,
-            "vector-main",
-            "Vector Main",
-            signers,
-        )
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-main", "Vector Main", signers)
     };
 
     assert!(make_genesis(vec![make_signer(1, "node-1", 100)])
@@ -245,9 +236,7 @@ fn test_live_genesis_requires_four_distinct_weighted_signers() {
         make_signer(3, "node-3", 100),
         make_signer(4, "node-4", 100),
     ];
-    assert!(make_genesis(duplicate_node)
-        .validate_live_safety()
-        .is_err());
+    assert!(make_genesis(duplicate_node).validate_live_safety().is_err());
 
     let concentrated_weight = vec![
         make_signer(1, "node-1", 200),

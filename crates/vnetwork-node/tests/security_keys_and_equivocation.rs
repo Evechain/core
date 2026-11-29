@@ -392,7 +392,9 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     // Invalid observed support (malformed pubkey) must be rejected WITHOUT fake self-equivocation evidence
     let mut invalid_support = bad_signed_b.clone();
     invalid_support.signer_pubkey_hex = "not_hex".to_string();
-    assert!(store.record_observed_support(&invalid_support, 1001).is_err());
+    assert!(store
+        .record_observed_support(&invalid_support, 1001)
+        .is_err());
     assert!(store.evidence().is_empty());
 
     let mut detector = EquivocationDetector::new();

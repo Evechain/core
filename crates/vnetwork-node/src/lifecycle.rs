@@ -7,9 +7,9 @@ use crate::metrics::NodeMetrics;
 use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
+use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use crate::synchronization::reconcile_sync_commits;
 use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
-use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use async_trait::async_trait;
 use futures::StreamExt;
 use libp2p::{
@@ -656,10 +656,7 @@ pub fn build_genesis_from_config(
 }
 
 fn requires_shared_genesis(profile: NetworkProfile) -> bool {
-    matches!(
-        profile,
-        NetworkProfile::Beta | NetworkProfile::Live
-    )
+    matches!(profile, NetworkProfile::Beta | NetworkProfile::Live)
 }
 
 pub async fn start_node_runtime(
@@ -1645,7 +1642,9 @@ async fn process_new_proposal(
     );
 
     // Self-support if local node is an active signer, ALWAYS through durable EquivocationStore
-    if let (Some(signer_id), Some(signer_provider)) = (&identity.signer_id, &identity.signer_provider) {
+    if let (Some(signer_id), Some(signer_provider)) =
+        (&identity.signer_id, &identity.signer_provider)
+    {
         let membership = shared_membership.read().await.clone();
         match evaluate_and_sign_proposal(
             ProposalValidationContext {
