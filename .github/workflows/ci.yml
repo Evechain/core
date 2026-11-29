@@ -152,7 +152,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      NETWORK_ID: vector-ci-\${{ github.run_id }}-\${{ github.run_attempt }}
+      NETWORK_ID: vector-ci-${{ github.run_id }}-${{ github.run_attempt }}
       NETWORK_CONSENSUS_TIMEOUT_MS: "3500"
       RUST_BACKTRACE: "1"
       CARGO_TERM_COLOR: always
