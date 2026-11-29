@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIR="${1:-$ROOT/deploy/production}"
+
+if [[ ! -d "$DIR" || -L "$DIR" ]]; then
+  echo "Production deployment directory is missing or symlinked: $DIR" >&2
+  exit 1
+fi
+if [[ ! -f "$DIR/genesis.json" || ! -f "$DIR/compose.env" ]]; then
+  echo "Expected genesis.json and compose.env in $DIR. Run prepare-network-deployment.sh first." >&2
+  exit 1
+fi
+
+python3 - "$DIR" <<'PY'
+import json, os, pathlib, re, stat, sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+genesis = json.loads((root / "genesis.json").read_text(encoding="utf-8"))
+env = {}
+for line in (root / "compose.env").read_text(encoding="utf-8").splitlines():
+    if line and not line.lstrip().startswith("#") and "=" in line:
+        key, value = line.split("=", 1)
+        env[key] = value
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit("PRODUCTION PREFLIGHT FAILED: " + message)
+
+def secure_file(path, required=True):
+    require(path.is_file() and not path.is_symlink(), f"missing regular file: {path.name}")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    require(mode & 0o077 == 0, f"{path.name} is accessible by group/others (mode {mode:04o}); require 0600 or stricter")
+    if required:
+        require(path.stat().st_size > 0, f"{path.name} is empty")
+
+network_id = genesis.get("network_id", "")
+require(genesis.get("profile") == "PRODUCTION", "genesis profile must be PRODUCTION")
+require(network_id and "devnet" not in network_id.lower() and "testnet" not in network_id.lower(),
+        "production network_id must not contain devnet or testnet")
+require(env.get("NETWORK_ID") == network_id, "compose.env NETWORK_ID does not match genesis")
+require(genesis.get("allow_bootstrap_atlas") is False, "allow_bootstrap_atlas must be false")
+params = genesis.get("consensus_parameters") or {}
+quorum = params.get("quorum_threshold_bps", 0)
+require(isinstance(quorum, int) and quorum >= 6667 and quorum <= 10000,
+        "consensus quorum must be between 6667 and 10000 basis points")
+require(params.get("validator_fault_assumption") == "BFT_ONE_THIRD_F",
+        "genesis must declare the supported BFT_ONE_THIRD_F fault assumption")
+
+validators = genesis.get("initial_validators") or []
+require(len(validators) >= 4, "production requires at least four initial validators")
+ids = [v.get("validator_id") for v in validators]
+nodes = [v.get("node_id") for v in validators]
+pubkeys = [v.get("validator_pubkey_hex") for v in validators]
+require(len(set(ids)) == len(ids) and all(ids), "validator IDs must be unique and non-empty")
+require(len(set(nodes)) == len(nodes) and all(nodes), "validator node identities must be unique and non-empty")
+require(len(set(pubkeys)) == len(pubkeys) and all(pubkeys), "validator public keys must be unique and non-empty")
+total_weight = sum(v.get("weight", 0) for v in validators if v.get("active") is True)
+require(total_weight > 0, "production genesis requires active validator weight")
+for v in validators:
+    if v.get("active") is True:
+        weight = v.get("weight", 0)
+        require(isinstance(weight, int) and weight > 0, f"invalid active weight for {v.get('validator_id')}")
+        require(weight * 3 <= total_weight,
+                f"{v.get('validator_id')} exceeds one-third of active validator weight; distribute voting weight")
+
+for i, validator in enumerate(validators, 1):
+    directory = root / f"validator-{i}"
+    require(directory.is_dir() and not directory.is_symlink(), f"missing validator-{i} directory")
+    node_key = directory / "node-identity.json"
+    validator_key = directory / "validator-key.json"
+    passphrase = directory / "key-passphrase"
+    metadata_file = directory / "init.json"
+    for path in (node_key, validator_key, passphrase, metadata_file):
+        secure_file(path)
+    require(passphrase.read_text(encoding="utf-8").strip(), f"empty passphrase for validator-{i}")
+    for key_path in (node_key, validator_key):
+        envelope = json.loads(key_path.read_text(encoding="utf-8"))
+        require(envelope.get("cipher") == "AES-256-GCM" and envelope.get("kdf") == "Argon2id",
+                f"{key_path.name} is not an Argon2id/AES-256-GCM encrypted key envelope")
+        require(bool(envelope.get("ciphertext_hex")) and bool(envelope.get("salt_hex")) and bool(envelope.get("nonce_hex")),
+                f"{key_path.name} is missing encrypted key material")
+        require("private_key_hex" not in envelope, f"plaintext private key found in {key_path.name}")
+    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    require(metadata.get("node_id") == validator.get("node_id"), f"validator-{i} node ID does not match genesis")
+    vm = metadata.get("validator_metadata") or {}
+    require(vm.get("public_key_hex") == validator.get("validator_pubkey_hex"),
+            f"validator-{i} public key does not match genesis")
+    require(metadata.get("validator_id") == validator.get("validator_id"),
+            f"validator-{i} validator ID does not match genesis")
+
+seed_dirs = sorted(root.glob("bootstrap-seed-*"))
+require(seed_dirs, "at least one separately provisioned bootstrap seed is required")
+for seed in seed_dirs:
+    secure_file(seed / "node-identity.json")
+    secure_file(seed / "key-passphrase")
+    metadata = json.loads((seed / "init.json").read_text(encoding="utf-8"))
+    require(bool(metadata.get("peer_id")) and bool(metadata.get("node_id")),
+            f"{seed.name} has incomplete public node metadata")
+    envelope = json.loads((seed / "node-identity.json").read_text(encoding="utf-8"))
+    require(envelope.get("cipher") == "AES-256-GCM" and envelope.get("kdf") == "Argon2id",
+            f"{seed.name} node identity is not encrypted")
+
+for key in ("RPC_DOMAIN", "PUBLIC_HOST"):
+    host = env.get(key, "")
+    require(host and re.fullmatch(r"[A-Za-z0-9.-]+", host) and not host.startswith(".") and not host.endswith(".") and ".." not in host,
+            f"compose.env must contain a valid {key} DNS name")
+    require(host not in {"localhost", "example.com", "rpc.vectornetwork.example", "bootstrap.vectornetwork.example"},
+            f"replace the documentation placeholder in {key} with a real DNS name")
+
+print("Production preflight passed:")
+print(f"  network_id={network_id}")
+print(f"  initial_validators={len(validators)}")
+print(f"  active_weight={total_weight}; quorum={quorum} bps")
+print(f"  bootstrap_seeds={len(seed_dirs)}")
+print("  encrypted key envelopes and 0600 secret files verified")
+print("  shared genesis, network identity and DNS settings are consistent")
+print("Note: this preflight does not prove DNS reachability, TLS issuance, independent validator ownership, HSM isolation, backups, or live consensus.")
+PY
