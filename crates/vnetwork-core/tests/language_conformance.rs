@@ -969,7 +969,12 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
                 failed.error_message.as_deref().unwrap_or("no error detail")
             )
         });
-    let atlas_qc = single_val_qc(&atlas_staged.proposal, &validator_kp, "qc_atlas_workflow", 2_001);
+    let atlas_qc = single_val_qc(
+        &atlas_staged.proposal,
+        &validator_kp,
+        "qc_atlas_workflow",
+        2_001,
+    );
     engine
         .commit_proposal_with_qc(&atlas_staged.proposal, &atlas_qc, 2_001)
         .unwrap();
@@ -1033,9 +1038,11 @@ fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
         .values()
         .any(|wallet| wallet.name == "SharedCounterparty Wallet"));
     assert!(engine.verify_replay().unwrap().valid);
-    assert!(engine
-        .reconstruct_entity("token", &token.token_id)
-        .unwrap()
-        .verified);
+    assert!(
+        engine
+            .reconstruct_entity("token", &token.token_id)
+            .unwrap()
+            .verified
+    );
 }
 

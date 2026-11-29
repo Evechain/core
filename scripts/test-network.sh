@@ -139,25 +139,7 @@ print("ATLAS bootstrap committed with a verified quorum certificate:", submissio
 PY
 
 WORKFLOW_SUBMISSION="$DEVNET_DIR/complete-workflow-submission.json"
-if ! HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" > "$WORKFLOW_SUBMISSION"; then
-  python3 - "$WORKFLOW_SUBMISSION" <<'PY'
-import json, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-try:
-    submission = json.loads(path.read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError) as error:
-    print(f"Complete workflow failed and no parseable submission report was produced: {error}", file=sys.stderr)
-    raise SystemExit(1)
-print(
-    "Complete .vx/.vdx workflow failure: "
-    f"status={submission.get('status')} "
-    f"failed_operation_index={submission.get('failed_operation_index')} "
-    f"error={submission.get('error_message')!r}",
-    file=sys.stderr,
-)
-raise SystemExit(1)
-PY
-fi
+HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" > "$WORKFLOW_SUBMISSION"
 python3 - "$WORKFLOW_SUBMISSION" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
