@@ -16,16 +16,6 @@ fi
 python3 - "$DIR" <<'PY'
 import json, os, pathlib, re, stat, sys
 
-root = pathlib.Path(sys.argv[1]).resolve()
-genesis = json.loads((root / "genesis.json").read_text(encoding="utf-8"))
-secure_directory(root)
-secure_file(root / "compose.env")
-env = {}
-for line in (root / "compose.env").read_text(encoding="utf-8").splitlines():
-    if line and not line.lstrip().startswith("#") and "=" in line:
-        key, value = line.split("=", 1)
-        env[key] = value
-
 def require(condition, message):
     if not condition:
         raise SystemExit("PRODUCTION PREFLIGHT FAILED: " + message)
@@ -41,6 +31,18 @@ def secure_directory(path):
     require(path.is_dir() and not path.is_symlink(), f"missing real directory: {path.name}")
     mode = stat.S_IMODE(path.stat().st_mode)
     require(mode & 0o077 == 0, f"{path.name} directory is accessible by group/others (mode {mode:04o}); require 0700 or stricter")
+
+root = pathlib.Path(sys.argv[1]).resolve()
+secure_directory(root)
+secure_file(root / "compose.env")
+genesis_path = root / "genesis.json"
+require(genesis_path.is_file() and not genesis_path.is_symlink(), "genesis.json must be a regular file")
+genesis = json.loads(genesis_path.read_text(encoding="utf-8"))
+env = {}
+for line in (root / "compose.env").read_text(encoding="utf-8").splitlines():
+    if line and not line.lstrip().startswith("#") and "=" in line:
+        key, value = line.split("=", 1)
+        env[key] = value
 
 network_id = genesis.get("network_id", "")
 require(genesis.get("profile") == "PRODUCTION", "genesis profile must be PRODUCTION")
@@ -95,8 +97,8 @@ for i, validator in enumerate(validators, 1):
     validator_key = directory / "validator-key.json"
     passphrase = directory / "key-passphrase"
     metadata_file = directory / "init.json"
-    for path in (node_key, validator_key, passphrase, metadata_file):
-        secure_file(path)
+    for file_path in (node_key, validator_key, passphrase, metadata_file):
+        secure_file(file_path)
     require(passphrase.read_text(encoding="utf-8").strip(), f"empty passphrase for validator-{i}")
     envelopes = {}
     for key_path, expected_role in ((node_key, "node"), (validator_key, "validator")):
