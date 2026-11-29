@@ -199,6 +199,8 @@ production_docs = {
     + load_yaml(K8S / "production" / "validator-statefulset.yaml")
     + load_yaml(K8S / "production" / "api-service.yaml")
     + load_yaml(K8S / "production" / "ingress.yaml")
+    + load_yaml(K8S / "production" / "bootstrap-pdb.yaml")
+    + load_yaml(K8S / "production" / "validator-pdb.yaml")
 }
 production_bootstrap = production_docs[("StatefulSet", "vnetwork-bootstrap")]
 production_validators = production_docs[("StatefulSet", "vnetwork-validator")]
