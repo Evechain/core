@@ -47,6 +47,10 @@ fn consensus_timeout_ms() -> u64 {
         .unwrap_or(8_000)
 }
 
+fn arm_round_change_deadline(deadline_ms: &mut Option<u64>, now_ms: u64) {
+    deadline_ms.get_or_insert(now_ms.saturating_add(consensus_timeout_ms()));
+}
+
 fn ensure_scheduled_proposer(
     membership: &SignerMembership,
     signer_id: &str,
@@ -1088,6 +1092,10 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            // A request reaching a non-leader is the first observable signal
+                            // that the scheduled proposer may be unavailable. Start a bounded
+                            // view-change timer so the remaining signers can safely fail over.
+                            arm_round_change_deadline(&mut round_deadline_ms, now);
                             let _ = reply.send(Err(error));
                             continue;
                         }
@@ -1169,6 +1177,10 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            // A request reaching a non-leader is the first observable signal
+                            // that the scheduled proposer may be unavailable. Start a bounded
+                            // view-change timer so the remaining signers can safely fail over.
+                            arm_round_change_deadline(&mut round_deadline_ms, now);
                             let _ = reply.send(Err(error));
                             continue;
                         }
@@ -1272,6 +1284,10 @@ async fn run_node_loop(
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
                         if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                            // A request reaching a non-leader is the first observable signal
+                            // that the scheduled proposer may be unavailable. Start a bounded
+                            // view-change timer so the remaining signers can safely fail over.
+                            arm_round_change_deadline(&mut round_deadline_ms, now);
                             let _ = reply.send(Err(error));
                             continue;
                         }
@@ -1599,6 +1615,7 @@ async fn run_node_loop(
                                     if network_id == &cfg.network_id && *height == engine.state.height.saturating_add(1) {
                                         let membership = shared_membership.read().await.clone();
                                         for support in supports.iter().cloned() {
+                                            let support_round = support.round;
                                             match round_tracker.observe_support(
                                                 &engine.state,
                                                 &membership,
@@ -1611,7 +1628,11 @@ async fn run_node_loop(
                                                     pending_proposals.clear();
                                                     round_deadline_ms = None;
                                                 }
-                                                Ok(None) => {}
+                                                Ok(None) => {
+                                                    if support_round == current_round.load(Ordering::Relaxed).saturating_add(1) {
+                                                        arm_round_change_deadline(&mut round_deadline_ms, now);
+                                                    }
+                                                }
                                                 Err(e) => tracing::warn!(error = %e, "rejected peer-synchronized round-change Support"),
                                             }
                                         }
@@ -1909,11 +1930,12 @@ async fn handle_gossip_or_relay_message(
             }
             let membership = shared_membership.read().await.clone();
             if support.support_phase == SupportPhase::RoundChange {
+                let support_round = support.round;
                 match round_tracker.observe_support(
                     &engine.state,
                     &membership,
                     equivocation_store,
-                    support.clone(),
+                    support,
                     now,
                 ) {
                     Ok(Some(round)) => {
@@ -1927,12 +1949,18 @@ async fn handle_gossip_or_relay_message(
                             "accepted quorum-backed round change"
                         );
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        if support_round == current_round.load(Ordering::Relaxed).saturating_add(1) {
+                            // One valid next-round Support is enough to make this signer
+                            // participate in the same view change if the leader is offline.
+                            arm_round_change_deadline(round_deadline_ms, now);
+                        }
+                    }
                     Err(e) => {
                         if matches!(e, VNetworkError::Storage(_)) {
                             equivocation_store_healthy.store(false, Ordering::Relaxed);
                         }
-                        tracing::warn!(support_id = %support.proposal_id, error = %e, "rejected round-change Support");
+                        tracing::warn!(support_id = %support_round, error = %e, "rejected round-change Support");
                     }
                 }
                 *shared_equivocations.write().await = equivocation_store.evidence().to_vec();
