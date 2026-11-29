@@ -96,15 +96,15 @@ impl GenesisConfig {
         if !self.initial_validators.is_empty() {
             validate_validator_set(&self.initial_validators)?;
         }
-        if self.profile == NetworkProfile::Production {
-            self.validate_production_validator_set()?;
-        }
         Ok(())
     }
 
     /// Enforce the minimum independent voting set needed for the declared
     /// one-third Byzantine fault assumption in production genesis.
-    fn validate_production_validator_set(&self) -> VResult<()> {
+    pub fn validate_production_safety(&self) -> VResult<()> {
+        if self.profile != NetworkProfile::Production {
+            return Ok(());
+        }
         const MIN_PRODUCTION_VALIDATORS: usize = 4;
         if self.initial_validators.is_empty() {
             return Err(VNetworkError::Consensus(
