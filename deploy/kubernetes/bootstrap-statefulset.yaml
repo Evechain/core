@@ -165,7 +165,7 @@ spec:
         - name: identity-secrets
           secret:
             secretName: vnetwork-bootstrap-identities
-            defaultMode: 0400
+            defaultMode: 0440
   volumeClaimTemplates:
     - metadata:
         name: data
