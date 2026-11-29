@@ -167,7 +167,9 @@ fn test_wal_persistence_crash_recovery_and_profile_guard() {
     let (_db4, state4, rep4) = StorageDatabase::open_and_recover(&dir, &genesis).unwrap();
     assert_eq!(rep4.proposals_replayed, 1);
     assert_eq!(state4.height, 1);
-    assert_eq!(state4.events.len(), 1);
+    // A participant join emits more than one certified event; recovery must
+    // restore the complete proposal event batch, not a hard-coded single event.
+    assert_eq!(state4.events.len(), prop.events.len());
 
     // CertifiedCheckpoint tampering detection
     let mut tampered_state = state4.clone();
