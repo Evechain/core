@@ -57,7 +57,7 @@ impl NetworkProfile {
         match s.trim().to_ascii_uppercase().as_str() {
             "SANDBOX" | "DEV" => Some(Self::Sandbox),
             "BETA" | "TEST" => Some(Self::Beta),
-            "LIVE" | "LIVE" | "PROD" => Some(Self::Live),
+            "LIVE" | "PROD" => Some(Self::Live),
             _ => None,
         }
     }

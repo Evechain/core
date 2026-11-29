@@ -1,5 +1,5 @@
 use crate::errors::{ApiError, ApiResult};
-use crate::state::ApiAppState;
+use crate::state::{ApiAppState, LedgerEventPage};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -18,7 +18,7 @@ const MAX_EVENT_PAGE_SIZE: usize = 1_000;
 pub async fn list_events(
     State(app): State<ApiAppState>,
     Query(query): Query<EventListQuery>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<LedgerEventPage>, ApiError> {
     let limit = query.limit.unwrap_or(DEFAULT_EVENT_PAGE_SIZE);
     let offset = query.offset.unwrap_or(0);
     if limit == 0 || limit > MAX_EVENT_PAGE_SIZE {
@@ -29,24 +29,8 @@ pub async fn list_events(
         ));
     }
 
-    let state = app.backend.state_snapshot().await;
-    let total = state.events.len();
-    let events: Vec<_> = state.events.iter().skip(offset).take(limit).cloned().collect();
-    let next_offset = offset.saturating_add(events.len());
-    let has_more = next_offset < total;
-
-    Ok(Json(serde_json::json!({
-        "network_id": state.network_id,
-        "height": state.height,
-        "count": events.len(),
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-        "has_more": has_more,
-        "next_offset": if has_more { Some(next_offset) } else { None },
-        "event_history_root": state.event_history_root,
-        "events": events,
-    })))
+    let page = app.backend.ledger_events_page(limit, offset).await?;
+    Ok(Json(page))
 }
 
 pub async fn ledger_proofs(State(app): State<ApiAppState>) -> ApiResult<Json<serde_json::Value>> {
