@@ -129,6 +129,7 @@ for workload, secret_name, required_files in [
     (validators, "vnetwork-validator-identities", ["node-identity.json", "validator-key.json", "passphrase"]),
 ]:
     template = workload["spec"]["template"]["spec"]
+    mounts = template["containers"][0]["volumeMounts"]
     pod_security = template.get("securityContext", {})
     require(pod_security.get("runAsNonRoot") is True and pod_security.get("runAsUser") == 10001,
             f"{workload['metadata']['name']} must run as its dedicated non-root UID")
@@ -143,7 +144,6 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} must mount {secret_name}")
     require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
             f"{workload['metadata']['name']} must mount the shared vnetwork-genesis ConfigMap")
-    mounts = template["containers"][0]["volumeMounts"]
     require(any(m.get("name") == "data" and m.get("mountPath") == "/var/lib/vnetwork" for m in mounts),
             f"{workload['metadata']['name']} must mount its persistent volume at /var/lib/vnetwork")
     claims = workload["spec"].get("volumeClaimTemplates", [])
@@ -195,6 +195,10 @@ for workload in (production_bootstrap, production_validators):
             f"production workload {workload['metadata']['name']} must use non-root identity")
     require(security.get("fsGroup") == 10001,
             f"production workload {workload['metadata']['name']} must grant group access to key and data volumes")
+    require(template["containers"][0].get("securityContext", {}).get("readOnlyRootFilesystem") is True,
+            f"production workload {workload['metadata']['name']} must use a read-only root filesystem")
+    require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in template["containers"][0]["volumeMounts"]),
+            f"production workload {workload['metadata']['name']} must have an explicit temporary mount")
 tls = production_ingress.get("spec", {}).get("tls", [])
 rules = production_ingress.get("spec", {}).get("rules", [])
 require(bool(tls) and tls[0].get("secretName") == "vnetwork-rpc-tls",
