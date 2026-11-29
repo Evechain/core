@@ -288,7 +288,7 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         active: true,
         joined_epoch: 1,
     };
-    let vset_hash = validate_validator_set(&[validator.clone()]).unwrap();
+    let vset_hash = validate_validator_set(std::slice::from_ref(&validator)).unwrap();
     let genesis_comm = blake3_hex(b"eq-test-genesis");
     let params = NetworkConsensusParameters::default();
     let params_hash = params.parameters_hash().unwrap();
