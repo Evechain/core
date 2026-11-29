@@ -5,5 +5,7 @@ resources:
   - namespace.yaml
   - bootstrap-statefulset.yaml
   - validator-statefulset.yaml
+  - bootstrap-pdb.yaml
+  - validator-pdb.yaml
   - api-service.yaml
   - ingress.yaml
