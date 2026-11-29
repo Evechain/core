@@ -15,6 +15,12 @@ spec:
       labels:
         app: vnetwork-validator
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
