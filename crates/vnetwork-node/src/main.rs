@@ -236,11 +236,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
 
     let shutdown = ShutdownSignal::new();
-    let shutdown_clone = shutdown.clone();
-    tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
-        shutdown_clone.trigger();
-    });
+
+    // Container runtimes and service managers normally request shutdown with
+    // SIGTERM; interactive terminals use SIGINT. Handle both so the node can
+    // flush its durable state and stop its event loop cleanly in either case.
+    #[cfg(unix)]
+    {
+        let shutdown_clone = shutdown.clone();
+        tokio::spawn(async move {
+            use tokio::signal::unix::{signal, SignalKind};
+
+            let mut interrupt = match signal(SignalKind::interrupt()) {
+                Ok(signal) => signal,
+                Err(error) => {
+                    tracing::error!(%error, "failed to install SIGINT handler");
+                    return;
+                }
+            };
+            let mut terminate = match signal(SignalKind::terminate()) {
+                Ok(signal) => signal,
+                Err(error) => {
+                    tracing::error!(%error, "failed to install SIGTERM handler");
+                    return;
+                }
+            };
+
+            tokio::select! {
+                _ = interrupt.recv() => {
+                    tracing::info!("received SIGINT; requesting graceful shutdown");
+                }
+                _ = terminate.recv() => {
+                    tracing::info!("received SIGTERM; requesting graceful shutdown");
+                }
+            }
+            shutdown_clone.trigger();
+        });
+    }
+
+    #[cfg(not(unix))]
+    {
+        let shutdown_clone = shutdown.clone();
+        tokio::spawn(async move {
+            if let Err(error) = tokio::signal::ctrl_c().await {
+                tracing::error!(%error, "failed to receive console shutdown signal");
+                return;
+            }
+            shutdown_clone.trigger();
+        });
+    }
 
     let (handle, node_task) =
         start_node_runtime(cfg.clone(), explicit_genesis, shutdown.clone()).await?;

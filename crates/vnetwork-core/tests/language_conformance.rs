@@ -936,3 +936,106 @@ drain "GhostTokNet" by 250;
             .verified
     );
 }
+
+#[test]
+fn test_imported_complete_network_workflow_after_atlas_bootstrap() {
+    // Exercise the same committed state transition sequence as scripts/test-network.sh:
+    // first bootstrap ATLAS, then compile and stage the real imported .vx/.vdx workflow.
+    let (mut engine, validator_kp, actor_kp, _) = make_dev_engine();
+
+    let atlas_source = include_str!("../../../examples/vector-language/bootstrap-atlas.vx");
+    let atlas_req = sign_program_req(
+        "bootstrap-atlas.vx",
+        atlas_source,
+        BTreeMap::new(),
+        &actor_kp,
+        "vector-devnet-1",
+        1,
+        "req_language_conformance_atlas",
+    );
+    let atlas_staged = engine
+        .stage_program_submission(
+            &atlas_req,
+            None,
+            "val_1",
+            |bytes| validator_kp.sign(bytes),
+            2_000,
+        )
+        .unwrap()
+        .unwrap_or_else(|failed| {
+            panic!(
+                "ATLAS bootstrap failed at operation {:?}: {}",
+                failed.failed_operation_index,
+                failed.error_message.as_deref().unwrap_or("no error detail")
+            )
+        });
+    let atlas_qc = single_val_qc(&atlas_staged.proposal, &validator_kp, "qc_atlas_workflow", 2_001);
+    engine
+        .commit_proposal_with_qc(&atlas_staged.proposal, &atlas_qc, 2_001)
+        .unwrap();
+
+    let source = include_str!("../../../examples/vector-language/complete-network-workflow.vx");
+    let mut modules = BTreeMap::new();
+    modules.insert(
+        "policies.vdx".to_string(),
+        include_str!("../../../examples/vector-language/policies.vdx").to_string(),
+    );
+    modules.insert(
+        "shared-wallet.vdx".to_string(),
+        include_str!("../../../examples/vector-language/shared-wallet.vdx").to_string(),
+    );
+    let workflow_req = sign_program_req(
+        "complete-network-workflow.vx",
+        source,
+        modules,
+        &actor_kp,
+        "vector-devnet-1",
+        2,
+        "req_language_conformance_complete_workflow",
+    );
+
+    let workflow_staged = engine
+        .stage_program_submission(
+            &workflow_req,
+            None,
+            "val_1",
+            |bytes| validator_kp.sign(bytes),
+            2_100,
+        )
+        .unwrap()
+        .unwrap_or_else(|failed| {
+            panic!(
+                "complete imported workflow failed at operation {:?}: {}",
+                failed.failed_operation_index,
+                failed.error_message.as_deref().unwrap_or("no error detail")
+            )
+        });
+    let workflow_qc = single_val_qc(
+        &workflow_staged.proposal,
+        &validator_kp,
+        "qc_complete_workflow",
+        2_101,
+    );
+    engine
+        .commit_proposal_with_qc(&workflow_staged.proposal, &workflow_qc, 2_101)
+        .unwrap();
+
+    let token = engine
+        .state
+        .tokens
+        .values()
+        .find(|token| token.symbol == "VFLOW")
+        .expect("complete workflow must create VFLOW");
+    assert_eq!(token.total_supply, 100_000);
+    assert!(engine
+        .state
+        .wallets
+        .values()
+        .any(|wallet| wallet.name == "SharedCounterparty Wallet"));
+    assert!(engine.verify_replay().unwrap().valid);
+    assert!(engine
+        .reconstruct_entity("token", &token.token_id)
+        .unwrap()
+        .verified);
+}
+
