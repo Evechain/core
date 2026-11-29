@@ -4,9 +4,9 @@ Tracks 1 and 5 establish fail-closed persistence, encrypted identity management,
 
 ---
 
-## 1. Encrypted Node & Validator Key Storage
+## 1. Encrypted Node & Signer Key Storage
 
-1. Node and validator secret seeds live exclusively inside `Zeroizing<[u8; 32]>` inside `ProtectedSigningKey`. `Debug` outputs `"[REDACTED]"`, `EncryptedKeyEnvelope::Debug` outputs `"[ENCRYPTED]"`, and `NodeIdentityMetadata` omits secret material entirely.
+1. Node and signer secret seeds live exclusively inside `Zeroizing<[u8; 32]>` inside `ProtectedSigningKey`. `Debug` outputs `"[REDACTED]"`, `EncryptedKeyEnvelope::Debug` outputs `"[ENCRYPTED]"`, and `NodeIdentityMetadata` omits secret material entirely.
 2. Envelopes encrypt 32-byte seeds using Argon2id (`v0x13`, minimum `4096 KiB`, default `65536 KiB`, `t=3`, `p=1`) and AES-256-GCM authenticated with AAD binding `{envelope_version, cipher, kdf, kdf_params, key_role, derived_id, public_key_hex, pubkey_fingerprint, key_version}`.
 3. File writes create temporary `.json.enc.tmp` files with POSIX mode `0600`, `sync_all()`, and atomic `rename` with parent directory sync (`0700` dir permissions).
 4. Reading refuses group/world-accessible key files (`mode & 0o077 != 0`) and refuses legacy plaintext `private_key_hex` files unless explicit `allow_plaintext_key_fallback` override is enabled for migration.
@@ -31,7 +31,7 @@ For every committed proposal at height `h`:
 
 ## 3. Fail-Closed Crash Recovery & Health Probes (`recover_state_from_disk` / `check_health`)
 
-1. Validate `GenesisConfig` and verify full `genesis.commitment_hash()` against on-disk `genesis.json`. Any mismatch in `network_id`, `profile`, `protocol_version`, `drain_policy`, or `initial_validators` fails loudly.
+1. Validate `GenesisConfig` and verify full `genesis.commitment_hash()` against on-disk `genesis.json`. Any mismatch in `network_id`, `profile`, `protocol_version`, `drain_policy`, or `initial_signers` fails loudly.
 2. Any `_pending.json` lacking `_committed.marker` triggers rollback of heights `>= min_uncommitted_height` and truncation of uncommitted `events.wal` entries above `prior_event_count`, moving pre-rollback/uncommitted artifacts into `forensic_quarantine/` rather than silent deletion.
 3. Legacy uncertified `state.snapshot.json` files without `certified.checkpoint.json` are strictly refused (`load_certified_checkpoint` returns an error).
 4. `verify_wal_exact_alignment` enforces:

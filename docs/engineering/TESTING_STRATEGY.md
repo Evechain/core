@@ -7,7 +7,7 @@
 - `cargo test --workspace --all-features` covering:
   - `crates/vnetwork-types`: 3D token invariants, canonical JSON, Ed25519 key separation.
   - `crates/vnetwork-core/tests/language_conformance.rs`: `.vx`/`.vdx` parsing, dependency hash checks, wallet PoP, RBAC roles, `vContract`, `vLoan` escrow/interest/liquidation, checked overflow/underflow.
-  - `crates/vnetwork-consensus/tests/quorum_bft.rs`: BFT quorum (`6667` bps), `validator_set_hash`, equivocation detection, epoch enforcement.
+  - `crates/vnetwork-consensus/tests/quorum_bft.rs`: BFT quorum (`6667` bps), `signer_set_hash`, equivocation detection, epoch enforcement.
   - `crates/vnetwork-storage/tests/wal_recovery.rs`: crash-point simulation, uncertified tail rejection, snapshot state-root verification, genesis commitment checks.
 - `cargo build --workspace --release`
 
@@ -16,7 +16,7 @@
 - In this container environment (`node` v22 + `python3` 3.11 available; `cargo`/`go`/`tsx` absent), JS and Python parity scripts executed directly and matched byte-for-byte.
 
 ## 3. End-to-End Multi-Node Acceptance (`./scripts/test-network.sh`)
-- Launches 4 persistent `vnetwork-node` validator processes in an isolated `mktemp -d` directory over real `libp2p`.
+- Launches 4 persistent `vnetwork-node` signer processes in an isolated `mktemp -d` directory over real `libp2p`.
 - Compiles all 16 `.vx`/`.vdx` programs, executes `bootstrap-atlas.vx` and `complete-network-workflow.vx`, tests all 5 live SDKs (`scripts/test-all-sdks.sh`), verifies atomic rollback & tampered-signature rejection, validates 3/4 quorum commit vs 2/4 minority rejection, and restarts nodes to confirm WAL + P2P sync convergence.
 
 ## 4. Environment Limitations in Current Audit Container
