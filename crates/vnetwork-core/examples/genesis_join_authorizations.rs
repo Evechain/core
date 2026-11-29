@@ -85,17 +85,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let passphrase = env::var("NETWORK_KEY_PASSPHRASE").map_err(|_| {
         invalid_input("NETWORK_KEY_PASSPHRASE must be set to unlock the genesis signer key")
     })?;
-    let envelope: EncryptedKeyEnvelope =
-        serde_json::from_slice(&std::fs::read(signer_key_path)?)?;
+    let envelope: EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(signer_key_path)?)?;
     if envelope.key_role != "signer" {
         return Err(invalid_input("the supplied encrypted key is not a signer key").into());
     }
 
     let signer = ProtectedSigningKey::from_envelope(&envelope, &passphrase)?;
-    if !genesis.initial_signers.iter().any(|signer| {
-        signer.active
-            && signer.joined_epoch == genesis.genesis_epoch
-            && signer.signer_pubkey_hex == signer.signer_pubkey_hex
+    if !genesis.initial_signers.iter().any(|genesis_signer| {
+        genesis_signer.active
+            && genesis_signer.joined_epoch == genesis.genesis_epoch
+            && genesis_signer.signer_pubkey_hex == signer.public_key_hex
     }) {
         return Err(invalid_input(
             "the decrypted key does not belong to an active genesis signer in the initial epoch",

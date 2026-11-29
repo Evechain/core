@@ -136,9 +136,8 @@ impl GenesisConfig {
         }
 
         let total_weight = active.iter().try_fold(0u64, |sum, signer| {
-            sum.checked_add(signer.weight).ok_or_else(|| {
-                VNetworkError::Consensus("LIVE signer weight overflow".to_string())
-            })
+            sum.checked_add(signer.weight)
+                .ok_or_else(|| VNetworkError::Consensus("LIVE signer weight overflow".to_string()))
         })?;
         if total_weight == 0 {
             return Err(VNetworkError::Consensus(

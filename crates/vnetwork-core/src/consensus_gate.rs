@@ -115,8 +115,7 @@ pub fn verify_quorum_certificate_strict(
     }
     qc.verify_certificate_id()?;
 
-    let active_signers: Vec<&ConsensusSigner> =
-        signers.iter().filter(|v| v.active).collect();
+    let active_signers: Vec<&ConsensusSigner> = signers.iter().filter(|v| v.active).collect();
     let expected_total_weight: u64 = active_signers
         .iter()
         .try_fold(0u64, |acc, v| acc.checked_add(v.weight))
@@ -282,11 +281,7 @@ pub fn verify_membership_chain_from_genesis(
         }
 
         let epoch_ctx = ctx.for_epoch(current_epoch)?;
-        verify_quorum_certificate_strict(
-            &tr.transition_certificate,
-            &current_signers,
-            &epoch_ctx,
-        )?;
+        verify_quorum_certificate_strict(&tr.transition_certificate, &current_signers, &epoch_ctx)?;
 
         let qc = &tr.transition_certificate;
         let bound_to_transition = qc.post_state_root == tr.transition_payload_digest

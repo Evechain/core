@@ -2,7 +2,7 @@ use crate::consensus_gate::{
     verify_membership_chain_from_genesis, verify_quorum_certificate_strict,
 };
 use crate::events::verify_event_chain;
-use crate::state::{GenesisConfig, NetworkLedgerState, StateSnapshot, SignerEpochTransition};
+use crate::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition, StateSnapshot};
 use crate::supply::verify_token_supply_conservation;
 use serde::{Deserialize, Serialize};
 use vnetwork_types::*;
