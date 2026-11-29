@@ -63,7 +63,7 @@ for scope in (
             f"production drain policy scope {scope} must have an explicitly approved CONFIGURED_BPS value")
 
 validators = genesis.get("initial_validators") or []
-require(len(validators) >= 4, "production requires at least four initial validators")
+require(len(validators) == 4, "the supplied production deployment manifests require exactly four initial validators")
 ids = [v.get("validator_id") for v in validators]
 nodes = [v.get("node_id") for v in validators]
 pubkeys = [v.get("validator_pubkey_hex") for v in validators]
