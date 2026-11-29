@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pathlib
 import sys
+import tomllib
 
 try:
     import yaml
@@ -106,6 +107,14 @@ bootstrap = docs[("StatefulSet", "vnetwork-bootstrap")]
 validators = docs[("StatefulSet", "vnetwork-validator")]
 require(bootstrap["spec"]["replicas"] == 2, "Kubernetes base should provision two bootstrap seeds")
 require(validators["spec"]["replicas"] == 4, "Kubernetes base should provision four validators")
+expected_version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+for workload in (bootstrap, validators):
+    pod_spec = workload["spec"]["template"]["spec"]
+    require(any(secret.get("name") == "ghcr-pull" for secret in pod_spec.get("imagePullSecrets", [])),
+            f"{workload['metadata']['name']} must reference the GHCR read-only pull secret")
+    image = pod_spec["containers"][0].get("image", "")
+    require(image == f"ghcr.io/vnetworkx/vnetwork-node:{expected_version}",
+            f"{workload['metadata']['name']} image tag must match Cargo release {expected_version}")
 
 for workload, secret_name, required_files in [
     (bootstrap, "vnetwork-bootstrap-identities", ["node-identity.json", "passphrase"]),
@@ -155,6 +164,11 @@ require(production_validators["spec"]["replicas"] == 4,
         "production Kubernetes must define four validator replicas")
 for workload in (production_bootstrap, production_validators):
     template = workload["spec"]["template"]["spec"]
+    require(any(secret.get("name") == "ghcr-pull" for secret in template.get("imagePullSecrets", [])),
+            f"production workload {workload['metadata']['name']} must reference the GHCR read-only pull secret")
+    image = template["containers"][0].get("image", "")
+    require(image == f"ghcr.io/vnetworkx/vnetwork-node:{expected_version}",
+            f"production workload {workload['metadata']['name']} image tag must match Cargo release {expected_version}")
     env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
     require(env.get("NETWORK_PROFILE") == "PRODUCTION",
             f"production workload {workload['metadata']['name']} must use PRODUCTION profile")
