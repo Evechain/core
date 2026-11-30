@@ -150,25 +150,35 @@ impl AgentIdentity {
         }
         self.controller.validate()?;
         let mut previous_version = 1u32;
+        let mut previous_rotated_key: Option<&str> = None;
         for record in &self.key_rotation_history {
             if record.key_version != previous_version.saturating_add(1)
                 || record.previous_public_key_hex.trim().is_empty()
                 || record.new_public_key_hex.trim().is_empty()
                 || record.previous_public_key_hex == record.new_public_key_hex
                 || record.rotated_at_ms < self.created_at_ms
+                || previous_rotated_key.is_some_and(|key| record.previous_public_key_hex != key)
             {
                 return Err(VNetworkError::Validation(
-                    "agent key rotation history is invalid or out of order".to_string(),
+                    "agent key rotation history is invalid, disconnected or out of order".to_string(),
                 ));
             }
             validate_public_key_hex(&record.previous_public_key_hex)?;
             validate_public_key_hex(&record.new_public_key_hex)?;
             previous_version = record.key_version;
+            previous_rotated_key = Some(&record.new_public_key_hex);
         }
         if previous_version != self.key_version {
             return Err(VNetworkError::Validation(
                 "agent key_version does not match its rotation history".to_string(),
             ));
+        }
+        if let Some(latest_key) = previous_rotated_key {
+            if self.public_key_hex.as_deref() != Some(latest_key) {
+                return Err(VNetworkError::Validation(
+                    "current agent public key does not match the latest rotation record".to_string(),
+                ));
+            }
         }
         match self.status {
             AgentStatus::PendingKey => {
