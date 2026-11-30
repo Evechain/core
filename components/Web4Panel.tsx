@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type Web4Summary = {
   network_id: string;
@@ -53,7 +53,7 @@ export function Web4Panel() {
     void refresh();
   }, [refresh]);
 
-  async function readEntity(event: React.FormEvent<HTMLFormElement>) {
+  async function readEntity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setReading(true);
     setReadError(null);
