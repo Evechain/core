@@ -1107,10 +1107,7 @@ impl VectorNetworkClient {
         .await
     }
 
-    pub async fn grant_capability(
-        &mut self,
-        grant: CapabilityGrant,
-    ) -> VResult<serde_json::Value> {
+    pub async fn grant_capability(&mut self, grant: CapabilityGrant) -> VResult<serde_json::Value> {
         self.submit_operation(NetworkOperation::GrantCapability { grant })
             .await
     }
