@@ -119,12 +119,22 @@ pub enum AgentStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentKeyRotationRecord {
+    pub key_version: u32,
+    pub previous_public_key_hex: String,
+    pub new_public_key_hex: String,
+    pub rotated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentIdentity {
     pub agent_id: String,
     pub controller: PrincipalRef,
     pub public_key_hex: Option<String>,
     pub status: AgentStatus,
     pub key_version: u32,
+    #[serde(default)]
+    pub key_rotation_history: Vec<AgentKeyRotationRecord>,
     pub created_at_ms: u64,
     pub activated_at_ms: Option<u64>,
     pub revoked_at_ms: Option<u64>,
@@ -139,6 +149,27 @@ impl AgentIdentity {
             ));
         }
         self.controller.validate()?;
+        let mut previous_version = 1u32;
+        for record in &self.key_rotation_history {
+            if record.key_version != previous_version.saturating_add(1)
+                || record.previous_public_key_hex.trim().is_empty()
+                || record.new_public_key_hex.trim().is_empty()
+                || record.previous_public_key_hex == record.new_public_key_hex
+                || record.rotated_at_ms < self.created_at_ms
+            {
+                return Err(VNetworkError::Validation(
+                    "agent key rotation history is invalid or out of order".to_string(),
+                ));
+            }
+            validate_public_key_hex(&record.previous_public_key_hex)?;
+            validate_public_key_hex(&record.new_public_key_hex)?;
+            previous_version = record.key_version;
+        }
+        if previous_version != self.key_version {
+            return Err(VNetworkError::Validation(
+                "agent key_version does not match its rotation history".to_string(),
+            ));
+        }
         match self.status {
             AgentStatus::PendingKey => {
                 if self.public_key_hex.is_some() || self.activated_at_ms.is_some() {
