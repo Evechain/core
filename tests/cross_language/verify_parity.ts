@@ -4,6 +4,8 @@ import {
   canonicalProgramSubmitObject,
   canonicalTransferApprovalObject,
   canonicalWalletPopObject,
+  canonicalAgentKeyEnrollmentObject,
+  canonicalWeb4ReadObject,
   ClientIdentity,
   signEd25519,
   verifyEd25519,
@@ -64,15 +66,22 @@ const web4Operation = {
 const web4Canon = canonicalJsonBytes(web4Operation);
 const web4Sig = signEd25519(SEED_HEX, web4Canon);
 
-const agentPopCanon = canonicalJsonBytes({
-  agent_id: "agt_parity",
-  domain: "vnetwork/agent-key-enrollment/v1",
-  key_version: 1,
-  network_id: "vector-devnet-1",
-  pop_nonce: "agent-pop-1",
-  public_key_hex: id.node_key.public_key_hex,
-});
+const agentPopCanon = canonicalJsonBytes(canonicalAgentKeyEnrollmentObject({
+  networkId: "vector-devnet-1",
+  agentId: "agt_parity",
+  publicKeyHex: id.node_key.public_key_hex,
+  keyVersion: 1,
+  popNonce: "agent-pop-1",
+}));
 const agentPopSig = signEd25519(NODE_SEED_HEX, agentPopCanon);
+
+const web4ReadCanon = canonicalJsonBytes(canonicalWeb4ReadObject({
+  networkId: "vector-devnet-1",
+  actorPubkey: id.participant_key.public_key_hex,
+  resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
+  timestampMs: 123456,
+}));
+const web4ReadSig = signEd25519(SEED_HEX, web4ReadCanon);
 
 console.log(JSON.stringify({
   lang: "typescript",
@@ -94,4 +103,6 @@ console.log(JSON.stringify({
   web4_sig: web4Sig,
   agent_pop_str: Buffer.from(agentPopCanon).toString("utf8"),
   agent_pop_sig: agentPopSig,
+  web4_read_str: Buffer.from(web4ReadCanon).toString("utf8"),
+  web4_read_sig: web4ReadSig,
 }));
