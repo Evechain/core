@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::derive_prefixed_id;
 use crate::error::{VNetworkError, VResult};
-use crate::identity::ParticipantRecord;
+use crate::identity::{canonical_ed25519_pubkey_bytes, ParticipantRecord};
 
 /// A Web4 principal is distinct from a network participant or node.
 /// Participants prove network membership; principals own and exercise authority.
@@ -491,6 +491,7 @@ impl PersonalWeb4Bootstrap {
             || self.agent.controller != expected_person
             || self.assignment.entity_id != self.entity.entity_id
             || self.assignment.agent_id != self.agent.agent_id
+            || self.assignment.grantor != expected_person
         {
             return Err(VNetworkError::Validation(
                 "personal Web4 bootstrap records contain inconsistent principal references".to_string(),
@@ -610,7 +611,11 @@ pub fn validate_capability_delegation(
 ) -> VResult<()> {
     parent.validate()?;
     child.validate()?;
-    if !parent.constraints.allow_delegation
+    if parent.effect != CapabilityEffect::Allow
+        || child.effect != CapabilityEffect::Allow
+        || child.created_at_ms > now_ms
+        || child.grant_id == parent.grant_id
+        || !parent.constraints.allow_delegation
         || parent.delegation_depth == 0
         || parent.revoked_at_ms.is_some_and(|revoked| now_ms >= revoked)
         || parent.constraints.not_before_ms.is_some_and(|start| now_ms < start)
@@ -629,6 +634,17 @@ pub fn validate_capability_delegation(
         return Err(VNetworkError::Authorization(
             "child capability exceeds or is detached from its parent grant".to_string(),
         ));
+    }
+    if let Some(parent_start) = parent.constraints.not_before_ms {
+        if child
+            .constraints
+            .not_before_ms
+            .is_none_or(|child_start| child_start < parent_start)
+        {
+            return Err(VNetworkError::Authorization(
+                "child capability cannot activate before its parent".to_string(),
+            ));
+        }
     }
     if let (Some(parent_end), Some(child_end)) = (
         parent.constraints.expires_at_ms,
@@ -755,12 +771,7 @@ fn principal_kind_name(kind: PrincipalKind) -> &'static str {
 }
 
 fn validate_public_key_hex(value: &str) -> VResult<()> {
-    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(VNetworkError::Validation(
-            "agent/person public key must be 32-byte hexadecimal".to_string(),
-        ));
-    }
-    Ok(())
+    canonical_ed25519_pubkey_bytes(value).map(|_| ())
 }
 
 #[cfg(test)]
