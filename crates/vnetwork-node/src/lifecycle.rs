@@ -334,6 +334,7 @@ impl NetworkNodeBackend for NodeHandle {
             "network_name": self.config.network_name,
             "profile": self.config.profile,
             "protocol_version": self.config.protocol_version,
+            "web4_enabled": state.web4_enabled,
             "kernel_version": format!("vnetwork-node/{}", env!("CARGO_PKG_VERSION")),
             "genesis_commitment": state.genesis_commitment,
             "node_id": self.identity.node_id,
@@ -355,6 +356,7 @@ impl NetworkNodeBackend for NodeHandle {
             "quorum_threshold_bps": membership.quorum_threshold_bps(),
             "signer_count": membership.active_signers().len(),
             "allow_bootstrap_atlas": self.genesis.allow_bootstrap_atlas,
+            "web4_enabled": self.genesis.web4_enabled,
         })
     }
 
@@ -708,6 +710,7 @@ pub fn build_genesis_from_config(
     let params = NetworkConsensusParameters::with_quorum_threshold_bps(cfg.quorum_threshold_bps)?;
     let mut g =
         GenesisConfig::for_profile(cfg.profile, &cfg.network_id, &cfg.network_name, signers)
+            .with_web4_enabled(cfg.web4_enabled.unwrap_or(false))
             .with_drain_policy(cfg.drain_policy.clone())
             .with_consensus_parameters(params)?;
     if let Some(allow) = cfg.allow_bootstrap_atlas {
