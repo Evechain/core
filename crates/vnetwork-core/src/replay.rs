@@ -304,15 +304,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         } else {
                             None
                         };
-                        let permitted = crate::web4::authorize_actor(state, crate::web4::AuthorizationRequest {
-                actor: &actor,
-                actor_pubkey: &ev.actor_pubkey,
-                scope: &ResourceScope::exact("ENTITY", &entity.entity_id),
-                right: Web4Right::Act,
-                operation: action,
-                amount: amount,
-                now_ms: ev.timestamp_ms,
-            })?;
+                        let permitted = crate::web4::authorize_actor(
+                            state,
+                            crate::web4::AuthorizationRequest {
+                                actor: &actor,
+                                actor_pubkey: &ev.actor_pubkey,
+                                scope: &ResourceScope::exact("ENTITY", &entity.entity_id),
+                                right: Web4Right::Act,
+                                operation: action,
+                                amount: amount,
+                                now_ms: ev.timestamp_ms,
+                            },
+                        )?;
                         if !permitted {
                             return Err(VNetworkError::Authorization(
                                 "Web4 action event is not authorized by the replay state"
