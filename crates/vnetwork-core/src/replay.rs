@@ -142,6 +142,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             record_nonce_and_request(state, request_id, actor_pubkey, nonce);
         }
         "WEB4_ENTITY_CREATE" | "WEB4_ENTITY_METADATA_UPDATE" | "WEB4_ENTITY_OWNERSHIP_TRANSFER" => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 entity event is not valid on a network with Web4 disabled".to_string(),
+                ));
+            }
             let entity: EntityRecord = serde_json::from_value(
                 ev.payload.get("entity").cloned().ok_or_else(|| {
                     VNetworkError::Serialization("missing entity in Web4 entity event".to_string())
@@ -154,9 +159,21 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     "Web4 entity event id does not match its payload".to_string(),
                 ));
             }
+            if ev.operation == "WEB4_ENTITY_CREATE" {
+                if state.entities.contains_key(&entity.entity_id) {
+                    return Err(VNetworkError::Validation("duplicate Web4 entity creation during replay".to_string()));
+                }
+            } else if !state.entities.contains_key(&entity.entity_id) {
+                return Err(VNetworkError::NotFound("Web4 entity update references an unknown entity".to_string()));
+            }
             state.entities.insert(entity.entity_id.clone(), entity);
         }
         "WEB4_AGENT_REGISTER" | "WEB4_AGENT_KEY_ENROLL" | "WEB4_AGENT_REVOKE" => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 agent event is not valid on a network with Web4 disabled".to_string(),
+                ));
+            }
             let agent: AgentIdentity = serde_json::from_value(
                 ev.payload.get("agent").cloned().ok_or_else(|| {
                     VNetworkError::Serialization("missing agent in Web4 agent event".to_string())
@@ -165,9 +182,50 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
             agent.validate()?;
             if agent.agent_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
-                    "Web4 agent event id does not match its payload".to_string(),
-                ));
+                return Err(VNetworkError::Validation("Web4 agent event id does not match its payload".to_string()));
+            }
+            match ev.operation.as_str() {
+                "WEB4_AGENT_REGISTER" => {
+                    if state.agents.contains_key(&agent.agent_id) || agent.status != AgentStatus::PendingKey {
+                        return Err(VNetworkError::Validation("duplicate or invalid Web4 agent registration".to_string()));
+                    }
+                }
+                "WEB4_AGENT_KEY_ENROLL" => {
+                    let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
+                        VNetworkError::NotFound("agent key enrollment references an unknown agent".to_string())
+                    })?;
+                    if previous.status != AgentStatus::PendingKey || agent.status != AgentStatus::Active {
+                        return Err(VNetworkError::Validation("invalid Web4 agent key enrollment transition".to_string()));
+                    }
+                    let proof = ev.payload.get("proof_of_possession").ok_or_else(|| {
+                        VNetworkError::Serialization("missing proof_of_possession in agent key enrollment event".to_string())
+                    })?;
+                    let public_key = proof.get("public_key_hex").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing agent enrollment public key".to_string()))?;
+                    let nonce = proof.get("pop_nonce").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing agent proof nonce".to_string()))?;
+                    let signature = proof.get("pop_signature").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing agent proof signature".to_string()))?;
+                    let key_version = proof.get("key_version").and_then(|value| value.as_u64())
+                        .and_then(|value| u32::try_from(value).ok())
+                        .ok_or_else(|| VNetworkError::Serialization("invalid agent proof key version".to_string()))?;
+                    if agent.public_key_hex.as_deref() != Some(public_key) || key_version != agent.key_version {
+                        return Err(VNetworkError::Validation("agent key enrollment proof does not match committed agent record".to_string()));
+                    }
+                    let message = crate::web4::agent_key_enrollment_signing_bytes(
+                        &state.network_id, &agent.agent_id, public_key, key_version, nonce,
+                    )?;
+                    verify_ed25519(public_key, &message, signature)?;
+                }
+                "WEB4_AGENT_REVOKE" => {
+                    let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
+                        VNetworkError::NotFound("agent revocation references an unknown agent".to_string())
+                    })?;
+                    if previous.status == AgentStatus::Revoked || agent.status != AgentStatus::Revoked {
+                        return Err(VNetworkError::Validation("invalid Web4 agent revocation transition".to_string()));
+                    }
+                }
+                _ => {}
             }
             state.agents.insert(agent.agent_id.clone(), agent);
             if ev.operation == "WEB4_AGENT_REVOKE" {
@@ -187,6 +245,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
         }
         "WEB4_AGENT_ASSIGN" | "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 assignment event is not valid on a network with Web4 disabled".to_string(),
+                ));
+            }
             let assignment: AgentAssignment = serde_json::from_value(
                 ev.payload.get("assignment").cloned().ok_or_else(|| {
                     VNetworkError::Serialization("missing assignment in Web4 assignment event".to_string())
@@ -195,13 +258,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
             assignment.validate()?;
             if assignment.assignment_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
-                    "Web4 assignment event id does not match its payload".to_string(),
-                ));
+                return Err(VNetworkError::Validation("Web4 assignment event id does not match its payload".to_string()));
+            }
+            if ev.operation == "WEB4_AGENT_ASSIGN" {
+                if state.agent_assignments.contains_key(&assignment.assignment_id) {
+                    return Err(VNetworkError::Validation("duplicate Web4 agent assignment during replay".to_string()));
+                }
+            } else if !state.agent_assignments.contains_key(&assignment.assignment_id)
+                || assignment.status != AssignmentStatus::Revoked {
+                return Err(VNetworkError::Validation("invalid Web4 agent assignment revocation during replay".to_string()));
             }
             state.agent_assignments.insert(assignment.assignment_id.clone(), assignment);
         }
         "WEB4_CAPABILITY_GRANT" | "WEB4_CAPABILITY_REVOKE" => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 capability event is not valid on a network with Web4 disabled".to_string(),
+                ));
+            }
             let grant: CapabilityGrant = serde_json::from_value(
                 ev.payload.get("grant").cloned().ok_or_else(|| {
                     VNetworkError::Serialization("missing capability grant in Web4 event".to_string())
@@ -210,9 +284,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
             grant.validate()?;
             if grant.grant_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
-                    "Web4 capability event id does not match its payload".to_string(),
-                ));
+                return Err(VNetworkError::Validation("Web4 capability event id does not match its payload".to_string()));
+            }
+            if ev.operation == "WEB4_CAPABILITY_GRANT" {
+                if state.capability_grants.contains_key(&grant.grant_id) || grant.revoked_at_ms.is_some() {
+                    return Err(VNetworkError::Validation("duplicate or invalid Web4 capability grant during replay".to_string()));
+                }
+            } else if !state.capability_grants.contains_key(&grant.grant_id) || grant.revoked_at_ms.is_none() {
+                return Err(VNetworkError::Validation("invalid Web4 capability revocation during replay".to_string()));
             }
             state.capability_grants.insert(grant.grant_id.clone(), grant);
         }
