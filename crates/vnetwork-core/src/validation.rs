@@ -392,6 +392,63 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::ExecuteEntityAction {
+            entity_id,
+            action,
+            args,
+        } => {
+            if !state.web4_enabled
+                || entity_id.trim().is_empty()
+                || action.trim().is_empty()
+                || args.len() > 2
+                || args.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 entity action".to_string(),
+                ));
+            }
+            match action.as_str() {
+                "set_metadata"
+                    if args.len() == 2
+                        && args.contains_key("key")
+                        && args.contains_key("value") =>
+                {
+                    Ok(())
+                }
+                "remove_metadata" if args.len() == 1 && args.contains_key("key") => Ok(()),
+                "increment_counter"
+                    if args.len() == 2
+                        && args.contains_key("key")
+                        && args.contains_key("delta") =>
+                {
+                    let delta = args
+                        .get("delta")
+                        .ok_or_else(|| {
+                            VNetworkError::Validation(
+                                "increment_counter requires delta".to_string(),
+                            )
+                        })?
+                        .parse::<u128>()
+                        .map_err(|_| {
+                            VNetworkError::Validation(
+                                "increment_counter delta must be a valid u128 decimal string"
+                                    .to_string(),
+                            )
+                        })?;
+                    if delta == 0 {
+                        return Err(VNetworkError::Validation(
+                            "increment_counter delta must be greater than zero".to_string(),
+                        ));
+                    }
+                    Ok(())
+                }
+                _ => Err(VNetworkError::Validation(format!(
+                    "unsupported or malformed Web4 entity action {action}"
+                ))),
+            }
+        }
         NetworkOperation::TransferEntityOwnership {
             entity_id,
             new_owner,
