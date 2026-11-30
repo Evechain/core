@@ -312,7 +312,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                 scope: &ResourceScope::exact("ENTITY", &entity.entity_id),
                                 right: Web4Right::Act,
                                 operation: action,
-                                amount: amount,
+                                amount,
                                 now_ms: ev.timestamp_ms,
                             },
                         )?;
