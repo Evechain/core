@@ -573,10 +573,18 @@ fn apply_network_operation_inner(
             parent_entity_id,
             metadata,
         } => {
-            let (entity, event) = apply_create_entity(state, entity_id, *entity_type, name, parent_entity_id.as_deref(), metadata, Web4ActorContext {
-                actor_pubkey: actor_pubkey,
-                timestamp_ms: timestamp_ms,
-            })?;
+            let (entity, event) = apply_create_entity(
+                state,
+                entity_id,
+                *entity_type,
+                name,
+                parent_entity_id.as_deref(),
+                metadata,
+                Web4ActorContext {
+                    actor_pubkey: actor_pubkey,
+                    timestamp_ms: timestamp_ms,
+                },
+            )?;
             created_entities.push(CreatedEntitySummary {
                 kind: "entity".to_string(),
                 id: entity.entity_id.clone(),
@@ -720,10 +728,18 @@ fn apply_network_operation_inner(
             capability_grant_ids,
             expires_at_ms,
         } => {
-            let (assignment, event) = apply_assign_agent(state, assignment_id, entity_id, agent_id, capability_grant_ids, *expires_at_ms, Web4ActorContext {
-                actor_pubkey: actor_pubkey,
-                timestamp_ms: timestamp_ms,
-            })?;
+            let (assignment, event) = apply_assign_agent(
+                state,
+                assignment_id,
+                entity_id,
+                agent_id,
+                capability_grant_ids,
+                *expires_at_ms,
+                Web4ActorContext {
+                    actor_pubkey: actor_pubkey,
+                    timestamp_ms: timestamp_ms,
+                },
+            )?;
             outputs.push(format!(
                 "Web4 agent {} assigned to entity {}",
                 assignment.agent_id, assignment.entity_id
