@@ -598,6 +598,21 @@ fn apply_network_operation_inner(
             outputs.push(format!("Web4 entity metadata updated: {}", entity.entity_id));
             events.push(event);
         }
+        NetworkOperation::ExecuteEntityAction { entity_id, action, args } => {
+            let (entity, event) = apply_execute_entity_action(
+                state,
+                entity_id,
+                action,
+                args,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "Web4 entity action executed: {} on {} (version {})",
+                action, entity.entity_id, entity.version
+            ));
+            events.push(event);
+        }
         NetworkOperation::TransferEntityOwnership {
             entity_id,
             new_owner,
