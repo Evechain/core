@@ -2,6 +2,36 @@ use crate::state::NetworkLedgerState;
 use std::collections::{BTreeMap, BTreeSet};
 use vnetwork_types::*;
 
+/// Request metadata shared by a Web4 state transition.
+#[derive(Debug, Clone, Copy)]
+pub struct Web4ActorContext<'a> {
+    pub actor_pubkey: &'a str,
+    pub timestamp_ms: u64,
+}
+
+/// Authorization facts evaluated against one immutable ledger snapshot.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthorizationRequest<'a> {
+    pub actor: &'a PrincipalRef,
+    pub actor_pubkey: &'a str,
+    pub scope: &'a ResourceScope,
+    pub right: Web4Right,
+    pub operation: &'a str,
+    pub amount: Option<u128>,
+    pub now_ms: u64,
+}
+
+struct Web4EventInput<'a> {
+    entity_kind: &'a str,
+    entity_id: &'a str,
+    operation: &'a str,
+    actor_pubkey: &'a str,
+    payload: serde_json::Value,
+    before_hash: String,
+    timestamp_ms: u64,
+}
+
+
 pub fn apply_create_entity(
     state: &mut NetworkLedgerState,
     entity_id: &str,
@@ -9,12 +39,11 @@ pub fn apply_create_entity(
     name: &str,
     parent_entity_id: Option<&str>,
     metadata: &BTreeMap<String, String>,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    context: Web4ActorContext<'_>,
 ) -> VResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     validate_metadata(metadata)?;
-    let actor = resolve_actor(state, actor_pubkey)?;
+    let actor = resolve_actor(state, context.actor_pubkey)?;
     if actor.kind == PrincipalKind::Agent {
         return Err(VNetworkError::Authorization(
             "agents cannot create or own entities".to_string(),
@@ -30,7 +59,7 @@ pub fn apply_create_entity(
             VNetworkError::NotFound(format!("parent entity {parent_id} not found"))
         })?;
         if parent.status != EntityStatus::Active
-            || !can_control_entity(state, &actor, parent_id, timestamp_ms)
+            || !can_control_entity(state, &actor, parent_id, context.timestamp_ms)
         {
             return Err(VNetworkError::Authorization(
                 "creating a child entity requires OWN authority over its parent".to_string(),
@@ -48,24 +77,23 @@ pub fn apply_create_entity(
         parent_entity_id: parent_entity_id.map(str::to_string),
         status: EntityStatus::Active,
         metadata: metadata.clone(),
-        created_at_ms: timestamp_ms,
-        updated_at_ms: timestamp_ms,
+        created_at_ms: context.timestamp_ms,
+        updated_at_ms: context.timestamp_ms,
         version: 1,
     };
     entity.validate()?;
     state
         .entities
         .insert(entity.entity_id.clone(), entity.clone());
-    let event = append_web4_event(
-        state,
-        "entity",
-        &entity.entity_id,
-        "WEB4_ENTITY_CREATE",
-        actor_pubkey,
-        serde_json::json!({ "entity": entity }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "entity",
+        entity_id: &entity.entity_id,
+        operation: "WEB4_ENTITY_CREATE",
+        context.actor_pubkey: context.actor_pubkey,
+        payload: serde_json::json!({ "entity": entity }),
+        before_hash: before_hash,
+        context.timestamp_ms: context.timestamp_ms,
+    })?;
     Ok((entity, event))
 }
 
@@ -85,16 +113,15 @@ pub fn apply_update_entity_metadata(
         .cloned()
         .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
-        || !authorize_actor(
-            state,
-            &actor,
-            actor_pubkey,
-            &ResourceScope::exact("ENTITY", entity_id),
-            Web4Right::Write,
-            "update_metadata",
-            None,
-            timestamp_ms,
-        )?
+        || !authorize_actor(state, AuthorizationRequest {
+        actor: &actor,
+        actor_pubkey: actor_pubkey,
+        scope: &ResourceScope::exact("ENTITY", entity_id),
+        right: Web4Right::Write,
+        operation: "update_metadata",
+        amount: None,
+        now_ms: timestamp_ms,
+    })?
     {
         return Err(VNetworkError::Authorization(
             "WRITE authority is required to update entity metadata".to_string(),
@@ -109,16 +136,15 @@ pub fn apply_update_entity_metadata(
         .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
-    let event = append_web4_event(
-        state,
-        "entity",
-        entity_id,
-        "WEB4_ENTITY_METADATA_UPDATE",
-        actor_pubkey,
-        serde_json::json!({ "entity": entity }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "entity",
+        entity_id: entity_id,
+        operation: "WEB4_ENTITY_METADATA_UPDATE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "entity": entity }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((entity, event))
 }
 
@@ -172,16 +198,15 @@ pub fn apply_execute_entity_action(
         }
     };
     let scope = ResourceScope::exact("ENTITY", entity_id);
-    if !authorize_actor(
-        state,
-        &actor,
-        actor_pubkey,
-        &scope,
-        Web4Right::Act,
-        action,
-        amount,
-        timestamp_ms,
-    )? {
+    if !authorize_actor(state, AuthorizationRequest {
+        actor: &actor,
+        actor_pubkey: actor_pubkey,
+        scope: &scope,
+        right: Web4Right::Act,
+        operation: action,
+        amount: amount,
+        now_ms: timestamp_ms,
+    })? {
         return Err(VNetworkError::Authorization(format!(
             "ACT capability does not permit {action} on entity {entity_id}"
         )));
@@ -192,20 +217,19 @@ pub fn apply_execute_entity_action(
     state
         .entities
         .insert(entity_id.to_string(), updated.clone());
-    let event = append_web4_event(
-        state,
-        "entity",
-        entity_id,
-        "WEB4_ENTITY_ACTION_EXECUTE",
-        actor_pubkey,
-        serde_json::json!({
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "entity",
+        entity_id: entity_id,
+        operation: "WEB4_ENTITY_ACTION_EXECUTE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({
             "action": action,
             "args": args,
             "entity": updated,
         }),
-        before_hash,
-        timestamp_ms,
-    )?;
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((updated, event))
 }
 
@@ -351,16 +375,15 @@ pub fn apply_transfer_entity_ownership(
         .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
-    let event = append_web4_event(
-        state,
-        "entity",
-        entity_id,
-        "WEB4_ENTITY_OWNERSHIP_TRANSFER",
-        actor_pubkey,
-        serde_json::json!({ "entity": entity }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "entity",
+        entity_id: entity_id,
+        operation: "WEB4_ENTITY_OWNERSHIP_TRANSFER",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "entity": entity }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((entity, event))
 }
 
@@ -417,16 +440,15 @@ pub fn apply_register_agent(
     };
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(
-        state,
-        "agent",
-        agent_id,
-        "WEB4_AGENT_REGISTER",
-        actor_pubkey,
-        serde_json::json!({ "agent": agent }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent",
+        entity_id: agent_id,
+        operation: "WEB4_AGENT_REGISTER",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "agent": agent }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((agent, event))
 }
 
@@ -489,13 +511,12 @@ pub fn apply_enroll_agent_key(
     agent.activated_at_ms = Some(timestamp_ms);
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(
-        state,
-        "agent",
-        agent_id,
-        "WEB4_AGENT_KEY_ENROLL",
-        actor_pubkey,
-        serde_json::json!({
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent",
+        entity_id: agent_id,
+        operation: "WEB4_AGENT_KEY_ENROLL",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({
             "agent": agent,
             "proof_of_possession": {
                 "public_key_hex": public_key_hex,
@@ -504,9 +525,9 @@ pub fn apply_enroll_agent_key(
                 "pop_signature": pop_signature,
             }
         }),
-        before_hash,
-        timestamp_ms,
-    )?;
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((agent, event))
 }
 
@@ -587,13 +608,12 @@ pub fn apply_rotate_agent_key(
     agent.key_version = next_version;
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(
-        state,
-        "agent",
-        agent_id,
-        "WEB4_AGENT_KEY_ROTATE",
-        actor_pubkey,
-        serde_json::json!({
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent",
+        entity_id: agent_id,
+        operation: "WEB4_AGENT_KEY_ROTATE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({
             "agent": agent,
             "proof_of_possession": {
                 "public_key_hex": new_public_key_hex,
@@ -602,9 +622,9 @@ pub fn apply_rotate_agent_key(
                 "pop_signature": pop_signature,
             },
         }),
-        before_hash,
-        timestamp_ms,
-    )?;
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((agent, event))
 }
 
@@ -644,16 +664,15 @@ pub fn apply_revoke_agent(
             revoked_assignments.push(assignment.clone());
         }
     }
-    let event = append_web4_event(
-        state,
-        "agent",
-        agent_id,
-        "WEB4_AGENT_REVOKE",
-        actor_pubkey,
-        serde_json::json!({ "agent": agent, "assignments": revoked_assignments }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent",
+        entity_id: agent_id,
+        operation: "WEB4_AGENT_REVOKE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "agent": agent, "assignments": revoked_assignments }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((agent, vec![event]))
 }
 
@@ -664,17 +683,16 @@ pub fn apply_assign_agent(
     agent_id: &str,
     capability_grant_ids: &BTreeSet<String>,
     expires_at_ms: Option<u64>,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    context: Web4ActorContext<'_>,
 ) -> VResult<(AgentAssignment, LedgerEvent)> {
     ensure_web4_enabled(state)?;
-    let actor = resolve_actor(state, actor_pubkey)?;
+    let actor = resolve_actor(state, context.actor_pubkey)?;
     let entity = state
         .entities
         .get(entity_id)
         .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
-        || !can_control_entity(state, &actor, entity_id, timestamp_ms)
+        || !can_control_entity(state, &actor, entity_id, context.timestamp_ms)
     {
         return Err(VNetworkError::Authorization(
             "OWN authority is required to assign agents to an entity".to_string(),
@@ -692,7 +710,7 @@ pub fn apply_assign_agent(
     if state.agent_assignments.values().any(|assignment| {
         assignment.entity_id == entity_id
             && assignment.agent_id == agent_id
-            && assignment.is_active_at(timestamp_ms)
+            && assignment.is_active_at(context.timestamp_ms)
     }) {
         return Err(VNetworkError::AlreadyExists(
             "agent already has an active assignment to this entity".to_string(),
@@ -704,7 +722,7 @@ pub fn apply_assign_agent(
         })?;
         if grant.subject != PrincipalRef::new(PrincipalKind::Agent, agent_id)
             || grant.scope != ResourceScope::exact("ENTITY", entity_id)
-            || !capability_chain_is_active(state, grant, timestamp_ms, &mut BTreeSet::new())
+            || !capability_chain_is_active(state, grant, context.timestamp_ms, &mut BTreeSet::new())
         {
             return Err(VNetworkError::Authorization(
                 "assignment capability must be active, agent-bound and scoped to this entity"
@@ -720,7 +738,7 @@ pub fn apply_assign_agent(
         grantor: actor,
         capability_grant_ids: capability_grant_ids.clone(),
         status: AssignmentStatus::Active,
-        created_at_ms: timestamp_ms,
+        created_at_ms: context.timestamp_ms,
         expires_at_ms,
         revoked_at_ms: None,
         version: 1,
@@ -734,16 +752,15 @@ pub fn apply_assign_agent(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(
-        state,
-        "agent_assignment",
-        assignment_id,
-        "WEB4_AGENT_ASSIGN",
-        actor_pubkey,
-        serde_json::json!({ "assignment": assignment }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent_assignment",
+        entity_id: assignment_id,
+        operation: "WEB4_AGENT_ASSIGN",
+        context.actor_pubkey: context.actor_pubkey,
+        payload: serde_json::json!({ "assignment": assignment }),
+        before_hash: before_hash,
+        context.timestamp_ms: context.timestamp_ms,
+    })?;
     Ok((assignment, event))
 }
 
@@ -781,16 +798,15 @@ pub fn apply_revoke_agent_assignment(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(
-        state,
-        "agent_assignment",
-        assignment_id,
-        "WEB4_AGENT_ASSIGNMENT_REVOKE",
-        actor_pubkey,
-        serde_json::json!({ "assignment": assignment }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent_assignment",
+        entity_id: assignment_id,
+        operation: "WEB4_AGENT_ASSIGNMENT_REVOKE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "assignment": assignment }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((assignment, event))
 }
 
@@ -863,16 +879,15 @@ pub fn apply_update_agent_assignment(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(
-        state,
-        "agent_assignment",
-        assignment_id,
-        "WEB4_AGENT_ASSIGNMENT_UPDATE",
-        actor_pubkey,
-        serde_json::json!({ "assignment": assignment }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "agent_assignment",
+        entity_id: assignment_id,
+        operation: "WEB4_AGENT_ASSIGNMENT_UPDATE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "assignment": assignment }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((assignment, event))
 }
 
@@ -932,19 +947,18 @@ pub fn apply_migrate_legacy_participant(
         bootstrap.assignment.assignment_id.clone(),
         bootstrap.assignment.clone(),
     );
-    let event = append_web4_event(
-        state,
-        "participant",
-        participant_id,
-        "WEB4_PARTICIPANT_MIGRATE",
-        actor_pubkey,
-        serde_json::json!({
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "participant",
+        entity_id: participant_id,
+        operation: "WEB4_PARTICIPANT_MIGRATE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({
             "participant_id": participant_id,
             "web4_bootstrap": bootstrap,
         }),
-        before_hash,
-        timestamp_ms,
-    )?;
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((bootstrap, event))
 }
 
@@ -1009,16 +1023,15 @@ pub fn apply_grant_capability(
     state
         .capability_grants
         .insert(grant.grant_id.clone(), grant.clone());
-    let event = append_web4_event(
-        state,
-        "capability",
-        &grant.grant_id,
-        "WEB4_CAPABILITY_GRANT",
-        actor_pubkey,
-        serde_json::json!({ "grant": grant }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "capability",
+        entity_id: &grant.grant_id,
+        operation: "WEB4_CAPABILITY_GRANT",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "grant": grant }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((grant.clone(), event))
 }
 
@@ -1057,29 +1070,32 @@ pub fn apply_revoke_capability(
     state
         .capability_grants
         .insert(grant_id.to_string(), grant.clone());
-    let event = append_web4_event(
-        state,
-        "capability",
-        grant_id,
-        "WEB4_CAPABILITY_REVOKE",
-        actor_pubkey,
-        serde_json::json!({ "grant": grant }),
-        before_hash,
-        timestamp_ms,
-    )?;
+    let event = append_web4_event(state, Web4EventInput {
+        entity_kind: "capability",
+        entity_id: grant_id,
+        operation: "WEB4_CAPABILITY_REVOKE",
+        actor_pubkey: actor_pubkey,
+        payload: serde_json::json!({ "grant": grant }),
+        before_hash: before_hash,
+        timestamp_ms: timestamp_ms,
+    })?;
     Ok((grant, event))
 }
 
 pub fn authorize_actor(
     state: &NetworkLedgerState,
-    actor: &PrincipalRef,
-    actor_pubkey: &str,
-    scope: &ResourceScope,
-    right: Web4Right,
-    operation: &str,
-    amount: Option<u128>,
-    now_ms: u64,
+    request: AuthorizationRequest<'_>,
 ) -> VResult<bool> {
+    let AuthorizationRequest {
+        actor,
+        actor_pubkey,
+        scope,
+        right,
+        operation,
+        amount,
+        now_ms,
+    } = request;
+
     let entity_id = require_entity_scope(state, scope)?;
     let implicit_owner_allow = state.entities.get(entity_id).is_some_and(|entity| {
         entity.status == EntityStatus::Active
@@ -1302,16 +1318,15 @@ fn can_control_entity(
             .unwrap_or(""),
         PrincipalKind::Entity => "",
     };
-    authorize_actor(
-        state,
-        actor,
-        actor_pubkey,
-        &scope,
-        Web4Right::Own,
-        "manage_entity",
-        None,
-        now_ms,
-    )
+    authorize_actor(state, AuthorizationRequest {
+        actor: actor,
+        actor_pubkey: actor_pubkey,
+        scope: &scope,
+        right: Web4Right::Own,
+        operation: "manage_entity",
+        amount: None,
+        now_ms: now_ms,
+    })
     .unwrap_or(false)
 }
 
@@ -1376,14 +1391,18 @@ fn validate_metadata(metadata: &BTreeMap<String, String>) -> VResult<()> {
 
 fn append_web4_event(
     state: &mut NetworkLedgerState,
-    entity_kind: &str,
-    entity_id: &str,
-    operation: &str,
-    actor_pubkey: &str,
-    payload: serde_json::Value,
-    before_hash: String,
-    timestamp_ms: u64,
+    input: Web4EventInput<'_>,
 ) -> VResult<LedgerEvent> {
+    let Web4EventInput {
+        entity_kind,
+        entity_id,
+        operation,
+        actor_pubkey,
+        payload,
+        before_hash,
+        timestamp_ms,
+    } = input;
+
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
