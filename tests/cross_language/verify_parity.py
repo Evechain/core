@@ -53,6 +53,29 @@ xfer_canon = canonical_json_bytes(canonical_transfer_approval_object(
 ))
 xfer_sig = identity.participant_key.sign(xfer_canon)
 
+web4_operation = {
+    "op": "CreateEntity",
+    "payload": {
+        "entity_id": "ent_parity",
+        "entity_type": "ORGANIZATION",
+        "name": "Parity Entity",
+        "parent_entity_id": None,
+        "metadata": {"department": "protocol", "purpose": "parity"},
+    },
+}
+web4_canon = canonical_json_bytes(web4_operation)
+web4_sig = identity.participant_key.sign(web4_canon)
+
+agent_pop_canon = canonical_json_bytes({
+    "agent_id": "agt_parity",
+    "domain": "vnetwork/agent-key-enrollment/v1",
+    "key_version": 1,
+    "network_id": "vector-devnet-1",
+    "pop_nonce": "agent-pop-1",
+    "public_key_hex": identity.node_key.public_key_hex,
+})
+agent_pop_sig = identity.node_key.sign(agent_pop_canon)
+
 print(json.dumps({
     "lang": "python",
     "empty_b3": blake3_hex(""),
@@ -69,4 +92,8 @@ print(json.dumps({
     "pop_sig": pop_sig,
     "xfer_str": xfer_canon.decode("utf-8"),
     "xfer_sig": xfer_sig,
+    "web4_str": web4_canon.decode("utf-8"),
+    "web4_sig": web4_sig,
+    "agent_pop_str": agent_pop_canon.decode("utf-8"),
+    "agent_pop_sig": agent_pop_sig,
 }))
