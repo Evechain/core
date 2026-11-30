@@ -30,5 +30,8 @@ fn web4_read_payload_is_canonical_and_entity_scoped() {
         "{{\"actor_pubkey\":\"{}\",\"domain\":\"vnetwork/web4/read/v1\",\"network_id\":\"vector-devnet-1\",\"resource_scope\":{{\"resource_id\":\"ent_read\",\"resource_kind\":\"ENTITY\"}},\"timestamp_ms\":123456}}",
         "b".repeat(64)
     );
-    assert_eq!(String::from_utf8(bytes).expect("UTF-8 canonical payload"), expected);
+    assert_eq!(
+        String::from_utf8(bytes).expect("UTF-8 canonical payload"),
+        expected
+    );
 }
