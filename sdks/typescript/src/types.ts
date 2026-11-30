@@ -125,6 +125,60 @@ export interface ReconstructionReport {
   event_count: number;
 }
 
+export type Web4PrincipalKind = "PERSON" | "ENTITY" | "AGENT";
+export type Web4EntityType =
+  | "PERSONAL"
+  | "ORGANIZATION"
+  | "BUSINESS"
+  | "DAO"
+  | "PROJECT"
+  | "GROUP"
+  | "INSTITUTION"
+  | "OTHER";
+export type Web4Right = "READ" | "WRITE" | "OWN" | "ACT";
+export type Web4AgentStatus = "PENDING_KEY" | "ACTIVE" | "SUSPENDED" | "REVOKED";
+export type Web4CapabilityEffect = "ALLOW" | "DENY";
+
+export interface Web4PrincipalRef {
+  kind: Web4PrincipalKind;
+  id: string;
+}
+
+export interface Web4ResourceScope {
+  resource_kind: string;
+  resource_id: string;
+}
+
+export interface Web4CapabilityConstraints {
+  allowed_operations?: string[];
+  not_before_ms?: number | null;
+  expires_at_ms?: number | null;
+  /** Must be a safe integer in JavaScript clients. */
+  max_amount_per_operation?: number | null;
+  allow_delegation: boolean;
+}
+
+export interface Web4CapabilityGrant {
+  grant_id: string;
+  issuer: Web4PrincipalRef;
+  subject: Web4PrincipalRef;
+  scope: Web4ResourceScope;
+  rights: Web4Right[];
+  effect: Web4CapabilityEffect;
+  constraints: Web4CapabilityConstraints;
+  parent_grant_id?: string | null;
+  delegation_depth: number;
+  created_at_ms: number;
+  revoked_at_ms?: number | null;
+}
+
+export interface SignedWeb4ReadRequest {
+  network_id: string;
+  actor_pubkey: string;
+  timestamp_ms: number;
+  signature: string;
+}
+
 export type NetworkOperation =
   | { op: "CreateSpace"; payload: { name: string; visibility: string; ghost: boolean } }
   | {
@@ -264,4 +318,66 @@ export type NetworkOperation =
         maturity_at_ms?: number | null;
       };
     }
-  | { op: "ExecuteLoan"; payload: { loan_id: string; action: string; amount: number } };
+  | { op: "ExecuteLoan"; payload: { loan_id: string; action: string; amount: number } }
+  | {
+      op: "CreateEntity";
+      payload: {
+        entity_id: string;
+        entity_type: Web4EntityType;
+        name: string;
+        parent_entity_id?: string | null;
+        metadata: Record<string, string>;
+      };
+    }
+  | {
+      op: "UpdateEntityMetadata";
+      payload: { entity_id: string; metadata: Record<string, string> };
+    }
+  | {
+      op: "TransferEntityOwnership";
+      payload: {
+        entity_id: string;
+        new_owner: Web4PrincipalRef;
+        new_controller: Web4PrincipalRef;
+      };
+    }
+  | {
+      op: "RegisterAgent";
+      payload: {
+        agent_id: string;
+        controller: Web4PrincipalRef;
+        metadata: Record<string, string>;
+      };
+    }
+  | {
+      op: "EnrollAgentKey";
+      payload: {
+        agent_id: string;
+        public_key_hex: string;
+        pop_nonce: string;
+        pop_signature: string;
+      };
+    }
+  | { op: "RevokeAgent"; payload: { agent_id: string } }
+  | {
+      op: "AssignAgent";
+      payload: {
+        assignment_id: string;
+        entity_id: string;
+        agent_id: string;
+        capability_grant_ids: string[];
+        expires_at_ms?: number | null;
+      };
+    }
+  | {
+      op: "UpdateAgentAssignment";
+      payload: {
+        assignment_id: string;
+        capability_grant_ids: string[];
+        expires_at_ms?: number | null;
+      };
+    }
+  | { op: "RevokeAgentAssignment"; payload: { assignment_id: string } }
+  | { op: "MigrateLegacyParticipant"; payload: { participant_id: string } }
+  | { op: "GrantCapability"; payload: { grant: Web4CapabilityGrant } }
+  | { op: "RevokeCapability"; payload: { grant_id: string } };
