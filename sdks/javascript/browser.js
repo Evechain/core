@@ -455,6 +455,25 @@ export class BrowserVectorNetworkClient {
   verifyTokenSupply(tokenId) { return this.getJson(`/v1/tokens/${tokenId}/supply`); }
   getConsensusStatus() { return this.getJson("/v1/consensus/status"); }
   getEquivocations() { return this.getJson("/v1/consensus/equivocations"); }
+  createSpace(name, visibility = "PUBLIC", ghost = false) {
+    return this.submitOperation({ op: "CreateSpace", payload: { name, visibility, ghost } });
+  }
+
+  createRegion(spaceId, name, options = {}) {
+    return this.submitOperation({
+      op: "CreateRegion",
+      payload: {
+        space_id: spaceId,
+        name,
+        prefix: options.prefix ?? null,
+        title: options.title ?? null,
+        visibility: options.visibility ?? "PUBLIC",
+        section: options.section ?? 1,
+        ghost: options.ghost ?? false,
+      },
+    });
+  }
+
   createEntity(entityId, entityType, name, parentEntityId = null, metadata = {}) {
     return this.submitOperation({
       op: "CreateEntity",
