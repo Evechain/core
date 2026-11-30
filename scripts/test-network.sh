@@ -568,9 +568,23 @@ else:
     raise SystemExit(f"no live non-proposer endpoint found after signer_1 stopped: {last!r}")
 PY
 FAILOVER_TRIGGER_ENDPOINT="$(cat "$SANDBOX_DIR/failover-trigger-endpoint")"
+python3 - "$FAILOVER_TRIGGER_ENDPOINT" <<'PY'
+import json, sys, urllib.request
+endpoint = sys.argv[1].rstrip("/")
+info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+assert status["current_round"] == 1, f"trigger endpoint is not in round 1: {status!r}"
+assert info.get("signer_id") != status.get("expected_proposer_signer_id"), (
+    f"trigger endpoint is unexpectedly the scheduled proposer: info={info!r}, status={status!r}"
+)
+print(
+    f"Failover trigger endpoint verified: {endpoint} hosts {info.get('signer_id')}; "
+    f"round 1 proposer is {status.get('expected_proposer_signer_id')}."
+)
+PY
 VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" >/dev/null
 set +e
-VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" \
   > "$SANDBOX_DIR/signer-failover-first.stdout" \
   2> "$SANDBOX_DIR/signer-failover-first.stderr"
 FAILOVER_FIRST_EXIT=$?
@@ -621,11 +635,26 @@ else:
     )
 PY
 FAILOVER_SUBMIT_ENDPOINT="$(cat "$SANDBOX_DIR/failover-elected-endpoint")"
+python3 - "$FAILOVER_SUBMIT_ENDPOINT" <<'PY'
+import json, sys, urllib.request
+endpoint = sys.argv[1].rstrip("/")
+info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+assert status.get("current_round") == 2, f"target endpoint is not in round 2: {status!r}"
+assert info.get("signer_id") == status.get("expected_proposer_signer_id"), (
+    f"target endpoint does not host the elected proposer: info={info!r}, status={status!r}"
+)
+print(
+    f"Failover target verified: endpoint={endpoint}, local_signer={info.get('signer_id')}, "
+    f"round={status.get('current_round')}."
+)
+PY
+echo "Submitting round-2 failover program explicitly to $FAILOVER_SUBMIT_ENDPOINT"
 VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" >/dev/null
 
 FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
 set +e
-VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" \
   > "$FAILOVER_COMMIT" \
   2> "$SANDBOX_DIR/signer-failover-commit.stderr"
 FAILOVER_COMMIT_EXIT=$?
