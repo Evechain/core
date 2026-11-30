@@ -710,10 +710,15 @@ pub fn build_genesis_from_config(
             });
         }
     }
+    if cfg.web4_enabled == Some(false) {
+        return Err(VNetworkError::ProfileMismatch(
+            "new network genesis cannot disable Web4; load the original shared genesis to run a historical pre-Web4 network".to_string(),
+        ));
+    }
     let params = NetworkConsensusParameters::with_quorum_threshold_bps(cfg.quorum_threshold_bps)?;
     let mut g =
         GenesisConfig::for_profile(cfg.profile, &cfg.network_id, &cfg.network_name, signers)
-            .with_web4_enabled(cfg.web4_enabled.unwrap_or(false))
+            .with_web4_enabled(true)
             .with_drain_policy(cfg.drain_policy.clone())
             .with_consensus_parameters(params)?;
     if let Some(allow) = cfg.allow_bootstrap_atlas {

@@ -37,7 +37,7 @@ impl GenesisConfig {
             network_name: network_name.into(),
             profile,
             protocol_version: PROTOCOL_VERSION.to_string(),
-            web4_enabled: false,
+            web4_enabled: true,
             genesis_timestamp_ms: 1_764_150_000_000,
             genesis_epoch: 1,
             initial_signers: signers,
@@ -513,37 +513,38 @@ mod web4_genesis_tests {
     use super::*;
 
     #[test]
-    fn web4_activation_is_committed_and_legacy_default_is_unchanged() -> VResult<()> {
-        let legacy = GenesisConfig::for_profile(
+    fn new_network_genesis_enables_and_commits_web4() -> VResult<()> {
+        let web4 = GenesisConfig::for_profile(
             NetworkProfile::Sandbox,
-            "vector-web4-gate-test",
-            "Web4 Gate Test",
+            "vector-web4-genesis-test",
+            "Web4 Genesis Test",
             Vec::new(),
         );
-        assert!(!legacy.web4_enabled);
+        assert!(web4.web4_enabled);
 
-        let enabled = legacy.clone().with_web4_enabled(true);
-        assert!(enabled.web4_enabled);
-        assert_ne!(legacy.commitment_hash()?, enabled.commitment_hash()?);
+        let legacy = web4.clone().with_web4_enabled(false);
+        assert!(!legacy.web4_enabled);
+        assert_ne!(legacy.commitment_hash()?, web4.commitment_hash()?);
 
         let legacy_state = NetworkLedgerState::try_new(&legacy)?;
-        let enabled_state = NetworkLedgerState::try_new(&enabled)?;
+        let web4_state = NetworkLedgerState::try_new(&web4)?;
         assert_ne!(
             legacy_state.compute_state_root()?,
-            enabled_state.compute_state_root()?
+            web4_state.compute_state_root()?
         );
         Ok(())
     }
 
     #[test]
     fn legacy_genesis_without_web4_field_deserializes_as_disabled() -> VResult<()> {
-        let genesis = GenesisConfig::for_profile(
+        let legacy = GenesisConfig::for_profile(
             NetworkProfile::Beta,
             "vector-web4-legacy-test",
             "Web4 Legacy Test",
             Vec::new(),
-        );
-        let mut value = serde_json::to_value(&genesis)
+        )
+        .with_web4_enabled(false);
+        let mut value = serde_json::to_value(&legacy)
             .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
         let object = value.as_object_mut().ok_or_else(|| {
             VNetworkError::Serialization("genesis serialization must be an object".to_string())
@@ -552,7 +553,7 @@ mod web4_genesis_tests {
         let restored: GenesisConfig = serde_json::from_value(value)
             .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
         assert!(!restored.web4_enabled);
-        assert_eq!(genesis.commitment_hash()?, restored.commitment_hash()?);
+        assert_eq!(legacy.commitment_hash()?, restored.commitment_hash()?);
         Ok(())
     }
 }

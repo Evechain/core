@@ -918,9 +918,10 @@ mod onboarding_regressions {
                 active: true,
                 joined_epoch: 1,
             }],
-        );
+        )
+        .with_web4_enabled(false);
         (
-            NetworkLedgerState::try_new(&genesis).expect("valid genesis"),
+            NetworkLedgerState::try_new(&genesis).expect("valid legacy genesis"),
             signer,
         )
     }
