@@ -7,7 +7,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vnetwork_core::state::TransactionReceipt;
-use vnetwork_core::web4::{authorize_actor, resolve_actor};
+use vnetwork_core::web4::{authorize_actor, resolve_actor, web4_read_signing_bytes};
 use vnetwork_types::*;
 
 const READ_REQUEST_WINDOW_MS: u64 = 300_000;
@@ -22,13 +22,12 @@ pub struct SignedWeb4ReadRequest {
 
 impl SignedWeb4ReadRequest {
     pub fn signing_bytes(&self, scope: &ResourceScope) -> Result<Vec<u8>, ApiError> {
-        canonical_json_bytes(&serde_json::json!({
-            "actor_pubkey": self.actor_pubkey,
-            "domain": "vnetwork/web4/read/v1",
-            "network_id": self.network_id,
-            "resource_scope": scope,
-            "timestamp_ms": self.timestamp_ms,
-        }))
+        web4_read_signing_bytes(
+            &self.network_id,
+            &self.actor_pubkey,
+            scope,
+            self.timestamp_ms,
+        )
         .map_err(ApiError::from)
     }
 
