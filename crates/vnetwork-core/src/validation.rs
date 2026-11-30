@@ -476,6 +476,29 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::UpdateAgentAssignment {
+            assignment_id,
+            expires_at_ms,
+            ..
+        } => {
+            if !state.web4_enabled
+                || assignment_id.trim().is_empty()
+                || expires_at_ms.is_some_and(|expiry| expiry == 0)
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 assignment update".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::MigrateLegacyParticipant { participant_id } => {
+            if !state.web4_enabled || participant_id.trim().is_empty() {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 legacy participant migration".to_string(),
+                ));
+            }
+            Ok(())
+        }
         NetworkOperation::GrantCapability { grant } => {
             if !state.web4_enabled {
                 return Err(VNetworkError::ProfileMismatch(
