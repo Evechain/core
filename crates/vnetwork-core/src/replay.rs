@@ -150,7 +150,36 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
                 state
                     .participants
-                    .insert(participant.participant_id.clone(), participant);
+                    .insert(participant.participant_id.clone(), participant.clone());
+                if let Some(web4_value) = ev.payload.get("web4_bootstrap") {
+                    let bootstrap: PersonalWeb4Bootstrap = serde_json::from_value(web4_value.clone())
+                        .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                    bootstrap.validate()?;
+                    if bootstrap.person.participant_id != participant.participant_id
+                        || bootstrap.person.public_key_hex != participant.public_key_hex
+                    {
+                        return Err(VNetworkError::Validation(
+                            "personal Web4 bootstrap does not match participant join event".to_string(),
+                        ));
+                    }
+                    let person_id = bootstrap.person.person_id.clone();
+                    let entity_id = bootstrap.entity.entity_id.clone();
+                    let agent_id = bootstrap.agent.agent_id.clone();
+                    let assignment_id = bootstrap.assignment.assignment_id.clone();
+                    if state.persons.contains_key(&person_id)
+                        || state.entities.contains_key(&entity_id)
+                        || state.agents.contains_key(&agent_id)
+                        || state.agent_assignments.contains_key(&assignment_id)
+                    {
+                        return Err(VNetworkError::Validation(
+                            "duplicate personal Web4 identity in event replay".to_string(),
+                        ));
+                    }
+                    state.persons.insert(person_id, bootstrap.person);
+                    state.entities.insert(entity_id, bootstrap.entity);
+                    state.agents.insert(agent_id, bootstrap.agent);
+                    state.agent_assignments.insert(assignment_id, bootstrap.assignment);
+                }
             }
             if let Some(n_val) = ev.payload.get("node") {
                 if !n_val.is_null() {
