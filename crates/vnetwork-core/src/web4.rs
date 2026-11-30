@@ -92,7 +92,7 @@ pub fn apply_create_entity(
             operation: "WEB4_ENTITY_CREATE",
             actor_pubkey: context.actor_pubkey,
             payload: serde_json::json!({ "entity": entity }),
-            before_hash: before_hash,
+            before_hash,
             timestamp_ms: context.timestamp_ms,
         },
     )?;
@@ -119,7 +119,7 @@ pub fn apply_update_entity_metadata(
             state,
             AuthorizationRequest {
                 actor: &actor,
-                actor_pubkey: actor_pubkey,
+                actor_pubkey,
                 scope: &ResourceScope::exact("ENTITY", entity_id),
                 right: Web4Right::Write,
                 operation: "update_metadata",
@@ -145,12 +145,12 @@ pub fn apply_update_entity_metadata(
         state,
         Web4EventInput {
             entity_kind: "entity",
-            entity_id: entity_id,
+            entity_id,
             operation: "WEB4_ENTITY_METADATA_UPDATE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "entity": entity }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((entity, event))
@@ -210,11 +210,11 @@ pub fn apply_execute_entity_action(
         state,
         AuthorizationRequest {
             actor: &actor,
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             scope: &scope,
             right: Web4Right::Act,
             operation: action,
-            amount: amount,
+            amount,
             now_ms: timestamp_ms,
         },
     )? {
@@ -232,16 +232,16 @@ pub fn apply_execute_entity_action(
         state,
         Web4EventInput {
             entity_kind: "entity",
-            entity_id: entity_id,
+            entity_id,
             operation: "WEB4_ENTITY_ACTION_EXECUTE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({
                 "action": action,
                 "args": args,
                 "entity": updated,
             }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((updated, event))
@@ -393,12 +393,12 @@ pub fn apply_transfer_entity_ownership(
         state,
         Web4EventInput {
             entity_kind: "entity",
-            entity_id: entity_id,
+            entity_id,
             operation: "WEB4_ENTITY_OWNERSHIP_TRANSFER",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "entity": entity }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((entity, event))
@@ -463,10 +463,10 @@ pub fn apply_register_agent(
             entity_kind: "agent",
             entity_id: agent_id,
             operation: "WEB4_AGENT_REGISTER",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "agent": agent }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((agent, event))
@@ -537,7 +537,7 @@ pub fn apply_enroll_agent_key(
             entity_kind: "agent",
             entity_id: agent_id,
             operation: "WEB4_AGENT_KEY_ENROLL",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({
                 "agent": agent,
                 "proof_of_possession": {
@@ -547,8 +547,8 @@ pub fn apply_enroll_agent_key(
                     "pop_signature": pop_signature,
                 }
             }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((agent, event))
@@ -637,7 +637,7 @@ pub fn apply_rotate_agent_key(
             entity_kind: "agent",
             entity_id: agent_id,
             operation: "WEB4_AGENT_KEY_ROTATE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({
                 "agent": agent,
                 "proof_of_possession": {
@@ -647,8 +647,8 @@ pub fn apply_rotate_agent_key(
                     "pop_signature": pop_signature,
                 },
             }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((agent, event))
@@ -696,10 +696,10 @@ pub fn apply_revoke_agent(
             entity_kind: "agent",
             entity_id: agent_id,
             operation: "WEB4_AGENT_REVOKE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "agent": agent, "assignments": revoked_assignments }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((agent, vec![event]))
@@ -789,7 +789,7 @@ pub fn apply_assign_agent(
             operation: "WEB4_AGENT_ASSIGN",
             actor_pubkey: context.actor_pubkey,
             payload: serde_json::json!({ "assignment": assignment }),
-            before_hash: before_hash,
+            before_hash,
             timestamp_ms: context.timestamp_ms,
         },
     )?;
@@ -836,10 +836,10 @@ pub fn apply_revoke_agent_assignment(
             entity_kind: "agent_assignment",
             entity_id: assignment_id,
             operation: "WEB4_AGENT_ASSIGNMENT_REVOKE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "assignment": assignment }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((assignment, event))
@@ -920,10 +920,10 @@ pub fn apply_update_agent_assignment(
             entity_kind: "agent_assignment",
             entity_id: assignment_id,
             operation: "WEB4_AGENT_ASSIGNMENT_UPDATE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "assignment": assignment }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((assignment, event))
@@ -991,13 +991,13 @@ pub fn apply_migrate_legacy_participant(
             entity_kind: "participant",
             entity_id: participant_id,
             operation: "WEB4_PARTICIPANT_MIGRATE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({
                 "participant_id": participant_id,
                 "web4_bootstrap": bootstrap,
             }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((bootstrap, event))
@@ -1070,10 +1070,10 @@ pub fn apply_grant_capability(
             entity_kind: "capability",
             entity_id: &grant.grant_id,
             operation: "WEB4_CAPABILITY_GRANT",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "grant": grant }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((grant.clone(), event))
@@ -1120,10 +1120,10 @@ pub fn apply_revoke_capability(
             entity_kind: "capability",
             entity_id: grant_id,
             operation: "WEB4_CAPABILITY_REVOKE",
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             payload: serde_json::json!({ "grant": grant }),
-            before_hash: before_hash,
-            timestamp_ms: timestamp_ms,
+            before_hash,
+            timestamp_ms,
         },
     )?;
     Ok((grant, event))
@@ -1368,13 +1368,13 @@ fn can_control_entity(
     authorize_actor(
         state,
         AuthorizationRequest {
-            actor: actor,
-            actor_pubkey: actor_pubkey,
+            actor,
+            actor_pubkey,
             scope: &scope,
             right: Web4Right::Own,
             operation: "manage_entity",
             amount: None,
-            now_ms: now_ms,
+            now_ms,
         },
     )
     .unwrap_or(false)
