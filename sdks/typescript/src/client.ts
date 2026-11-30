@@ -25,6 +25,7 @@ import type {
   ParticipationLevel,
   ProgramSubmission,
   ReconstructionReport,
+  NetworkOperationSigner,
 } from "./types.js";
 
 const IMPORT_RE = /^\s*import\s+"([^"]+)"(?:\s+(?:blake3|sha256)\s+"([^"]+)")?(?:\s+as\s+[A-Za-z0-9_]+)?\s*;/gm;
@@ -179,13 +180,20 @@ export class VectorNetworkClient {
     this.nonceStorePath = nonceStorePath;
   }
 
-  async reserveNonce(): Promise<number> {
+  async reserveNonce(actorPubkey = this.identity.participant_key.public_key_hex): Promise<number> {
     const networkId = this.resolvedNetworkId();
-    const actorPubkey = this.identity.participant_key.public_key_hex;
-    const key = crypto.createHash("sha256").update(`${networkId}::${actorPubkey}`).digest("hex");
+    const normalizedActorPubkey = actorPubkey.trim().toLowerCase();
+    const key = crypto.createHash("sha256").update(`${networkId}::${normalizedActorPubkey}`).digest("hex");
     const useDefaultStore = this.nonceStorePath === null;
-    const storePath = this.nonceStorePath ?? path.join(os.homedir(), ".vnetwork", "nonces", `${key}.json`);
-    const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, this.nonce, useDefaultStore);
+    const defaultStorePath = path.join(os.homedir(), ".vnetwork", "nonces", `${key}.json`);
+    const participantKey = this.identity.participant_key.public_key_hex.toLowerCase();
+    const customStorePath = this.nonceStorePath === null
+      ? null
+      : normalizedActorPubkey === participantKey
+        ? this.nonceStorePath
+        : `${this.nonceStorePath}.${key}.json`;
+    const storePath = customStorePath ?? defaultStorePath;
+    const reserved = await reserveDurableNonce(storePath, networkId, normalizedActorPubkey, this.nonce, useDefaultStore);
     this.nonce = reserved + 1;
     return reserved;
   }
@@ -370,25 +378,41 @@ export class VectorNetworkClient {
   }
 
   async submitOperation(operation: NetworkOperation): Promise<Record<string, unknown>> {
+    const participant = this.identity.participant_key;
+    return this.submitOperationAs(operation, {
+      public_key_hex: participant.public_key_hex,
+      sign: (message) => signEd25519(participant.private_key_hex, message),
+    });
+  }
+
+  /** Submit as a separately enrolled network actor, such as a Web4 Agent. */
+  async submitOperationAs(
+    operation: NetworkOperation,
+    signer: NetworkOperationSigner,
+  ): Promise<Record<string, unknown>> {
     if (!this.connectedNetworkId) await this.connect();
     const networkId = this.resolvedNetworkId();
+    const actorPubkey = signer.public_key_hex.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(actorPubkey)) {
+      throw new Error("Operation signer must provide a 32-byte Ed25519 public key in hex");
+    }
     const requestId = `req_${crypto.randomUUID().replace(/-/g, "")}`;
-    const nonce = await this.reserveNonce();
+    const nonce = await this.reserveNonce(actorPubkey);
     const timestampMs = Date.now();
     const payloadHash = blake3Hex(canonicalJsonBytes(operation));
     const signingBytes = canonicalJsonBytes({
-      actor_pubkey: this.identity.participant_key.public_key_hex,
+      actor_pubkey: actorPubkey,
       network_id: networkId,
       nonce,
       payload_hash: payloadHash,
       request_id: requestId,
       timestamp_ms: timestampMs,
     });
-    const signature = signEd25519(this.identity.participant_key.private_key_hex, signingBytes);
+    const signature = await signer.sign(signingBytes);
     return this.postJson("/v1/transactions", {
       request_id: requestId,
       network_id: networkId,
-      actor_pubkey: this.identity.participant_key.public_key_hex,
+      actor_pubkey: actorPubkey,
       nonce,
       timestamp_ms: timestampMs,
       signature,
