@@ -375,6 +375,9 @@ impl CapabilityGrant {
             && self.scope == *scope
             && self.rights.contains(&right)
             && self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
+            && !(right == Web4Right::Act
+                && self.constraints.max_amount_per_operation.is_some()
+                && amount.is_none())
             && self.constraints.permits(operation, amount, now_ms)
     }
 }
