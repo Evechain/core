@@ -89,10 +89,10 @@ pub fn apply_create_entity(
         entity_kind: "entity",
         entity_id: &entity.entity_id,
         operation: "WEB4_ENTITY_CREATE",
-        actor_pubkey: context.actor_pubkey context.actor_pubkey,
+        actor_pubkey: context.actor_pubkey,
         payload: serde_json::json!({ "entity": entity }),
         before_hash: before_hash,
-        timestamp_ms: context.timestamp_ms context.timestamp_ms,
+        timestamp_ms: context.timestamp_ms,
     })?;
     Ok((entity, event))
 }
@@ -756,10 +756,10 @@ pub fn apply_assign_agent(
         entity_kind: "agent_assignment",
         entity_id: assignment_id,
         operation: "WEB4_AGENT_ASSIGN",
-        actor_pubkey: context.actor_pubkey context.actor_pubkey,
+        actor_pubkey: context.actor_pubkey,
         payload: serde_json::json!({ "assignment": assignment }),
         before_hash: before_hash,
-        timestamp_ms: context.timestamp_ms context.timestamp_ms,
+        timestamp_ms: context.timestamp_ms,
     })?;
     Ok((assignment, event))
 }
