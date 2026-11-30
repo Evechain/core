@@ -51,6 +51,29 @@ const xferCanon = canonicalJsonBytes(canonicalTransferApprovalObject({
 }));
 const xferSig = signEd25519(SEED_HEX, xferCanon);
 
+const web4Operation = {
+  op: "CreateEntity",
+  payload: {
+    entity_id: "ent_parity",
+    entity_type: "ORGANIZATION",
+    name: "Parity Entity",
+    parent_entity_id: null,
+    metadata: { department: "protocol", purpose: "parity" },
+  },
+};
+const web4Canon = canonicalJsonBytes(web4Operation);
+const web4Sig = signEd25519(SEED_HEX, web4Canon);
+
+const agentPopCanon = canonicalJsonBytes({
+  agent_id: "agt_parity",
+  domain: "vnetwork/agent-key-enrollment/v1",
+  key_version: 1,
+  network_id: "vector-devnet-1",
+  pop_nonce: "agent-pop-1",
+  public_key_hex: id.node_key.public_key_hex,
+});
+const agentPopSig = signEd25519(NODE_SEED_HEX, agentPopCanon);
+
 console.log(JSON.stringify({
   lang: "typescript",
   empty_b3: blake3Hex(""),
@@ -67,4 +90,8 @@ console.log(JSON.stringify({
   pop_sig: popSig,
   xfer_str: Buffer.from(xferCanon).toString("utf8"),
   xfer_sig: xferSig,
+  web4_str: Buffer.from(web4Canon).toString("utf8"),
+  web4_sig: web4Sig,
+  agent_pop_str: Buffer.from(agentPopCanon).toString("utf8"),
+  agent_pop_sig: agentPopSig,
 }));
