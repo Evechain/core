@@ -647,3 +647,35 @@ export class BrowserVectorNetworkClient {
     return body;
   }
 }
+
+export function canonicalAgentKeyEnrollmentObject({
+  networkId,
+  agentId,
+  publicKeyHex,
+  keyVersion,
+  popNonce,
+}) {
+  return {
+    agent_id: agentId,
+    domain: "vnetwork/agent-key-enrollment/v1",
+    key_version: keyVersion,
+    network_id: networkId,
+    pop_nonce: popNonce,
+    public_key_hex: publicKeyHex,
+  };
+}
+
+export function canonicalWeb4ReadObject({
+  networkId,
+  actorPubkey,
+  resourceScope,
+  timestampMs,
+}) {
+  return {
+    actor_pubkey: actorPubkey,
+    domain: "vnetwork/web4/read/v1",
+    network_id: networkId,
+    resource_scope: resourceScope,
+    timestamp_ms: timestampMs,
+  };
+}
