@@ -12,8 +12,6 @@ type Web4Summary = {
     assignments: number;
     capability_grants: number;
   };
-  entities: Array<{ entity_id: string; entity_type: string; status: string; version: number }>;
-  agents: Array<{ agent_id: string; status: string; controller: { kind: string; id: string }; key_version: number }>;
 };
 
 type SignedEntityRead = {
@@ -125,47 +123,8 @@ export function Web4Panel() {
             ))}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 px-4 py-3">
-                <h3 className="text-sm font-semibold text-slate-900">Entity registry</h3>
-                <p className="mt-1 text-xs text-slate-500">Identifiers and lifecycle status only; detailed records require READ.</p>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {summary.entities.length === 0 && <p className="p-4 text-sm text-slate-500">No entities are registered.</p>}
-                {summary.entities.map((entity) => (
-                  <button
-                    type="button"
-                    key={entity.entity_id}
-                    onClick={() => setEntityId(entity.entity_id)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-mono text-xs text-slate-900">{entity.entity_id}</span>
-                      <span className="mt-1 block text-[11px] text-slate-500">{entity.entity_type} · v{entity.version}</span>
-                    </span>
-                    <span className="shrink-0 text-[10px] font-medium text-slate-600">{entity.status}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 px-4 py-3">
-                <h3 className="text-sm font-semibold text-slate-900">Agent registry</h3>
-                <p className="mt-1 text-xs text-slate-500">Public identity and controller references; no private key material is returned.</p>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {summary.agents.length === 0 && <p className="p-4 text-sm text-slate-500">No agents are registered.</p>}
-                {summary.agents.map((agent) => (
-                  <div key={agent.agent_id} className="px-4 py-3">
-                    <div className="font-mono text-xs text-slate-900">{agent.agent_id}</div>
-                    <div className="mt-1 text-[11px] text-slate-500">
-                      {agent.status} · key v{agent.key_version} · {agent.controller.kind.toLowerCase()} {agent.controller.id}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+            Personal Entity and Agent identifiers are not exposed by the public summary. Enter an entity ID and submit a signed READ request to inspect the authorised record, its assignments and its capability grants.
           </div>
 
           <div className="border border-slate-200 bg-white p-4">
