@@ -137,7 +137,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         rights: BTreeSet::from([Web4Right::Act]),
         effect: CapabilityEffect::Allow,
         constraints: CapabilityConstraints {
-            allowed_operations: BTreeSet::from(["execute_task".to_string()]),
+            allowed_operations: BTreeSet::from(["increment_counter".to_string()]),
             not_before_ms: Some(220),
             expires_at_ms: Some(5_000),
             max_amount_per_operation: Some(25),
@@ -178,7 +178,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         &agent_key.public_key_hex,
         &organization_scope,
         Web4Right::Act,
-        "execute_task",
+        "increment_counter",
         Some(25),
         250,
     )
@@ -200,7 +200,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         &agent_key.public_key_hex,
         &organization_scope,
         Web4Right::Act,
-        "execute_task",
+        "increment_counter",
         Some(26),
         250,
     )
@@ -211,7 +211,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         &agent_key.public_key_hex,
         &ResourceScope::exact("ENTITY", &person.personal_entity_id),
         Web4Right::Act,
-        "execute_task",
+        "increment_counter",
         Some(1),
         250,
     )
@@ -250,11 +250,47 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         &rotated_agent_key.public_key_hex,
         &organization_scope,
         Web4Right::Act,
-        "execute_task",
+        "increment_counter",
         Some(25),
         256,
     )
     .expect("rotated key retains only the existing bounded capability"));
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::ExecuteEntityAction {
+            entity_id: organization_id.to_string(),
+            action: "increment_counter".to_string(),
+            args: BTreeMap::from([
+                ("key".to_string(), "agent_tasks".to_string()),
+                ("delta".to_string(), "5".to_string()),
+            ]),
+        },
+        &rotated_agent_key.public_key_hex,
+        257,
+    )
+    .expect("agent ACT operation");
+    assert_eq!(
+        state.entities.get(organization_id).expect("organization").metadata.get("agent_tasks"),
+        Some(&"5".to_string())
+    );
+
+    assert!(apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::ExecuteEntityAction {
+            entity_id: organization_id.to_string(),
+            action: "set_metadata".to_string(),
+            args: BTreeMap::from([
+                ("key".to_string(), "unauthorized".to_string()),
+                ("value".to_string(), "no".to_string()),
+            ]),
+        },
+        &rotated_agent_key.public_key_hex,
+        258,
+    )
+    .is_err());
 
     let self_escalation = CapabilityGrant {
         grant_id: "cap_agent_escalation".to_string(),
@@ -288,13 +324,32 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         270,
     )
     .expect("capability revocation");
+    assert!(apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::ExecuteEntityAction {
+            entity_id: organization_id.to_string(),
+            action: "increment_counter".to_string(),
+            args: BTreeMap::from([
+                ("key".to_string(), "agent_tasks".to_string()),
+                ("delta".to_string(), "1".to_string()),
+            ]),
+        },
+        &rotated_agent_key.public_key_hex,
+        275,
+    )
+    .is_err());
+    assert_eq!(
+        state.entities.get(organization_id).expect("organization").metadata.get("agent_tasks"),
+        Some(&"5".to_string())
+    );
     assert!(!authorize_actor(
         &state,
         &agent_principal,
         &rotated_agent_key.public_key_hex,
         &organization_scope,
         Web4Right::Act,
-        "execute_task",
+        "increment_counter",
         Some(1),
         280,
     )
