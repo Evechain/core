@@ -15,6 +15,41 @@ use tokio_tungstenite::connect_async;
 use v_langx::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
 use vnetwork_types::*;
 
+/// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
+pub fn canonical_agent_key_enrollment_bytes(
+    network_id: &str,
+    agent_id: &str,
+    public_key_hex: &str,
+    key_version: u32,
+    pop_nonce: &str,
+) -> VResult<Vec<u8>> {
+    canonical_json_bytes(&serde_json::json!({
+        "agent_id": agent_id,
+        "domain": "vnetwork/agent-key-enrollment/v1",
+        "key_version": key_version,
+        "network_id": network_id,
+        "pop_nonce": pop_nonce,
+        "public_key_hex": public_key_hex,
+    }))
+}
+
+/// Canonical payload for a signed entity-scoped Web4 READ request.
+pub fn canonical_web4_read_bytes(
+    network_id: &str,
+    actor_pubkey: &str,
+    resource_scope: &ResourceScope,
+    timestamp_ms: u64,
+) -> VResult<Vec<u8>> {
+    resource_scope.validate()?;
+    canonical_json_bytes(&serde_json::json!({
+        "actor_pubkey": actor_pubkey,
+        "domain": "vnetwork/web4/read/v1",
+        "network_id": network_id,
+        "resource_scope": resource_scope,
+        "timestamp_ms": timestamp_ms,
+    }))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientIdentityMetadata {
     pub display_name: String,
