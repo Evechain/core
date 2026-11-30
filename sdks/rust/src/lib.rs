@@ -993,6 +993,22 @@ impl VectorNetworkClient {
         .await
     }
 
+    pub async fn rotate_agent_key(
+        &mut self,
+        agent_id: &str,
+        new_public_key_hex: &str,
+        pop_nonce: &str,
+        pop_signature: &str,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RotateAgentKey {
+            agent_id: agent_id.to_string(),
+            new_public_key_hex: new_public_key_hex.to_string(),
+            pop_nonce: pop_nonce.to_string(),
+            pop_signature: pop_signature.to_string(),
+        })
+        .await
+    }
+
     pub async fn revoke_agent(&mut self, agent_id: &str) -> VResult<serde_json::Value> {
         self.submit_operation(NetworkOperation::RevokeAgent {
             agent_id: agent_id.to_string(),
