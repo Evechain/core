@@ -31,6 +31,14 @@ pub fn replay_from_events(
     Ok(state)
 }
 
+fn web4_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -> bool {
+    match principal.kind {
+        PrincipalKind::Person => state.persons.contains_key(&principal.id),
+        PrincipalKind::Entity => state.entities.contains_key(&principal.id),
+        PrincipalKind::Agent => state.agents.contains_key(&principal.id),
+    }
+}
+
 pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) -> VResult<()> {
     match ev.operation.as_str() {
         "PARTICIPANT_JOIN_INTENT" => {
@@ -141,7 +149,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             verify_non_replay(state, request_id, actor_pubkey, nonce, &ev.network_id)?;
             record_nonce_and_request(state, request_id, actor_pubkey, nonce);
         }
-        "WEB4_ENTITY_CREATE" | "WEB4_ENTITY_METADATA_UPDATE" | "WEB4_ENTITY_OWNERSHIP_TRANSFER" => {
+        "WEB4_ENTITY_CREATE"
+        | "WEB4_ENTITY_METADATA_UPDATE"
+        | "WEB4_ENTITY_OWNERSHIP_TRANSFER"
+        | "WEB4_ENTITY_ACTION_EXECUTE" => {
             if !state.web4_enabled {
                 return Err(VNetworkError::ProfileMismatch(
                     "Web4 entity event is not valid on a network with Web4 disabled".to_string(),
@@ -160,11 +171,105 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 ));
             }
             if ev.operation == "WEB4_ENTITY_CREATE" {
-                if state.entities.contains_key(&entity.entity_id) {
-                    return Err(VNetworkError::Validation("duplicate Web4 entity creation during replay".to_string()));
+                if state.entities.contains_key(&entity.entity_id) || entity.version != 1 {
+                    return Err(VNetworkError::Validation("duplicate or invalid Web4 entity creation during replay".to_string()));
                 }
-            } else if !state.entities.contains_key(&entity.entity_id) {
-                return Err(VNetworkError::NotFound("Web4 entity update references an unknown entity".to_string()));
+                let creator_exists = match entity.creator.kind {
+                    PrincipalKind::Person => state.persons.contains_key(&entity.creator.id),
+                    PrincipalKind::Entity => state.entities.contains_key(&entity.creator.id),
+                    PrincipalKind::Agent => state.agents.contains_key(&entity.creator.id),
+                };
+                let owner_exists = match entity.owner.kind {
+                    PrincipalKind::Person => state.persons.contains_key(&entity.owner.id),
+                    PrincipalKind::Entity => state.entities.contains_key(&entity.owner.id),
+                    PrincipalKind::Agent => false,
+                };
+                if !creator_exists || !owner_exists || entity.controller.kind == PrincipalKind::Agent {
+                    return Err(VNetworkError::Validation("Web4 entity creation references an invalid creator, owner or controller".to_string()));
+                }
+                if let Some(parent_id) = &entity.parent_entity_id {
+                    if !state.entities.contains_key(parent_id) {
+                        return Err(VNetworkError::NotFound("Web4 entity parent is missing during replay".to_string()));
+                    }
+                }
+            } else {
+                let previous = state.entities.get(&entity.entity_id).cloned().ok_or_else(|| {
+                    VNetworkError::NotFound("Web4 entity update references an unknown entity".to_string())
+                })?;
+                if entity.version != previous.version.checked_add(1).ok_or_else(|| {
+                    VNetworkError::Validation("Web4 entity version overflow during replay".to_string())
+                })? || entity.created_at_ms != previous.created_at_ms
+                    || entity.updated_at_ms != ev.timestamp_ms
+                    || entity.entity_type != previous.entity_type
+                    || entity.name != previous.name
+                    || entity.creator != previous.creator
+                    || entity.parent_entity_id != previous.parent_entity_id
+                    || entity.status != previous.status
+                {
+                    return Err(VNetworkError::Validation("Web4 entity update changed immutable fields or has an invalid version".to_string()));
+                }
+                match ev.operation.as_str() {
+                    "WEB4_ENTITY_METADATA_UPDATE" => {
+                        if entity.owner != previous.owner || entity.controller != previous.controller {
+                            return Err(VNetworkError::Validation("metadata update cannot change entity ownership or controller".to_string()));
+                        }
+                    }
+                    "WEB4_ENTITY_OWNERSHIP_TRANSFER" => {
+                        if entity.metadata != previous.metadata
+                            || entity.owner.kind == PrincipalKind::Agent
+                            || !web4_principal_exists(state, &entity.owner)
+                            || !web4_principal_exists(state, &entity.controller)
+                        {
+                            return Err(VNetworkError::Validation("invalid Web4 entity ownership transfer during replay".to_string()));
+                        }
+                    }
+                    "WEB4_ENTITY_ACTION_EXECUTE" => {
+                        if entity.owner != previous.owner || entity.controller != previous.controller {
+                            return Err(VNetworkError::Validation("entity action cannot change entity ownership or controller".to_string()));
+                        }
+                        let action = ev.payload.get("action").and_then(|value| value.as_str()).ok_or_else(|| {
+                            VNetworkError::Serialization("missing action in Web4 entity action event".to_string())
+                        })?;
+                        let args: std::collections::BTreeMap<String, String> = serde_json::from_value(
+                            ev.payload.get("args").cloned().ok_or_else(|| {
+                                VNetworkError::Serialization("missing args in Web4 entity action event".to_string())
+                            })?
+                        ).map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                        let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
+                        let amount = if action == "increment_counter" {
+                            Some(args.get("delta").ok_or_else(|| {
+                                VNetworkError::Serialization("increment_counter event is missing delta".to_string())
+                            })?.parse::<u128>().map_err(|_| {
+                                VNetworkError::Serialization("increment_counter delta is invalid".to_string())
+                            })?)
+                        } else {
+                            None
+                        };
+                        let permitted = crate::web4::authorize_actor(
+                            state,
+                            &actor,
+                            &ev.actor_pubkey,
+                            &ResourceScope::exact("ENTITY", &entity.entity_id),
+                            Web4Right::Act,
+                            action,
+                            amount,
+                            ev.timestamp_ms,
+                        )?;
+                        if !permitted {
+                            return Err(VNetworkError::Authorization("Web4 action event is not authorized by the replay state".to_string()));
+                        }
+                        let expected = crate::web4::apply_entity_action_to_record(
+                            previous,
+                            action,
+                            &args,
+                            ev.timestamp_ms,
+                        )?;
+                        if expected != entity {
+                            return Err(VNetworkError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
+                        }
+                    }
+                    _ => {}
+                }
             }
             state.entities.insert(entity.entity_id.clone(), entity);
         }
