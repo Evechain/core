@@ -79,6 +79,7 @@ pub async fn manage_operations(
     match &req.operation {
         NetworkOperation::CreateEntity { .. }
         | NetworkOperation::UpdateEntityMetadata { .. }
+        | NetworkOperation::ExecuteEntityAction { .. }
         | NetworkOperation::TransferEntityOwnership { .. }
         | NetworkOperation::RegisterAgent { .. }
         | NetworkOperation::EnrollAgentKey { .. }
