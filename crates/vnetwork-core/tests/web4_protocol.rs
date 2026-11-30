@@ -113,6 +113,21 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("agent key enrollment");
 
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::AssignAgent {
+            assignment_id: assignment_id.to_string(),
+            entity_id: organization_id.to_string(),
+            agent_id: agent_id.to_string(),
+            capability_grant_ids: BTreeSet::new(),
+            expires_at_ms: Some(4_000),
+        },
+        &person_key.public_key_hex,
+        225,
+    )
+    .expect("initial agent assignment");
+
     let grant_id = "cap_integration_act";
     let grant = CapabilityGrant {
         grant_id: grant_id.to_string(),
@@ -145,17 +160,15 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     apply_network_operation_with_genesis(
         &mut state,
         &genesis,
-        &NetworkOperation::AssignAgent {
+        &NetworkOperation::UpdateAgentAssignment {
             assignment_id: assignment_id.to_string(),
-            entity_id: organization_id.to_string(),
-            agent_id: agent_id.to_string(),
             capability_grant_ids: BTreeSet::from([grant_id.to_string()]),
-            expires_at_ms: Some(4_000),
+            expires_at_ms: None,
         },
         &person_key.public_key_hex,
         240,
     )
-    .expect("agent assignment");
+    .expect("attach capability to existing assignment");
 
     let agent_principal = resolve_actor(&state, &agent_key.public_key_hex).expect("active agent principal");
     let organization_scope = ResourceScope::exact("ENTITY", organization_id);
