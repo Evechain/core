@@ -99,6 +99,16 @@ pub fn apply_transfer_entity_ownership(
     if new_owner.kind == PrincipalKind::Agent {
         return Err(VNetworkError::Authorization("an agent cannot become an entity owner".to_string()));
     }
+    if new_controller.kind == PrincipalKind::Agent {
+        let controller_agent = state.agents.get(&new_controller.id).ok_or_else(|| {
+            VNetworkError::NotFound("new entity controller agent not found".to_string())
+        })?;
+        if !controller_agent.is_active_at(timestamp_ms) {
+            return Err(VNetworkError::Authorization(
+                "a pending, suspended or revoked agent cannot control an entity".to_string(),
+            ));
+        }
+    }
     let before_hash = state.compute_state_root()?;
     entity.owner = new_owner.clone();
     entity.controller = new_controller.clone();
