@@ -626,7 +626,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             "delegated Web4 capability issuer or parent chain is invalid during replay".to_string(),
                         ));
                     }
-                    crate::web4::validate_capability_delegation_for_replay(
+                    validate_capability_delegation(
                         parent,
                         &grant,
                         ev.timestamp_ms,
