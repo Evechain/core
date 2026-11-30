@@ -140,7 +140,7 @@ pub fn apply_execute_entity_action(
         )));
     }
     let before_hash = state.compute_state_root()?;
-    let mut updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
+    let updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
     updated.validate()?;
     state.entities.insert(entity_id.to_string(), updated.clone());
     let event = append_web4_event(
