@@ -326,6 +326,136 @@ pub fn apply_revoke_agent_assignment(
     Ok((assignment, event))
 }
 
+pub fn apply_update_agent_assignment(
+    state: &mut NetworkLedgerState,
+    assignment_id: &str,
+    capability_grant_ids: &BTreeSet<String>,
+    expires_at_ms: Option<u64>,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> VResult<(AgentAssignment, LedgerEvent)> {
+    ensure_web4_enabled(state)?;
+    let actor = resolve_actor(state, actor_pubkey)?;
+    let mut assignment = state.agent_assignments.get(assignment_id).cloned()
+        .ok_or_else(|| VNetworkError::NotFound(format!("assignment {assignment_id} not found")))?;
+    if !assignment.is_active_at(timestamp_ms)
+        || !can_control_entity(state, &actor, &assignment.entity_id, timestamp_ms)
+    {
+        return Err(VNetworkError::Authorization(
+            "active OWN authority over the assigned entity is required to update an agent assignment".to_string(),
+        ));
+    }
+    let agent = state.agents.get(&assignment.agent_id).ok_or_else(|| {
+        VNetworkError::NotFound(format!("agent {} not found", assignment.agent_id))
+    })?;
+    if matches!(agent.status, AgentStatus::Revoked | AgentStatus::Suspended) {
+        return Err(VNetworkError::Authorization(
+            "revoked or suspended agents cannot receive assignment updates".to_string(),
+        ));
+    }
+    for grant_id in capability_grant_ids {
+        let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
+            VNetworkError::NotFound(format!("capability grant {grant_id} not found"))
+        })?;
+        if grant.subject != PrincipalRef::new(PrincipalKind::Agent, &assignment.agent_id)
+            || grant.scope != ResourceScope::exact("ENTITY", &assignment.entity_id)
+            || !capability_chain_is_active(state, grant, timestamp_ms, &mut BTreeSet::new())
+        {
+            return Err(VNetworkError::Authorization(
+                "updated assignment may only reference active grants for this agent and entity".to_string(),
+            ));
+        }
+    }
+    if let Some(new_expiry) = expires_at_ms {
+        if new_expiry <= timestamp_ms
+            || assignment.expires_at_ms.is_some_and(|current| new_expiry > current)
+        {
+            return Err(VNetworkError::Authorization(
+                "assignment update cannot expire in the past or extend an existing expiry".to_string(),
+            ));
+        }
+    }
+    let before_hash = state.compute_state_root()?;
+    assignment.capability_grant_ids = capability_grant_ids.clone();
+    if expires_at_ms.is_some() {
+        assignment.expires_at_ms = expires_at_ms;
+    }
+    assignment.version = assignment.version.checked_add(1)
+        .ok_or_else(|| VNetworkError::Validation("assignment version overflow".to_string()))?;
+    assignment.validate()?;
+    state.agent_assignments.insert(assignment_id.to_string(), assignment.clone());
+    let event = append_web4_event(
+        state,
+        "agent_assignment",
+        assignment_id,
+        "WEB4_AGENT_ASSIGNMENT_UPDATE",
+        actor_pubkey,
+        serde_json::json!({ "assignment": assignment }),
+        before_hash,
+        timestamp_ms,
+    )?;
+    Ok((assignment, event))
+}
+
+pub fn apply_migrate_legacy_participant(
+    state: &mut NetworkLedgerState,
+    participant_id: &str,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> VResult<(PersonalWeb4Bootstrap, LedgerEvent)> {
+    ensure_web4_enabled(state)?;
+    let signer_authorized = state.signers.iter().any(|signer| {
+        signer.active
+            && signer.joined_epoch <= state.signer_epoch
+            && signer.signer_pubkey_hex == actor_pubkey
+    });
+    if !signer_authorized {
+        return Err(VNetworkError::Authorization(
+            "legacy Web4 identity migration requires an active consensus signer".to_string(),
+        ));
+    }
+    let participant = state.participants.get(participant_id).cloned()
+        .ok_or_else(|| VNetworkError::NotFound(format!("participant {participant_id} not found")))?;
+    if participant.status != ParticipationStatus::Active {
+        return Err(VNetworkError::Authorization(
+            "only active legacy participants can be migrated to Web4 principals".to_string(),
+        ));
+    }
+    let bootstrap = PersonalWeb4Bootstrap::for_participant(&participant)?;
+    bootstrap.validate()?;
+    if state.persons.contains_key(&bootstrap.person.person_id)
+        || state.entities.contains_key(&bootstrap.entity.entity_id)
+        || state.agents.contains_key(&bootstrap.agent.agent_id)
+        || state.agent_assignments.contains_key(&bootstrap.assignment.assignment_id)
+    {
+        return Err(VNetworkError::AlreadyExists(
+            "legacy participant already has one or more Web4 identity records".to_string(),
+        ));
+    }
+    let before_hash = state.compute_state_root()?;
+    state.persons.insert(bootstrap.person.person_id.clone(), bootstrap.person.clone());
+    state.entities.insert(bootstrap.entity.entity_id.clone(), bootstrap.entity.clone());
+    state.agents.insert(bootstrap.agent.agent_id.clone(), bootstrap.agent.clone());
+    state.agent_assignments.insert(
+        bootstrap.assignment.assignment_id.clone(),
+        bootstrap.assignment.clone(),
+    );
+    let event = append_web4_event(
+        state,
+        "participant",
+        participant_id,
+        "WEB4_PARTICIPANT_MIGRATE",
+        actor_pubkey,
+        serde_json::json!({
+            "participant_id": participant_id,
+            "web4_bootstrap": bootstrap,
+        }),
+        before_hash,
+        timestamp_ms,
+    )?;
+    Ok((bootstrap, event))
+}
+
 pub fn apply_grant_capability(
     state: &mut NetworkLedgerState,
     grant: &CapabilityGrant,
@@ -343,8 +473,10 @@ pub fn apply_grant_capability(
     if let Some(parent_id) = &grant.parent_grant_id {
         let parent = state.capability_grants.get(parent_id)
             .ok_or_else(|| VNetworkError::NotFound(format!("parent capability {parent_id} not found")))?;
-        if parent.subject != actor || grant.issuer != actor
-            || !parent_grant_is_bound_to_actor(state, parent, &actor, timestamp_ms) {
+        if parent.subject != actor
+            || grant.issuer != actor
+            || !parent_grant_is_bound_to_actor(state, parent, &actor, timestamp_ms)
+            || !capability_chain_is_active(state, parent, timestamp_ms, &mut BTreeSet::new()) {
             return Err(VNetworkError::Authorization("delegated capability must be issued by an active parent-grant subject".to_string()));
         }
         validate_capability_delegation(parent, grant, timestamp_ms)?;
