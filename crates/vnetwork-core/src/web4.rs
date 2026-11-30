@@ -708,6 +708,22 @@ pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> VResult<
     Err(VNetworkError::Authorization("authenticated key is not bound to an active Web4 person or agent principal".to_string()))
 }
 
+pub fn web4_read_signing_bytes(
+    network_id: &str,
+    actor_pubkey: &str,
+    scope: &ResourceScope,
+    timestamp_ms: u64,
+) -> VResult<Vec<u8>> {
+    scope.validate()?;
+    canonical_json_bytes(&serde_json::json!({
+        "actor_pubkey": actor_pubkey,
+        "domain": "vnetwork/web4/read/v1",
+        "network_id": network_id,
+        "resource_scope": scope,
+        "timestamp_ms": timestamp_ms,
+    }))
+}
+
 pub fn agent_key_enrollment_signing_bytes(
     network_id: &str,
     agent_id: &str,
