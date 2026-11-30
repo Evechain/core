@@ -182,6 +182,14 @@ pub enum NetworkOperation {
     RevokeAgentAssignment {
         assignment_id: String,
     },
+    UpdateAgentAssignment {
+        assignment_id: String,
+        capability_grant_ids: std::collections::BTreeSet<String>,
+        expires_at_ms: Option<u64>,
+    },
+    MigrateLegacyParticipant {
+        participant_id: String,
+    },
     GrantCapability {
         grant: CapabilityGrant,
     },
