@@ -357,10 +357,18 @@ pub fn apply_enroll_agent_key(
         return Err(VNetworkError::Authorization("agent key can only be enrolled once while PENDING_KEY".to_string()));
     }
     ensure_controller_authority(state, &agent.controller, &actor, timestamp_ms)?;
-    if state.agents.values().any(|existing| existing.agent_id != agent_id
-        && existing.public_key_hex.as_deref() == Some(public_key_hex))
-        || state.persons.values().any(|person| person.public_key_hex == public_key_hex) {
-        return Err(VNetworkError::AlreadyExists("agent public key is already registered to another principal".to_string()));
+    if state.agents.values().any(|existing| {
+        existing.agent_id != agent_id
+            && (existing.public_key_hex.as_deref() == Some(public_key_hex)
+                || existing.key_rotation_history.iter().any(|record| {
+                    record.previous_public_key_hex == public_key_hex
+                        || record.new_public_key_hex == public_key_hex
+                }))
+    }) || state.persons.values().any(|person| person.public_key_hex == public_key_hex) {
+        return Err(VNetworkError::AlreadyExists(
+            "agent public key is already registered or historically bound to another principal"
+                .to_string(),
+        ));
     }
     let message = agent_key_enrollment_signing_bytes(&state.network_id, agent_id, public_key_hex, agent.key_version, pop_nonce)?;
     verify_ed25519(public_key_hex, &message, pop_signature)?;
@@ -732,6 +740,11 @@ pub fn apply_grant_capability(
 ) -> VResult<(CapabilityGrant, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     grant.validate()?;
+    if grant.created_at_ms != timestamp_ms {
+        return Err(VNetworkError::Validation(
+            "capability created_at_ms must equal the signed operation timestamp".to_string(),
+        ));
+    }
     let actor = resolve_actor(state, actor_pubkey)?;
     let resource_entity_id = require_entity_scope(state, &grant.scope)?;
     ensure_principal_exists(state, &grant.subject)?;
