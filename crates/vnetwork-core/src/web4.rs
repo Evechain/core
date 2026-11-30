@@ -79,6 +79,173 @@ pub fn apply_update_entity_metadata(
     Ok((entity, event))
 }
 
+pub fn apply_execute_entity_action(
+    state: &mut NetworkLedgerState,
+    entity_id: &str,
+    action: &str,
+    args: &BTreeMap<String, String>,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> VResult<(EntityRecord, LedgerEvent)> {
+    ensure_web4_enabled(state)?;
+    let actor = resolve_actor(state, actor_pubkey)?;
+    let entity = state
+        .entities
+        .get(entity_id)
+        .cloned()
+        .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
+    if entity.status != EntityStatus::Active {
+        return Err(VNetworkError::Authorization(
+            "inactive entities cannot execute Web4 actions".to_string(),
+        ));
+    }
+    let amount = match action {
+        "set_metadata" | "remove_metadata" => None,
+        "increment_counter" => {
+            let delta = args
+                .get("delta")
+                .ok_or_else(|| VNetworkError::Validation(
+                    "increment_counter requires a decimal delta argument".to_string(),
+                ))?
+                .parse::<u128>()
+                .map_err(|_| VNetworkError::Validation(
+                    "increment_counter delta must be a valid u128 decimal string".to_string(),
+                ))?;
+            if delta == 0 {
+                return Err(VNetworkError::Validation(
+                    "increment_counter delta must be greater than zero".to_string(),
+                ));
+            }
+            Some(delta)
+        }
+        _ => {
+            return Err(VNetworkError::Validation(format!(
+                "unsupported deterministic Web4 entity action {action}"
+            )));
+        }
+    };
+    let scope = ResourceScope::exact("ENTITY", entity_id);
+    if !authorize_actor(
+        state,
+        &actor,
+        actor_pubkey,
+        &scope,
+        Web4Right::Act,
+        action,
+        amount,
+        timestamp_ms,
+    )? {
+        return Err(VNetworkError::Authorization(format!(
+            "ACT capability does not permit {action} on entity {entity_id}"
+        )));
+    }
+    let before_hash = state.compute_state_root()?;
+    let mut updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
+    updated.validate()?;
+    state.entities.insert(entity_id.to_string(), updated.clone());
+    let event = append_web4_event(
+        state,
+        "entity",
+        entity_id,
+        "WEB4_ENTITY_ACTION_EXECUTE",
+        actor_pubkey,
+        serde_json::json!({
+            "action": action,
+            "args": args,
+            "entity": updated,
+        }),
+        before_hash,
+        timestamp_ms,
+    )?;
+    Ok((updated, event))
+}
+
+pub fn apply_entity_action_to_record(
+    mut entity: EntityRecord,
+    action: &str,
+    args: &BTreeMap<String, String>,
+    timestamp_ms: u64,
+) -> VResult<EntityRecord> {
+    match action {
+        "set_metadata" => {
+            if args.len() != 2 {
+                return Err(VNetworkError::Validation(
+                    "set_metadata requires exactly key and value arguments".to_string(),
+                ));
+            }
+            let key = args.get("key").ok_or_else(|| {
+                VNetworkError::Validation("set_metadata requires key".to_string())
+            })?;
+            let value = args.get("value").ok_or_else(|| {
+                VNetworkError::Validation("set_metadata requires value".to_string())
+            })?;
+            entity.metadata.insert(key.clone(), value.clone());
+        }
+        "remove_metadata" => {
+            if args.len() != 1 {
+                return Err(VNetworkError::Validation(
+                    "remove_metadata requires exactly one key argument".to_string(),
+                ));
+            }
+            let key = args.get("key").ok_or_else(|| {
+                VNetworkError::Validation("remove_metadata requires key".to_string())
+            })?;
+            if entity.metadata.remove(key).is_none() {
+                return Err(VNetworkError::NotFound(format!(
+                    "metadata key {key} does not exist"
+                )));
+            }
+        }
+        "increment_counter" => {
+            if args.len() != 2 {
+                return Err(VNetworkError::Validation(
+                    "increment_counter requires exactly key and delta arguments".to_string(),
+                ));
+            }
+            let key = args.get("key").ok_or_else(|| {
+                VNetworkError::Validation("increment_counter requires key".to_string())
+            })?;
+            let delta = args
+                .get("delta")
+                .ok_or_else(|| VNetworkError::Validation(
+                    "increment_counter requires delta".to_string(),
+                ))?
+                .parse::<u128>()
+                .map_err(|_| VNetworkError::Validation(
+                    "increment_counter delta must be a valid u128 decimal string".to_string(),
+                ))?;
+            if delta == 0 {
+                return Err(VNetworkError::Validation(
+                    "increment_counter delta must be greater than zero".to_string(),
+                ));
+            }
+            let current = entity
+                .metadata
+                .get(key)
+                .map(|value| value.parse::<u128>())
+                .transpose()
+                .map_err(|_| VNetworkError::Validation(
+                    "increment_counter target metadata must contain a u128 decimal string".to_string(),
+                ))?
+                .unwrap_or(0);
+            let next = current.checked_add(delta).ok_or_else(|| {
+                VNetworkError::Validation("entity counter overflow".to_string())
+            })?;
+            entity.metadata.insert(key.clone(), next.to_string());
+        }
+        _ => {
+            return Err(VNetworkError::Validation(format!(
+                "unsupported deterministic Web4 entity action {action}"
+            )));
+        }
+    }
+    validate_metadata(&entity.metadata)?;
+    entity.updated_at_ms = timestamp_ms;
+    entity.version = entity.version.checked_add(1)
+        .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
+    Ok(entity)
+}
+
 pub fn apply_transfer_entity_ownership(
     state: &mut NetworkLedgerState,
     entity_id: &str,
