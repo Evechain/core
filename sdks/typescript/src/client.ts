@@ -447,6 +447,17 @@ export class VectorNetworkClient {
     });
   }
 
+  executeEntityAction(
+    entityId: string,
+    action: string,
+    args: Record<string, string>,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "ExecuteEntityAction",
+      payload: { entity_id: entityId, action, args },
+    });
+  }
+
   transferEntityOwnership(
     entityId: string,
     newOwner: Web4PrincipalRef,
