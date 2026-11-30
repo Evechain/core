@@ -123,7 +123,8 @@ fn ensure_scheduled_proposer(
             StatusCode::CONFLICT,
             "NOT_SCHEDULED_PROPOSER",
             format!(
-                "round {round} is assigned to signer {}; submit through that signer endpoint",
+                "request reached signer '{}' but round {round} is assigned to signer '{}'; submit through the elected signer's endpoint",
+                signer_id,
                 expected.signer_id
             ),
         ));
@@ -338,6 +339,7 @@ impl NetworkNodeBackend for NodeHandle {
             "node_id": self.identity.node_id,
             "peer_id": self.identity.libp2p_peer_id.to_string(),
             "node_metadata": self.identity.node_metadata,
+            "signer_id": self.identity.signer_id,
             "signer_metadata": self.identity.signer_metadata,
             "key_storage_mode": self.identity.storage_security_mode,
             "listen_addresses": *addrs,
