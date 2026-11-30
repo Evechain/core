@@ -5,10 +5,8 @@ use vnetwork_types::NetworkOperation;
 
 pub async fn run_web4_summary() -> Result<(), Box<dyn std::error::Error>> {
     let state = load_cli_state()?;
-    let client = VectorNetworkClient::new(
-        &state.endpoint,
-        ClientIdentity::generate("vn-web4-summary"),
-    );
+    let client =
+        VectorNetworkClient::new(&state.endpoint, ClientIdentity::generate("vn-web4-summary"));
     let result = client.get_web4_summary().await?;
     println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())
