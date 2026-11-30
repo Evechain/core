@@ -632,6 +632,24 @@ fn apply_network_operation_inner(
             outputs.push(format!("Web4 agent key enrolled: {}", agent.agent_id));
             events.push(event);
         }
+        NetworkOperation::RotateAgentKey {
+            agent_id,
+            new_public_key_hex,
+            pop_nonce,
+            pop_signature,
+        } => {
+            let (agent, event) = apply_rotate_agent_key(
+                state,
+                agent_id,
+                new_public_key_hex,
+                pop_nonce,
+                pop_signature,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!("Web4 agent key rotated: {} version {}", agent.agent_id, agent.key_version));
+            events.push(event);
+        }
         NetworkOperation::RevokeAgent { agent_id } => {
             let (agent, mut agent_events) = apply_revoke_agent(
                 state, agent_id, actor_pubkey, timestamp_ms,
