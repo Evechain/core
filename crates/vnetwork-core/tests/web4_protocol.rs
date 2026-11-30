@@ -6,7 +6,9 @@ use vnetwork_core::identity::{
 };
 use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
 use vnetwork_core::transition::apply_network_operation_with_genesis;
-use vnetwork_core::web4::{agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor, AuthorizationRequest};
+use vnetwork_core::web4::{
+    agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor, AuthorizationRequest,
+};
 use vnetwork_types::*;
 
 fn web4_state_with_person() -> (
@@ -188,7 +190,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     let agent_principal =
         resolve_actor(&state, &agent_key.public_key_hex).expect("active agent principal");
     let organization_scope = ResourceScope::exact("ENTITY", organization_id);
-    assert!(authorize_actor(&state, AuthorizationRequest {
+    assert!(authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &agent_principal,
             actor_pubkey: &agent_key.public_key_hex,
             scope: &organization_scope,
@@ -196,9 +200,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "increment_counter",
             amount: Some(25),
             now_ms: 250,
-        })
+        }
+    )
     .expect("bounded ACT authorization"));
-    assert!(!authorize_actor(&state, AuthorizationRequest {
+    assert!(!authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &agent_principal,
             actor_pubkey: &agent_key.public_key_hex,
             scope: &organization_scope,
@@ -206,9 +213,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "inspect",
             amount: None,
             now_ms: 250,
-        })
+        }
+    )
     .expect("separate READ right"));
-    assert!(!authorize_actor(&state, AuthorizationRequest {
+    assert!(!authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &agent_principal,
             actor_pubkey: &agent_key.public_key_hex,
             scope: &organization_scope,
@@ -216,9 +226,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "increment_counter",
             amount: Some(26),
             now_ms: 250,
-        })
+        }
+    )
     .expect("ACT amount limit"));
-    assert!(!authorize_actor(&state, AuthorizationRequest {
+    assert!(!authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &agent_principal,
             actor_pubkey: &agent_key.public_key_hex,
             scope: &ResourceScope::exact("ENTITY", &person.personal_entity_id),
@@ -226,7 +239,8 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "increment_counter",
             amount: Some(1),
             now_ms: 250,
-        })
+        }
+    )
     .expect("entity isolation"));
 
     let rotated_agent_key = KeypairMaterial::generate("web4-integration-rotated-agent-key");
@@ -258,7 +272,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     let rotated_principal = resolve_actor(&state, &rotated_agent_key.public_key_hex)
         .expect("rotated key resolves to the same agent");
     assert_eq!(rotated_principal, agent_principal);
-    assert!(authorize_actor(&state, AuthorizationRequest {
+    assert!(authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &rotated_principal,
             actor_pubkey: &rotated_agent_key.public_key_hex,
             scope: &organization_scope,
@@ -266,7 +282,8 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "increment_counter",
             amount: Some(25),
             now_ms: 256,
-        })
+        }
+    )
     .expect("rotated key retains only the existing bounded capability"));
 
     apply_network_operation_with_genesis(
@@ -368,7 +385,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             .get("agent_tasks"),
         Some(&"5".to_string())
     );
-    assert!(!authorize_actor(&state, AuthorizationRequest {
+    assert!(!authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &agent_principal,
             actor_pubkey: &rotated_agent_key.public_key_hex,
             scope: &organization_scope,
@@ -376,7 +395,8 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             operation: "increment_counter",
             amount: Some(1),
             now_ms: 280,
-        })
+        }
+    )
     .expect("revoked capability denial"));
 
     let replayed = vnetwork_core::replay::replay_from_events(&genesis, &state.events)
@@ -454,7 +474,9 @@ fn explicit_deny_overrides_implicit_entity_owner_rights() {
     .expect("owner may issue a scoped explicit deny");
 
     let principal = resolve_actor(&state, &person_key.public_key_hex).expect("person principal");
-    assert!(!authorize_actor(&state, AuthorizationRequest {
+    assert!(!authorize_actor(
+        &state,
+        AuthorizationRequest {
             actor: &principal,
             actor_pubkey: &person_key.public_key_hex,
             scope: &ResourceScope::exact("ENTITY", entity_id),
@@ -462,7 +484,8 @@ fn explicit_deny_overrides_implicit_entity_owner_rights() {
             operation: "inspect",
             amount: None,
             now_ms: 160,
-        })
+        }
+    )
     .expect("deny evaluation"));
 }
 
