@@ -334,6 +334,10 @@ export type NetworkOperation =
       payload: { entity_id: string; metadata: Record<string, string> };
     }
   | {
+      op: "ExecuteEntityAction";
+      payload: { entity_id: string; action: string; args: Record<string, string> };
+    }
+  | {
       op: "TransferEntityOwnership";
       payload: {
         entity_id: string;
