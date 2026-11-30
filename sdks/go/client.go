@@ -676,6 +676,17 @@ func (c *Client) UpdateEntityMetadata(entityID string, metadata map[string]strin
 	})
 }
 
+func (c *Client) ExecuteEntityAction(entityID, action string, args map[string]string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "ExecuteEntityAction",
+		"payload": map[string]any{
+			"entity_id": entityID,
+			"action": action,
+			"args": args,
+		},
+	})
+}
+
 func (c *Client) TransferEntityOwnership(entityID string, newOwner, newController map[string]string) (map[string]any, error) {
 	return c.SubmitOperation(map[string]any{
 		"op": "TransferEntityOwnership",
