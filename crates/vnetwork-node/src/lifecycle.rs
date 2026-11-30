@@ -168,7 +168,7 @@ pub enum NodeCommand {
         reply: oneshot::Sender<Result<ProgramSubmission, ApiError>>,
     },
     SubmitSignedOp {
-        req: SignedOperationHttpRequest,
+        req: Box<SignedOperationHttpRequest>,
         reply: oneshot::Sender<Result<TransactionReceipt, ApiError>>,
     },
     ConnectPeer {
@@ -597,7 +597,10 @@ impl NetworkNodeBackend for NodeHandle {
     ) -> Result<TransactionReceipt, ApiError> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::SubmitSignedOp { req, reply: tx })
+            .send(NodeCommand::SubmitSignedOp {
+                req: Box::new(req),
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
