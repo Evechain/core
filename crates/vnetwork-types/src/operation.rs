@@ -170,6 +170,12 @@ pub enum NetworkOperation {
         pop_nonce: String,
         pop_signature: String,
     },
+    RotateAgentKey {
+        agent_id: String,
+        new_public_key_hex: String,
+        pop_nonce: String,
+        pop_signature: String,
+    },
     RevokeAgent {
         agent_id: String,
     },
