@@ -166,7 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 allow_plain,
             )
             .await?
-        },
+        }
         Commands::Transaction {
             sub: TransactionCmd::Status { transaction_id },
         } => commands::transaction::run_tx_status(&transaction_id).await?,
