@@ -14,3 +14,4 @@ pub mod spaces;
 pub mod tokens;
 pub mod transactions;
 pub mod wallets;
+pub mod web4;
