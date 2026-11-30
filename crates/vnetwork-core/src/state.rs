@@ -259,6 +259,16 @@ pub struct NetworkLedgerState {
     pub loans: BTreeMap<String, VLoanEntity>,
     pub participants: BTreeMap<String, ParticipantRecord>,
     pub nodes: BTreeMap<String, NodeRecord>,
+    #[serde(default)]
+    pub persons: BTreeMap<String, PersonIdentity>,
+    #[serde(default)]
+    pub entities: BTreeMap<String, EntityRecord>,
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentIdentity>,
+    #[serde(default)]
+    pub agent_assignments: BTreeMap<String, AgentAssignment>,
+    #[serde(default)]
+    pub capability_grants: BTreeMap<String, CapabilityGrant>,
     pub programs: BTreeMap<String, ProgramSubmission>,
     pub events: Vec<LedgerEvent>,
     pub certificates: BTreeMap<String, QuorumCertificate>,
@@ -317,6 +327,11 @@ impl NetworkLedgerState {
             loans: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
+            persons: BTreeMap::new(),
+            entities: BTreeMap::new(),
+            agents: BTreeMap::new(),
+            agent_assignments: BTreeMap::new(),
+            capability_grants: BTreeMap::new(),
             programs: BTreeMap::new(),
             events: Vec::new(),
             certificates: BTreeMap::new(),
@@ -416,6 +431,28 @@ impl NetworkLedgerState {
             "signers": sorted_signers,
             "wallets": self.wallets,
         });
+        // Preserve historical v2 state roots when the optional Web4 registry is
+        // empty. Once Web4 records exist, all registry maps become consensus state.
+        if !self.persons.is_empty()
+            || !self.entities.is_empty()
+            || !self.agents.is_empty()
+            || !self.agent_assignments.is_empty()
+            || !self.capability_grants.is_empty()
+        {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                VNetworkError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert("persons".to_string(), serde_json::to_value(&self.persons)
+                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
+            root_map.insert("entities".to_string(), serde_json::to_value(&self.entities)
+                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
+            root_map.insert("agents".to_string(), serde_json::to_value(&self.agents)
+                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
+            root_map.insert("agent_assignments".to_string(), serde_json::to_value(&self.agent_assignments)
+                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
+            root_map.insert("capability_grants".to_string(), serde_json::to_value(&self.capability_grants)
+                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
+        }
         let bytes = canonical_json_bytes(&root_obj)?;
         Ok(blake3_hex(&bytes))
     }
