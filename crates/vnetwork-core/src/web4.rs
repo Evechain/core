@@ -31,7 +31,6 @@ struct Web4EventInput<'a> {
     timestamp_ms: u64,
 }
 
-
 pub fn apply_create_entity(
     state: &mut NetworkLedgerState,
     entity_id: &str,
@@ -85,15 +84,18 @@ pub fn apply_create_entity(
     state
         .entities
         .insert(entity.entity_id.clone(), entity.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "entity",
-        entity_id: &entity.entity_id,
-        operation: "WEB4_ENTITY_CREATE",
-        actor_pubkey: context.actor_pubkey,
-        payload: serde_json::json!({ "entity": entity }),
-        before_hash: before_hash,
-        timestamp_ms: context.timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "entity",
+            entity_id: &entity.entity_id,
+            operation: "WEB4_ENTITY_CREATE",
+            actor_pubkey: context.actor_pubkey,
+            payload: serde_json::json!({ "entity": entity }),
+            before_hash: before_hash,
+            timestamp_ms: context.timestamp_ms,
+        },
+    )?;
     Ok((entity, event))
 }
 
@@ -113,15 +115,18 @@ pub fn apply_update_entity_metadata(
         .cloned()
         .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
-        || !authorize_actor(state, AuthorizationRequest {
-        actor: &actor,
-        actor_pubkey: actor_pubkey,
-        scope: &ResourceScope::exact("ENTITY", entity_id),
-        right: Web4Right::Write,
-        operation: "update_metadata",
-        amount: None,
-        now_ms: timestamp_ms,
-    })?
+        || !authorize_actor(
+            state,
+            AuthorizationRequest {
+                actor: &actor,
+                actor_pubkey: actor_pubkey,
+                scope: &ResourceScope::exact("ENTITY", entity_id),
+                right: Web4Right::Write,
+                operation: "update_metadata",
+                amount: None,
+                now_ms: timestamp_ms,
+            },
+        )?
     {
         return Err(VNetworkError::Authorization(
             "WRITE authority is required to update entity metadata".to_string(),
@@ -136,15 +141,18 @@ pub fn apply_update_entity_metadata(
         .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "entity",
-        entity_id: entity_id,
-        operation: "WEB4_ENTITY_METADATA_UPDATE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "entity": entity }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "entity",
+            entity_id: entity_id,
+            operation: "WEB4_ENTITY_METADATA_UPDATE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "entity": entity }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((entity, event))
 }
 
@@ -198,15 +206,18 @@ pub fn apply_execute_entity_action(
         }
     };
     let scope = ResourceScope::exact("ENTITY", entity_id);
-    if !authorize_actor(state, AuthorizationRequest {
-        actor: &actor,
-        actor_pubkey: actor_pubkey,
-        scope: &scope,
-        right: Web4Right::Act,
-        operation: action,
-        amount: amount,
-        now_ms: timestamp_ms,
-    })? {
+    if !authorize_actor(
+        state,
+        AuthorizationRequest {
+            actor: &actor,
+            actor_pubkey: actor_pubkey,
+            scope: &scope,
+            right: Web4Right::Act,
+            operation: action,
+            amount: amount,
+            now_ms: timestamp_ms,
+        },
+    )? {
         return Err(VNetworkError::Authorization(format!(
             "ACT capability does not permit {action} on entity {entity_id}"
         )));
@@ -217,19 +228,22 @@ pub fn apply_execute_entity_action(
     state
         .entities
         .insert(entity_id.to_string(), updated.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "entity",
-        entity_id: entity_id,
-        operation: "WEB4_ENTITY_ACTION_EXECUTE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({
-            "action": action,
-            "args": args,
-            "entity": updated,
-        }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "entity",
+            entity_id: entity_id,
+            operation: "WEB4_ENTITY_ACTION_EXECUTE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({
+                "action": action,
+                "args": args,
+                "entity": updated,
+            }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((updated, event))
 }
 
@@ -375,15 +389,18 @@ pub fn apply_transfer_entity_ownership(
         .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "entity",
-        entity_id: entity_id,
-        operation: "WEB4_ENTITY_OWNERSHIP_TRANSFER",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "entity": entity }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "entity",
+            entity_id: entity_id,
+            operation: "WEB4_ENTITY_OWNERSHIP_TRANSFER",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "entity": entity }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((entity, event))
 }
 
@@ -440,15 +457,18 @@ pub fn apply_register_agent(
     };
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent",
-        entity_id: agent_id,
-        operation: "WEB4_AGENT_REGISTER",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "agent": agent }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent",
+            entity_id: agent_id,
+            operation: "WEB4_AGENT_REGISTER",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "agent": agent }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((agent, event))
 }
 
@@ -511,23 +531,26 @@ pub fn apply_enroll_agent_key(
     agent.activated_at_ms = Some(timestamp_ms);
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent",
-        entity_id: agent_id,
-        operation: "WEB4_AGENT_KEY_ENROLL",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({
-            "agent": agent,
-            "proof_of_possession": {
-                "public_key_hex": public_key_hex,
-                "key_version": 1,
-                "pop_nonce": pop_nonce,
-                "pop_signature": pop_signature,
-            }
-        }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent",
+            entity_id: agent_id,
+            operation: "WEB4_AGENT_KEY_ENROLL",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({
+                "agent": agent,
+                "proof_of_possession": {
+                    "public_key_hex": public_key_hex,
+                    "key_version": 1,
+                    "pop_nonce": pop_nonce,
+                    "pop_signature": pop_signature,
+                }
+            }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((agent, event))
 }
 
@@ -608,23 +631,26 @@ pub fn apply_rotate_agent_key(
     agent.key_version = next_version;
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent",
-        entity_id: agent_id,
-        operation: "WEB4_AGENT_KEY_ROTATE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({
-            "agent": agent,
-            "proof_of_possession": {
-                "public_key_hex": new_public_key_hex,
-                "key_version": next_version,
-                "pop_nonce": pop_nonce,
-                "pop_signature": pop_signature,
-            },
-        }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent",
+            entity_id: agent_id,
+            operation: "WEB4_AGENT_KEY_ROTATE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({
+                "agent": agent,
+                "proof_of_possession": {
+                    "public_key_hex": new_public_key_hex,
+                    "key_version": next_version,
+                    "pop_nonce": pop_nonce,
+                    "pop_signature": pop_signature,
+                },
+            }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((agent, event))
 }
 
@@ -664,15 +690,18 @@ pub fn apply_revoke_agent(
             revoked_assignments.push(assignment.clone());
         }
     }
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent",
-        entity_id: agent_id,
-        operation: "WEB4_AGENT_REVOKE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "agent": agent, "assignments": revoked_assignments }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent",
+            entity_id: agent_id,
+            operation: "WEB4_AGENT_REVOKE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "agent": agent, "assignments": revoked_assignments }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((agent, vec![event]))
 }
 
@@ -752,15 +781,18 @@ pub fn apply_assign_agent(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent_assignment",
-        entity_id: assignment_id,
-        operation: "WEB4_AGENT_ASSIGN",
-        actor_pubkey: context.actor_pubkey,
-        payload: serde_json::json!({ "assignment": assignment }),
-        before_hash: before_hash,
-        timestamp_ms: context.timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent_assignment",
+            entity_id: assignment_id,
+            operation: "WEB4_AGENT_ASSIGN",
+            actor_pubkey: context.actor_pubkey,
+            payload: serde_json::json!({ "assignment": assignment }),
+            before_hash: before_hash,
+            timestamp_ms: context.timestamp_ms,
+        },
+    )?;
     Ok((assignment, event))
 }
 
@@ -798,15 +830,18 @@ pub fn apply_revoke_agent_assignment(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent_assignment",
-        entity_id: assignment_id,
-        operation: "WEB4_AGENT_ASSIGNMENT_REVOKE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "assignment": assignment }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent_assignment",
+            entity_id: assignment_id,
+            operation: "WEB4_AGENT_ASSIGNMENT_REVOKE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "assignment": assignment }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((assignment, event))
 }
 
@@ -879,15 +914,18 @@ pub fn apply_update_agent_assignment(
     state
         .agent_assignments
         .insert(assignment_id.to_string(), assignment.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "agent_assignment",
-        entity_id: assignment_id,
-        operation: "WEB4_AGENT_ASSIGNMENT_UPDATE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "assignment": assignment }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "agent_assignment",
+            entity_id: assignment_id,
+            operation: "WEB4_AGENT_ASSIGNMENT_UPDATE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "assignment": assignment }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((assignment, event))
 }
 
@@ -947,18 +985,21 @@ pub fn apply_migrate_legacy_participant(
         bootstrap.assignment.assignment_id.clone(),
         bootstrap.assignment.clone(),
     );
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "participant",
-        entity_id: participant_id,
-        operation: "WEB4_PARTICIPANT_MIGRATE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({
-            "participant_id": participant_id,
-            "web4_bootstrap": bootstrap,
-        }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "participant",
+            entity_id: participant_id,
+            operation: "WEB4_PARTICIPANT_MIGRATE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({
+                "participant_id": participant_id,
+                "web4_bootstrap": bootstrap,
+            }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((bootstrap, event))
 }
 
@@ -1023,15 +1064,18 @@ pub fn apply_grant_capability(
     state
         .capability_grants
         .insert(grant.grant_id.clone(), grant.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "capability",
-        entity_id: &grant.grant_id,
-        operation: "WEB4_CAPABILITY_GRANT",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "grant": grant }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "capability",
+            entity_id: &grant.grant_id,
+            operation: "WEB4_CAPABILITY_GRANT",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "grant": grant }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((grant.clone(), event))
 }
 
@@ -1070,15 +1114,18 @@ pub fn apply_revoke_capability(
     state
         .capability_grants
         .insert(grant_id.to_string(), grant.clone());
-    let event = append_web4_event(state, Web4EventInput {
-        entity_kind: "capability",
-        entity_id: grant_id,
-        operation: "WEB4_CAPABILITY_REVOKE",
-        actor_pubkey: actor_pubkey,
-        payload: serde_json::json!({ "grant": grant }),
-        before_hash: before_hash,
-        timestamp_ms: timestamp_ms,
-    })?;
+    let event = append_web4_event(
+        state,
+        Web4EventInput {
+            entity_kind: "capability",
+            entity_id: grant_id,
+            operation: "WEB4_CAPABILITY_REVOKE",
+            actor_pubkey: actor_pubkey,
+            payload: serde_json::json!({ "grant": grant }),
+            before_hash: before_hash,
+            timestamp_ms: timestamp_ms,
+        },
+    )?;
     Ok((grant, event))
 }
 
@@ -1318,15 +1365,18 @@ fn can_control_entity(
             .unwrap_or(""),
         PrincipalKind::Entity => "",
     };
-    authorize_actor(state, AuthorizationRequest {
-        actor: actor,
-        actor_pubkey: actor_pubkey,
-        scope: &scope,
-        right: Web4Right::Own,
-        operation: "manage_entity",
-        amount: None,
-        now_ms: now_ms,
-    })
+    authorize_actor(
+        state,
+        AuthorizationRequest {
+            actor: actor,
+            actor_pubkey: actor_pubkey,
+            scope: &scope,
+            right: Web4Right::Own,
+            operation: "manage_entity",
+            amount: None,
+            now_ms: now_ms,
+        },
+    )
     .unwrap_or(false)
 }
 
