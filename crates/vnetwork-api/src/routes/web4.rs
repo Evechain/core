@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use vnetwork_core::state::TransactionReceipt;
+use vnetwork_core::state::{NetworkLedgerState, TransactionReceipt};
 use vnetwork_core::web4::{authorize_actor, resolve_actor, web4_read_signing_bytes};
 use vnetwork_types::*;
 
