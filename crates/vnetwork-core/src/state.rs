@@ -453,7 +453,8 @@ impl NetworkLedgerState {
         });
         // Preserve historical v2 state roots when the optional Web4 registry is
         // empty. Once Web4 records exist, all registry maps become consensus state.
-        if !self.persons.is_empty()
+        if self.web4_enabled
+            || !self.persons.is_empty()
             || !self.entities.is_empty()
             || !self.agents.is_empty()
             || !self.agent_assignments.is_empty()
