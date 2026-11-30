@@ -178,13 +178,16 @@ pub async fn read_person(
     })?;
     let scope = ResourceScope::exact("ENTITY", &person.personal_entity_id);
     auth.verify(&state, &scope)?;
-    let entity = state.entities.get(&person.personal_entity_id).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "WEB4_PERSONAL_ENTITY_NOT_FOUND",
-            "personal entity not found",
-        )
-    })?;
+    let entity = state
+        .entities
+        .get(&person.personal_entity_id)
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "WEB4_PERSONAL_ENTITY_NOT_FOUND",
+                "personal entity not found",
+            )
+        })?;
     let agent = state.agents.get(&person.personal_agent_id).ok_or_else(|| {
         ApiError::new(
             StatusCode::NOT_FOUND,
