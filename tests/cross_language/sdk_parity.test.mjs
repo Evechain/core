@@ -68,6 +68,10 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
     "pop_sig",
     "xfer_str",
     "xfer_sig",
+    "web4_str",
+    "web4_sig",
+    "agent_pop_str",
+    "agent_pop_sig",
   ];
 
   for (const field of fields) {
@@ -78,6 +82,14 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
   const parsedXfer = JSON.parse(jsOut.xfer_str);
   assert.equal(parsedXfer.domain, "vnetwork/transfer-approval/v1");
   assert.equal("drain_bps" in parsedXfer, false);
+
+  const parsedWeb4 = JSON.parse(jsOut.web4_str);
+  assert.equal(parsedWeb4.op, "CreateEntity");
+  assert.equal(parsedWeb4.payload.entity_type, "ORGANIZATION");
+  assert.equal(parsedWeb4.payload.parent_entity_id, null);
+  const parsedAgentPop = JSON.parse(jsOut.agent_pop_str);
+  assert.equal(parsedAgentPop.domain, "vnetwork/agent-key-enrollment/v1");
+  assert.equal(parsedAgentPop.key_version, 1);
 
   // Browser WebCrypto JS parity against Node parity vector
   const SEED_HEX = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -99,6 +111,30 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
   const bSig = await jsBrowserSign(SEED_HEX, bCanon);
   assert.equal(bSig, jsOut.sig);
   assert.equal(await jsBrowserVerify(browserP.public_key_hex, bCanon, bSig), true);
+
+  const bWeb4 = jsCanonicalJsonBytes({
+    op: "CreateEntity",
+    payload: {
+      entity_id: "ent_parity",
+      entity_type: "ORGANIZATION",
+      name: "Parity Entity",
+      parent_entity_id: null,
+      metadata: { department: "protocol", purpose: "parity" },
+    },
+  });
+  assert.equal(Buffer.from(bWeb4).toString("utf8"), jsOut.web4_str);
+  assert.equal(await jsBrowserSign(SEED_HEX, bWeb4), jsOut.web4_sig);
+
+  const bAgentPop = jsCanonicalJsonBytes({
+    agent_id: "agt_parity",
+    domain: "vnetwork/agent-key-enrollment/v1",
+    key_version: 1,
+    network_id: "vector-devnet-1",
+    pop_nonce: "agent-pop-1",
+    public_key_hex: browserN.public_key_hex,
+  });
+  assert.equal(Buffer.from(bAgentPop).toString("utf8"), jsOut.agent_pop_str);
+  assert.equal(await jsBrowserSign(NODE_SEED_HEX, bAgentPop), jsOut.agent_pop_sig);
 
   const bXfer = jsCanonicalJsonBytes(
     jsBrowserTransferObj({
