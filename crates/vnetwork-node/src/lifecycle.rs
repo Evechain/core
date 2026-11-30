@@ -2285,9 +2285,43 @@ async fn finalize_proposal_everywhere(
                         receipt.status = ProgramLifecycleStatus::Committed;
                         receipt.certificate_id = Some(qc.certificate_id.clone());
                         receipt.state_root = post_root.clone();
+                        // Return the Web4 bootstrap created atomically by the
+                        // participant join. The caller can now bind its local V-SAA
+                        // runtime to the canonical Person, personal Entity and
+                        // pending-key Personal Agent without guessing derived IDs.
+                        let web4_identity = engine
+                            .state
+                            .persons
+                            .values()
+                            .find(|person| person.participant_id == participant.participant_id)
+                            .map(|person| {
+                                let entity = engine
+                                    .state
+                                    .entities
+                                    .get(&person.personal_entity_id);
+                                let agent = engine
+                                    .state
+                                    .agents
+                                    .get(&person.personal_agent_id);
+                                let assignment = engine
+                                    .state
+                                    .agent_assignments
+                                    .values()
+                                    .find(|assignment| {
+                                        assignment.entity_id == person.personal_entity_id
+                                            && assignment.agent_id == person.personal_agent_id
+                                    });
+                                serde_json::json!({
+                                    "person": person,
+                                    "entity": entity,
+                                    "agent": agent,
+                                    "assignment": assignment,
+                                })
+                            });
                         let _ = reply.send(Ok(serde_json::json!({
                             "participant": participant,
                             "node": node,
+                            "web4_identity": web4_identity,
                             "receipt": receipt,
                             "consensus_certificate": qc,
                             "state_root": post_root,
