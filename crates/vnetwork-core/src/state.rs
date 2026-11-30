@@ -463,17 +463,35 @@ impl NetworkLedgerState {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
                 VNetworkError::Serialization("state root must be a JSON object".to_string())
             })?;
-            root_map.insert("persons".to_string(), serde_json::to_value(&self.persons)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
-            root_map.insert("entities".to_string(), serde_json::to_value(&self.entities)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
-            root_map.insert("agents".to_string(), serde_json::to_value(&self.agents)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
-            root_map.insert("agent_assignments".to_string(), serde_json::to_value(&self.agent_assignments)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
-            root_map.insert("capability_grants".to_string(), serde_json::to_value(&self.capability_grants)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?);
-            root_map.insert("web4_enabled".to_string(), serde_json::Value::Bool(self.web4_enabled));
+            root_map.insert(
+                "persons".to_string(),
+                serde_json::to_value(&self.persons)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "entities".to_string(),
+                serde_json::to_value(&self.entities)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "agents".to_string(),
+                serde_json::to_value(&self.agents)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "agent_assignments".to_string(),
+                serde_json::to_value(&self.agent_assignments)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "capability_grants".to_string(),
+                serde_json::to_value(&self.capability_grants)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "web4_enabled".to_string(),
+                serde_json::Value::Bool(self.web4_enabled),
+            );
         }
         let bytes = canonical_json_bytes(&root_obj)?;
         Ok(blake3_hex(&bytes))
