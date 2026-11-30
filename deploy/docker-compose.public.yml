@@ -12,6 +12,7 @@ x-signer-environment: &signer-environment
   NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
   NETWORK_NAME: Vector Network Live
   NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
+  NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-false}
   NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
   NETWORK_NODE_KIND: SIGNER_NODE
   NETWORK_ENABLE_SIGNER: "true"
@@ -52,6 +53,7 @@ services:
       NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
       NETWORK_NAME: Vector Network Live
       NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
+      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-false}
       NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
       NETWORK_NODE_KIND: BOOTSTRAP_SEED
       NETWORK_ENABLE_SIGNER: "false"
