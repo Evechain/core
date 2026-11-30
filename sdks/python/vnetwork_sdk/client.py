@@ -560,6 +560,25 @@ class VectorNetworkClient:
             }
         )
 
+    def rotate_agent_key(
+        self,
+        agent_id: str,
+        new_public_key_hex: str,
+        pop_nonce: str,
+        pop_signature: str,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "RotateAgentKey",
+                "payload": {
+                    "agent_id": agent_id,
+                    "new_public_key_hex": new_public_key_hex,
+                    "pop_nonce": pop_nonce,
+                    "pop_signature": pop_signature,
+                },
+            }
+        )
+
     def revoke_agent(self, agent_id: str) -> Dict[str, Any]:
         return self.submit_operation(
             {"op": "RevokeAgent", "payload": {"agent_id": agent_id}}
