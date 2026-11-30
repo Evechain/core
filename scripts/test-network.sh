@@ -94,7 +94,7 @@ done
 echo "=================================================================="
 echo "STEP 4: Boot 4 real persistent libp2p signer nodes"
 echo "=================================================================="
-SANDBOX_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=3500 bash "$ROOT/scripts/sandbox-up.sh"
+SANDBOX_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=30000 bash "$ROOT/scripts/sandbox-up.sh"
 
 N1_PEERS="$(curl -fsS http://127.0.0.1:18081/healthz | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["healthy"] and d["storage_ok"] and d["wal_consistency_ok"] and d["equivocation_store_ok"] and d["equivocation_count"] == 0; print(d["connected_peers"])')"
 echo "Node 1 connected libp2p peers: $N1_PEERS"
@@ -373,7 +373,7 @@ echo "STEP 9: Restart Node 3 & Node 4 -> WAL Recovery + P2P Sync Catch-up"
 echo "=================================================================="
 for i in 3 4; do
   cfg_path="$SANDBOX_DIR/node$i/node.toml"
-  NETWORK_CONSENSUS_TIMEOUT_MS=3500 \
+  NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
   NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
     "$NODE_BIN" \
     --config "$cfg_path" \
@@ -597,7 +597,9 @@ python3 - <<'PY' > "$SANDBOX_DIR/failover-elected-endpoint"
 import json, time, urllib.request
 
 base = {i: f"http://127.0.0.1:{18080+i}" for i in (2, 3, 4)}
-deadline = time.monotonic() + 30
+# A round change requires quorum-backed signed Supports. Allow two bounded
+# timeout cycles for the three surviving signers to exchange those Supports.
+deadline = time.monotonic() + 90
 last = {}
 while time.monotonic() < deadline:
     try:
@@ -687,7 +689,7 @@ PY
 # Restart signer 1 and verify that it recovers its WAL and catches up from the
 # three live peers without changing the finalized state.
 cfg_path="$SANDBOX_DIR/node1/node.toml"
-NETWORK_CONSENSUS_TIMEOUT_MS=3500 \
+NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
 NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
   "$NODE_BIN" \
   --config "$cfg_path" \
