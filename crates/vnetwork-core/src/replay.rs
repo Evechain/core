@@ -168,7 +168,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
             state.entities.insert(entity.entity_id.clone(), entity);
         }
-        "WEB4_AGENT_REGISTER" | "WEB4_AGENT_KEY_ENROLL" | "WEB4_AGENT_REVOKE" => {
+        "WEB4_AGENT_REGISTER"
+        | "WEB4_AGENT_KEY_ENROLL"
+        | "WEB4_AGENT_KEY_ROTATE"
+        | "WEB4_AGENT_REVOKE" => {
             if !state.web4_enabled {
                 return Err(VNetworkError::ProfileMismatch(
                     "Web4 agent event is not valid on a network with Web4 disabled".to_string(),
@@ -211,6 +214,52 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .ok_or_else(|| VNetworkError::Serialization("invalid agent proof key version".to_string()))?;
                     if agent.public_key_hex.as_deref() != Some(public_key) || key_version != agent.key_version {
                         return Err(VNetworkError::Validation("agent key enrollment proof does not match committed agent record".to_string()));
+                    }
+                    let message = crate::web4::agent_key_enrollment_signing_bytes(
+                        &state.network_id, &agent.agent_id, public_key, key_version, nonce,
+                    )?;
+                    verify_ed25519(public_key, &message, signature)?;
+                }
+                "WEB4_AGENT_KEY_ROTATE" => {
+                    let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
+                        VNetworkError::NotFound("agent key rotation references an unknown agent".to_string())
+                    })?;
+                    if previous.status != AgentStatus::Active
+                        || agent.status != AgentStatus::Active
+                        || agent.key_version != previous.key_version.checked_add(1).ok_or_else(|| {
+                            VNetworkError::Validation("agent key version overflow during replay".to_string())
+                        })?
+                        || agent.key_rotation_history.len() != previous.key_rotation_history.len() + 1
+                        || agent.key_rotation_history[..previous.key_rotation_history.len()] != previous.key_rotation_history
+                    {
+                        return Err(VNetworkError::Validation("invalid Web4 agent key rotation transition".to_string()));
+                    }
+                    let old_key = previous.public_key_hex.as_deref().ok_or_else(|| {
+                        VNetworkError::Validation("previous active agent has no public key".to_string())
+                    })?;
+                    let latest = agent.key_rotation_history.last().ok_or_else(|| {
+                        VNetworkError::Validation("agent key rotation history is missing the new record".to_string())
+                    })?;
+                    let proof = ev.payload.get("proof_of_possession").ok_or_else(|| {
+                        VNetworkError::Serialization("missing proof_of_possession in agent key rotation event".to_string())
+                    })?;
+                    let public_key = proof.get("public_key_hex").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing rotated agent public key".to_string()))?;
+                    let nonce = proof.get("pop_nonce").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing agent rotation proof nonce".to_string()))?;
+                    let signature = proof.get("pop_signature").and_then(|value| value.as_str())
+                        .ok_or_else(|| VNetworkError::Serialization("missing agent rotation proof signature".to_string()))?;
+                    let key_version = proof.get("key_version").and_then(|value| value.as_u64())
+                        .and_then(|value| u32::try_from(value).ok())
+                        .ok_or_else(|| VNetworkError::Serialization("invalid rotated agent proof key version".to_string()))?;
+                    if latest.key_version != agent.key_version
+                        || latest.previous_public_key_hex != old_key
+                        || latest.new_public_key_hex != public_key
+                        || agent.public_key_hex.as_deref() != Some(public_key)
+                        || key_version != agent.key_version
+                        || latest.rotated_at_ms != ev.timestamp_ms
+                    {
+                        return Err(VNetworkError::Validation("agent key rotation proof does not match committed key history".to_string()));
                     }
                     let message = crate::web4::agent_key_enrollment_signing_bytes(
                         &state.network_id, &agent.agent_id, public_key, key_version, nonce,
