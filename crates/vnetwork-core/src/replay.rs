@@ -467,6 +467,29 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     if state.agent_assignments.contains_key(&assignment.assignment_id) {
                         return Err(VNetworkError::Validation("duplicate Web4 agent assignment during replay".to_string()));
                     }
+                    let agent = state.agents.get(&assignment.agent_id).ok_or_else(|| {
+                        VNetworkError::NotFound("Web4 assignment references an unknown agent".to_string())
+                    })?;
+                    if !state.entities.contains_key(&assignment.entity_id)
+                        || matches!(agent.status, AgentStatus::Revoked | AgentStatus::Suspended)
+                    {
+                        return Err(VNetworkError::Validation(
+                            "Web4 assignment references an inactive entity or agent".to_string(),
+                        ));
+                    }
+                    for grant_id in &assignment.capability_grant_ids {
+                        let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
+                            VNetworkError::NotFound("Web4 assignment references an unknown capability".to_string())
+                        })?;
+                        if grant.subject != PrincipalRef::new(PrincipalKind::Agent, &assignment.agent_id)
+                            || grant.scope != ResourceScope::exact("ENTITY", &assignment.entity_id)
+                            || !crate::web4::capability_chain_is_active_for_replay(state, grant, ev.timestamp_ms)
+                        {
+                            return Err(VNetworkError::Validation(
+                                "Web4 assignment references a capability for another agent or entity".to_string(),
+                            ));
+                        }
+                    }
                 }
                 "WEB4_AGENT_ASSIGNMENT_UPDATE" => {
                     let previous = state.agent_assignments.get(&assignment.assignment_id).ok_or_else(|| {
@@ -493,10 +516,22 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     }
                 }
                 "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
-                    if !state.agent_assignments.contains_key(&assignment.assignment_id)
+                    let previous = state.agent_assignments.get(&assignment.assignment_id).ok_or_else(|| {
+                        VNetworkError::NotFound("Web4 assignment revocation references an unknown assignment".to_string())
+                    })?;
+                    if previous.status != AssignmentStatus::Active
                         || assignment.status != AssignmentStatus::Revoked
+                        || assignment.revoked_at_ms != Some(ev.timestamp_ms)
+                        || assignment.version != previous.version.checked_add(1).ok_or_else(|| {
+                            VNetworkError::Validation("Web4 assignment version overflow during replay".to_string())
+                        })?
+                        || assignment.entity_id != previous.entity_id
+                        || assignment.agent_id != previous.agent_id
+                        || assignment.capability_grant_ids != previous.capability_grant_ids
                     {
-                        return Err(VNetworkError::Validation("invalid Web4 agent assignment revocation during replay".to_string()));
+                        return Err(VNetworkError::Validation(
+                            "invalid Web4 agent assignment revocation during replay".to_string(),
+                        ));
                     }
                 }
                 _ => {}
