@@ -17,6 +17,8 @@ This repository is the protocol and reference implementation. The Rust state mac
 
 See [Architecture](ARCHITECTURE.md) and [Web4 protocol details](docs/web4/WEB4_PROTOCOL_FOUNDATION.md).
 
+New developers: follow the [Developer Quickstart](docs/developers/QUICKSTART.md), then the [Run a Node guide](docs/developers/RUN_A_NODE.md).
+
 ## Start a local network
 
 Install Rust stable with rustfmt and clippy, Node.js 22, Python 3 and Go 1.22 for the full cross-language suite.
