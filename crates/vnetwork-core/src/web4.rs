@@ -821,10 +821,16 @@ fn require_entity_scope<'a>(state: &'a NetworkLedgerState, scope: &ResourceScope
     if scope.resource_kind != "ENTITY" {
         return Err(VNetworkError::Validation("Web4 capability v1 supports exact ENTITY resource scopes only".to_string()));
     }
-    if !state.entities.contains_key(&scope.resource_id) {
-        return Err(VNetworkError::NotFound(format!("scoped entity {} not found", scope.resource_id)));
-    }
-    Ok(&scope.resource_id)
+    state
+        .entities
+        .get_key_value(&scope.resource_id)
+        .map(|(entity_id, _)| entity_id.as_str())
+        .ok_or_else(|| {
+            VNetworkError::NotFound(format!(
+                "scoped entity {} not found",
+                scope.resource_id
+            ))
+        })
 }
 
 fn capability_chain_is_active(
