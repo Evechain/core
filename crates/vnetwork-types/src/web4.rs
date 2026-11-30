@@ -160,7 +160,8 @@ impl AgentIdentity {
                 || previous_rotated_key.is_some_and(|key| record.previous_public_key_hex != key)
             {
                 return Err(VNetworkError::Validation(
-                    "agent key rotation history is invalid, disconnected or out of order".to_string(),
+                    "agent key rotation history is invalid, disconnected or out of order"
+                        .to_string(),
                 ));
             }
             validate_public_key_hex(&record.previous_public_key_hex)?;
@@ -176,7 +177,8 @@ impl AgentIdentity {
         if let Some(latest_key) = previous_rotated_key {
             if self.public_key_hex.as_deref() != Some(latest_key) {
                 return Err(VNetworkError::Validation(
-                    "current agent public key does not match the latest rotation record".to_string(),
+                    "current agent public key does not match the latest rotation record"
+                        .to_string(),
                 ));
             }
         }
@@ -237,7 +239,9 @@ impl AgentIdentity {
 
     pub fn is_active_at(&self, now_ms: u64) -> bool {
         self.status == AgentStatus::Active
-            && self.activated_at_ms.is_some_and(|activated| activated <= now_ms)
+            && self
+                .activated_at_ms
+                .is_some_and(|activated| activated <= now_ms)
             && self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
     }
 }
