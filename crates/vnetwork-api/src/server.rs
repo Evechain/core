@@ -107,14 +107,8 @@ pub fn build_router(
             "/v1/wallets/policy",
             post(routes::wallets::update_wallet_receive_policy),
         )
-        .route(
-            "/v1/web4/operations",
-            post(routes::web4::manage_operations),
-        )
-        .route(
-            "/v1/web4/summary",
-            get(routes::web4::list_public_summary),
-        )
+        .route("/v1/web4/operations", post(routes::web4::manage_operations))
+        .route("/v1/web4/summary", get(routes::web4::list_public_summary))
         .route(
             "/v1/web4/read/entities/:entity_id",
             post(routes::web4::read_entity),
