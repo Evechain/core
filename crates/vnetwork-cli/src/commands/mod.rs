@@ -7,3 +7,4 @@ pub mod query;
 pub mod status;
 pub mod submit;
 pub mod transaction;
+pub mod web4;
