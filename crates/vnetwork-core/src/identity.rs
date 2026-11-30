@@ -503,7 +503,9 @@ pub fn verify_and_register_participant(
     });
     if let Some(bootstrap) = &web4_bootstrap {
         let payload = event_payload.as_object_mut().ok_or_else(|| {
-            VNetworkError::Serialization("participant join event payload must be an object".to_string())
+            VNetworkError::Serialization(
+                "participant join event payload must be an object".to_string(),
+            )
         })?;
         payload.insert(
             "web4_bootstrap".to_string(),
