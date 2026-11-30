@@ -10,7 +10,7 @@ BOOTSTRAP_SEEDS=""
 RPC_DOMAIN=""
 PUBLIC_HOST=""
 DRAIN_POLICY_FILE=""
-WEB4_ENABLED="false"
+WEB4_ENABLED="true"
 NODE_BIN="${VNETWORK_NODE_BIN:-$ROOT/target/release/vnetwork-node}"
 
 usage() {
@@ -29,7 +29,7 @@ Options:
   --rpc-domain HOST                  Required for LIVE (e.g. rpc.example.net)
   --public-host HOST                 Required for LIVE (P2P DNS name)
   --drain-policy-file PATH           Explicit operator-approved policy JSON; required for BETA and LIVE
-  --web4-enabled true|false           Commit Web4 feature activation into genesis (default: false)
+  Web4 is included in every new network genesis; new networks have no Web4 opt-out.
   --node-bin PATH                    Existing vnetwork-node binary
   -h, --help                         Show this help
 
@@ -48,7 +48,6 @@ while (($#)); do
     --rpc-domain) RPC_DOMAIN="${2:?missing RPC domain}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing public host}"; shift 2 ;;
     --drain-policy-file) DRAIN_POLICY_FILE="${2:?missing drain policy file}"; shift 2 ;;
-    --web4-enabled) WEB4_ENABLED="${2:?missing Web4 enabled value}"; shift 2 ;;
     --node-bin) NODE_BIN="${2:?missing node binary}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -56,11 +55,6 @@ while (($#)); do
 done
 
 PROFILE="$(printf '%s' "$PROFILE" | tr '[:lower:]' '[:upper:]')"
-WEB4_ENABLED="$(printf '%s' "$WEB4_ENABLED" | tr '[:upper:]' '[:lower:]')"
-case "$WEB4_ENABLED" in
-  true|false) ;;
-  *) echo "--web4-enabled must be true or false." >&2; exit 2 ;;
-esac
 case "$PROFILE" in
   BETA|LIVE) ;;
   *) echo "Only BETA and LIVE may be provisioned by this script." >&2; exit 2 ;;
@@ -217,13 +211,13 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" "$WEB4_ENABLED" <<'PY'
+python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
 import json, os, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
 signer_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
-rpc_domain, public_host, drain_policy_path, web4_enabled_raw = sys.argv[6:10]
-web4_enabled = web4_enabled_raw.lower() == "true"
+rpc_domain, public_host, drain_policy_path = sys.argv[6:9]
+web4_enabled = True
 signers = []
 for i in range(1, signer_count + 1):
     metadata = json.loads((out / f"signer-{i}" / "init.json").read_text())
@@ -249,6 +243,7 @@ genesis = {
     "network_name": "Vector Network " + ("Live" if profile == "LIVE" else "Beta"),
     "profile": profile,
     "protocol_version": "vector-network/2.0.0",
+    "web4_enabled": True,
     "genesis_timestamp_ms": time.time_ns() // 1_000_000,
     "genesis_epoch": 1,
     "initial_signers": signers,
@@ -260,8 +255,6 @@ genesis = {
         "initial_region_auth_ratio_bps": 0,
     },
 }
-if web4_enabled:
-    genesis["web4_enabled"] = True
 if drain_policy_path:
     genesis["drain_policy"] = json.loads(pathlib.Path(drain_policy_path).read_text(encoding="utf-8"))
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")

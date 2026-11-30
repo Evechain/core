@@ -139,6 +139,7 @@ genesis = {
     "network_name": "Vector Local Sandbox",
     "profile": "SANDBOX",
     "protocol_version": "vector-network/2.0.0",
+    "web4_enabled": True,
     "genesis_timestamp_ms": 1764150000000,
     "initial_signers": signers,
     "allow_bootstrap_atlas": True,
@@ -171,6 +172,7 @@ for i in range(1, 5):
 network_name = "Vector Local Sandbox"
 profile = "SANDBOX"
 protocol_version = "vector-network/2.0.0"
+web4_enabled = true
 node_name = "vn-dev-node-{i}"
 node_kind = "SIGNER_NODE"
 enable_p2p = true
