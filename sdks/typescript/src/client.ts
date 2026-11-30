@@ -481,6 +481,23 @@ export class VectorNetworkClient {
     });
   }
 
+  rotateAgentKey(
+    agentId: string,
+    newPublicKeyHex: string,
+    popNonce: string,
+    popSignature: string,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "RotateAgentKey",
+      payload: {
+        agent_id: agentId,
+        new_public_key_hex: newPublicKeyHex,
+        pop_nonce: popNonce,
+        pop_signature: popSignature,
+      },
+    });
+  }
+
   revokeAgent(agentId: string): Promise<Record<string, unknown>> {
     return this.submitOperation({ op: "RevokeAgent", payload: { agent_id: agentId } });
   }
