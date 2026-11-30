@@ -5,6 +5,11 @@ import type {
   NetworkInfo,
   NetworkOperation,
   NetworkStatus,
+  Web4EntityType,
+  Web4Right,
+  Web4PrincipalRef,
+  Web4CapabilityGrant,
+  SignedWeb4ReadRequest,
   ParticipationLevel,
   ProgramSubmission,
   ReconstructionReport,
@@ -515,6 +520,151 @@ export class BrowserVectorNetworkClient {
   verifyTokenSupply(tokenId: string): Promise<Record<string, unknown>> { return this.getJson(`/v1/tokens/${tokenId}/supply`); }
   getConsensusStatus(): Promise<Record<string, unknown>> { return this.getJson("/v1/consensus/status"); }
   getEquivocations(): Promise<Record<string, unknown>> { return this.getJson("/v1/consensus/equivocations"); }
+  createEntity(
+    entityId: string,
+    entityType: Web4EntityType,
+    name: string,
+    parentEntityId: string | null = null,
+    metadata: Record<string, string> = {},
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "CreateEntity",
+      payload: {
+        entity_id: entityId,
+        entity_type: entityType,
+        name,
+        parent_entity_id: parentEntityId,
+        metadata,
+      },
+    });
+  }
+
+  updateEntityMetadata(entityId: string, metadata: Record<string, string>): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "UpdateEntityMetadata",
+      payload: { entity_id: entityId, metadata },
+    });
+  }
+
+  transferEntityOwnership(
+    entityId: string,
+    newOwner: Web4PrincipalRef,
+    newController: Web4PrincipalRef,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "TransferEntityOwnership",
+      payload: { entity_id: entityId, new_owner: newOwner, new_controller: newController },
+    });
+  }
+
+  registerAgent(
+    agentId: string,
+    controller: Web4PrincipalRef,
+    metadata: Record<string, string> = {},
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "RegisterAgent",
+      payload: { agent_id: agentId, controller, metadata },
+    });
+  }
+
+  enrollAgentKey(
+    agentId: string,
+    publicKeyHex: string,
+    popNonce: string,
+    popSignature: string,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "EnrollAgentKey",
+      payload: { agent_id: agentId, public_key_hex: publicKeyHex, pop_nonce: popNonce, pop_signature: popSignature },
+    });
+  }
+
+  revokeAgent(agentId: string): Promise<Record<string, unknown>> {
+    return this.submitOperation({ op: "RevokeAgent", payload: { agent_id: agentId } });
+  }
+
+  assignAgent(
+    assignmentId: string,
+    entityId: string,
+    agentId: string,
+    capabilityGrantIds: string[] = [],
+    expiresAtMs: number | null = null,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "AssignAgent",
+      payload: {
+        assignment_id: assignmentId,
+        entity_id: entityId,
+        agent_id: agentId,
+        capability_grant_ids: [...new Set(capabilityGrantIds)].sort(),
+        expires_at_ms: expiresAtMs,
+      },
+    });
+  }
+
+  updateAgentAssignment(
+    assignmentId: string,
+    capabilityGrantIds: string[],
+    expiresAtMs: number | null = null,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "UpdateAgentAssignment",
+      payload: {
+        assignment_id: assignmentId,
+        capability_grant_ids: [...new Set(capabilityGrantIds)].sort(),
+        expires_at_ms: expiresAtMs,
+      },
+    });
+  }
+
+  revokeAgentAssignment(assignmentId: string): Promise<Record<string, unknown>> {
+    return this.submitOperation({ op: "RevokeAgentAssignment", payload: { assignment_id: assignmentId } });
+  }
+
+  grantCapability(grant: Web4CapabilityGrant): Promise<Record<string, unknown>> {
+    const order: Record<Web4Right, number> = { READ: 0, WRITE: 1, OWN: 2, ACT: 3 };
+    const normalized: Web4CapabilityGrant = {
+      ...grant,
+      rights: [...new Set(grant.rights)].sort((a, b) => order[a] - order[b]),
+      constraints: {
+        ...grant.constraints,
+        allowed_operations: [...new Set(grant.constraints.allowed_operations ?? [])].sort(),
+      },
+    };
+    const maxAmount = normalized.constraints.max_amount_per_operation;
+    if (maxAmount !== undefined && maxAmount !== null && !Number.isSafeInteger(maxAmount)) {
+      throw new RangeError("max_amount_per_operation must be a safe integer in the TypeScript SDK");
+    }
+    return this.submitOperation({ op: "GrantCapability", payload: { grant: normalized } });
+  }
+
+  revokeCapability(grantId: string): Promise<Record<string, unknown>> {
+    return this.submitOperation({ op: "RevokeCapability", payload: { grant_id: grantId } });
+  }
+
+  migrateLegacyParticipant(participantId: string): Promise<Record<string, unknown>> {
+    return this.submitOperation({ op: "MigrateLegacyParticipant", payload: { participant_id: participantId } });
+  }
+
+  getWeb4Summary(): Promise<Record<string, unknown>> {
+    return this.getJson("/v1/web4/summary");
+  }
+
+  readWeb4Entity(
+    entityId: string,
+    authorization: SignedWeb4ReadRequest,
+  ): Promise<Record<string, unknown>> {
+    return this.postJson(`/v1/web4/read/entities/${encodeURIComponent(entityId)}`, authorization);
+  }
+
+  readWeb4Person(
+    personId: string,
+    authorization: SignedWeb4ReadRequest,
+  ): Promise<Record<string, unknown>> {
+    return this.postJson(`/v1/web4/read/persons/${encodeURIComponent(personId)}`, authorization);
+  }
+
   createContract(name: string, regionId: string | null, rules: unknown, actions: unknown[]): Promise<Record<string, unknown>> {
     return this.submitOperation({ op: "CreateContract", payload: { name, region_id: regionId, rules, actions } });
   }
