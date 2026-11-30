@@ -184,8 +184,15 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     PrincipalKind::Entity => state.entities.contains_key(&entity.owner.id),
                     PrincipalKind::Agent => false,
                 };
-                if !creator_exists || !owner_exists || entity.controller.kind == PrincipalKind::Agent {
-                    return Err(VNetworkError::Validation("Web4 entity creation references an invalid creator, owner or controller".to_string()));
+                if !creator_exists
+                    || !owner_exists
+                    || !web4_principal_exists(state, &entity.controller)
+                    || entity.controller.kind == PrincipalKind::Agent
+                {
+                    return Err(VNetworkError::Validation(
+                        "Web4 entity creation references an invalid creator, owner or controller"
+                            .to_string(),
+                    ));
                 }
                 if let Some(parent_id) = &entity.parent_entity_id {
                     if !state.entities.contains_key(parent_id) {
@@ -219,8 +226,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             || entity.owner.kind == PrincipalKind::Agent
                             || !web4_principal_exists(state, &entity.owner)
                             || !web4_principal_exists(state, &entity.controller)
+                            || (entity.controller.kind == PrincipalKind::Agent
+                                && !state.agents.get(&entity.controller.id).is_some_and(|agent| {
+                                    agent.is_active_at(ev.timestamp_ms)
+                                }))
                         {
-                            return Err(VNetworkError::Validation("invalid Web4 entity ownership transfer during replay".to_string()));
+                            return Err(VNetworkError::Validation(
+                                "invalid Web4 entity ownership transfer during replay".to_string(),
+                            ));
                         }
                     }
                     "WEB4_ENTITY_ACTION_EXECUTE" => {
@@ -294,16 +307,34 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
             match ev.operation.as_str() {
                 "WEB4_AGENT_REGISTER" => {
-                    if state.agents.contains_key(&agent.agent_id) || agent.status != AgentStatus::PendingKey {
-                        return Err(VNetworkError::Validation("duplicate or invalid Web4 agent registration".to_string()));
+                    if state.agents.contains_key(&agent.agent_id)
+                        || agent.status != AgentStatus::PendingKey
+                        || agent.key_version != 1
+                        || agent.public_key_hex.is_some()
+                        || !web4_principal_exists(state, &agent.controller)
+                    {
+                        return Err(VNetworkError::Validation(
+                            "duplicate or invalid Web4 agent registration".to_string(),
+                        ));
                     }
                 }
                 "WEB4_AGENT_KEY_ENROLL" => {
                     let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
                         VNetworkError::NotFound("agent key enrollment references an unknown agent".to_string())
                     })?;
-                    if previous.status != AgentStatus::PendingKey || agent.status != AgentStatus::Active {
-                        return Err(VNetworkError::Validation("invalid Web4 agent key enrollment transition".to_string()));
+                    if previous.status != AgentStatus::PendingKey
+                        || agent.status != AgentStatus::Active
+                        || state.persons.values().any(|person| {
+                            person.public_key_hex == agent.public_key_hex.as_deref().unwrap_or_default()
+                        })
+                        || state.agents.values().any(|existing| {
+                            existing.agent_id != agent.agent_id
+                                && existing.public_key_hex == agent.public_key_hex
+                        })
+                    {
+                        return Err(VNetworkError::Validation(
+                            "invalid or duplicate Web4 agent key enrollment transition".to_string(),
+                        ));
                     }
                     let proof = ev.payload.get("proof_of_possession").ok_or_else(|| {
                         VNetworkError::Serialization("missing proof_of_possession in agent key enrollment event".to_string())
@@ -342,6 +373,23 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     let old_key = previous.public_key_hex.as_deref().ok_or_else(|| {
                         VNetworkError::Validation("previous active agent has no public key".to_string())
                     })?;
+                    let next_public_key = agent.public_key_hex.as_deref().ok_or_else(|| {
+                        VNetworkError::Validation("rotated active agent has no public key".to_string())
+                    })?;
+                    if state.persons.values().any(|person| person.public_key_hex == next_public_key)
+                        || state.agents.values().any(|existing| {
+                            existing.agent_id != agent.agent_id
+                                && (existing.public_key_hex.as_deref() == Some(next_public_key)
+                                    || existing.key_rotation_history.iter().any(|record| {
+                                        record.previous_public_key_hex == next_public_key
+                                            || record.new_public_key_hex == next_public_key
+                                    }))
+                        })
+                    {
+                        return Err(VNetworkError::Validation(
+                            "agent key rotation reuses a key owned by another principal".to_string(),
+                        ));
+                    }
                     let latest = agent.key_rotation_history.last().ok_or_else(|| {
                         VNetworkError::Validation("agent key rotation history is missing the new record".to_string())
                     })?;
