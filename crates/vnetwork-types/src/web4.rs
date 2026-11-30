@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ids::derive_prefixed_id;
 use crate::error::{VNetworkError, VResult};
 use crate::identity::{canonical_ed25519_pubkey_bytes, ParticipantRecord};
+use crate::ids::derive_prefixed_id;
 
 /// A Web4 principal is distinct from a network participant or node.
 /// Participants prove network membership; principals own and exercise authority.
