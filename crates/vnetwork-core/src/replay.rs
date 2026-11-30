@@ -244,7 +244,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 }
             }
         }
-        "WEB4_AGENT_ASSIGN" | "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
+        "WEB4_AGENT_ASSIGN" | "WEB4_AGENT_ASSIGNMENT_UPDATE" | "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
             if !state.web4_enabled {
                 return Err(VNetworkError::ProfileMismatch(
                     "Web4 assignment event is not valid on a network with Web4 disabled".to_string(),
@@ -260,15 +260,88 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             if assignment.assignment_id != ev.entity_id {
                 return Err(VNetworkError::Validation("Web4 assignment event id does not match its payload".to_string()));
             }
-            if ev.operation == "WEB4_AGENT_ASSIGN" {
-                if state.agent_assignments.contains_key(&assignment.assignment_id) {
-                    return Err(VNetworkError::Validation("duplicate Web4 agent assignment during replay".to_string()));
+            match ev.operation.as_str() {
+                "WEB4_AGENT_ASSIGN" => {
+                    if state.agent_assignments.contains_key(&assignment.assignment_id) {
+                        return Err(VNetworkError::Validation("duplicate Web4 agent assignment during replay".to_string()));
+                    }
                 }
-            } else if !state.agent_assignments.contains_key(&assignment.assignment_id)
-                || assignment.status != AssignmentStatus::Revoked {
-                return Err(VNetworkError::Validation("invalid Web4 agent assignment revocation during replay".to_string()));
+                "WEB4_AGENT_ASSIGNMENT_UPDATE" => {
+                    let previous = state.agent_assignments.get(&assignment.assignment_id).ok_or_else(|| {
+                        VNetworkError::NotFound("Web4 assignment update references an unknown assignment".to_string())
+                    })?;
+                    if previous.status != AssignmentStatus::Active
+                        || assignment.status != AssignmentStatus::Active
+                        || previous.entity_id != assignment.entity_id
+                        || previous.agent_id != assignment.agent_id
+                        || assignment.version != previous.version.saturating_add(1)
+                    {
+                        return Err(VNetworkError::Validation("invalid Web4 assignment update transition".to_string()));
+                    }
+                    for grant_id in &assignment.capability_grant_ids {
+                        let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
+                            VNetworkError::NotFound("updated assignment references an unknown capability".to_string())
+                        })?;
+                        if grant.subject != PrincipalRef::new(PrincipalKind::Agent, &assignment.agent_id)
+                            || grant.scope != ResourceScope::exact("ENTITY", &assignment.entity_id)
+                            || !crate::web4::capability_chain_is_active_for_replay(state, grant, ev.timestamp_ms)
+                        {
+                            return Err(VNetworkError::Validation("updated assignment references an invalid capability".to_string()));
+                        }
+                    }
+                }
+                "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
+                    if !state.agent_assignments.contains_key(&assignment.assignment_id)
+                        || assignment.status != AssignmentStatus::Revoked
+                    {
+                        return Err(VNetworkError::Validation("invalid Web4 agent assignment revocation during replay".to_string()));
+                    }
+                }
+                _ => {}
             }
             state.agent_assignments.insert(assignment.assignment_id.clone(), assignment);
+        }
+        "WEB4_PARTICIPANT_MIGRATE" => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 migration event is not valid on a network with Web4 disabled".to_string(),
+                ));
+            }
+            let participant_id = ev.payload.get("participant_id").and_then(|value| value.as_str())
+                .ok_or_else(|| VNetworkError::Serialization("missing participant_id in Web4 migration event".to_string()))?;
+            let signer_authorized = state.signers.iter().any(|signer| {
+                signer.active && signer.joined_epoch <= state.signer_epoch
+                    && signer.signer_pubkey_hex == ev.actor_pubkey
+            });
+            if !signer_authorized || participant_id != ev.entity_id {
+                return Err(VNetworkError::Authorization("Web4 migration event is not authorized by an active signer".to_string()));
+            }
+            let participant = state.participants.get(participant_id).ok_or_else(|| {
+                VNetworkError::NotFound("Web4 migration participant does not exist".to_string())
+            })?;
+            if participant.status != ParticipationStatus::Active {
+                return Err(VNetworkError::Authorization("Web4 migration participant is not active".to_string()));
+            }
+            let bootstrap: PersonalWeb4Bootstrap = serde_json::from_value(
+                ev.payload.get("web4_bootstrap").cloned().ok_or_else(|| {
+                    VNetworkError::Serialization("missing personal bootstrap in Web4 migration event".to_string())
+                })?,
+            )
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+            bootstrap.validate()?;
+            if bootstrap.person.participant_id != participant_id
+                || bootstrap.person.public_key_hex != participant.public_key_hex
+                || state.persons.contains_key(&bootstrap.person.person_id)
+                || state.entities.contains_key(&bootstrap.entity.entity_id)
+                || state.agents.contains_key(&bootstrap.agent.agent_id)
+                || state.agent_assignments.contains_key(&bootstrap.assignment.assignment_id)
+            {
+                return Err(VNetworkError::Validation("invalid or duplicate Web4 participant migration records".to_string()));
+            }
+            state.persons.insert(bootstrap.person.person_id.clone(), bootstrap.person);
+            state.entities.insert(bootstrap.entity.entity_id.clone(), bootstrap.entity);
+            state.agents.insert(bootstrap.agent.agent_id.clone(), bootstrap.agent);
+            state.agent_assignments.insert(bootstrap.assignment.assignment_id.clone(), bootstrap.assignment);
         }
         "WEB4_CAPABILITY_GRANT" | "WEB4_CAPABILITY_REVOKE" => {
             if !state.web4_enabled {
