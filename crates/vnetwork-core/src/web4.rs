@@ -146,6 +146,7 @@ pub fn apply_register_agent(
         public_key_hex: None,
         status: AgentStatus::PendingKey,
         key_version: 1,
+        key_rotation_history: Vec::new(),
         created_at_ms: timestamp_ms,
         activated_at_ms: None,
         revoked_at_ms: None,
@@ -202,6 +203,96 @@ pub fn apply_enroll_agent_key(
                 "pop_signature": pop_signature,
             }
         }), before_hash, timestamp_ms)?;
+    Ok((agent, event))
+}
+
+pub fn apply_rotate_agent_key(
+    state: &mut NetworkLedgerState,
+    agent_id: &str,
+    new_public_key_hex: &str,
+    pop_nonce: &str,
+    pop_signature: &str,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> VResult<(AgentIdentity, LedgerEvent)> {
+    ensure_web4_enabled(state)?;
+    if pop_nonce.trim().is_empty() || pop_signature.trim().is_empty() {
+        return Err(VNetworkError::Authorization(
+            "agent key rotation requires proof-of-possession nonce and signature".to_string(),
+        ));
+    }
+    canonical_ed25519_pubkey_bytes(new_public_key_hex)?;
+    let actor = resolve_actor(state, actor_pubkey)?;
+    let mut agent = state.agents.get(agent_id).cloned()
+        .ok_or_else(|| VNetworkError::NotFound(format!("agent {agent_id} not found")))?;
+    if agent.status != AgentStatus::Active {
+        return Err(VNetworkError::Authorization(
+            "only an active agent can rotate its enrolled key".to_string(),
+        ));
+    }
+    ensure_controller_authority(state, &agent.controller, &actor, timestamp_ms)?;
+    if agent.public_key_hex.as_deref() == Some(new_public_key_hex)
+        || state.persons.values().any(|person| person.public_key_hex == new_public_key_hex)
+        || state.agents.values().any(|existing| {
+            existing.agent_id != agent_id
+                && (existing.public_key_hex.as_deref() == Some(new_public_key_hex)
+                    || existing.key_rotation_history.iter().any(|record| {
+                        record.previous_public_key_hex == new_public_key_hex
+                            || record.new_public_key_hex == new_public_key_hex
+                    }))
+        })
+        || agent.key_rotation_history.iter().any(|record| {
+            record.previous_public_key_hex == new_public_key_hex
+                || record.new_public_key_hex == new_public_key_hex
+        })
+    {
+        return Err(VNetworkError::AlreadyExists(
+            "agent rotation key has already been used by another principal or in this agent's history"
+                .to_string(),
+        ));
+    }
+    let next_version = agent.key_version.checked_add(1)
+        .ok_or_else(|| VNetworkError::Validation("agent key version overflow".to_string()))?;
+    let message = agent_key_enrollment_signing_bytes(
+        &state.network_id,
+        agent_id,
+        new_public_key_hex,
+        next_version,
+        pop_nonce,
+    )?;
+    verify_ed25519(new_public_key_hex, &message, pop_signature)?;
+    let previous_key = agent.public_key_hex.clone().ok_or_else(|| {
+        VNetworkError::Authorization("active agent has no current public key".to_string())
+    })?;
+    let before_hash = state.compute_state_root()?;
+    agent.key_rotation_history.push(AgentKeyRotationRecord {
+        key_version: next_version,
+        previous_public_key_hex: previous_key,
+        new_public_key_hex: new_public_key_hex.to_string(),
+        rotated_at_ms: timestamp_ms,
+    });
+    agent.public_key_hex = Some(new_public_key_hex.to_string());
+    agent.key_version = next_version;
+    agent.validate()?;
+    state.agents.insert(agent_id.to_string(), agent.clone());
+    let event = append_web4_event(
+        state,
+        "agent",
+        agent_id,
+        "WEB4_AGENT_KEY_ROTATE",
+        actor_pubkey,
+        serde_json::json!({
+            "agent": agent,
+            "proof_of_possession": {
+                "public_key_hex": new_public_key_hex,
+                "key_version": next_version,
+                "pop_nonce": pop_nonce,
+                "pop_signature": pop_signature,
+            },
+        }),
+        before_hash,
+        timestamp_ms,
+    )?;
     Ok((agent, event))
 }
 
