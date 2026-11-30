@@ -104,7 +104,12 @@ enum LanguageCmd {
 
 #[derive(Subcommand, Debug)]
 enum ProgramCmd {
-    Submit { file: PathBuf },
+    Submit {
+        file: PathBuf,
+        /// Explicit API endpoint for this submission; overrides the saved CLI profile.
+        #[arg(long)]
+        endpoint: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -152,8 +157,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             LanguageCmd::Compile { file } => commands::compile::run_language_compile(file)?,
         },
         Commands::Program {
-            sub: ProgramCmd::Submit { file },
-        } => commands::submit::run_program_submit(file, passphrase.as_deref(), allow_plain).await?,
+            sub: ProgramCmd::Submit { file, endpoint },
+        } => {
+            commands::submit::run_program_submit(
+                file,
+                endpoint.as_deref(),
+                passphrase.as_deref(),
+                allow_plain,
+            )
+            .await?
+        },
         Commands::Transaction {
             sub: TransactionCmd::Status { transaction_id },
         } => commands::transaction::run_tx_status(&transaction_id).await?,
