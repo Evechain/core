@@ -158,7 +158,9 @@ pub fn load_cli_state() -> Result<CliState, Box<dyn std::error::Error>> {
             if !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
                 || endpoint.chars().any(char::is_whitespace)
             {
-                return Err("VNETWORK_ENDPOINT must be an absolute HTTP(S) URL without whitespace".into());
+                return Err(
+                    "VNETWORK_ENDPOINT must be an absolute HTTP(S) URL without whitespace".into(),
+                );
             }
             state.endpoint = endpoint.trim_end_matches('/').to_string();
         }
