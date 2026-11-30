@@ -217,6 +217,45 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("entity isolation"));
 
+    let rotated_agent_key = KeypairMaterial::generate("web4-integration-rotated-agent-key");
+    let rotation_nonce = "integration-key-rotation-v2";
+    let rotation_bytes = agent_key_enrollment_signing_bytes(
+        &genesis.network_id,
+        agent_id,
+        &rotated_agent_key.public_key_hex,
+        2,
+        rotation_nonce,
+    )
+    .expect("agent key rotation signing bytes");
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::RotateAgentKey {
+            agent_id: agent_id.to_string(),
+            new_public_key_hex: rotated_agent_key.public_key_hex.clone(),
+            pop_nonce: rotation_nonce.to_string(),
+            pop_signature: rotated_agent_key.sign(&rotation_bytes).expect("rotation proof"),
+        },
+        &person_key.public_key_hex,
+        255,
+    )
+    .expect("agent key rotation");
+    assert!(resolve_actor(&state, &agent_key.public_key_hex).is_err());
+    let rotated_principal = resolve_actor(&state, &rotated_agent_key.public_key_hex)
+        .expect("rotated key resolves to the same agent");
+    assert_eq!(rotated_principal, agent_principal);
+    assert!(authorize_actor(
+        &state,
+        &rotated_principal,
+        &rotated_agent_key.public_key_hex,
+        &organization_scope,
+        Web4Right::Act,
+        "execute_task",
+        Some(25),
+        256,
+    )
+    .expect("rotated key retains only the existing bounded capability"));
+
     let self_escalation = CapabilityGrant {
         grant_id: "cap_agent_escalation".to_string(),
         issuer: agent_principal.clone(),
@@ -234,7 +273,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         &mut state,
         &genesis,
         &NetworkOperation::GrantCapability { grant: self_escalation },
-        &agent_key.public_key_hex,
+        &rotated_agent_key.public_key_hex,
         260,
     )
     .is_err());
@@ -252,7 +291,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     assert!(!authorize_actor(
         &state,
         &agent_principal,
-        &agent_key.public_key_hex,
+        &rotated_agent_key.public_key_hex,
         &organization_scope,
         Web4Right::Act,
         "execute_task",
