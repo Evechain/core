@@ -17,8 +17,9 @@ use crate::wallet::{
 };
 use crate::web4::{
     apply_assign_agent, apply_create_entity, apply_enroll_agent_key, apply_grant_capability,
-    apply_register_agent, apply_revoke_agent, apply_revoke_agent_assignment,
-    apply_revoke_capability, apply_transfer_entity_ownership, apply_update_entity_metadata,
+    apply_migrate_legacy_participant, apply_register_agent, apply_revoke_agent,
+    apply_revoke_agent_assignment, apply_revoke_capability, apply_transfer_entity_ownership,
+    apply_update_agent_assignment, apply_update_entity_metadata,
 };
 use std::collections::BTreeMap;
 use vnetwork_types::*;
@@ -663,6 +664,31 @@ fn apply_network_operation_inner(
                 state, assignment_id, actor_pubkey, timestamp_ms,
             )?;
             outputs.push(format!("Web4 agent assignment revoked: {}", assignment.assignment_id));
+            events.push(event);
+        }
+        NetworkOperation::UpdateAgentAssignment {
+            assignment_id,
+            capability_grant_ids,
+            expires_at_ms,
+        } => {
+            let (assignment, event) = apply_update_agent_assignment(
+                state,
+                assignment_id,
+                capability_grant_ids,
+                *expires_at_ms,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!("Web4 agent assignment updated: {}", assignment.assignment_id));
+            events.push(event);
+        }
+        NetworkOperation::MigrateLegacyParticipant { participant_id } => {
+            let (bootstrap, event) =
+                apply_migrate_legacy_participant(state, participant_id, actor_pubkey, timestamp_ms)?;
+            outputs.push(format!(
+                "Web4 identity migrated for participant {}",
+                bootstrap.person.participant_id
+            ));
             events.push(event);
         }
         NetworkOperation::GrantCapability { grant } => {
