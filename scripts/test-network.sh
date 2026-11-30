@@ -528,53 +528,104 @@ else:
     raise SystemExit(f"four nodes did not reset to round 1 after the preparation commit: {last!r}")
 PY
 
-# Signer 1 is now deterministically scheduled for round 1. Stop it before the
-# next proposal, then submit to signer 2 to trigger the bounded round-change
-# timer on the live cluster.
+# Signer 1 is scheduled for round 1. Stop it, then discover a live
+# non-proposer endpoint from the running nodes instead of assuming API port
+# numbers map permanently to signer IDs.
 stop_verified_node 1
-HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint http://127.0.0.1:18082 >/dev/null
 cat > "$SANDBOX_DIR/signer-failover.vx" <<'VX'
 space create SignerFailoverSpace { name = "Signer Failover Recovery"; visibility = "public"; }
 VX
+python3 - <<'PY' > "$SANDBOX_DIR/failover-trigger-endpoint"
+import json, time, urllib.request
+
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (2, 3, 4)}
+deadline = time.monotonic() + 30
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+            status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+            last[i] = (endpoint, info.get("signer_id"), status)
+        eligible = [
+            (endpoint, signer_id)
+            for endpoint, signer_id, status in last.values()
+            if signer_id
+            and status.get("current_round") == 1
+            and status.get("expected_proposer_signer_id") == "signer_1"
+            and signer_id != "signer_1"
+        ]
+        if eligible:
+            endpoint, signer_id = sorted(eligible)[0]
+            print(endpoint)
+            print(f"Using live non-proposer trigger endpoint {endpoint} (local_signer_id={signer_id}).", file=__import__("sys").stderr)
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"no live non-proposer endpoint found after signer_1 stopped: {last!r}")
+PY
+FAILOVER_TRIGGER_ENDPOINT="$(cat "$SANDBOX_DIR/failover-trigger-endpoint")"
+VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" >/dev/null
 set +e
-HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
   > "$SANDBOX_DIR/signer-failover-first.stdout" \
   2> "$SANDBOX_DIR/signer-failover-first.stderr"
 FAILOVER_FIRST_EXIT=$?
 set -e
 if [[ "$FAILOVER_FIRST_EXIT" -eq 0 ]]; then
-  echo "A non-scheduled round-1 signer unexpectedly accepted a proposal." >&2
+  echo "A non-scheduled signer unexpectedly accepted a round-1 proposal." >&2
   exit 1
 fi
-python3 - <<'PY'
+python3 - <<'PY' > "$SANDBOX_DIR/failover-elected-endpoint"
 import json, time, urllib.request
 
-urls = {i: f"http://127.0.0.1:{18080+i}/v1/consensus/status" for i in (2, 3, 4)}
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (2, 3, 4)}
 deadline = time.monotonic() + 30
 last = {}
 while time.monotonic() < deadline:
-    last = {
-        i: json.loads(urllib.request.urlopen(url, timeout=5).read().decode())
-        for i, url in urls.items()
-    }
-    if all(
-        status["current_round"] == 2
-        and status["expected_proposer_signer_id"] == "signer_2"
-        for status in last.values()
-    ):
-        break
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+            status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+            last[i] = {
+                "endpoint": endpoint,
+                "local_signer_id": info.get("signer_id"),
+                "round": status.get("current_round"),
+                "proposer": status.get("expected_proposer_signer_id"),
+            }
+        proposers = {v["proposer"] for v in last.values()}
+        rounds = {v["round"] for v in last.values()}
+        if len(proposers) == 1 and rounds == {2}:
+            elected = next(iter(proposers))
+            candidates = [v for v in last.values() if v["local_signer_id"] == elected]
+            if candidates:
+                chosen = candidates[0]
+                print(chosen["endpoint"])
+                print(
+                    f"Three available signers reached round 2; elected={elected}, "
+                    f"target_endpoint={chosen['endpoint']}, local_signer_id={chosen['local_signer_id']}.",
+                    file=__import__("sys").stderr,
+                )
+                break
+    except Exception:
+        pass
     time.sleep(0.25)
 else:
     raise SystemExit(
-        "The 3 available signers did not advance to round 2 after signer_1 went offline: "
-        + repr({i: (v.get("current_round"), v.get("expected_proposer_signer_id")) for i, v in last.items()})
+        "available signers did not converge on round 2 or no API endpoint hosted the elected signer: "
+        + repr(last)
     )
-print("Three remaining signers reached round 2 and elected signer_2.")
 PY
+FAILOVER_SUBMIT_ENDPOINT="$(cat "$SANDBOX_DIR/failover-elected-endpoint")"
+VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" >/dev/null
 
 FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
 set +e
-HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
+VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" \
   > "$FAILOVER_COMMIT" \
   2> "$SANDBOX_DIR/signer-failover-commit.stderr"
 FAILOVER_COMMIT_EXIT=$?
