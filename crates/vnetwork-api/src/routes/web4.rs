@@ -83,6 +83,7 @@ pub async fn manage_operations(
         | NetworkOperation::TransferEntityOwnership { .. }
         | NetworkOperation::RegisterAgent { .. }
         | NetworkOperation::EnrollAgentKey { .. }
+        | NetworkOperation::RotateAgentKey { .. }
         | NetworkOperation::RevokeAgent { .. }
         | NetworkOperation::AssignAgent { .. }
         | NetworkOperation::RevokeAgentAssignment { .. }
