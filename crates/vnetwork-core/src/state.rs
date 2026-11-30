@@ -425,7 +425,7 @@ impl NetworkLedgerState {
     pub fn compute_state_root(&self) -> VResult<String> {
         let mut sorted_signers = self.signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
-        let root_obj = serde_json::json!({
+        let mut root_obj = serde_json::json!({
             "actor_nonces": self.actor_nonces,
             "balances": self.balances,
             "consensus_parameters": self.consensus_parameters,
