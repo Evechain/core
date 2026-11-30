@@ -597,11 +597,72 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 return Err(VNetworkError::Validation("Web4 capability event id does not match its payload".to_string()));
             }
             if ev.operation == "WEB4_CAPABILITY_GRANT" {
-                if state.capability_grants.contains_key(&grant.grant_id) || grant.revoked_at_ms.is_some() {
+                if state.capability_grants.contains_key(&grant.grant_id)
+                    || grant.revoked_at_ms.is_some()
+                    || grant.created_at_ms != ev.timestamp_ms
+                    || !web4_principal_exists(state, &grant.subject)
+                    || !web4_principal_exists(state, &grant.issuer)
+                {
                     return Err(VNetworkError::Validation("duplicate or invalid Web4 capability grant during replay".to_string()));
                 }
-            } else if !state.capability_grants.contains_key(&grant.grant_id) || grant.revoked_at_ms.is_none() {
-                return Err(VNetworkError::Validation("invalid Web4 capability revocation during replay".to_string()));
+                let scope_entity = state.entities.get(&grant.scope.resource_id).ok_or_else(|| {
+                    VNetworkError::NotFound("capability grant references an unknown entity during replay".to_string())
+                })?;
+                if grant.scope.resource_kind != "ENTITY" {
+                    return Err(VNetworkError::Validation("unsupported Web4 capability resource scope during replay".to_string()));
+                }
+                let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
+                if let Some(parent_id) = &grant.parent_grant_id {
+                    let parent = state.capability_grants.get(parent_id).ok_or_else(|| {
+                        VNetworkError::NotFound("delegated Web4 capability parent is missing during replay".to_string())
+                    })?;
+                    if parent.subject != actor
+                        || grant.issuer != actor
+                        || !crate::web4::capability_chain_is_active_for_replay(
+                            state, parent, ev.timestamp_ms
+                        )
+                    {
+                        return Err(VNetworkError::Authorization(
+                            "delegated Web4 capability issuer or parent chain is invalid during replay".to_string(),
+                        ));
+                    }
+                    crate::web4::validate_capability_delegation_for_replay(
+                        parent,
+                        &grant,
+                        ev.timestamp_ms,
+                    )?;
+                } else {
+                    let direct_controller =
+                        scope_entity.owner == actor || scope_entity.controller == actor;
+                    let valid_issuer = grant.issuer == actor
+                        || grant.issuer == PrincipalRef::new(
+                            PrincipalKind::Entity,
+                            &grant.scope.resource_id,
+                        );
+                    if !direct_controller || !valid_issuer {
+                        return Err(VNetworkError::Authorization(
+                            "root Web4 capability grant was not issued by a direct entity controller".to_string(),
+                        ));
+                    }
+                }
+            } else {
+                let previous = state.capability_grants.get(&grant.grant_id).ok_or_else(|| {
+                    VNetworkError::NotFound("Web4 capability revocation references an unknown grant".to_string())
+                })?;
+                let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
+                let mut expected = previous.clone();
+                expected.revoked_at_ms = Some(ev.timestamp_ms);
+                let scope_entity = state.entities.get(&previous.scope.resource_id);
+                let issuer_can_revoke = previous.issuer == actor
+                    || (previous.issuer.kind == PrincipalKind::Entity
+                        && scope_entity.is_some_and(|entity| {
+                            entity.owner == actor || entity.controller == actor
+                        }));
+                if !issuer_can_revoke || grant != expected {
+                    return Err(VNetworkError::Authorization(
+                        "invalid or unauthorized Web4 capability revocation during replay".to_string(),
+                    ));
+                }
             }
             state.capability_grants.insert(grant.grant_id.clone(), grant);
         }
