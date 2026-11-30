@@ -713,6 +713,18 @@ func (c *Client) EnrollAgentKey(agentID, publicKeyHex, popNonce, popSignature st
 	})
 }
 
+func (c *Client) RotateAgentKey(agentID, newPublicKeyHex, popNonce, popSignature string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "RotateAgentKey",
+		"payload": map[string]any{
+			"agent_id": agentID,
+			"new_public_key_hex": newPublicKeyHex,
+			"pop_nonce": popNonce,
+			"pop_signature": popSignature,
+		},
+	})
+}
+
 func (c *Client) RevokeAgent(agentID string) (map[string]any, error) {
 	return c.SubmitOperation(map[string]any{"op": "RevokeAgent", "payload": map[string]any{"agent_id": agentID}})
 }
