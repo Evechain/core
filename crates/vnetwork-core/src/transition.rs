@@ -16,12 +16,11 @@ use crate::wallet::{
     apply_rotate_wallet_key, apply_update_wallet_receive_policy,
 };
 use crate::web4::{
-    apply_assign_agent, apply_create_entity, apply_enroll_agent_key,
-    apply_execute_entity_action, apply_grant_capability,
-    apply_migrate_legacy_participant, apply_register_agent, apply_revoke_agent,
-    apply_revoke_agent_assignment, apply_revoke_capability, apply_rotate_agent_key,
-    apply_transfer_entity_ownership,
-    apply_update_agent_assignment, apply_update_entity_metadata,
+    apply_assign_agent, apply_create_entity, apply_enroll_agent_key, apply_execute_entity_action,
+    apply_grant_capability, apply_migrate_legacy_participant, apply_register_agent,
+    apply_revoke_agent, apply_revoke_agent_assignment, apply_revoke_capability,
+    apply_rotate_agent_key, apply_transfer_entity_ownership, apply_update_agent_assignment,
+    apply_update_entity_metadata,
 };
 use std::collections::BTreeMap;
 use vnetwork_types::*;
@@ -589,17 +588,34 @@ fn apply_network_operation_inner(
                 id: entity.entity_id.clone(),
                 name: entity.name.clone(),
             });
-            outputs.push(format!("Web4 entity created: {} ({})", entity.name, entity.entity_id));
+            outputs.push(format!(
+                "Web4 entity created: {} ({})",
+                entity.name, entity.entity_id
+            ));
             events.push(event);
         }
-        NetworkOperation::UpdateEntityMetadata { entity_id, metadata } => {
+        NetworkOperation::UpdateEntityMetadata {
+            entity_id,
+            metadata,
+        } => {
             let (entity, event) = apply_update_entity_metadata(
-                state, entity_id, metadata, actor_pubkey, timestamp_ms,
+                state,
+                entity_id,
+                metadata,
+                actor_pubkey,
+                timestamp_ms,
             )?;
-            outputs.push(format!("Web4 entity metadata updated: {}", entity.entity_id));
+            outputs.push(format!(
+                "Web4 entity metadata updated: {}",
+                entity.entity_id
+            ));
             events.push(event);
         }
-        NetworkOperation::ExecuteEntityAction { entity_id, action, args } => {
+        NetworkOperation::ExecuteEntityAction {
+            entity_id,
+            action,
+            args,
+        } => {
             let (entity, event) = apply_execute_entity_action(
                 state,
                 entity_id,
@@ -620,19 +636,40 @@ fn apply_network_operation_inner(
             new_controller,
         } => {
             let (entity, event) = apply_transfer_entity_ownership(
-                state, entity_id, new_owner, new_controller, actor_pubkey, timestamp_ms,
+                state,
+                entity_id,
+                new_owner,
+                new_controller,
+                actor_pubkey,
+                timestamp_ms,
             )?;
-            outputs.push(format!("Web4 entity ownership transferred: {}", entity.entity_id));
+            outputs.push(format!(
+                "Web4 entity ownership transferred: {}",
+                entity.entity_id
+            ));
             events.push(event);
         }
-        NetworkOperation::RegisterAgent { agent_id, controller, metadata } => {
+        NetworkOperation::RegisterAgent {
+            agent_id,
+            controller,
+            metadata,
+        } => {
             let (agent, event) = apply_register_agent(
-                state, agent_id, controller, metadata, actor_pubkey, timestamp_ms,
+                state,
+                agent_id,
+                controller,
+                metadata,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             created_entities.push(CreatedEntitySummary {
                 kind: "agent".to_string(),
                 id: agent.agent_id.clone(),
-                name: agent.metadata.get("name").cloned().unwrap_or_else(|| agent.agent_id.clone()),
+                name: agent
+                    .metadata
+                    .get("name")
+                    .cloned()
+                    .unwrap_or_else(|| agent.agent_id.clone()),
             });
             outputs.push(format!("Web4 agent registered: {}", agent.agent_id));
             events.push(event);
@@ -644,7 +681,13 @@ fn apply_network_operation_inner(
             pop_signature,
         } => {
             let (agent, event) = apply_enroll_agent_key(
-                state, agent_id, public_key_hex, pop_nonce, pop_signature, actor_pubkey, timestamp_ms,
+                state,
+                agent_id,
+                public_key_hex,
+                pop_nonce,
+                pop_signature,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!("Web4 agent key enrolled: {}", agent.agent_id));
             events.push(event);
@@ -664,13 +707,15 @@ fn apply_network_operation_inner(
                 actor_pubkey,
                 timestamp_ms,
             )?;
-            outputs.push(format!("Web4 agent key rotated: {} version {}", agent.agent_id, agent.key_version));
+            outputs.push(format!(
+                "Web4 agent key rotated: {} version {}",
+                agent.agent_id, agent.key_version
+            ));
             events.push(event);
         }
         NetworkOperation::RevokeAgent { agent_id } => {
-            let (agent, mut agent_events) = apply_revoke_agent(
-                state, agent_id, actor_pubkey, timestamp_ms,
-            )?;
+            let (agent, mut agent_events) =
+                apply_revoke_agent(state, agent_id, actor_pubkey, timestamp_ms)?;
             outputs.push(format!("Web4 agent revoked: {}", agent.agent_id));
             events.append(&mut agent_events);
         }
@@ -691,14 +736,19 @@ fn apply_network_operation_inner(
                 actor_pubkey,
                 timestamp_ms,
             )?;
-            outputs.push(format!("Web4 agent {} assigned to entity {}", assignment.agent_id, assignment.entity_id));
+            outputs.push(format!(
+                "Web4 agent {} assigned to entity {}",
+                assignment.agent_id, assignment.entity_id
+            ));
             events.push(event);
         }
         NetworkOperation::RevokeAgentAssignment { assignment_id } => {
-            let (assignment, event) = apply_revoke_agent_assignment(
-                state, assignment_id, actor_pubkey, timestamp_ms,
-            )?;
-            outputs.push(format!("Web4 agent assignment revoked: {}", assignment.assignment_id));
+            let (assignment, event) =
+                apply_revoke_agent_assignment(state, assignment_id, actor_pubkey, timestamp_ms)?;
+            outputs.push(format!(
+                "Web4 agent assignment revoked: {}",
+                assignment.assignment_id
+            ));
             events.push(event);
         }
         NetworkOperation::UpdateAgentAssignment {
@@ -714,12 +764,19 @@ fn apply_network_operation_inner(
                 actor_pubkey,
                 timestamp_ms,
             )?;
-            outputs.push(format!("Web4 agent assignment updated: {}", assignment.assignment_id));
+            outputs.push(format!(
+                "Web4 agent assignment updated: {}",
+                assignment.assignment_id
+            ));
             events.push(event);
         }
         NetworkOperation::MigrateLegacyParticipant { participant_id } => {
-            let (bootstrap, event) =
-                apply_migrate_legacy_participant(state, participant_id, actor_pubkey, timestamp_ms)?;
+            let (bootstrap, event) = apply_migrate_legacy_participant(
+                state,
+                participant_id,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
             outputs.push(format!(
                 "Web4 identity migrated for participant {}",
                 bootstrap.person.participant_id
@@ -732,9 +789,8 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::RevokeCapability { grant_id } => {
-            let (grant, event) = apply_revoke_capability(
-                state, grant_id, actor_pubkey, timestamp_ms,
-            )?;
+            let (grant, event) =
+                apply_revoke_capability(state, grant_id, actor_pubkey, timestamp_ms)?;
             outputs.push(format!("Web4 capability revoked: {}", grant.grant_id));
             events.push(event);
         }
