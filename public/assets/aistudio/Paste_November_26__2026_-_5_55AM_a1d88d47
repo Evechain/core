@@ -31,7 +31,7 @@ The priorities are:
 
 1. Protect private keys and participant identities.
 2. Correct consensus proposal binding and certificate verification.
-3. Prevent validator double-signing across restarts.
+3. Prevent signer double-signing across restarts.
 4. Make snapshot recovery and historical verification trustworthy.
 5. Correct deterministic, scope-dependent Token drains.
 6. Enforce both source and destination Wallet permissions.
@@ -39,7 +39,7 @@ The priorities are:
 8. Eliminate all remaining compilation, formatting, testing and integration errors.
 9. Prove the complete distributed network works across all five SDKs.
 
-Do not deploy production, publish packages or expose real participant assets during development and testing.
+Do not deploy live, publish packages or expose real participant assets during sandbox and testing.
 
 ⸻
 
@@ -83,13 +83,13 @@ Adapt the paths if the current repository structure differs.
 Inspect the actual implementations of:
 
 * Node identity and key management.
-* Validator signing.
+* Signer signing.
 * Proposal construction.
 * Proposal identifiers and hashing.
-* Vote signing.
+* Support signing.
 * Quorum certificate construction.
 * Quorum certificate verification.
-* Validator membership.
+* Signer membership.
 * Equivocation detection.
 * Persistent commit records.
 * Snapshot creation and restoration.
@@ -126,9 +126,9 @@ Inspect
 
 crates/vnetwork-node/src/identity.rs
 
-Inspect every location where node identities, validator keys and private-key material are generated, stored, loaded, serialized, logged or displayed.
+Inspect every location where node identities, signer keys and private-key material are generated, stored, loaded, serialized, logged or displayed.
 
-The Network must never store production private keys in plaintext.
+The Network must never store live private keys in plaintext.
 
 A structure containing:
 
@@ -190,15 +190,15 @@ Provide an abstraction that can support:
 * Hardware-backed signing.
 * External key-management providers.
 
-A validator must be able to use an external signing provider without exporting its long-term private key into ordinary application memory unnecessarily.
+A signer must be able to use an external signing provider without exporting its long-term private key into ordinary application memory unnecessarily.
 
-Production behaviour
+Live behaviour
 
-Production validator mode must refuse unsafe plaintext key storage.
+Live signer mode must refuse unsafe plaintext key storage.
 
 There must be no silent fallback to plaintext when encryption fails.
 
-Development mode may use explicitly identified ephemeral test keys.
+Sandbox mode may use explicitly identified ephemeral test keys.
 
 Never commit real keys.
 
@@ -215,7 +215,7 @@ Test:
 7. Reject a truncated key file.
 8. Confirm private keys do not appear in Debug output.
 9. Confirm private keys do not appear in logs.
-10. Confirm production mode rejects plaintext identity files.
+10. Confirm live mode rejects plaintext identity files.
 11. Confirm key rotation preserves an auditable history.
 
 ⸻
@@ -229,9 +229,9 @@ crates/vnetwork-core/src/engine.rs
 crates/vnetwork-core/src/state.rs
 crates/vnetwork-core/src/consensus_gate.rs
 
-Inspect how proposals, votes, identifiers and certificates are created and verified.
+Inspect how proposals, supports, identifiers and certificates are created and verified.
 
-A resulting state root alone does not identify the complete proposal that validators approved.
+A resulting state root alone does not identify the complete proposal that signers approved.
 
 Two different operations must not be treated as the same proposal merely because they happen to result in the same state root.
 
@@ -250,8 +250,8 @@ Its digest must commit to all execution-relevant content, including:
 * Parent commitment.
 * Previous state root.
 * Resulting state root.
-* Validator-set epoch.
-* Validator-set hash.
+* Signer-set epoch.
+* Signer-set hash.
 * Operation scope.
 * Ordered transaction identifiers.
 * Ordered program identifiers.
@@ -281,7 +281,7 @@ Domain-Separated Hash
        v
 Complete Proposal Digest
        |
-       +---- Vote Signing
+       +---- Support Signing
        |
        +---- Quorum Certificate
        |
@@ -291,9 +291,9 @@ Complete Proposal Digest
        |
        +---- Recovery
 
-Validator vote payload
+Signer support payload
 
-Every vote must bind to:
+Every support must bind to:
 
 * Network ID.
 * Genesis hash.
@@ -305,11 +305,11 @@ Every vote must bind to:
 * Previous state root.
 * Resulting state root.
 * Operation scope.
-* Validator-set epoch.
-* Validator-set hash.
+* Signer-set epoch.
+* Signer-set hash.
 * Decision.
 
-The vote must not approve merely a shortened proposal ID or state root.
+The support must not approve merely a shortened proposal ID or state root.
 
 Use explicit signing-domain separation.
 
@@ -322,9 +322,9 @@ Construct two proposals with:
 * Identical program sources but different execution parameters.
 * Different operation scopes.
 * Different parent commitments.
-* Different validator epochs.
+* Different signer epochs.
 
-Verify that their proposal digests and vote payloads cannot be confused.
+Verify that their proposal digests and support payloads cannot be confused.
 
 Modify any execution-relevant proposal field after signing and verify that the original signature is rejected.
 
@@ -340,7 +340,7 @@ crates/vnetwork-consensus/src/
 
 Certificate validation must be complete, strict and independent.
 
-In particular, a missing validator-set hash must not be silently accepted.
+In particular, a missing signer-set hash must not be silently accepted.
 
 The certificate’s Network identity must be checked against the actual Network and proposal.
 
@@ -361,25 +361,25 @@ Verify:
 7. Parent commitment.
 8. Previous state root.
 9. Resulting state root.
-10. Validator-set epoch.
-11. Validator-set hash.
+10. Signer-set epoch.
+11. Signer-set hash.
 12. Operation scope.
 13. Ordered event IDs.
 14. Ordered event hashes.
-15. Validator signatures.
+15. Signer signatures.
 16. Active membership.
 17. Eligible signer weights.
 18. Duplicate signer identities.
 19. Duplicate public keys.
 20. Quorum threshold.
-21. Conflicting votes.
+21. Conflicting supports.
 22. Certificate domain separation.
 
 The event IDs and event hashes in the certificate must match the exact canonical ordered event collection belonging to the proposal.
 
 Do not accept a different list that merely has the same number of elements.
 
-Do not accept an omitted validator-set hash.
+Do not accept an omitted signer-set hash.
 
 Do not accept a certificate from another Network.
 
@@ -387,23 +387,23 @@ Do not accept a certificate from a stale epoch.
 
 Do not accept a certificate with a mismatched proposal digest.
 
-Duplicate validator keys
+Duplicate signer keys
 
 Inspect:
 
 crates/vnetwork-consensus/src/membership.rs
 
-Reject genesis or membership updates that assign the same cryptographic public key to multiple validator identities.
+Reject genesis or membership updates that assign the same cryptographic public key to multiple signer identities.
 
 Compare canonical public-key bytes, not only differently formatted strings.
 
-Also prevent the same key from contributing multiple voting weights through aliases or duplicate registrations.
+Also prevent the same key from contributing multiple supporting weights through aliases or duplicate registrations.
 
-Deduplicate consensus participation by the actual cryptographic signing identity as well as validator identity.
+Deduplicate consensus participation by the actual cryptographic signing identity as well as signer identity.
 
 Quorum rules
 
-Use the actual configured validator weights and protocol fault assumptions.
+Use the actual configured signer weights and protocol fault assumptions.
 
 Do not invent a quorum percentage.
 
@@ -413,20 +413,20 @@ Mandatory tests
 
 Create certificates with:
 
-* Missing validator-set hash.
-* Wrong validator-set hash.
+* Missing signer-set hash.
+* Wrong signer-set hash.
 * Wrong Network ID.
 * Wrong genesis hash.
 * Wrong proposal digest.
 * Changed event list.
 * Reordered event list.
-* Duplicate validator ID.
+* Duplicate signer ID.
 * Duplicate public key.
-* Inactive validator.
+* Inactive signer.
 * Stale epoch.
 * Invalid signature.
 * Insufficient weight.
-* Conflicting votes.
+* Conflicting supports.
 
 Every invalid certificate must be rejected.
 
@@ -441,9 +441,9 @@ crates/vnetwork-consensus/src/
 crates/vnetwork-node/src/lifecycle.rs
 crates/vnetwork-storage/src/
 
-A validator must not forget its previous votes after restarting.
+A signer must not forget its previous supports after restarting.
 
-The protection against conflicting votes must survive:
+The protection against conflicting supports must survive:
 
 * Process termination.
 * Operating-system restart.
@@ -452,39 +452,39 @@ The protection against conflicting votes must survive:
 * Network disconnection.
 * Recovery.
 
-An in-memory equivocation detector is insufficient for a production validator.
+An in-memory equivocation detector is insufficient for a live signer.
 
 Required implementation
 
 Create durable anti-equivocation records.
 
-For each protocol-defined voting conflict domain, persist:
+For each protocol-defined supporting conflict domain, persist:
 
 * Network ID.
 * Genesis hash.
-* Validator identity.
-* Validator public-key fingerprint.
-* Validator-set epoch.
+* Signer identity.
+* Signer public-key fingerprint.
+* Signer-set epoch.
 * Height.
 * Round or view.
-* Vote phase.
+* Support phase.
 * Complete proposal digest.
 * Parent commitment.
-* Vote decision.
+* Support decision.
 * Signing intent.
-* Signed vote or reproducible signing reference.
+* Signed support or reproducible signing reference.
 * Protocol version.
 * Record integrity information.
 
 Use the exact conflict domain defined by the chosen consensus protocol.
 
-Do not assume that proposal IDs alone define whether two votes conflict.
+Do not assume that proposal IDs alone define whether two supports conflict.
 
 Signing procedure
 
 Implement a safe sequence:
 
-Receive vote request
+Receive support request
        |
        v
 Validate membership
@@ -502,12 +502,12 @@ Persist signing intent durably
 Generate or retrieve signature
        |
        v
-Persist signed vote durably
+Persist signed support durably
        |
        v
-Publish vote
+Publish support
 
-If the storage write fails, do not sign or publish a new vote.
+If the storage write fails, do not sign or publish a new support.
 
 If the node crashes after recording signing intent but before recording the signature, it must not sign a conflicting proposal.
 
@@ -517,9 +517,9 @@ A retry for a different proposal in the same conflict domain must be refused.
 
 Startup recovery
 
-Load and verify anti-equivocation records before enabling validator signing.
+Load and verify anti-equivocation records before enabling signer signing.
 
-If the records are corrupt, incomplete or unavailable, the validator must fail closed and refuse to vote until repaired.
+If the records are corrupt, incomplete or unavailable, the signer must fail closed and refuse to support until repaired.
 
 Do not silently initialize an empty anti-equivocation database when historical records are required.
 
@@ -531,11 +531,11 @@ Expose appropriate evidence through the consensus API and Explorer.
 
 Mandatory tests
 
-1. Vote once.
-2. Restart the validator.
-3. Attempt a conflicting vote.
-4. Confirm the vote is refused.
-5. Retry the original vote.
+1. Support once.
+2. Restart the signer.
+3. Attempt a conflicting support.
+4. Confirm the support is refused.
+5. Retry the original support.
 6. Confirm safe idempotent behaviour.
 7. Simulate a crash after signing intent.
 8. Restart and confirm conflicting signing remains disabled.
@@ -570,19 +570,19 @@ Before using a snapshot as an authoritative recovery starting point:
 6. Verify the associated proposal digest.
 7. Verify its certified height.
 8. Verify the parent commitment.
-9. Verify the historical validator-set epoch.
-10. Verify the historical validator-set commitment.
+9. Verify the historical signer-set epoch.
+10. Verify the historical signer-set commitment.
 11. Verify the quorum certificate.
 12. Verify the event-history commitment.
 13. Verify the exact relationship between committed events and the checkpoint.
 14. Verify all required membership transitions.
 15. Verify relevant protocol versions.
 
-Historical validator membership
+Historical signer membership
 
-If validator membership changes between genesis and a snapshot checkpoint, recovery must establish the legitimate chain of membership transitions.
+If signer membership changes between genesis and a snapshot checkpoint, recovery must establish the legitimate chain of membership transitions.
 
-Do not verify a historical certificate against an arbitrary current validator set.
+Do not verify a historical certificate against an arbitrary current signer set.
 
 Membership changes must themselves be traceable to valid committed protocol history.
 
@@ -626,7 +626,7 @@ Committed Checkpoint
     |
     +-- Event History Root
     |
-    +-- Validator Set Commitment
+    +-- Signer Set Commitment
     |
     +-- Quorum Certificate
 
@@ -654,8 +654,8 @@ Test:
 * Valid certified snapshot.
 * Snapshot with correct state root but invalid certificate.
 * Missing certificate.
-* Wrong validator-set epoch.
-* Wrong validator-set hash.
+* Wrong signer-set epoch.
+* Wrong signer-set hash.
 * Modified event.
 * Reordered event.
 * Extra uncertified event.
@@ -666,7 +666,7 @@ Test:
 * Incorrect genesis.
 * Incompatible schema.
 * Interrupted snapshot write.
-* Recovery following a validator-set transition.
+* Recovery following a signer-set transition.
 
 ⸻
 
@@ -907,8 +907,8 @@ Review:
 * Wallet permissions.
 * Source authorization.
 * Destination authorization.
-* Validator membership.
-* Validator weights.
+* Signer membership.
+* Signer weights.
 * Duplicate identities.
 * Quorum calculations.
 * Equivocation.
@@ -980,9 +980,9 @@ Ensure the state commitment and associated authenticated roots account for:
 * Nodes.
 * Participation grants.
 * Wallet authorization.
-* Validator membership.
-* Validator-set epoch.
-* Validator-set commitment.
+* Signer membership.
+* Signer-set epoch.
+* Signer-set commitment.
 * Contracts.
 * Loans.
 * Ghost entities.
@@ -1034,7 +1034,7 @@ Do not permit imported module substitution.
 
 Do not permit execution parameters to change after signing.
 
-Validators must independently verify the same complete program.
+Signers must independently verify the same complete program.
 
 Ensure deterministic resource limits.
 
@@ -1064,7 +1064,7 @@ Verify:
 * Correct genesis.
 * Secure bootstrap configuration.
 * Advertised peer addresses.
-* Validator key isolation.
+* Signer key isolation.
 * Durable synchronization.
 * Restart recovery.
 * Membership verification.
@@ -1074,11 +1074,11 @@ Verify:
 * Proper node shutdown.
 * Health checks.
 
-Node health must reflect actual storage, synchronization, peer and validator conditions.
+Node health must reflect actual storage, synchronization, peer and signer conditions.
 
 A node with invalid storage or unverifiable history must not announce that it is ready to finalize operations.
 
-Do not claim that public connectivity exists until public infrastructure has actually been deployed and reached from outside the development environment.
+Do not claim that public connectivity exists until public infrastructure has actually been deployed and reached from outside the sandbox environment.
 
 ⸻
 
@@ -1134,7 +1134,7 @@ Use at least four independent node processes or containers with:
 * Actual P2P connections.
 * Independently running validation logic.
 
-Run the complete development network.
+Run the complete sandbox network.
 
 The acceptance suite must test:
 
@@ -1158,14 +1158,14 @@ The acceptance suite must test:
 18. The drain policy is selected from actual transaction scope.
 19. AuthRatio remains unchanged.
 20. Energy remains unchanged.
-21. Validators sign the complete proposal.
+21. Signers sign the complete proposal.
 22. The quorum certificate is independently verified.
 23. Durable commitment succeeds.
 24. Event histories converge.
 25. State roots and history commitments match.
-26. A validator restarts.
+26. A signer restarts.
 27. Its anti-equivocation history is recovered.
-28. A conflicting vote is rejected.
+28. A conflicting support is rejected.
 29. A node restarts from persistent storage.
 30. It verifies its certified checkpoint.
 31. It synchronizes missing committed history.
@@ -1190,7 +1190,7 @@ Test safety
 
 The test must create an isolated temporary directory.
 
-It must not delete existing development data.
+It must not delete existing sandbox data.
 
 No ordinary test command may recursively delete an arbitrary user-selected directory.
 
@@ -1202,27 +1202,27 @@ Do not report full completion until all applicable criteria have actual test evi
 
 Key security
 
-* Production private keys are protected at rest.
+* Live private keys are protected at rest.
 * Secrets are never logged.
 * Debug output does not reveal secrets.
-* Validator keys can use external signing providers.
-* Production validator mode rejects unsafe key storage.
+* Signer keys can use external signing providers.
+* Live signer mode rejects unsafe key storage.
 
 Consensus
 
 * Proposal IDs bind to complete canonical proposal contents.
-* Votes bind to complete proposal digests.
+* Supports bind to complete proposal digests.
 * Certificates require complete correct context.
-* Duplicate validator public keys are rejected.
+* Duplicate signer public keys are rejected.
 * Quorum membership is verified.
 * Anti-equivocation records survive restarts.
-* Validators refuse conflicting votes.
+* Signers refuse conflicting supports.
 
 Storage and recovery
 
 * Finality never precedes durable commitment.
 * Snapshots require valid certified checkpoints.
-* Historical validator membership is verified.
+* Historical signer membership is verified.
 * WAL events match certified proposal histories exactly.
 * Uncertified events cannot become authoritative.
 * Recovery detects corruption.
@@ -1275,14 +1275,14 @@ Provide:
 9. Four-node acceptance results.
 10. Five-SDK conformance results.
 11. Remaining security concerns.
-12. Production deployment requirements.
+12. Live deployment requirements.
 
 For each feature, use one of these statuses:
 
 IMPLEMENTED
 TESTED
 INTEGRATION VERIFIED
-PRODUCTION CANDIDATE
+LIVE CANDIDATE
 NOT COMPLETED
 BLOCKED BY ENVIRONMENT
 
@@ -1290,7 +1290,7 @@ Never claim a test passed without executing it.
 
 Never claim public deployment works without actual public connectivity.
 
-Never claim production security without independent review.
+Never claim live security without independent review.
 
 Do not leave unresolved high-severity security findings hidden in the report.
 
@@ -1298,7 +1298,7 @@ Do not leave unresolved high-severity security findings hidden in the report.
 
 FINAL DIRECTIVE
 
-Vector Network needs a reliable foundation, not another round of superficial feature development.
+Vector Network needs a reliable foundation, not another round of superficial feature sandbox.
 
 Protect the keys.
 
@@ -1306,7 +1306,7 @@ Bind the exact proposal.
 
 Verify every certificate.
 
-Prevent validator equivocation.
+Prevent signer equivocation.
 
 Trust only certified history.
 

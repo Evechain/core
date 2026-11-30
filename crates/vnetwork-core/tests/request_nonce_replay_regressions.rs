@@ -4,15 +4,15 @@ use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
 use vnetwork_types::*;
 
 fn genesis_and_state() -> (GenesisConfig, NetworkLedgerState) {
-    let validator = KeypairMaterial::generate("request-replay-validator");
+    let signer = KeypairMaterial::generate("request-replay-signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Development,
+        NetworkProfile::Sandbox,
         "request-replay-regression",
         "Request Replay Regression",
-        vec![ConsensusValidator {
-            validator_id: "validator-1".to_string(),
+        vec![ConsensusSigner {
+            signer_id: "signer-1".to_string(),
             node_id: "node-1".to_string(),
-            validator_pubkey_hex: validator.public_key_hex.clone(),
+            signer_pubkey_hex: signer.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,

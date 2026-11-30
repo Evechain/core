@@ -135,18 +135,38 @@ pub fn load_cli_identity(
 
 pub fn load_cli_state() -> Result<CliState, Box<dyn std::error::Error>> {
     let path = cli_state_path();
-    if !path.exists() {
-        return Ok(CliState::default());
+    let mut state = if !path.exists() {
+        CliState::default()
+    } else {
+        let raw = fs::read_to_string(&path)?;
+        let val: serde_json::Value = serde_json::from_str(&raw)?;
+        if val.get("identity").is_some() && val.get("encrypted_identity").is_none() {
+            return Err(
+                "legacy plaintext `identity` field detected in cli.json; remove it or recreate identity with `vn identity create`"
+                    .into(),
+            );
+        }
+        serde_json::from_value::<CliState>(val)?
+    };
+
+    // An explicit process environment override must take precedence over the
+    // persisted endpoint. This lets automation and operators safely target a
+    // different signer without mutating the saved CLI profile first.
+    if let Ok(endpoint) = std::env::var("VNETWORK_ENDPOINT") {
+        let endpoint = endpoint.trim();
+        if !endpoint.is_empty() {
+            if !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
+                || endpoint.chars().any(char::is_whitespace)
+            {
+                return Err(
+                    "VNETWORK_ENDPOINT must be an absolute HTTP(S) URL without whitespace".into(),
+                );
+            }
+            state.endpoint = endpoint.trim_end_matches('/').to_string();
+        }
     }
-    let raw = fs::read_to_string(&path)?;
-    let val: serde_json::Value = serde_json::from_str(&raw)?;
-    if val.get("identity").is_some() && val.get("encrypted_identity").is_none() {
-        return Err(
-            "legacy plaintext `identity` field detected in cli.json; remove it or recreate identity with `vn identity create`"
-                .into(),
-        );
-    }
-    Ok(serde_json::from_value::<CliState>(val)?)
+
+    Ok(state)
 }
 
 pub fn save_cli_state(state: &CliState) -> Result<(), Box<dyn std::error::Error>> {

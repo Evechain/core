@@ -1,6 +1,6 @@
 use std::fs;
 use std::sync::Arc;
-use vnetwork_consensus::{EquivocationDetector, EquivocationStore, ValidatorMembership};
+use vnetwork_consensus::{EquivocationDetector, EquivocationStore, SignerMembership};
 use vnetwork_core::consensus_gate::verify_quorum_certificate_strict;
 use vnetwork_node::{
     load_or_generate_encrypted_key, migrate_plaintext_key_to_encrypted, rotate_encrypted_key,
@@ -25,15 +25,15 @@ fn test_temp_dir(label: &str) -> std::path::PathBuf {
 fn test_encrypted_key_envelope_and_aad_protection() {
     let dir = test_temp_dir("envelope");
     let node_key = dir.join("node.key.json");
-    let val_key = dir.join("validator.key.json");
+    let val_key = dir.join("signer.key.json");
 
     let opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(Zeroizing::new("strong-test-passphrase-123!".to_string())),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_validator_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
 
@@ -67,12 +67,12 @@ fn test_encrypted_key_envelope_and_aad_protection() {
 
     // Wrong passphrase fails closed
     let bad_opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(Zeroizing::new("wrong-passphrase".to_string())),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_validator_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     assert!(NodeIdentity::load_or_create_secure(
@@ -86,7 +86,7 @@ fn test_encrypted_key_envelope_and_aad_protection() {
 
     // Tampered AAD metadata inside envelope must fail AES-GCM decryption
     let mut val_json: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    val_json["key_role"] = serde_json::Value::String("validator".to_string());
+    val_json["key_role"] = serde_json::Value::String("signer".to_string());
     let tampered_path = dir.join("tampered.key.json");
     fs::write(
         &tampered_path,
@@ -133,7 +133,7 @@ fn test_encrypted_key_envelope_and_aad_protection() {
 }
 
 #[test]
-fn test_plaintext_key_refused_in_production_and_offline_migration_succeeds() {
+fn test_plaintext_key_refused_in_live_and_offline_migration_succeeds() {
     let dir = test_temp_dir("plaintext_migrate");
     let legacy_path = dir.join("legacy.key.json");
     let backup_path = dir.join("legacy.key.json.bak");
@@ -171,16 +171,16 @@ fn test_plaintext_key_refused_in_production_and_offline_migration_succeeds() {
     let strict_opts = NodeIdentityLoadOptions::default();
     assert!(load_or_generate_encrypted_key(&legacy_path, "node", &strict_opts).is_err());
 
-    // Production refuses plaintext fallback EVEN IF caller sets allow_plaintext_key_fallback=true
+    // Live refuses plaintext fallback EVEN IF caller sets allow_plaintext_key_fallback=true
     let prod_override_opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         allow_plaintext_key_fallback: true,
         ..Default::default()
     };
     assert!(load_or_generate_encrypted_key(&legacy_path, "node", &prod_override_opts).is_err());
 
     let mut prod_cfg = NodeConfig {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         network_id: "vector-main".to_string(),
         allow_plaintext_key_fallback: true,
         ..Default::default()
@@ -206,14 +206,14 @@ fn test_plaintext_key_refused_in_production_and_offline_migration_succeeds() {
     assert!(!legacy_path.exists());
     assert!(backup_path.exists());
 
-    // Resulting encrypted envelope unlocks in Production without fallback
+    // Resulting encrypted envelope unlocks in Live without fallback
     let prod_unlock_opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(migration_pass),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: None,
-        external_validator_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     let (loaded, meta) =
@@ -229,7 +229,7 @@ fn test_external_node_signer_with_separate_transport_key() {
     let dir = test_temp_dir("ext_node_signer");
     let node_key = dir.join("unused_node.key.json");
     let transport_key = dir.join("node.transport.key.json");
-    let val_key = dir.join("validator.key.json");
+    let val_key = dir.join("signer.key.json");
 
     let ext_sk = ProtectedSigningKey::generate("node");
     let ext_sk_for_cb = ext_sk.clone();
@@ -243,12 +243,12 @@ fn test_external_node_signer_with_separate_transport_key() {
 
     // Missing transport_key_path fails cleanly
     let bad_opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(Zeroizing::new("pass-123".to_string())),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: Some(ext_provider.clone()),
-        external_validator_signer: None,
+        external_signer_provider: None,
         transport_key_path: None,
     };
     assert!(
@@ -258,12 +258,12 @@ fn test_external_node_signer_with_separate_transport_key() {
 
     // Providing transport_key_path succeeds with external node signer + local encrypted transport key
     let good_opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(Zeroizing::new("pass-123".to_string())),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         allow_plaintext_key_fallback: false,
         external_node_signer: Some(ext_provider),
-        external_validator_signer: None,
+        external_signer_provider: None,
         transport_key_path: Some(transport_key.clone()),
     };
     let id =
@@ -279,16 +279,16 @@ fn test_external_node_signer_with_separate_transport_key() {
 #[test]
 fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     let dir = test_temp_dir("equivocation");
-    let val_sk = ProtectedSigningKey::generate("validator");
-    let validator = ConsensusValidator {
-        validator_id: "val_1".to_string(),
+    let val_sk = ProtectedSigningKey::generate("signer");
+    let signer = ConsensusSigner {
+        signer_id: "val_1".to_string(),
         node_id: "nod_val_1".to_string(),
-        validator_pubkey_hex: val_sk.public_key_hex.clone(),
+        signer_pubkey_hex: val_sk.public_key_hex.clone(),
         weight: 100,
         active: true,
         joined_epoch: 1,
     };
-    let vset_hash = validate_validator_set(std::slice::from_ref(&validator)).unwrap();
+    let vset_hash = validate_signer_set(std::slice::from_ref(&signer)).unwrap();
     let genesis_comm = blake3_hex(b"eq-test-genesis");
     let params = NetworkConsensusParameters::default();
     let params_hash = params.parameters_hash().unwrap();
@@ -296,15 +296,15 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     let mut prop_a = ConsensusProposal {
         proposal_id: String::new(),
         proposal_version: PROPOSAL_VERSION,
-        network_id: "vector-devnet-1".to_string(),
+        network_id: "vector-sandbox-1".to_string(),
         genesis_commitment: genesis_comm.clone(),
         protocol_version: PROTOCOL_VERSION.to_string(),
         height: 1,
         round: 1,
         epoch: 1,
-        validator_set_hash: vset_hash.clone(),
+        signer_set_hash: vset_hash.clone(),
         consensus_parameters_hash: params_hash.clone(),
-        proposer_validator_id: "val_1".to_string(),
+        proposer_signer_id: "val_1".to_string(),
         parent_commitment: genesis_comm.clone(),
         pre_state_root: "pre_1".to_string(),
         post_state_root: "post_a".to_string(),
@@ -341,20 +341,20 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     store.check_health().unwrap();
 
     // Simulate crash right after writing IntentPending BEFORE signing
-    let crash_res = store.sign_vote_safely_with_failpoint(
-        &validator,
+    let crash_res = store.sign_support_safely_with_failpoint(
+        &signer,
         &LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted"),
         &prop_a,
         true,
-        VotePhase::Commit,
+        SupportPhase::Commit,
         1001,
         true,
     );
     assert!(crash_res.is_err());
 
-    // Observing a signed vote for prop_b against an unsigned IntentPending slot MUST record
+    // Observing a signed support for prop_b against an unsigned IntentPending slot MUST record
     // ConflictingSigningIntent incident WITHOUT fabricating empty-signature EquivocationEvidence
-    let mut bad_signed_b = ConsensusVote {
+    let mut bad_signed_b = ConsensusSupport {
         proposal_id: prop_b.proposal_id.clone(),
         proposal_digest: prop_b.proposal_digest.clone(),
         network_id: prop_b.network_id.clone(),
@@ -363,15 +363,15 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         height: prop_b.height,
         round: prop_b.round,
         epoch: prop_b.epoch,
-        validator_set_hash: prop_b.validator_set_hash.clone(),
+        signer_set_hash: prop_b.signer_set_hash.clone(),
         consensus_parameters_hash: prop_b.consensus_parameters_hash.clone(),
         parent_commitment: prop_b.parent_commitment.clone(),
         pre_state_root: prop_b.pre_state_root.clone(),
         post_state_root: prop_b.post_state_root.clone(),
         operation_scope: prop_b.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: validator.validator_id.clone(),
-        validator_pubkey_hex: validator.validator_pubkey_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: signer.signer_id.clone(),
+        signer_pubkey_hex: signer.signer_pubkey_hex.clone(),
         approve: true,
         timestamp_ms: 1001,
         signature: String::new(),
@@ -379,58 +379,81 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     bad_signed_b.signature = val_sk
         .sign(&bad_signed_b.canonical_signing_bytes().unwrap())
         .unwrap();
-    assert!(store.record_observed_vote(&bad_signed_b, 1001).is_err());
+    assert!(store.record_observed_support(&bad_signed_b, 1001).is_err());
     assert!(
         store.evidence().is_empty(),
         "IntentPending conflict must NOT fabricate ProvenEquivocation with empty signature"
     );
     assert_eq!(
         store.incidents().last().map(|i| i.classification),
-        Some(VoteEvidenceClassification::ConflictingSigningIntent)
+        Some(SupportEvidenceClassification::ConflictingSigningIntent)
     );
 
-    // Invalid observed vote (malformed pubkey) must be rejected WITHOUT fake self-equivocation evidence
-    let mut invalid_vote = bad_signed_b.clone();
-    invalid_vote.validator_pubkey_hex = "not_hex".to_string();
-    assert!(store.record_observed_vote(&invalid_vote, 1001).is_err());
+    // Invalid observed support (malformed pubkey) must be rejected WITHOUT fake self-equivocation evidence
+    let mut invalid_support = bad_signed_b.clone();
+    invalid_support.signer_pubkey_hex = "not_hex".to_string();
+    assert!(store
+        .record_observed_support(&invalid_support, 1001)
+        .is_err());
     assert!(store.evidence().is_empty());
 
     let mut detector = EquivocationDetector::new();
-    assert!(detector.check_and_record(&invalid_vote, 1001).is_err());
+    assert!(detector.check_and_record(&invalid_support, 1001).is_err());
     assert!(detector.evidence.is_empty());
     assert_eq!(
         detector.incidents.last().map(|i| i.classification),
-        Some(VoteEvidenceClassification::InvalidObservedVote)
+        Some(SupportEvidenceClassification::InvalidObservedSupport)
     );
 
     drop(store);
 
     // After restart, conflicting proposal on same slot MUST be refused even though IntentPending never returned a signature
     let mut reopened = EquivocationStore::open(&dir).unwrap();
-    let signer = LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted");
+    let signer_provider = LocalEncryptedSigningProvider::new(val_sk.clone(), "encrypted");
     assert!(reopened
-        .sign_vote_safely(&validator, &signer, &prop_b, true, VotePhase::Commit, 1002)
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_b,
+            true,
+            SupportPhase::Commit,
+            1002
+        )
         .is_err());
 
     // Exact retry for prop_a completes and is idempotent
-    let vote_1 = reopened
-        .sign_vote_safely(&validator, &signer, &prop_a, true, VotePhase::Commit, 1003)
+    let support_1 = reopened
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_a,
+            true,
+            SupportPhase::Commit,
+            1003,
+        )
         .unwrap();
-    let vote_2 = reopened
-        .sign_vote_safely(&validator, &signer, &prop_a, true, VotePhase::Commit, 1004)
+    let support_2 = reopened
+        .sign_support_safely(
+            &signer,
+            &signer_provider,
+            &prop_a,
+            true,
+            SupportPhase::Commit,
+            1004,
+        )
         .unwrap();
-    assert_eq!(vote_1, vote_2);
+    assert_eq!(support_1, support_2);
     reopened.check_health().unwrap();
 
-    // Rotated validator key cannot sign under old membership until an authorized membership update occurs
+    // Rotated signer key cannot sign under old membership until an authorized membership update occurs
     let val_key_path = dir.join("val.key.json");
     let opts = NodeIdentityLoadOptions {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         passphrase: Some(Zeroizing::new("val-pass-1".to_string())),
         kdf_params: Some(KeyKdfParams::fast_for_tests()),
         ..Default::default()
     };
-    let (vsk_disk, _) = load_or_generate_encrypted_key(&val_key_path, "validator", &opts).unwrap();
+    let (vsk_disk, _) = load_or_generate_encrypted_key(&val_key_path, "signer", &opts).unwrap();
     let (vsk_rotated, _) = rotate_encrypted_key(
         &val_key_path,
         "val-pass-1",
@@ -446,21 +469,21 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
     prop_next.finalize_digest_and_id().unwrap();
     assert!(
         reopened
-            .sign_vote_safely(
-                &validator,
+            .sign_support_safely(
+                &signer,
                 &LocalEncryptedSigningProvider::new(vsk_rotated, "encrypted"),
                 &prop_next,
                 true,
-                VotePhase::Commit,
+                SupportPhase::Commit,
                 1006,
             )
             .is_err(),
-        "locally rotated validator key must not be accepted under un-transitioned validator membership"
+        "locally rotated signer key must not be accepted under un-transitioned signer membership"
     );
 
     // Valid QC check succeeds with canonical certificate_id and full ConsensusVerificationContext
     let membership =
-        ValidatorMembership::try_new(vec![validator.clone()], DEFAULT_BFT_QUORUM_BPS).unwrap();
+        SignerMembership::try_new(vec![signer.clone()], DEFAULT_BFT_QUORUM_BPS).unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
         proposal_id: prop_a.proposal_id.clone(),
@@ -471,19 +494,19 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         height: 1,
         round: 1,
         epoch: 1,
-        validator_set_hash: vset_hash.clone(),
+        signer_set_hash: vset_hash.clone(),
         consensus_parameters_hash: params_hash.clone(),
         parent_commitment: genesis_comm.clone(),
         pre_state_root: "pre_1".to_string(),
         post_state_root: "post_a".to_string(),
         operation_scope: "TEST".to_string(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: vec![],
         event_hashes: vec![],
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote_1.clone()],
+        supports: vec![support_1.clone()],
         finalized_at_ms: 1003,
     };
     qc.finalize_certificate_id().unwrap();
@@ -495,7 +518,7 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         params.clone(),
     )
     .unwrap();
-    verify_quorum_certificate_strict(&qc, &membership.all_validators(), &ctx).unwrap();
+    verify_quorum_certificate_strict(&qc, &membership.all_signers(), &ctx).unwrap();
 
     // Corrupting equivocation_evidence.wal with unsigned evidence must fail closed
     drop(reopened);
@@ -503,18 +526,18 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         network_id: prop_a.network_id.clone(),
         genesis_commitment: genesis_comm.clone(),
         protocol_version: PROTOCOL_VERSION.to_string(),
-        validator_id: "val_1".to_string(),
-        pubkey_fingerprint: pubkey_fingerprint(&validator.validator_pubkey_hex).unwrap(),
+        signer_id: "val_1".to_string(),
+        pubkey_fingerprint: pubkey_fingerprint(&signer.signer_pubkey_hex).unwrap(),
         epoch: 1,
         height: 1,
         round: 1,
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         reason: "fake".to_string(),
-        vote_a: ConsensusVote {
+        support_a: ConsensusSupport {
             signature: String::new(),
-            ..vote_1.clone()
+            ..support_1.clone()
         },
-        vote_b: bad_signed_b,
+        support_b: bad_signed_b,
         detected_at_ms: 1009,
     };
     fs::write(
@@ -527,9 +550,9 @@ fn test_durable_anti_equivocation_intent_crash_lock_and_evidence_integrity() {
         "tampered/unsigned evidence entry on disk must fail closed"
     );
 
-    // Corrupting equivocation_votes.wal causes EquivocationStore::open to fail closed
+    // Corrupting equivocation_supports.wal causes EquivocationStore::open to fail closed
     let _ = fs::remove_file(dir.join("equivocation_evidence.wal"));
-    fs::write(dir.join("equivocation_votes.wal"), "{corrupt-json\n").unwrap();
+    fs::write(dir.join("equivocation_supports.wal"), "{corrupt-json\n").unwrap();
     assert!(EquivocationStore::open(&dir).is_err());
 
     let _ = fs::remove_dir_all(&dir);

@@ -32,60 +32,60 @@ def require(condition: bool, message: str) -> None:
         fail(message)
 
 
-testnet = load_yaml(DEPLOY / "docker-compose.testnet.yml")[0]
-production = load_yaml(DEPLOY / "docker-compose.public.yml")[0]
-testnet_services = testnet.get("services", {})
-prod_services = production.get("services", {})
+beta = load_yaml(DEPLOY / "docker-compose.beta.yml")[0]
+live = load_yaml(DEPLOY / "docker-compose.public.yml")[0]
+beta_services = beta.get("services", {})
+prod_services = live.get("services", {})
 
-require(all(f"node-{i}" in testnet_services for i in range(1, 5)),
-        "testnet Compose must define four validator nodes")
+require(all(f"node-{i}" in beta_services for i in range(1, 5)),
+        "beta Compose must define four signer nodes")
 for i in range(1, 5):
-    svc = testnet_services[f"node-{i}"]
+    svc = beta_services[f"node-{i}"]
     env = svc.get("environment", {})
     volumes = svc.get("volumes", [])
     require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
-            f"testnet node-{i} must load the shared genesis")
-    require(env.get("NETWORK_ENABLE_VALIDATOR") == "true",
-            f"testnet node-{i} must be a validator")
+            f"beta node-{i} must load the shared genesis")
+    require(env.get("NETWORK_ENABLE_SIGNER") == "true",
+            f"beta node-{i} must be a signer")
     require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
-            f"testnet node-{i} must use a read-only root filesystem and drop Linux capabilities")
+            f"beta node-{i} must use a read-only root filesystem and drop Linux capabilities")
     require("no-new-privileges:true" in svc.get("security_opt", []),
-            f"testnet node-{i} must disable privilege escalation")
-    require(any(f"./testnet/validator-{i}/node-identity.json:" in v for v in volumes),
-            f"testnet node-{i} must mount its unique node identity")
-    require(any(f"./testnet/validator-{i}/validator-key.json:" in v for v in volumes),
-            f"testnet node-{i} must mount its unique validator key")
-    require(any(f"./testnet/validator-{i}/key-passphrase:" in v for v in volumes),
-            f"testnet node-{i} must mount its passphrase file read-only")
-    require(any("./testnet/genesis.json:" in v for v in volumes),
-            f"testnet node-{i} must mount the shared genesis")
+            f"beta node-{i} must disable privilege escalation")
+    require(any(f"./beta/signer-{i}/node-identity.json:" in v for v in volumes),
+            f"beta node-{i} must mount its unique node identity")
+    require(any(f"./beta/signer-{i}/signer-key.json:" in v for v in volumes),
+            f"beta node-{i} must mount its unique signer key")
+    require(any(f"./beta/signer-{i}/key-passphrase:" in v for v in volumes),
+            f"beta node-{i} must mount its passphrase file read-only")
+    require(any("./beta/genesis.json:" in v for v in volumes),
+            f"beta node-{i} must mount the shared genesis")
 
 require(all(f"node-{i}" in prod_services for i in range(1, 5)),
-        "production Compose must define four validators")
+        "live Compose must define four signers")
 require("bootstrap-seed" in prod_services and "caddy" in prod_services,
-        "production Compose requires a bootstrap seed and TLS reverse proxy")
+        "live Compose requires a bootstrap seed and TLS reverse proxy")
 require(set(prod_services["caddy"].get("ports", [])) == {"80:80", "443:443"},
-        "production RPC gateway should expose only HTTP redirect/TLS ports")
+        "live RPC gateway should expose only HTTP redirect/TLS ports")
 for i in range(1, 5):
     svc = prod_services[f"node-{i}"]
     env = svc.get("environment", {})
     volumes = svc.get("volumes", [])
-    require(env.get("NETWORK_PROFILE") == "PRODUCTION",
-            f"production node-{i} must use the PRODUCTION profile")
+    require(env.get("NETWORK_PROFILE") == "LIVE",
+            f"live node-{i} must use the LIVE profile")
     require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
-            f"production node-{i} must use a read-only root filesystem and drop Linux capabilities")
+            f"live node-{i} must use a read-only root filesystem and drop Linux capabilities")
     require("no-new-privileges:true" in svc.get("security_opt", []),
-            f"production node-{i} must disable privilege escalation")
+            f"live node-{i} must disable privilege escalation")
     require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
-            f"production node-{i} must load the shared genesis")
+            f"live node-{i} must load the shared genesis")
     require(env.get("NETWORK_TLS_CONFIGURATION") and "terminated_by_reverse_proxy" in env["NETWORK_TLS_CONFIGURATION"],
-            f"production node-{i} must trust only the explicitly configured TLS proxy")
+            f"live node-{i} must trust only the explicitly configured TLS proxy")
     require(not any("8080:" in p for p in svc.get("ports", [])),
-            f"production validator-{i} API port must not be published directly")
-    require(any(f"./production/validator-{i}/validator-key.json:" in v for v in volumes),
-            f"production node-{i} must mount a unique validator key")
+            f"live signer-{i} API port must not be published directly")
+    require(any(f"./live/signer-{i}/signer-key.json:" in v for v in volumes),
+            f"live node-{i} must mount a unique signer key")
 
-# Parse every Kubernetes YAML and validate the base and production Kustomize references.
+# Parse every Kubernetes YAML and validate the base and live Kustomize references.
 for path in sorted(K8S.rglob("*.yaml")):
     load_yaml(path)
 
@@ -103,28 +103,28 @@ def load_kustomization(path: pathlib.Path):
                     f"{path.relative_to(ROOT)} references missing patch {patch['path']}")
 
 base_k = load_kustomization(K8S / "kustomization.yaml")
-prod_k = load_kustomization(K8S / "production" / "kustomization.yaml")
+prod_k = load_kustomization(K8S / "live" / "kustomization.yaml")
 
 docs = {
     (doc.get("kind"), doc.get("metadata", {}).get("name")): doc
     for doc in load_yaml(K8S / "bootstrap-statefulset.yaml")
-    + load_yaml(K8S / "validator-statefulset.yaml")
+    + load_yaml(K8S / "signer-statefulset.yaml")
     + load_yaml(K8S / "api-service.yaml")
     + load_yaml(K8S / "bootstrap-pdb.yaml")
-    + load_yaml(K8S / "validator-pdb.yaml")
+    + load_yaml(K8S / "signer-pdb.yaml")
 }
 bootstrap = docs[("StatefulSet", "vnetwork-bootstrap")]
-validators = docs[("StatefulSet", "vnetwork-validator")]
+signers = docs[("StatefulSet", "vnetwork-signer")]
 require(bootstrap["spec"]["replicas"] == 2, "Kubernetes base should provision two bootstrap seeds")
-require(validators["spec"]["replicas"] == 4, "Kubernetes base should provision four validators")
+require(signers["spec"]["replicas"] == 4, "Kubernetes base should provision four signers")
 base_bootstrap_pdb = docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
-base_validator_pdb = docs[("PodDisruptionBudget", "vnetwork-validator-pdb")]
+base_signer_pdb = docs[("PodDisruptionBudget", "vnetwork-signer-pdb")]
 require(base_bootstrap_pdb["spec"].get("minAvailable") == 1,
         "Kubernetes base must keep at least one bootstrap seed available during voluntary disruptions")
-require(base_validator_pdb["spec"].get("minAvailable") == 3,
-        "Kubernetes base must keep at least three validators available during voluntary disruptions")
+require(base_signer_pdb["spec"].get("minAvailable") == 3,
+        "Kubernetes base must keep at least three signers available during voluntary disruptions")
 expected_version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-for workload in (bootstrap, validators):
+for workload in (bootstrap, signers):
     pod_spec = workload["spec"]["template"]["spec"]
     require(any(secret.get("name") == "ghcr-pull" for secret in pod_spec.get("imagePullSecrets", [])),
             f"{workload['metadata']['name']} must reference the GHCR read-only pull secret")
@@ -134,7 +134,7 @@ for workload in (bootstrap, validators):
 
 for workload, secret_name, required_files in [
     (bootstrap, "vnetwork-bootstrap-identities", ["node-identity.json", "passphrase"]),
-    (validators, "vnetwork-validator-identities", ["node-identity.json", "validator-key.json", "passphrase"]),
+    (signers, "vnetwork-signer-identities", ["node-identity.json", "signer-key.json", "passphrase"]),
 ]:
     template = workload["spec"]["template"]["spec"]
     mounts = template["containers"][0]["volumeMounts"]
@@ -199,72 +199,72 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} node must read the prepared strict-permission passphrase file")
 
 services = [d for d in docs.values() if d.get("kind") == "Service"]
-require(any(s.get("metadata", {}).get("name") == "vnetwork-validator" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
-        "Kubernetes validator StatefulSet requires a headless peer-discovery service")
+require(any(s.get("metadata", {}).get("name") == "vnetwork-signer" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
+        "Kubernetes signer StatefulSet requires a headless peer-discovery service")
 require(any(s.get("metadata", {}).get("name") == "vnetwork-bootstrap" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
         "Kubernetes bootstrap StatefulSet requires a headless peer-discovery service")
 
-production_docs = {
+live_docs = {
     (doc.get("kind"), doc.get("metadata", {}).get("name")): doc
-    for doc in load_yaml(K8S / "production" / "bootstrap-statefulset.yaml")
-    + load_yaml(K8S / "production" / "validator-statefulset.yaml")
-    + load_yaml(K8S / "production" / "api-service.yaml")
-    + load_yaml(K8S / "production" / "ingress.yaml")
-    + load_yaml(K8S / "production" / "bootstrap-pdb.yaml")
-    + load_yaml(K8S / "production" / "validator-pdb.yaml")
+    for doc in load_yaml(K8S / "live" / "bootstrap-statefulset.yaml")
+    + load_yaml(K8S / "live" / "signer-statefulset.yaml")
+    + load_yaml(K8S / "live" / "api-service.yaml")
+    + load_yaml(K8S / "live" / "ingress.yaml")
+    + load_yaml(K8S / "live" / "bootstrap-pdb.yaml")
+    + load_yaml(K8S / "live" / "signer-pdb.yaml")
 }
-production_bootstrap = production_docs[("StatefulSet", "vnetwork-bootstrap")]
-production_validators = production_docs[("StatefulSet", "vnetwork-validator")]
-production_ingress = production_docs[("Ingress", "vnetwork-api-ingress")]
-require(production_bootstrap["spec"]["replicas"] == 2,
-        "production Kubernetes must define two bootstrap seeds")
-require(production_validators["spec"]["replicas"] == 4,
-        "production Kubernetes must define four validator replicas")
-for workload in (production_bootstrap, production_validators):
+live_bootstrap = live_docs[("StatefulSet", "vnetwork-bootstrap")]
+live_signers = live_docs[("StatefulSet", "vnetwork-signer")]
+live_ingress = live_docs[("Ingress", "vnetwork-api-ingress")]
+require(live_bootstrap["spec"]["replicas"] == 2,
+        "live Kubernetes must define two bootstrap seeds")
+require(live_signers["spec"]["replicas"] == 4,
+        "live Kubernetes must define four signer replicas")
+for workload in (live_bootstrap, live_signers):
     template = workload["spec"]["template"]["spec"]
     require(any(secret.get("name") == "ghcr-pull" for secret in template.get("imagePullSecrets", [])),
-            f"production workload {workload['metadata']['name']} must reference the GHCR read-only pull secret")
+            f"live workload {workload['metadata']['name']} must reference the GHCR read-only pull secret")
     image = template["containers"][0].get("image", "")
     require(image == f"ghcr.io/vnetworkx/vnetwork-node:{expected_version}",
-            f"production workload {workload['metadata']['name']} image tag must match Cargo release {expected_version}")
+            f"live workload {workload['metadata']['name']} image tag must match Cargo release {expected_version}")
     env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
-    require(env.get("NETWORK_PROFILE") == "PRODUCTION",
-            f"production workload {workload['metadata']['name']} must use PRODUCTION profile")
+    require(env.get("NETWORK_PROFILE") == "LIVE",
+            f"live workload {workload['metadata']['name']} must use LIVE profile")
     require(env.get("NETWORK_ID") == "vector-main",
-            f"production workload {workload['metadata']['name']} must use the shared production network ID")
-    require(env.get("NETWORK_NAME") == "Vector Network Production",
-            f"production workload {workload['metadata']['name']} must match production genesis network name")
+            f"live workload {workload['metadata']['name']} must use the shared live network ID")
+    require(env.get("NETWORK_NAME") == "Vector Network Live",
+            f"live workload {workload['metadata']['name']} must match live genesis network name")
     require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis/genesis.json",
-            f"production workload {workload['metadata']['name']} must use shared genesis")
+            f"live workload {workload['metadata']['name']} must use shared genesis")
     security = template.get("securityContext", {})
     require(security.get("runAsNonRoot") is True and security.get("runAsUser") == 10001,
-            f"production workload {workload['metadata']['name']} must use non-root identity")
+            f"live workload {workload['metadata']['name']} must use non-root identity")
     require(security.get("fsGroup") == 10001,
-            f"production workload {workload['metadata']['name']} must grant group access to key and data volumes")
+            f"live workload {workload['metadata']['name']} must grant group access to key and data volumes")
     require(template["containers"][0].get("securityContext", {}).get("readOnlyRootFilesystem") is True,
-            f"production workload {workload['metadata']['name']} must use a read-only root filesystem")
+            f"live workload {workload['metadata']['name']} must use a read-only root filesystem")
     require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in template["containers"][0]["volumeMounts"]),
-            f"production workload {workload['metadata']['name']} must have an explicit temporary mount")
-production_bootstrap_pdb = production_docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
-production_validator_pdb = production_docs[("PodDisruptionBudget", "vnetwork-validator-pdb")]
-require(production_bootstrap_pdb["spec"].get("minAvailable") == 1,
-        "production must keep at least one bootstrap seed available during voluntary disruptions")
-require(production_validator_pdb["spec"].get("minAvailable") == 3,
-        "production must keep at least three validators available during voluntary disruptions")
+            f"live workload {workload['metadata']['name']} must have an explicit temporary mount")
+live_bootstrap_pdb = live_docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
+live_signer_pdb = live_docs[("PodDisruptionBudget", "vnetwork-signer-pdb")]
+require(live_bootstrap_pdb["spec"].get("minAvailable") == 1,
+        "live must keep at least one bootstrap seed available during voluntary disruptions")
+require(live_signer_pdb["spec"].get("minAvailable") == 3,
+        "live must keep at least three signers available during voluntary disruptions")
 for workload, keys in (
-    (production_bootstrap, ["kubernetes.io/hostname"]),
-    (production_validators, ["topology.kubernetes.io/zone", "kubernetes.io/hostname"]),
+    (live_bootstrap, ["kubernetes.io/hostname"]),
+    (live_signers, ["topology.kubernetes.io/zone", "kubernetes.io/hostname"]),
 ):
     constraints = workload["spec"]["template"]["spec"].get("topologySpreadConstraints", [])
     for key in keys:
         require(any(item.get("topologyKey") == key and item.get("whenUnsatisfiable") == "DoNotSchedule"
                     for item in constraints),
-                f"production workload {workload['metadata']['name']} must enforce placement spread across {key}")
-tls = production_ingress.get("spec", {}).get("tls", [])
-rules = production_ingress.get("spec", {}).get("rules", [])
+                f"live workload {workload['metadata']['name']} must enforce placement spread across {key}")
+tls = live_ingress.get("spec", {}).get("tls", [])
+rules = live_ingress.get("spec", {}).get("rules", [])
 require(bool(tls) and tls[0].get("secretName") == "vnetwork-rpc-tls",
-        "production Kubernetes ingress must terminate TLS using vnetwork-rpc-tls")
+        "live Kubernetes ingress must terminate TLS using vnetwork-rpc-tls")
 require(bool(rules) and rules[0].get("host") == "rpc.your-domain.tld",
-        "production Kubernetes ingress must include its documented RPC host placeholder")
+        "live Kubernetes ingress must include its documented RPC host placeholder")
 
 print("Deployment manifest validation passed (Compose topology, shared genesis, per-node keys, non-root Kubernetes, persistent volumes, TLS ingress and Kustomize references).")

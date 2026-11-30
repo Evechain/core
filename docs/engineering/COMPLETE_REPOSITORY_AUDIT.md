@@ -1,6 +1,6 @@
 # Complete Repository Audit — Vector Network (`v-kernelx` & `v-langx`)
 
-**Target Runtime**: Vector Network (`vector-network/1.0.0`, Vector Language `v-langx/1.2.0`)
+**Target Runtime**: Vector Network (`vector-network/2.0.0`, Vector Language `v-langx/1.2.0`)
 **Status Classification**:
 - `PASS`: Verified directly in this container with observed passing command output.
 - `IMPLEMENTED — NOT RUNTIME VERIFIED`: Source modifications and test suites written cleanly in repository; runtime execution requires toolchains absent in this container (`cargo`, `rustc`, `go`).

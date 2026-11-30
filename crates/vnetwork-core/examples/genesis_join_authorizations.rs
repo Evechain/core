@@ -54,13 +54,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.len() != 4 {
         return Err(invalid_input(
-            "usage: genesis_join_authorizations <genesis.json> <validator-key.json> <target-participant-pubkey-hex> <output.json>",
+            "usage: genesis_join_authorizations <genesis.json> <signer-key.json> <target-participant-pubkey-hex> <output.json>",
         )
         .into());
     }
 
     let genesis_path = Path::new(&args[0]);
-    let validator_key_path = Path::new(&args[1]);
+    let signer_key_path = Path::new(&args[1]);
     let target_pubkey = args[2].trim();
     let output_path = Path::new(&args[3]);
     if target_pubkey.len() != 64
@@ -75,30 +75,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(genesis_path)?)?;
     genesis.validate()?;
-    if genesis.profile != NetworkProfile::Development {
+    if genesis.profile != NetworkProfile::Sandbox {
         return Err(invalid_input(
-            "this helper is restricted to DEVELOPMENT devnet acceptance fixtures",
+            "this helper is restricted to SANDBOX sandbox acceptance fixtures",
         )
         .into());
     }
 
     let passphrase = env::var("NETWORK_KEY_PASSPHRASE").map_err(|_| {
-        invalid_input("NETWORK_KEY_PASSPHRASE must be set to unlock the genesis validator key")
+        invalid_input("NETWORK_KEY_PASSPHRASE must be set to unlock the genesis signer key")
     })?;
-    let envelope: EncryptedKeyEnvelope =
-        serde_json::from_slice(&std::fs::read(validator_key_path)?)?;
-    if envelope.key_role != "validator" {
-        return Err(invalid_input("the supplied encrypted key is not a validator key").into());
+    let envelope: EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(signer_key_path)?)?;
+    if envelope.key_role != "signer" {
+        return Err(invalid_input("the supplied encrypted key is not a signer key").into());
     }
 
     let signer = ProtectedSigningKey::from_envelope(&envelope, &passphrase)?;
-    if !genesis.initial_validators.iter().any(|validator| {
-        validator.active
-            && validator.joined_epoch == genesis.genesis_epoch
-            && validator.validator_pubkey_hex == signer.public_key_hex
+    if !genesis.initial_signers.iter().any(|genesis_signer| {
+        genesis_signer.active
+            && genesis_signer.joined_epoch == genesis.genesis_epoch
+            && genesis_signer.signer_pubkey_hex == signer.public_key_hex
     }) {
         return Err(invalid_input(
-            "the decrypted key does not belong to an active genesis validator in the initial epoch",
+            "the decrypted key does not belong to an active genesis signer in the initial epoch",
         )
         .into());
     }
@@ -121,13 +120,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ParticipationLevel::Wallet,
                 ParticipationLevel::Token,
             ],
-            "genesis_validator_delegation",
+            "genesis_signer_delegation",
         )?,
     ];
 
     write_new_private_file(output_path, &serde_json::to_vec_pretty(&authorizations)?)?;
     println!(
-        "Created verified DEVELOPMENT genesis authorizations for {} on {}.",
+        "Created verified SANDBOX genesis authorizations for {} on {}.",
         target_pubkey, genesis.network_id
     );
     Ok(())

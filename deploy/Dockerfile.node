@@ -4,14 +4,22 @@ COPY . .
 RUN cargo build --locked --release -p vnetwork-node -p vnetwork-cli
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+ARG VNETWORK_RUNTIME_UID=10001
+ARG VNETWORK_RUNTIME_GID=10001
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid "$VNETWORK_RUNTIME_GID" vnetwork \
+    && useradd --uid "$VNETWORK_RUNTIME_UID" --gid vnetwork --home-dir /var/lib/vnetwork --no-create-home --shell /usr/sbin/nologin vnetwork
 COPY --from=builder /app/target/release/vnetwork-node /usr/local/bin/vnetwork-node
 COPY --from=builder /app/target/release/vn /usr/local/bin/vn
 COPY config /etc/vnetwork/config
-RUN mkdir -p /var/lib/vnetwork /etc/vnetwork/keys /run/vnetwork
+RUN mkdir -p /var/lib/vnetwork /etc/vnetwork/keys /run/vnetwork \
+    && chown -R "$VNETWORK_RUNTIME_UID:$VNETWORK_RUNTIME_GID" /var/lib/vnetwork /run/vnetwork
 ENV NETWORK_STORAGE_PATH=/var/lib/vnetwork/data \
     NETWORK_IDENTITY_PATH=/var/lib/vnetwork/node-identity.json \
     NETWORK_API_LISTEN_ADDR=0.0.0.0:8080 \
     RUST_LOG=info
+WORKDIR /var/lib/vnetwork
+USER ${VNETWORK_RUNTIME_UID}:${VNETWORK_RUNTIME_GID}
 EXPOSE 8080 9000
 ENTRYPOINT ["/usr/local/bin/vnetwork-node"]

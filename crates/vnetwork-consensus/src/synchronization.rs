@@ -1,12 +1,12 @@
 use crate::finality::finalize_and_commit;
-use crate::membership::ValidatorMembership;
+use crate::membership::SignerMembership;
 use vnetwork_core::consensus_gate::verify_membership_chain_from_genesis;
 use vnetwork_core::engine::ProtocolEngine;
 use vnetwork_types::*;
 
 pub fn apply_verified_sync_batch(
     engine: &mut ProtocolEngine,
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     commits: &[(ConsensusProposal, QuorumCertificate)],
     timestamp_ms: u64,
 ) -> VResult<usize> {
@@ -18,21 +18,21 @@ pub fn apply_verified_sync_batch(
     }
     let ctx = engine
         .genesis
-        .consensus_context_for_epoch(engine.state.validator_epoch)?;
+        .consensus_context_for_epoch(engine.state.signer_epoch)?;
     if membership.consensus_parameters() != &ctx.consensus_parameters {
         return Err(VNetworkError::Consensus(
-            "validator membership consensus parameters diverge from genesis".to_string(),
+            "signer membership consensus parameters diverge from genesis".to_string(),
         ));
     }
-    let expected_vhash = membership.validator_set_hash()?;
+    let expected_vhash = membership.signer_set_hash()?;
     verify_membership_chain_from_genesis(
-        &engine.genesis.initial_validators,
+        &engine.genesis.initial_signers,
         engine.genesis.genesis_epoch,
         &ctx,
-        &engine.state.validator_membership_history,
-        engine.state.validator_epoch,
+        &engine.state.signer_membership_history,
+        engine.state.signer_epoch,
         &expected_vhash,
-        &membership.all_validators(),
+        &membership.all_signers(),
     )?;
 
     let mut ordered = commits.to_vec();

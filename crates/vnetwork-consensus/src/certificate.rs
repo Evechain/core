@@ -1,9 +1,9 @@
-use crate::membership::ValidatorMembership;
+use crate::membership::SignerMembership;
 use vnetwork_core::consensus_gate::verify_quorum_certificate_strict;
 use vnetwork_types::*;
 
 pub fn verify_certificate(
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     qc: &QuorumCertificate,
     ctx: &ConsensusVerificationContext,
 ) -> VResult<()> {
@@ -11,16 +11,15 @@ pub fn verify_certificate(
 }
 
 pub fn verify_certificate_strict(
-    membership: &ValidatorMembership,
+    membership: &SignerMembership,
     qc: &QuorumCertificate,
     ctx: &ConsensusVerificationContext,
 ) -> VResult<()> {
     if membership.consensus_parameters() != &ctx.consensus_parameters {
         return Err(VNetworkError::Consensus(
-            "validator membership consensus parameters diverge from verification context"
-                .to_string(),
+            "signer membership consensus parameters diverge from verification context".to_string(),
         ));
     }
-    let all = membership.all_validators();
+    let all = membership.all_signers();
     verify_quorum_certificate_strict(qc, &all, ctx)
 }

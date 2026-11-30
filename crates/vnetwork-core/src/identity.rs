@@ -64,7 +64,7 @@ pub fn verify_participant_join_intent(
 }
 
 /// Add the original participant and node join signatures to the proposal event
-/// stream so every validator can verify the enrollment rather than trusting the
+/// stream so every signer can verify the enrollment rather than trusting the
 /// proposer's PARTICIPANT_JOIN state payload.
 pub fn commit_participant_join_intent_event(
     state: &mut NetworkLedgerState,
@@ -302,14 +302,14 @@ fn can_authorize_join_scope(
 
     // Genesis delegation is a one-time, signed bootstrap exception. It is
     // available only before the first participant exists and never turns
-    // validator status into ongoing delegation authority.
+    // signer status into ongoing delegation authority.
     let is_empty_genesis = state.height == 0
         && state.participants.is_empty()
         && auth.target_id.is_none()
-        && state.validators.iter().any(|validator| {
-            validator.active
-                && validator.joined_epoch == state.validator_epoch
-                && validator.validator_pubkey_hex == auth.grantor_pubkey
+        && state.signers.iter().any(|signer| {
+            signer.active
+                && signer.joined_epoch == state.signer_epoch
+                && signer.signer_pubkey_hex == auth.grantor_pubkey
         });
     if !is_empty_genesis {
         return false;
@@ -320,14 +320,14 @@ fn can_authorize_join_scope(
         ParticipationLevel::Network => auth
             .authorization_basis
             .eq_ignore_ascii_case("genesis_governance"),
-        // Explicit genesis_validator_delegation may assign the initial
+        // Explicit genesis_signer_delegation may assign the initial
         // wildcard hierarchy scopes to the first participant only.
         ParticipationLevel::Space
         | ParticipationLevel::Region
         | ParticipationLevel::Wallet
         | ParticipationLevel::Token => auth
             .authorization_basis
-            .eq_ignore_ascii_case("genesis_validator_delegation"),
+            .eq_ignore_ascii_case("genesis_signer_delegation"),
     }
 }
 
@@ -348,9 +348,9 @@ pub fn verify_and_register_participant(
 
     verify_participant_join_intent(&challenge, req, &state.network_id, timestamp_ms)?;
 
-    // Never allow a join request to self-promote directly to ValidatorNode
+    // Never allow a join request to self-promote directly to SignerNode
     let effective_node_kind = match req.node_kind {
-        NodeKind::ValidatorNode => NodeKind::FullNode,
+        NodeKind::SignerNode => NodeKind::FullNode,
         other => other,
     };
 
@@ -420,7 +420,7 @@ pub fn verify_and_register_participant(
     let mut scope = ParticipationScope {
         levels: BTreeSet::new(),
         grants,
-        validator_eligible: false,
+        signer_eligible: false,
     };
     scope.recompute_levels(timestamp_ms);
     let levels = scope.levels.clone();
@@ -451,7 +451,7 @@ pub fn verify_and_register_participant(
         protocol_version: PROTOCOL_VERSION.to_string(),
         sync_height: state.height,
         healthy: true,
-        validator_eligible: false,
+        signer_eligible: false,
         scopes: levels.into_iter().collect(),
         last_seen_ms: timestamp_ms,
     };
@@ -695,7 +695,7 @@ pub fn apply_revoke_participant_scope(
 /// Reinstate a revoked participant under explicit Network governance.
 ///
 /// Only baseline Network membership is restored. All prior scoped grants remain
-/// revoked and validator eligibility is never restored by this operation.
+/// revoked and signer eligibility is never restored by this operation.
 pub fn apply_reinstate_participant(
     state: &mut NetworkLedgerState,
     target_participant_ref: &str,
@@ -759,12 +759,12 @@ pub fn apply_reinstate_participant(
         authorization_basis: "governance_reinstatement".to_string(),
         revoked: false,
     });
-    participant.scope.validator_eligible = false;
+    participant.scope.signer_eligible = false;
     participant.scope.recompute_levels(timestamp_ms);
     participant.last_seen_ms = timestamp_ms;
 
     node.scopes = participant.scope.levels.iter().copied().collect();
-    node.validator_eligible = false;
+    node.signer_eligible = false;
     node.healthy = false;
     node.sync_height = state.height;
     node.last_seen_ms = timestamp_ms;
@@ -792,7 +792,7 @@ pub fn apply_reinstate_participant(
             "participant": participant,
             "node": node,
             "restored_scope": "NETWORK",
-            "validator_eligible": false,
+            "signer_eligible": false,
         }),
         before_hash,
         after_hash,
@@ -860,15 +860,15 @@ mod onboarding_regressions {
     use vnetwork_types::*;
 
     fn test_state() -> (NetworkLedgerState, KeypairMaterial) {
-        let validator = KeypairMaterial::generate("onboarding-validator");
+        let signer = KeypairMaterial::generate("onboarding-signer");
         let genesis = GenesisConfig::for_profile(
-            NetworkProfile::Development,
+            NetworkProfile::Sandbox,
             "onboarding-regression",
             "Onboarding Regression",
-            vec![ConsensusValidator {
-                validator_id: "validator-1".to_string(),
+            vec![ConsensusSigner {
+                signer_id: "signer-1".to_string(),
                 node_id: "node-1".to_string(),
-                validator_pubkey_hex: validator.public_key_hex.clone(),
+                signer_pubkey_hex: signer.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
@@ -876,7 +876,7 @@ mod onboarding_regressions {
         );
         (
             NetworkLedgerState::try_new(&genesis).expect("valid genesis"),
-            validator,
+            signer,
         )
     }
 
@@ -912,11 +912,11 @@ mod onboarding_regressions {
     }
 
     #[test]
-    fn genesis_validator_join_delegation_is_only_available_at_bootstrap() {
-        let (mut state, validator) = test_state();
+    fn genesis_signer_join_delegation_is_only_available_at_bootstrap() {
+        let (mut state, signer) = test_state();
         let authorization = SignedScopeAuthorization {
             target_participant_pubkey: "participant".to_string(),
-            grantor_pubkey: validator.public_key_hex.clone(),
+            grantor_pubkey: signer.public_key_hex.clone(),
             scopes: vec![ParticipationLevel::Network],
             target_id: None,
             expires_at_ms: None,
@@ -954,11 +954,11 @@ mod onboarding_regressions {
     }
 
     #[test]
-    fn genesis_validator_delegation_is_one_time_and_scope_limited() {
-        let (state, validator) = test_state();
+    fn genesis_signer_delegation_is_one_time_and_scope_limited() {
+        let (state, signer) = test_state();
         let mut authorization = SignedScopeAuthorization {
             target_participant_pubkey: "initial-participant".to_string(),
-            grantor_pubkey: validator.public_key_hex.clone(),
+            grantor_pubkey: signer.public_key_hex.clone(),
             scopes: vec![
                 ParticipationLevel::Space,
                 ParticipationLevel::Region,
@@ -967,7 +967,7 @@ mod onboarding_regressions {
             ],
             target_id: None,
             expires_at_ms: None,
-            authorization_basis: "genesis_validator_delegation".to_string(),
+            authorization_basis: "genesis_signer_delegation".to_string(),
             signature: String::new(),
         };
         for level in [
@@ -1002,7 +1002,7 @@ mod onboarding_regressions {
         let mut occupied_state = state.clone();
         let joined = KeypairMaterial::generate("first-genesis-participant");
         add_governance_participant(&mut occupied_state, &joined);
-        authorization.authorization_basis = "genesis_validator_delegation".to_string();
+        authorization.authorization_basis = "genesis_signer_delegation".to_string();
         assert!(!can_authorize_join_scope(
             &occupied_state,
             &authorization,
@@ -1066,7 +1066,7 @@ mod onboarding_regressions {
                 authorization_basis: "network_governance".to_string(),
                 revoked: false,
             }],
-            validator_eligible: false,
+            signer_eligible: false,
         };
         scope.recompute_levels(2);
         state.participants.insert(
@@ -1141,10 +1141,10 @@ mod onboarding_regressions {
             .all(|grant| grant.revoked));
         assert_eq!(restored.scope.levels.len(), 1);
         assert!(restored.scope.levels.contains(&ParticipationLevel::Network));
-        assert!(!restored.scope.validator_eligible);
+        assert!(!restored.scope.signer_eligible);
         assert_eq!(restored_node.node_id, node.node_id);
         assert!(!restored_node.healthy);
-        assert!(!restored_node.validator_eligible);
+        assert!(!restored_node.signer_eligible);
         assert_eq!(event.operation, "PARTICIPANT_REINSTATE");
 
         let before_unauthorized = state.clone();

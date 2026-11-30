@@ -1,10 +1,10 @@
-# Vector Network Definition Example (Public / Testnet / Development)
+# Vector Network Definition Example (Public / Beta / Sandbox)
 # Never put private keys in shared network manifests.
 
 network_id = "vector-main"
-network_name = "Vector Network Mainnet"
-profile = "PRODUCTION"
-protocol_version = "vector-network/1.0.0"
+network_name = "Vector Network Live"
+profile = "LIVE"
+protocol_version = "vector-network/2.0.0"
 quorum_threshold_bps = 6667
 allow_bootstrap_atlas = false
 
@@ -20,11 +20,11 @@ public_api_endpoints = [
   "https://rpc.vectornetwork.example"
 ]
 
-# Initial validators configured via public keys ONLY (matching GenesisConfig.initial_validators / NodeConfig.genesis_validators)
-# [[genesis_validators]]
-# validator_id = "val_01"
+# Initial signers configured via public keys ONLY (matching GenesisConfig.initial_signers / NodeConfig.genesis_signers)
+# [[genesis_signers]]
+# signer_id = "val_01"
 # node_id = "nod_..."
-# validator_pubkey_hex = "<64-char-hex-ed25519-pubkey>"
+# signer_pubkey_hex = "<64-char-hex-ed25519-pubkey>"
 # weight = 100
 # active = true
 # joined_epoch = 1

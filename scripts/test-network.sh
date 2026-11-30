@@ -5,29 +5,29 @@ export PATH="/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 AUTO_TEMP_DIR=""
-if [[ -z "${DEVNET_DIR:-}" ]]; then
+if [[ -z "${SANDBOX_DIR:-}" ]]; then
   AUTO_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-acceptance-XXXXXX")"
-  DEVNET_DIR="$AUTO_TEMP_DIR"
+  SANDBOX_DIR="$AUTO_TEMP_DIR"
 else
-  if [[ -L "$DEVNET_DIR" || "$DEVNET_DIR" == *".."* ]]; then
-    echo "Refusing symlinked or traversal DEVNET_DIR: '$DEVNET_DIR'" >&2
+  if [[ -L "$SANDBOX_DIR" || "$SANDBOX_DIR" == *".."* ]]; then
+    echo "Refusing symlinked or traversal SANDBOX_DIR: '$SANDBOX_DIR'" >&2
     exit 1
   fi
-  if [[ -d "$DEVNET_DIR" && ! -f "$DEVNET_DIR/.vnetwork-devnet-owner" && ! -f "$DEVNET_DIR/.vnetwork-devnet-marker" ]]; then
-    echo "Refusing to reuse existing non-devnet directory '$DEVNET_DIR' without .vnetwork-devnet-owner." >&2
+  if [[ -d "$SANDBOX_DIR" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
+    echo "Refusing to reuse existing non-sandbox directory '$SANDBOX_DIR' without .vnetwork-sandbox-owner." >&2
     exit 1
   fi
 fi
-export DEVNET_DIR
-export NETWORK_ID="${NETWORK_ID:-vector-devnet-1}"
+export SANDBOX_DIR
+export NETWORK_ID="${NETWORK_ID:-vector-sandbox-1}"
 CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-cli-XXXXXX")"
 export VNETWORK_CLI_PASSPHRASE="${VNETWORK_CLI_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 export NETWORK_KEY_PASSPHRASE="${NETWORK_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 stop_verified_node() {
   local node_idx="$1"
-  local pidfile="$DEVNET_DIR/node${node_idx}/node.pid"
-  local cfg="$DEVNET_DIR/node${node_idx}/node.toml"
+  local pidfile="$SANDBOX_DIR/node${node_idx}/node.pid"
+  local cfg="$SANDBOX_DIR/node${node_idx}/node.toml"
   [[ -f "$pidfile" ]] || return 0
   local pid
   pid="$(tr -d '[:space:]' < "$pidfile" || true)"
@@ -49,12 +49,17 @@ stop_verified_node() {
       fi
     fi
   fi
-  rm -f "$pidfile" "$DEVNET_DIR/node${node_idx}/node.meta"
+  rm -f "$pidfile" "$SANDBOX_DIR/node${node_idx}/node.meta"
 }
 
 cleanup() {
-  echo "Stopping devnet nodes..."
-  bash "$ROOT/scripts/devnet-down.sh" || true
+  echo "Stopping sandbox nodes..."
+  # Early failures can occur before sandbox-up creates its ownership marker.
+  # Only invoke the guarded shutdown script after this run initialized the directory.
+  if [[ -d "$SANDBOX_DIR" ]] &&
+    { [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" ]] || [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; }; then
+    bash "$ROOT/scripts/sandbox-down.sh" || true
+  fi
   if [[ -n "$CLI_HOME" && ! -L "$CLI_HOME" && "$CLI_HOME" == "${TMPDIR:-/tmp}/vnetwork-cli-"* && -d "$CLI_HOME" ]]; then
     rm -rf -- "$CLI_HOME"
   fi
@@ -87,9 +92,9 @@ for f in "$ROOT"/examples/vector-language/*.vx "$ROOT"/examples/vector-language/
 done
 
 echo "=================================================================="
-echo "STEP 4: Boot 4 real persistent libp2p validator nodes"
+echo "STEP 4: Boot 4 real persistent libp2p signer nodes"
 echo "=================================================================="
-DEVNET_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=3500 bash "$ROOT/scripts/devnet-up.sh"
+SANDBOX_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=30000 bash "$ROOT/scripts/sandbox-up.sh"
 
 N1_PEERS="$(curl -fsS http://127.0.0.1:18081/healthz | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["healthy"] and d["storage_ok"] and d["wal_consistency_ok"] and d["equivocation_store_ok"] and d["equivocation_count"] == 0; print(d["connected_peers"])')"
 echo "Node 1 connected libp2p peers: $N1_PEERS"
@@ -111,12 +116,12 @@ if [[ -z "$CLI_PARTICIPANT_PUBKEY" ]]; then
   exit 1
 fi
 
-CLI_AUTH_FILE="$DEVNET_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
+CLI_AUTH_FILE="$SANDBOX_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
 NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
   cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p vnetwork-core \
     --example genesis_join_authorizations -- \
-    "$DEVNET_DIR/genesis.json" \
-    "$DEVNET_DIR/node1/validator.key.json" \
+    "$SANDBOX_DIR/genesis.json" \
+    "$SANDBOX_DIR/node1/signer.key.json" \
     "$CLI_PARTICIPANT_PUBKEY" \
     "$CLI_AUTH_FILE"
 
@@ -125,7 +130,7 @@ HOME="$CLI_HOME" "$VN_BIN" join \
   --scope NETWORK --scope SPACE --scope REGION --scope WALLET --scope TOKEN \
   --auth-file "$CLI_AUTH_FILE" >/dev/null
 
-BOOTSTRAP_SUBMISSION="$DEVNET_DIR/bootstrap-atlas-submission.json"
+BOOTSTRAP_SUBMISSION="$SANDBOX_DIR/bootstrap-atlas-submission.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/bootstrap-atlas.vx" > "$BOOTSTRAP_SUBMISSION"
 python3 - "$BOOTSTRAP_SUBMISSION" <<'PY'
 import json, sys
@@ -138,7 +143,7 @@ assert submission.get("resulting_event_ids"), "ATLAS bootstrap missing committed
 print("ATLAS bootstrap committed with a verified quorum certificate:", submission["program_id"])
 PY
 
-WORKFLOW_SUBMISSION="$DEVNET_DIR/complete-workflow-submission.json"
+WORKFLOW_SUBMISSION="$SANDBOX_DIR/complete-workflow-submission.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$ROOT/examples/vector-language/complete-network-workflow.vx" > "$WORKFLOW_SUBMISSION"
 python3 - "$WORKFLOW_SUBMISSION" <<'PY'
 import json, sys
@@ -186,10 +191,10 @@ echo "=================================================================="
 echo "STEP 7: Atomic rollback + hostile security rejection checks"
 echo "=================================================================="
 VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
-python3 - "$CLI_HOME" "$VN_BIN" "$DEVNET_DIR" <<'PY'
+python3 - "$CLI_HOME" "$VN_BIN" "$SANDBOX_DIR" <<'PY'
 import json, os, pathlib, subprocess, sys, urllib.error, urllib.request
 
-cli_home, vn_bin, devnet_dir = sys.argv[1:4]
+cli_home, vn_bin, sandbox_dir = sys.argv[1:4]
 endpoint = os.environ["VNETWORK_ENDPOINT"]
 network_id = os.environ["VNETWORK_NETWORK_ID"]
 
@@ -208,7 +213,7 @@ region create AtomicRollbackRegion in "MISSING_ROLLBACK_SPACE" {
     section = 1;
 }
 """
-source_path = pathlib.Path(devnet_dir) / "acceptance-atomic-rollback.vx"
+source_path = pathlib.Path(sandbox_dir) / "acceptance-atomic-rollback.vx"
 source_path.write_text(rollback_source, encoding="utf-8")
 
 env = os.environ.copy()
@@ -290,16 +295,16 @@ echo "STEP 8: BFT Fault Tolerance (3/4 commits, 2/4 cannot commit)"
 echo "=================================================================="
 stop_verified_node 4
 
-cat > "$DEVNET_DIR/bft-3-of-4.vx" <<'VX'
+cat > "$SANDBOX_DIR/bft-3-of-4.vx" <<'VX'
 space create BftSurvivesSpace { name = "BFT With 3 of 4"; visibility = "public"; }
 VX
-BFT_SUCCESS_JSON="$DEVNET_DIR/bft-3-of-4.json"
-HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
+BFT_SUCCESS_JSON="$SANDBOX_DIR/bft-3-of-4.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/bft-3-of-4.vx" > "$BFT_SUCCESS_JSON"
 python3 - "$BFT_SUCCESS_JSON" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
     submission = json.load(source)
-assert submission.get("status") == "COMMITTED", "3/4 voting weight should commit: " + repr(submission)
+assert submission.get("status") == "COMMITTED", "3/4 supporting weight should commit: " + repr(submission)
 assert submission.get("consensus_certificate"), "3/4 commit missing quorum certificate"
 assert submission.get("final_state_root"), "3/4 commit missing final state root"
 assert submission.get("resulting_event_ids"), "3/4 commit missing committed event IDs"
@@ -311,16 +316,16 @@ stop_verified_node 3
 PRE_FAULT_STATE="$(curl -fsS http://127.0.0.1:18081/v1/network/status)"
 PRE_FAULT_CONS="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status)"
 
-cat > "$DEVNET_DIR/bft-2-of-4-must-reject.vx" <<'VX'
+cat > "$SANDBOX_DIR/bft-2-of-4-must-reject.vx" <<'VX'
 space create MinorityMustNotCommit { name = "BFT Without Quorum"; visibility = "public"; }
 VX
-BFT_FAILURE_JSON="$DEVNET_DIR/bft-2-of-4.json"
+BFT_FAILURE_JSON="$SANDBOX_DIR/bft-2-of-4.json"
 set +e
-HOME="$CLI_HOME" "$VN_BIN" program submit "$DEVNET_DIR/bft-2-of-4-must-reject.vx" > "$BFT_FAILURE_JSON" 2> "$DEVNET_DIR/bft-2-of-4.stderr"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/bft-2-of-4-must-reject.vx" > "$BFT_FAILURE_JSON" 2> "$SANDBOX_DIR/bft-2-of-4.stderr"
 BFT_EXIT=$?
 set -e
 
-python3 - "$BFT_FAILURE_JSON" "$DEVNET_DIR/bft-2-of-4.stderr" "$BFT_EXIT" <<'PY'
+python3 - "$BFT_FAILURE_JSON" "$SANDBOX_DIR/bft-2-of-4.stderr" "$BFT_EXIT" <<'PY'
 import json, pathlib, re, sys
 report_path, stderr_path, exit_code = sys.argv[1], sys.argv[2], int(sys.argv[3])
 stdout = pathlib.Path(report_path).read_text(encoding="utf-8")
@@ -337,14 +342,14 @@ if submission is not None:
     assert not submission.get("consensus_certificate"), "2/4 minority received a quorum certificate"
     if status != "AWAITING_CONSENSUS":
         assert re.search(
-            r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+            r"quorum|insufficient.*support|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
             detail,
             re.I,
         ), "2/4 request failed for a non-consensus reason: " + repr(submission)
 else:
     detail = stdout + "\n" + stderr
     assert re.search(
-        r"quorum|insufficient.*vote|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
+        r"quorum|insufficient.*support|consensus.*timeout|timeout.*consensus|no.*certificate|finality",
         detail,
         re.I,
     ), "2/4 request failed without a quorum/finality diagnostic"
@@ -367,20 +372,20 @@ PY
 echo "STEP 9: Restart Node 3 & Node 4 -> WAL Recovery + P2P Sync Catch-up"
 echo "=================================================================="
 for i in 3 4; do
-  cfg_path="$DEVNET_DIR/node$i/node.toml"
-  NETWORK_CONSENSUS_TIMEOUT_MS=3500 \
+  cfg_path="$SANDBOX_DIR/node$i/node.toml"
+  NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
   NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
     "$NODE_BIN" \
     --config "$cfg_path" \
-    --genesis-file "$DEVNET_DIR/genesis.json" \
-    run >> "$DEVNET_DIR/node$i/node.log" 2>&1 &
+    --genesis-file "$SANDBOX_DIR/genesis.json" \
+    run >> "$SANDBOX_DIR/node$i/node.log" 2>&1 &
   pid=$!
-  echo "$pid" > "$DEVNET_DIR/node$i/node.pid"
-  cat > "$DEVNET_DIR/node$i/node.meta" <<EOF
+  echo "$pid" > "$SANDBOX_DIR/node$i/node.pid"
+  cat > "$SANDBOX_DIR/node$i/node.meta" <<EOF
 pid=${pid}
 binary=${NODE_BIN}
 config=${cfg_path}
-devnet_dir=${DEVNET_DIR}
+sandbox_dir=${SANDBOX_DIR}
 EOF
 done
 
@@ -417,13 +422,376 @@ for i in range(1, 5):
     assert equivs.get("count", len(equivs.get("equivocations", []))) == 0, f"unexpected equivocations on node {i}"
 PY
 
+# The 2-of-4 refusal above is expected to leave durable COMMIT votes at
+# height H+1 / round 1 on the two signers that were online. Those signers
+# must never sign a different proposal in that same slot. After the stopped
+# signers restart and import the durable ROUND_CHANGE supports, wait for a
+# genuine 3-of-4 view change before submitting any new proposal at this height.
+# Otherwise the next proposal can only collect the two restarted signers'
+# votes and will correctly time out at supports=2/4.
+python3 - <<'PY'
+import json, time, urllib.request
+
+urls = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 90
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in urls.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        heights = {v["height"] for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if (
+            len(heights) == 1
+            and len(roots) == 1
+            and all(v["round"] == 2 and v["proposer"] == "signer_2" for v in last.values())
+        ):
+            print(
+                "Recovered the full cluster into round 2 through a quorum-backed "
+                "round change; height=" + str(next(iter(heights)))
+                + ", state_root=" + next(iter(roots))
+            )
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(
+        "three-of-four round-change recovery did not converge before the next proposal; "
+        "last node views=" + repr(last)
+    )
+PY
+
+echo "=================================================================="
+echo "STEP 10: Round-change failover when the scheduled signer is offline"
+echo "=================================================================="
+# The 2-of-4 refusal scenario above may legitimately advance the view
+# while waiting for a proposal timeout. Normalize the test onto a fresh
+# committed height before testing proposer failover: discover the current
+# scheduled proposer, commit one ordinary transition through that signer,
+# then wait until every node has reset to round 1 at the same height/root.
+cat > "$SANDBOX_DIR/failover-round-reset.vx" <<'VX'
+space create FailoverRoundReset { name = "Failover Round Reset"; visibility = "public"; }
+VX
+python3 - <<'PY' > "$SANDBOX_DIR/failover-reset-endpoint"
+import json
+import time
+import urllib.request
+
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 45
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        views = {(v["height"], v["round"], v["proposer"]) for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if len(views) == 1 and len(roots) == 1:
+            height, round_number, proposer = next(iter(views))
+            if proposer in {"signer_1", "signer_2", "signer_3", "signer_4"}:
+                index = int(proposer.rsplit("_", 1)[1])
+                print(base[index])
+                print(
+                    f"Before failover baseline: height={height}, round={round_number}, "
+                    f"scheduled_proposer={proposer}",
+                    file=__import__("sys").stderr,
+                )
+                break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"four nodes did not converge to one consensus view before failover: {last!r}")
+PY
+RESET_ENDPOINT="$(cat "$SANDBOX_DIR/failover-reset-endpoint")"
+HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$RESET_ENDPOINT" >/dev/null
+ROUND_RESET_COMMIT="$SANDBOX_DIR/failover-round-reset-commit.json"
+HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/failover-round-reset.vx" > "$ROUND_RESET_COMMIT"
+python3 - "$ROUND_RESET_COMMIT" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "could not establish fresh failover test height: " + repr(submission)
+assert submission.get("consensus_certificate"), "round-reset transition missing quorum certificate"
+print("Committed fresh-height round reset with a verified quorum certificate.")
+PY
+python3 - <<'PY'
+import json, time, urllib.request
+
+urls = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 45
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in urls.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        heights = {v["height"] for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if (
+            len(heights) == 1
+            and len(roots) == 1
+            and all(v["round"] == 1 and v["proposer"] == "signer_1" for v in last.values())
+        ):
+            print(
+                f"Fresh failover baseline converged at height {next(iter(heights))}, round 1."
+            )
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"four nodes did not reset to round 1 after the preparation commit: {last!r}")
+PY
+
+# Signer 1 is scheduled for round 1. Stop it, then discover a live
+# non-proposer endpoint from the running nodes instead of assuming API port
+# numbers map permanently to signer IDs.
+stop_verified_node 1
+cat > "$SANDBOX_DIR/signer-failover.vx" <<'VX'
+space create SignerFailoverSpace { name = "Signer Failover Recovery"; visibility = "public"; }
+VX
+python3 - <<'PY' > "$SANDBOX_DIR/failover-trigger-endpoint"
+import json, time, urllib.request
+
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (2, 3, 4)}
+deadline = time.monotonic() + 30
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+            status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+            last[i] = (endpoint, info.get("signer_id"), status)
+        eligible = [
+            (endpoint, signer_id)
+            for endpoint, signer_id, status in last.values()
+            if signer_id
+            and status.get("current_round") == 1
+            and status.get("expected_proposer_signer_id") == "signer_1"
+            and signer_id != "signer_1"
+        ]
+        if eligible:
+            endpoint, signer_id = sorted(eligible)[0]
+            print(endpoint)
+            print(f"Using live non-proposer trigger endpoint {endpoint} (local_signer_id={signer_id}).", file=__import__("sys").stderr)
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"no live non-proposer endpoint found after signer_1 stopped: {last!r}")
+PY
+FAILOVER_TRIGGER_ENDPOINT="$(cat "$SANDBOX_DIR/failover-trigger-endpoint")"
+python3 - "$FAILOVER_TRIGGER_ENDPOINT" <<'PY'
+import json, sys, urllib.request
+endpoint = sys.argv[1].rstrip("/")
+info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+assert status["current_round"] == 1, f"trigger endpoint is not in round 1: {status!r}"
+assert info.get("signer_id") != status.get("expected_proposer_signer_id"), (
+    f"trigger endpoint is unexpectedly the scheduled proposer: info={info!r}, status={status!r}"
+)
+print(
+    f"Failover trigger endpoint verified: {endpoint} hosts {info.get('signer_id')}; "
+    f"round 1 proposer is {status.get('expected_proposer_signer_id')}."
+)
+PY
+VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" >/dev/null
+set +e
+VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" \
+  > "$SANDBOX_DIR/signer-failover-first.stdout" \
+  2> "$SANDBOX_DIR/signer-failover-first.stderr"
+FAILOVER_FIRST_EXIT=$?
+set -e
+if [[ "$FAILOVER_FIRST_EXIT" -eq 0 ]]; then
+  echo "A non-scheduled signer unexpectedly accepted a round-1 proposal." >&2
+  exit 1
+fi
+python3 - <<'PY' > "$SANDBOX_DIR/failover-elected-endpoint"
+import json, time, urllib.request
+
+base = {i: f"http://127.0.0.1:{18080+i}" for i in (2, 3, 4)}
+# A round change requires quorum-backed signed Supports. Allow two bounded
+# timeout cycles for the three surviving signers to exchange those Supports.
+deadline = time.monotonic() + 90
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in base.items():
+            info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+            status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+            last[i] = {
+                "endpoint": endpoint,
+                "local_signer_id": info.get("signer_id"),
+                "round": status.get("current_round"),
+                "proposer": status.get("expected_proposer_signer_id"),
+            }
+        proposers = {v["proposer"] for v in last.values()}
+        rounds = {v["round"] for v in last.values()}
+        if len(proposers) == 1 and rounds == {2}:
+            elected = next(iter(proposers))
+            candidates = [v for v in last.values() if v["local_signer_id"] == elected]
+            if candidates:
+                chosen = candidates[0]
+                print(chosen["endpoint"])
+                print(
+                    f"Three available signers reached round 2; elected={elected}, "
+                    f"target_endpoint={chosen['endpoint']}, local_signer_id={chosen['local_signer_id']}.",
+                    file=__import__("sys").stderr,
+                )
+                break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(
+        "available signers did not converge on round 2 or no API endpoint hosted the elected signer: "
+        + repr(last)
+    )
+PY
+FAILOVER_SUBMIT_ENDPOINT="$(cat "$SANDBOX_DIR/failover-elected-endpoint")"
+python3 - "$FAILOVER_SUBMIT_ENDPOINT" <<'PY'
+import json, sys, urllib.request
+endpoint = sys.argv[1].rstrip("/")
+info = json.loads(urllib.request.urlopen(endpoint + "/v1/network/info", timeout=5).read().decode())
+status = json.loads(urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode())
+assert status.get("current_round") == 2, f"target endpoint is not in round 2: {status!r}"
+assert info.get("signer_id") == status.get("expected_proposer_signer_id"), (
+    f"target endpoint does not host the elected proposer: info={info!r}, status={status!r}"
+)
+print(
+    f"Failover target verified: endpoint={endpoint}, local_signer={info.get('signer_id')}, "
+    f"round={status.get('current_round')}."
+)
+PY
+echo "Submitting round-2 failover program explicitly to $FAILOVER_SUBMIT_ENDPOINT"
+VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" >/dev/null
+
+FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
+set +e
+VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" \
+  > "$FAILOVER_COMMIT" \
+  2> "$SANDBOX_DIR/signer-failover-commit.stderr"
+FAILOVER_COMMIT_EXIT=$?
+set -e
+if [[ "$FAILOVER_COMMIT_EXIT" -ne 0 ]]; then
+  echo "Round-2 failover submission failed (exit=$FAILOVER_COMMIT_EXIT); collecting signer diagnostics before cleanup." >&2
+  for i in 2 3 4; do
+    echo "----- signer_$i consensus/status -----" >&2
+    curl -fsS "http://127.0.0.1:$((18080+i))/v1/consensus/status" >&2 || true
+    echo >&2
+    echo "----- signer_$i recent node log -----" >&2
+    tail -n 180 "$SANDBOX_DIR/node$i/node.log" >&2 || true
+  done
+  echo "----- failover CLI stderr -----" >&2
+  cat "$SANDBOX_DIR/signer-failover-commit.stderr" >&2
+  echo "----- failover CLI stdout -----" >&2
+  cat "$FAILOVER_COMMIT" >&2
+  exit "$FAILOVER_COMMIT_EXIT"
+fi
+python3 - "$FAILOVER_COMMIT" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "round-2 signer failover did not commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "round-2 failover commit missing quorum certificate"
+assert submission.get("final_state_root"), "round-2 failover commit missing final state root"
+print("Round-2 signer failover committed with a verified quorum certificate.")
+PY
+
+# Restart signer 1 and verify that it recovers its WAL and catches up from the
+# three live peers without changing the finalized state.
+cfg_path="$SANDBOX_DIR/node1/node.toml"
+NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
+NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+  "$NODE_BIN" \
+  --config "$cfg_path" \
+  --genesis-file "$SANDBOX_DIR/genesis.json" \
+  run >> "$SANDBOX_DIR/node1/node.log" 2>&1 &
+pid=$!
+echo "$pid" > "$SANDBOX_DIR/node1/node.pid"
+cat > "$SANDBOX_DIR/node1/node.meta" <<EOF
+pid=${pid}
+binary=${NODE_BIN}
+config=${cfg_path}
+sandbox_dir=${SANDBOX_DIR}
+EOF
+for _ in $(seq 1 80); do
+  if curl -fsS "http://127.0.0.1:18081/healthz" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+python3 - <<'PY'
+import json, time, urllib.request
+
+for attempt in range(120):
+    statuses = {}
+    for i in range(1, 5):
+        statuses[i] = json.loads(
+            urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/network/status", timeout=5).read().decode()
+        )
+    heights = {i: statuses[i]["height"] for i in range(1, 5)}
+    roots = {i: statuses[i]["state_root"] for i in range(1, 5)}
+    if len(set(heights.values())) == 1 and len(set(roots.values())) == 1:
+        break
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"Recovered signer did not catch up after failover: heights={heights}, roots={roots}")
+for i in range(1, 5):
+    proofs = json.loads(
+        urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/ledger/proofs", timeout=5).read().decode()
+    )
+    assert proofs["chain_valid"] is True, f"node {i} has invalid proofs after signer failover"
+print("Recovered signer_1 caught up; all four nodes have identical height and state root.")
+PY
+
 echo "Checking node logs for secret/passphrase leakage..."
 for i in 1 2 3 4; do
-  if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$DEVNET_DIR/node$i/node.log" 2>/dev/null; then
+  if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
     echo "ERROR: Passphrase leaked in node $i log!" >&2
     exit 1
   fi
-  if grep -qE 'private_key_hex.*[0-9a-f]{64}' "$DEVNET_DIR/node$i/node.log" 2>/dev/null; then
+  if grep -qE 'private_key_hex.*[0-9a-f]{64}' "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
     echo "ERROR: Private key hex leaked in node $i log!" >&2
     exit 1
   fi

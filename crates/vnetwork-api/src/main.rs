@@ -26,10 +26,10 @@ struct Args {
     #[arg(long, env = "NETWORK_API_LISTEN_ADDR", default_value = "0.0.0.0:8080")]
     bind: String,
 
-    #[arg(long, env = "NETWORK_ID", default_value = "vector-devnet-1")]
+    #[arg(long, env = "NETWORK_ID", default_value = "vector-sandbox-1")]
     network_id: String,
 
-    #[arg(long, env = "NETWORK_PROFILE", default_value = "DEVELOPMENT")]
+    #[arg(long, env = "NETWORK_PROFILE", default_value = "SANDBOX")]
     profile: String,
 }
 
@@ -109,6 +109,31 @@ impl NetworkNodeBackend for DetachedApiBackend {
 
     async fn state_snapshot(&self) -> NetworkLedgerState {
         NetworkLedgerState::new(&self.genesis)
+    }
+
+    async fn ledger_events_page(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<vnetwork_api::state::LedgerEventPage, ApiError> {
+        let state = NetworkLedgerState::new(&self.genesis);
+        let total = state.events.len();
+        let page = state.events.get(offset..).unwrap_or(&[]);
+        let events: Vec<_> = page.iter().take(limit).cloned().collect();
+        let next_offset = offset.saturating_add(events.len());
+        let has_more = next_offset < total;
+        Ok(vnetwork_api::state::LedgerEventPage {
+            network_id: state.network_id,
+            height: state.height,
+            count: events.len(),
+            total,
+            offset,
+            limit,
+            has_more,
+            next_offset: if has_more { Some(next_offset) } else { None },
+            event_history_root: state.event_history_root,
+            events,
+        })
     }
 
     async fn list_peers_and_nodes(&self) -> serde_json::Value {
@@ -199,15 +224,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = Args::parse();
     let profile = NetworkProfile::parse(&args.profile).ok_or_else(|| {
         VNetworkError::Validation(format!(
-            "invalid NETWORK_PROFILE `{}`; expected DEVELOPMENT, TESTNET, or PRODUCTION",
+            "invalid NETWORK_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
             args.profile
         ))
     })?;
-    if profile == NetworkProfile::Production
-        && args.network_id.to_ascii_lowercase().contains("devnet")
-    {
+    if profile == NetworkProfile::Live && args.network_id.to_ascii_lowercase().contains("sandbox") {
         return Err(Box::new(VNetworkError::ProfileMismatch(
-            "PRODUCTION profile cannot use a devnet network_id".to_string(),
+            "LIVE profile cannot use a sandbox network_id".to_string(),
         )) as Box<dyn std::error::Error + Send + Sync>);
     }
     let genesis =

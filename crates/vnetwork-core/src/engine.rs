@@ -32,17 +32,17 @@ pub struct StagedProposalBundle {
 pub struct ProtocolEngine {
     pub genesis: GenesisConfig,
     pub state: NetworkLedgerState,
-    pub validators: Vec<ConsensusValidator>,
+    pub signers: Vec<ConsensusSigner>,
 }
 
 impl ProtocolEngine {
     pub fn try_new(genesis: GenesisConfig) -> VResult<Self> {
-        let validators = genesis.initial_validators.clone();
+        let signers = genesis.initial_signers.clone();
         let state = NetworkLedgerState::try_new(&genesis)?;
         Ok(Self {
             genesis,
             state,
-            validators,
+            signers,
         })
     }
 
@@ -51,20 +51,20 @@ impl ProtocolEngine {
     }
 
     pub fn from_restored(genesis: GenesisConfig, state: NetworkLedgerState) -> Self {
-        let validators = if state.validators.is_empty() {
-            genesis.initial_validators.clone()
+        let signers = if state.signers.is_empty() {
+            genesis.initial_signers.clone()
         } else {
-            state.validators.clone()
+            state.signers.clone()
         };
         Self {
             genesis,
             state,
-            validators,
+            signers,
         }
     }
 
-    pub fn validator_set_hash(&self) -> VResult<String> {
-        validate_validator_set(&self.validators)
+    pub fn signer_set_hash(&self) -> VResult<String> {
+        validate_signer_set(&self.signers)
     }
 
     pub fn issue_challenge(&mut self, timestamp_ms: u64) -> ParticipantChallenge {
@@ -74,7 +74,7 @@ impl ProtocolEngine {
     pub fn stage_participant_join(
         &mut self,
         req: &JoinNetworkRequest,
-        proposer_validator_id: &str,
+        proposer_signer_id: &str,
         proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
         timestamp_ms: u64,
     ) -> VResult<(
@@ -91,7 +91,7 @@ impl ProtocolEngine {
             .height
             .checked_add(1)
             .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
-        let vset_hash = self.validator_set_hash()?;
+        let vset_hash = self.signer_set_hash()?;
         let challenge = staged
             .challenges
             .get(&req.challenge_id)
@@ -119,10 +119,10 @@ impl ProtocolEngine {
             protocol_version: self.state.protocol_version.clone(),
             height: next_height,
             round: 1,
-            epoch: self.state.validator_epoch,
-            validator_set_hash: vset_hash,
+            epoch: self.state.signer_epoch,
+            signer_set_hash: vset_hash,
             consensus_parameters_hash: self.state.consensus_parameters_hash.clone(),
-            proposer_validator_id: proposer_validator_id.to_string(),
+            proposer_signer_id: proposer_signer_id.to_string(),
             parent_commitment,
             pre_state_root: pre_root,
             post_state_root: post_root.clone(),
@@ -163,7 +163,7 @@ impl ProtocolEngine {
         &mut self,
         req: &SubmitProgramRequest,
         fs_base_dir: Option<&Path>,
-        proposer_validator_id: &str,
+        proposer_signer_id: &str,
         proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
         timestamp_ms: u64,
     ) -> VResult<Result<StagedProposalBundle, ProgramSubmission>> {
@@ -246,7 +246,7 @@ impl ProtocolEngine {
             .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
         let parent_commitment = self.state.expected_parent_commitment();
         let tx_id = sub.program_id.clone();
-        let vset_hash = self.validator_set_hash()?;
+        let vset_hash = self.signer_set_hash()?;
 
         let bundle = ProgramSourceBundle {
             file_name: req.file_name.clone(),
@@ -268,10 +268,10 @@ impl ProtocolEngine {
             protocol_version: self.state.protocol_version.clone(),
             height: next_height,
             round: 1,
-            epoch: self.state.validator_epoch,
-            validator_set_hash: vset_hash,
+            epoch: self.state.signer_epoch,
+            signer_set_hash: vset_hash,
             consensus_parameters_hash: self.state.consensus_parameters_hash.clone(),
-            proposer_validator_id: proposer_validator_id.to_string(),
+            proposer_signer_id: proposer_signer_id.to_string(),
             parent_commitment,
             pre_state_root: exec.pre_state_root,
             post_state_root: exec.post_state_root.clone(),
@@ -321,7 +321,7 @@ impl ProtocolEngine {
         &mut self,
         envelope: &SignedRequestEnvelope,
         op: &NetworkOperation,
-        proposer_validator_id: &str,
+        proposer_signer_id: &str,
         proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
         timestamp_ms: u64,
     ) -> VResult<StagedProposalBundle> {
@@ -342,7 +342,7 @@ impl ProtocolEngine {
             .height
             .checked_add(1)
             .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
-        let vset_hash = self.validator_set_hash()?;
+        let vset_hash = self.signer_set_hash()?;
         let intent_event =
             commit_signed_operation_intent_event(&mut staged, envelope, op, timestamp_ms)?;
         let mut outcome = apply_network_operation_with_genesis(
@@ -382,10 +382,10 @@ impl ProtocolEngine {
             protocol_version: self.state.protocol_version.clone(),
             height: next_height,
             round: 1,
-            epoch: self.state.validator_epoch,
-            validator_set_hash: vset_hash,
+            epoch: self.state.signer_epoch,
+            signer_set_hash: vset_hash,
             consensus_parameters_hash: self.state.consensus_parameters_hash.clone(),
-            proposer_validator_id: proposer_validator_id.to_string(),
+            proposer_signer_id: proposer_signer_id.to_string(),
             parent_commitment,
             pre_state_root: pre_root,
             post_state_root: post_root.clone(),
@@ -438,7 +438,7 @@ impl ProtocolEngine {
         qc: &QuorumCertificate,
         timestamp_ms: u64,
     ) -> VResult<String> {
-        let post_root = commit_verified_proposal(&mut self.state, proposal, qc, &self.validators)?;
+        let post_root = commit_verified_proposal(&mut self.state, proposal, qc, &self.signers)?;
 
         if let Some(pid) = &proposal.program_id {
             if let Some(sub) = self.state.programs.get_mut(pid) {

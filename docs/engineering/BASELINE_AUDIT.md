@@ -9,7 +9,7 @@
 ## 1. Critical Protocol & Security Defects Discovered
 
 ### 1.1 Protocol Version & SDK Desynchronization
-- **Authoritative Constant**: `crates/vnetwork-types/src/protocol_version.rs` defines `PROTOCOL_VERSION = "vector-network/1.0.0"`.
+- **Authoritative Constant**: `crates/vnetwork-types/src/protocol_version.rs` defines `PROTOCOL_VERSION = "vector-network/2.0.0"`.
 - **Defect**:
   - `sdks/javascript/index.js`, `sdks/javascript/browser.js` hardcode `"vnetwork/1.0"`.
   - `sdks/typescript/src/client.ts`, `sdks/typescript/src/browser.ts` hardcode `"vnetwork/1.0"`.
@@ -29,11 +29,11 @@
 - **Defect in `crates/vnetwork-storage/src/recovery.rs`**:
   - Line 89–90: If `committed_proposals` is empty, recovery replays **uncertified** `wal_events` into committed state!
   - Snapshots only check `compute_replay_hash()`, not `compute_state_root()` or certificate linkage, and blindly copy `programs`, `transactions`, `certificates`, `actor_nonces`, and `seen_request_ids`.
-  - Genesis verification checks only `network_id` and `profile`, omitting `protocol_version`, `genesis_timestamp_ms`, `initial_validators`, and `allow_bootstrap_atlas`.
+  - Genesis verification checks only `network_id` and `profile`, omitting `protocol_version`, `genesis_timestamp_ms`, `initial_signers`, and `allow_bootstrap_atlas`.
 
 ### 1.3 Incomplete Canonical State Root & Proposal Commitments
 - **Defect in `crates/vnetwork-core/src/state.rs`**:
-  - `NetworkLedgerState::compute_state_root()` hashes `balances, contracts, height, loans, logical_clock, network_id, participants, profile, regions, spaces, tokens, wallets` — omitting `nodes`, `actor_nonces`, `seen_request_ids`, `protocol_version`, validator membership/epoch, and genesis commitment.
+  - `NetworkLedgerState::compute_state_root()` hashes `balances, contracts, height, loans, logical_clock, network_id, participants, profile, regions, spaces, tokens, wallets` — omitting `nodes`, `actor_nonces`, `seen_request_ids`, `protocol_version`, signer membership/epoch, and genesis commitment.
 - **Defect in `crates/vnetwork-types/src/consensus.rs`**:
   - `ConsensusProposal::canonical_signing_bytes()` omits `program_source_bundle` and `nonce_binding`.
 
@@ -68,7 +68,7 @@
 
 ### 1.7 Consensus, Epoch, Contracts & Loans Gaps
 - **Defect in `crates/vnetwork-core/src/consensus_gate.rs`**:
-  - `verify_quorum_certificate` does not verify `vote.epoch == qc.epoch`, skips `approve == false` votes instead of validating them or rejecting malformed votes, and uses `saturating_add`.
+  - `verify_quorum_certificate` does not verify `support.epoch == qc.epoch`, skips `approve == false` supports instead of validating them or rejecting malformed supports, and uses `saturating_add`.
   - `lifecycle.rs` mixes fixed `epoch: 1` proposals with `(state.height / 100) + 1` status reporting.
 - **Defect in `crates/vnetwork-core/src/contracts.rs`**:
   - Any `Network`-scoped participant can execute any contract regardless of creator, authorized actors, `rules` (max_executions, expiry, allowed_actors, auth_ratio requirements).
@@ -80,7 +80,7 @@
 - **Middleware**: `crates/vnetwork-api/src/middleware.rs` blindly trusts spoofable `x-forwarded-for` headers without peer socket info or bounded limiter map eviction.
 - **Stub Binary**: `crates/vnetwork-api/src/main.rs` prints a note and exits 0, breaking `deploy/Dockerfile.api`.
 - **CI/Release**: `.github/workflows/{ci,release}.yml` run `cargo clippy` / `cargo test` / `cargo build --release` without `--workspace`.
-- **Unsafe Cleanup Scripts**: `scripts/test-network.sh` and `scripts/devnet-up.sh` execute `rm -rf "$DEVNET_DIR"` without path validation or isolated `mktemp -d` defaults; `scripts/backup.sh` still references removed `npx tsx atlas.ts backup`.
+- **Unsafe Cleanup Scripts**: `scripts/test-network.sh` and `scripts/sandbox-up.sh` execute `rm -rf "$SANDBOX_DIR"` without path validation or isolated `mktemp -d` defaults; `scripts/backup.sh` still references removed `npx tsx atlas.ts backup`.
 - **Deployment Mismatches**: `deploy/reverse-proxy/{Caddyfile,nginx.conf}` proxy to `127.0.0.1:8080` instead of `bootstrap-seed:8080`; compose manifests use `NETWORK_GENESIS_PATH`, `NETWORK_ADVERTISED_ADDRS`, `NETWORK_NODE_ID`, and non-PeerId multiaddrs.
 - **Next.js Explorer**: `lib/server/kernel.ts` imports nonexistent `@/ts/src/index.ts`.
 - **Bootstrap Fixture**: `examples/vector-language/bootstrap-atlas.vx` uses `Atlas Genesis Region` / `ATLAS` prefix / `ATLAS` token name instead of `ATLAS` / `ATL` / `Atlas Vector Region` / `ATLAS TOKEN`.

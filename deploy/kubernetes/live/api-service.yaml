@@ -2,13 +2,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: vnetwork-validator
+  name: vnetwork-signer
   namespace: vnetwork
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app: vnetwork-validator
+    app: vnetwork-signer
   ports:
     - name: p2p
       port: 9000
@@ -37,13 +37,13 @@ metadata:
   namespace: vnetwork
 spec:
   selector:
-    app: vnetwork-validator
+    app: vnetwork-signer
   ports:
     - name: http
       port: 8080
       targetPort: 8080
 ---
-# Public P2P ingress to the non-validator bootstrap seed pool.
+# Public P2P ingress to the non-signer bootstrap seed pool.
 apiVersion: v1
 kind: Service
 metadata:

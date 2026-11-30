@@ -85,7 +85,7 @@ fn test_apply_env_overrides_rejects_malformed_or_conflicting_values() {
     with_env_vars(
         &[
             ("NETWORK_NODE_KIND", "BOOTSTRAP_SEED"),
-            ("NETWORK_ENABLE_VALIDATOR", "true"),
+            ("NETWORK_ENABLE_SIGNER", "true"),
         ],
         || {
             let mut cfg = NodeConfig::default();
@@ -100,7 +100,7 @@ fn test_toml_rejects_unknown_fields_and_loads_examples() {
     let bad_toml = dir.join("bad.toml");
     fs::write(
         &bad_toml,
-        "network_id = \"vector-devnet-1\"\ntypo_field = true\n",
+        "network_id = \"vector-sandbox-1\"\ntypo_field = true\n",
     )
     .unwrap();
     assert!(NodeConfig::from_toml_file(&bad_toml).is_err());
@@ -118,7 +118,7 @@ fn test_toml_rejects_unknown_fields_and_loads_examples() {
 }
 
 #[test]
-fn test_production_tls_and_address_validation() {
+fn test_live_tls_and_address_validation() {
     let dir = temp_test_dir("prod_tls");
     let cert_path = dir.join("server.crt");
     let key_path = dir.join("server.key");
@@ -138,9 +138,9 @@ fn test_production_tls_and_address_validation() {
         fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).unwrap();
     }
 
-    // Non-loopback bind without TLS or reverse proxy declaration must fail in PRODUCTION
+    // Non-loopback bind without TLS or reverse proxy declaration must fail in LIVE
     let mut cfg = NodeConfig {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         network_id: "vector-main".to_string(),
         network_name: "Vector Main".to_string(),
         public_api_bind: "0.0.0.0:8080".to_string(),
@@ -149,7 +149,7 @@ fn test_production_tls_and_address_validation() {
     };
     assert!(cfg.validate().is_err());
 
-    // http:// public URL in PRODUCTION fails
+    // http:// public URL in LIVE fails
     cfg.tls.terminated_by_reverse_proxy = true;
     cfg.public_api_url = "http://rpc.vectornetwork.example".to_string();
     assert!(cfg.validate().is_err());
@@ -162,7 +162,7 @@ fn test_production_tls_and_address_validation() {
     cfg.tls.key_path = key_path.to_string_lossy().to_string();
     cfg.validate().unwrap();
 
-    // Enabling allow_bootstrap_atlas in PRODUCTION fails
+    // Enabling allow_bootstrap_atlas in LIVE fails
     cfg.allow_bootstrap_atlas = Some(true);
     assert!(cfg.validate().is_err());
     cfg.allow_bootstrap_atlas = Some(false);
@@ -176,27 +176,23 @@ fn test_production_tls_and_address_validation() {
 
 #[test]
 fn test_validate_against_genesis_detects_conflicts() {
-    let validators: Vec<ConsensusValidator> = (1..=4)
+    let signers: Vec<ConsensusSigner> = (1..=4)
         .map(|index| {
-            let validator = KeypairMaterial::generate("validator");
-            ConsensusValidator {
-                validator_id: format!("val_{index}"),
+            let signer = KeypairMaterial::generate("signer");
+            ConsensusSigner {
+                signer_id: format!("val_{index}"),
                 node_id: format!("nod_{index}"),
-                validator_pubkey_hex: validator.public_key_hex.clone(),
+                signer_pubkey_hex: signer.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
             }
         })
         .collect();
-    let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Production,
-        "vector-main",
-        "Vector Main",
-        validators,
-    );
+    let genesis =
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-main", "Vector Main", signers);
     let mut cfg = NodeConfig {
-        profile: NetworkProfile::Production,
+        profile: NetworkProfile::Live,
         network_id: "vector-main".to_string(),
         network_name: "Vector Main".to_string(),
         ..Default::default()
@@ -214,58 +210,51 @@ fn test_validate_against_genesis_detects_conflicts() {
 }
 
 #[test]
-fn test_production_genesis_requires_four_distinct_weighted_validators() {
-    let make_validator = |id: usize, node_id: &str, weight: u64| {
-        let key = KeypairMaterial::generate("validator");
-        ConsensusValidator {
-            validator_id: format!("val_{id}"),
+fn test_live_genesis_requires_four_distinct_weighted_signers() {
+    let make_signer = |id: usize, node_id: &str, weight: u64| {
+        let key = KeypairMaterial::generate("signer");
+        ConsensusSigner {
+            signer_id: format!("val_{id}"),
             node_id: node_id.to_string(),
-            validator_pubkey_hex: key.public_key_hex.clone(),
+            signer_pubkey_hex: key.public_key_hex.clone(),
             weight,
             active: true,
             joined_epoch: 1,
         }
     };
-    let make_genesis = |validators| {
-        GenesisConfig::for_profile(
-            NetworkProfile::Production,
-            "vector-main",
-            "Vector Main",
-            validators,
-        )
+    let make_genesis = |signers| {
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-main", "Vector Main", signers)
     };
 
-    assert!(make_genesis(vec![make_validator(1, "node-1", 100)])
-        .validate_production_safety()
+    assert!(make_genesis(vec![make_signer(1, "node-1", 100)])
+        .validate_live_safety()
         .is_err());
 
     let duplicate_node = vec![
-        make_validator(1, "node-1", 100),
-        make_validator(2, "node-1", 100),
-        make_validator(3, "node-3", 100),
-        make_validator(4, "node-4", 100),
+        make_signer(1, "node-1", 100),
+        make_signer(2, "node-1", 100),
+        make_signer(3, "node-3", 100),
+        make_signer(4, "node-4", 100),
     ];
-    assert!(make_genesis(duplicate_node)
-        .validate_production_safety()
-        .is_err());
+    assert!(make_genesis(duplicate_node).validate_live_safety().is_err());
 
     let concentrated_weight = vec![
-        make_validator(1, "node-1", 200),
-        make_validator(2, "node-2", 100),
-        make_validator(3, "node-3", 100),
-        make_validator(4, "node-4", 100),
+        make_signer(1, "node-1", 200),
+        make_signer(2, "node-2", 100),
+        make_signer(3, "node-3", 100),
+        make_signer(4, "node-4", 100),
     ];
     assert!(make_genesis(concentrated_weight)
-        .validate_production_safety()
+        .validate_live_safety()
         .is_err());
 
     let balanced = vec![
-        make_validator(1, "node-1", 100),
-        make_validator(2, "node-2", 100),
-        make_validator(3, "node-3", 100),
-        make_validator(4, "node-4", 100),
+        make_signer(1, "node-1", 100),
+        make_signer(2, "node-2", 100),
+        make_signer(3, "node-3", 100),
+        make_signer(4, "node-4", 100),
     ];
-    assert!(make_genesis(balanced).validate_production_safety().is_ok());
+    assert!(make_genesis(balanced).validate_live_safety().is_ok());
 }
 
 #[test]
@@ -300,24 +289,24 @@ fn test_peer_dial_multiaddr_ssrf_guard() {
     ] {
         let ma: Multiaddr = blocked.parse().unwrap();
         assert!(
-            validate_peer_dial_multiaddr(&ma, NetworkProfile::Production, false).is_err(),
-            "expected Production to block {blocked}"
+            validate_peer_dial_multiaddr(&ma, NetworkProfile::Live, false).is_err(),
+            "expected Live to block {blocked}"
         );
         assert!(
-            validate_peer_dial_multiaddr(&ma, NetworkProfile::Testnet, false).is_err(),
-            "expected Testnet to block {blocked}"
+            validate_peer_dial_multiaddr(&ma, NetworkProfile::Beta, false).is_err(),
+            "expected Beta to block {blocked}"
         );
     }
 
     let pub_ip: Multiaddr = "/ip4/8.8.8.8/tcp/7001".parse().unwrap();
-    validate_peer_dial_multiaddr(&pub_ip, NetworkProfile::Production, false).unwrap();
+    validate_peer_dial_multiaddr(&pub_ip, NetworkProfile::Live, false).unwrap();
 
     let pub_dns: Multiaddr = "/dns4/bootnode1.vectornetwork.example/tcp/7001"
         .parse()
         .unwrap();
-    validate_peer_dial_multiaddr(&pub_dns, NetworkProfile::Production, false).unwrap();
+    validate_peer_dial_multiaddr(&pub_dns, NetworkProfile::Live, false).unwrap();
 
     let loopback: Multiaddr = "/ip4/127.0.0.1/tcp/7001".parse().unwrap();
-    validate_peer_dial_multiaddr(&loopback, NetworkProfile::Development, false).unwrap();
-    validate_peer_dial_multiaddr(&loopback, NetworkProfile::Testnet, true).unwrap();
+    validate_peer_dial_multiaddr(&loopback, NetworkProfile::Sandbox, false).unwrap();
+    validate_peer_dial_multiaddr(&loopback, NetworkProfile::Beta, true).unwrap();
 }

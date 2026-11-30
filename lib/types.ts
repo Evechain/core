@@ -50,7 +50,7 @@ export interface NodeStatusDto {
   region_count: number;
   wallet_count: number;
   token_count: number;
-  validator_count: number;
+  signer_count: number;
   certificate_count?: number;
   finalized_event_count: number;
   total_drain_rewards_count: number;
@@ -412,7 +412,7 @@ export interface ReplayDto {
   mismatch_reasons: string[];
 }
 
-export interface ValidatorNodeDto {
+export interface SignerNodeDto {
   node_id: string;
   public_key_hex: string;
   label: string;
@@ -423,9 +423,9 @@ export interface ValidatorNodeDto {
 
 export interface EventAttestationDto {
   event_hash: string;
-  validator_id: string;
-  validator_pubkey: string;
-  vote_accept: boolean;
+  signer_id: string;
+  signer_pubkey: string;
+  support_accept: boolean;
   state_root_hash: string;
   signature: string;
   timestamp_ms: number;
@@ -454,7 +454,7 @@ export interface SyncBundle {
   exported_at_ms: number;
   state_root: StateRootDto;
   replay_hash: string;
-  validators: ValidatorNodeDto[];
+  signers: SignerNodeDto[];
   events: unknown[];
   attestations: EventAttestationDto[];
 }

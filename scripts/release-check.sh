@@ -31,7 +31,7 @@ for p in glob.glob(os.path.join(root, "config", "*.toml")):
 print("Config TOML validation passed.")
 PY
 
-echo "[5/6] Validating Next.js Explorer (TypeScript, Lint, Production Build)..."
+echo "[5/6] Validating Next.js Explorer (TypeScript, Lint, Live Build)..."
 npm --prefix "$ROOT" exec -- tsc --noEmit
 npm --prefix "$ROOT" run lint
 npm --prefix "$ROOT" run build

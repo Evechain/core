@@ -2,15 +2,15 @@
 # Seed nodes assist peer discovery and relay but hold zero unilateral ledger authority.
 
 network_id = "vector-main"
-network_name = "Vector Network Mainnet"
-profile = "PRODUCTION"
-protocol_version = "vector-network/1.0.0"
+network_name = "Vector Network Live"
+profile = "LIVE"
+protocol_version = "vector-network/2.0.0"
 
 node_name = "vn-bootstrap-seed-1"
 node_kind = "BOOTSTRAP_SEED"
 enable_p2p = true
 enable_public_api = true
-enable_validator = false
+enable_signer = false
 enable_relay_server = true
 
 p2p_listen_addresses = ["/ip4/0.0.0.0/tcp/7001"]
@@ -21,7 +21,7 @@ storage_path = "/var/lib/vnetwork/bootstrap-seed"
 node_identity_path = "/var/lib/vnetwork/bootstrap-seed/node.key.json"
 discovery_mode = "hybrid"
 
-# Direct TLS termination or explicit audited reverse-proxy TLS termination is required in PRODUCTION
+# Direct TLS termination or explicit audited reverse-proxy TLS termination is required in LIVE
 [tls]
 enabled = false
 cert_path = ""

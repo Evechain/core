@@ -19,14 +19,14 @@
 
 | Check / Command | Status | Observed Result |
 |---|---|---|
-| `npm run build` (`compile_applet`) | `PASS` | Next.js production bundle compiled with zero errors |
+| `npm run build` (`compile_applet`) | `PASS` | Next.js live bundle compiled with zero errors |
 | `npm run lint` (`lint_applet`) | `PASS` | Zero ESLint warnings or errors (`✔ No ESLint warnings or errors`) |
 | `npm exec -- tsc --noEmit` | `PASS` | Zero TypeScript errors across Explorer (`app/`, `components/`, `lib/`) |
 | `npm --prefix sdks/typescript run check` | `PASS` | Zero TypeScript errors across `@vnetwork/ts-sdk` |
 | `node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs` | `PASS` | `27/27` subtests passed (`6/6` JS/TS/Browser/Python parity & client API checks + `21/21` Explorer mapper, recursive canonical JSON, envelope signing, `ghost_custody::`, and API hardening checks) |
 | `python3 -m unittest discover -s tests/cross_language -p "test_*.py"` | `PASS` | `6/6` Python SDK security, parity, and method-exposure tests passed |
 | `bash -n scripts/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh` | `PASS` | Clean Bash syntax across all scripts |
-| `bash tests/e2e/script_safety.test.sh` | `PASS` | `6/6` passed (`devnet-down`/`devnet-up` path & PID guards, `scripts/sync-vectorspace.sh --check`, zero `|| true` in `.github/workflows`, `.env.example` admin auth variables) |
+| `bash tests/e2e/script_safety.test.sh` | `PASS` | `6/6` passed (`sandbox-down`/`sandbox-up` path & PID guards, `scripts/sync-vectorspace.sh --check`, zero `|| true` in `.github/workflows`, `.env.example` admin auth variables) |
 | `python3` TOML manifest parser (`Cargo.toml`, `config/*.toml`) | `PASS` | Valid TOML syntax across workspace and example manifests |
 | `cargo fmt --all --check` / `cargo clippy` / `cargo test --workspace` | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | `cargo` / `rustc` / `clippy` / `rustfmt` not installed in container |
 | `go test ./...` / `go build ./...` (`sdks/go`, `examples/go`) | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | `go` toolchain not installed in container |

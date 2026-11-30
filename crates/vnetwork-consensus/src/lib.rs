@@ -7,8 +7,9 @@ pub mod membership;
 pub mod proposal;
 pub mod quorum;
 pub mod recovery;
+pub mod round_change;
+pub mod support;
 pub mod synchronization;
-pub mod vote;
 
 pub use certificate::*;
 pub use eligibility::*;
@@ -19,5 +20,6 @@ pub use membership::*;
 pub use proposal::*;
 pub use quorum::*;
 pub use recovery::*;
+pub use round_change::*;
+pub use support::*;
 pub use synchronization::*;
-pub use vote::*;

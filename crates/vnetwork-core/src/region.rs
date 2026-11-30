@@ -66,7 +66,7 @@ pub fn apply_create_region(
     }
     if clean_name.eq_ignore_ascii_case("ATLAS") && !state.profile.allows_dev_atlas_fixture() {
         return Err(VNetworkError::ProfileMismatch(
-            "development ATLAS fixture cannot be created in PRODUCTION profile".to_string(),
+            "sandbox ATLAS fixture cannot be created in LIVE profile".to_string(),
         ));
     }
 

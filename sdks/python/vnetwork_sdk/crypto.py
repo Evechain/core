@@ -55,7 +55,7 @@ class KeypairMaterial:
         return ed25519_sign(seed, message).hex()
 
 
-PROTOCOL_VERSION = "vector-network/1.0.0"
+PROTOCOL_VERSION = "vector-network/2.0.0"
 LANGUAGE_VERSION = "v-langx/1.2.0"
 COMPILER_VERSION = "vectorspace-compiler/1.2.0"
 DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1"

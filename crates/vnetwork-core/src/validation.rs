@@ -32,7 +32,7 @@ pub fn validate_operation_preconditions_with_policy(
             })?;
             if !atlas_allowed && name.trim().eq_ignore_ascii_case("Atlas Core Space") {
                 return Err(VNetworkError::ProfileMismatch(
-                    "ATLAS development bootstrap is forbidden in PRODUCTION profile unless explicitly genesis-authorized".to_string(),
+                    "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
             Ok(())
@@ -64,7 +64,7 @@ pub fn validate_operation_preconditions_with_policy(
                     .unwrap_or(false);
             if !atlas_allowed && is_atlas {
                 return Err(VNetworkError::ProfileMismatch(
-                    "ATLAS development bootstrap is forbidden in PRODUCTION profile unless explicitly genesis-authorized".to_string(),
+                    "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
             Ok(())
@@ -210,7 +210,7 @@ pub fn validate_operation_preconditions_with_policy(
                     || symbol.trim().eq_ignore_ascii_case("ATLAS"))
             {
                 return Err(VNetworkError::ProfileMismatch(
-                    "ATLAS development bootstrap is forbidden in PRODUCTION profile unless explicitly genesis-authorized".to_string(),
+                    "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
             if !*unlimited_supply {

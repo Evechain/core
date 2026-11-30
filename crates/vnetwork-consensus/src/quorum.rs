@@ -1,19 +1,19 @@
 use crate::equivocation::{EquivocationDetector, EquivocationStore};
-use crate::membership::ValidatorMembership;
-use crate::vote::verify_consensus_vote;
+use crate::membership::SignerMembership;
+use crate::support::verify_consensus_support;
 use std::collections::{BTreeMap, BTreeSet};
 use vnetwork_types::*;
 
 #[derive(Debug, Clone)]
-pub struct ProposalVoteCollector {
+pub struct ProposalSupportCollector {
     pub proposal: ConsensusProposal,
-    pub votes: BTreeMap<String, ConsensusVote>,
+    pub supports: BTreeMap<String, ConsensusSupport>,
 }
 
 #[derive(Debug, Clone)]
 pub struct QuorumTracker {
-    proposals: BTreeMap<String, ProposalVoteCollector>,
-    orphan_votes: BTreeMap<String, Vec<ConsensusVote>>,
+    proposals: BTreeMap<String, ProposalSupportCollector>,
+    orphan_supports: BTreeMap<String, Vec<ConsensusSupport>>,
     equivocation: EquivocationDetector,
 }
 
@@ -23,28 +23,28 @@ impl Default for QuorumTracker {
     }
 }
 
-fn vote_matches_proposal(vote: &ConsensusVote, prop: &ConsensusProposal) -> bool {
-    vote.proposal_id == prop.proposal_id
-        && vote.proposal_digest == prop.proposal_digest
-        && vote.network_id == prop.network_id
-        && vote.genesis_commitment == prop.genesis_commitment
-        && vote.protocol_version == prop.protocol_version
-        && vote.height == prop.height
-        && vote.round == prop.round
-        && vote.epoch == prop.epoch
-        && vote.validator_set_hash == prop.validator_set_hash
-        && vote.consensus_parameters_hash == prop.consensus_parameters_hash
-        && vote.parent_commitment == prop.parent_commitment
-        && vote.pre_state_root == prop.pre_state_root
-        && vote.post_state_root == prop.post_state_root
-        && vote.operation_scope == prop.operation_scope
+fn support_matches_proposal(support: &ConsensusSupport, prop: &ConsensusProposal) -> bool {
+    support.proposal_id == prop.proposal_id
+        && support.proposal_digest == prop.proposal_digest
+        && support.network_id == prop.network_id
+        && support.genesis_commitment == prop.genesis_commitment
+        && support.protocol_version == prop.protocol_version
+        && support.height == prop.height
+        && support.round == prop.round
+        && support.epoch == prop.epoch
+        && support.signer_set_hash == prop.signer_set_hash
+        && support.consensus_parameters_hash == prop.consensus_parameters_hash
+        && support.parent_commitment == prop.parent_commitment
+        && support.pre_state_root == prop.pre_state_root
+        && support.post_state_root == prop.post_state_root
+        && support.operation_scope == prop.operation_scope
 }
 
 impl QuorumTracker {
     pub fn new() -> Self {
         Self {
             proposals: BTreeMap::new(),
-            orphan_votes: BTreeMap::new(),
+            orphan_supports: BTreeMap::new(),
             equivocation: EquivocationDetector::new(),
         }
     }
@@ -54,15 +54,15 @@ impl QuorumTracker {
         let pid = proposal.proposal_id.clone();
         self.proposals
             .entry(pid.clone())
-            .or_insert(ProposalVoteCollector {
+            .or_insert(ProposalSupportCollector {
                 proposal,
-                votes: BTreeMap::new(),
+                supports: BTreeMap::new(),
             });
-        if let Some(buffered) = self.orphan_votes.remove(&pid) {
+        if let Some(buffered) = self.orphan_supports.remove(&pid) {
             if let Some(collector) = self.proposals.get_mut(&pid) {
                 for v in buffered {
-                    if vote_matches_proposal(&v, &collector.proposal) {
-                        collector.votes.insert(v.validator_id.clone(), v);
+                    if support_matches_proposal(&v, &collector.proposal) {
+                        collector.supports.insert(v.signer_id.clone(), v);
                     }
                 }
             }
@@ -70,60 +70,73 @@ impl QuorumTracker {
         Ok(())
     }
 
-    pub fn record_vote(
+    pub fn record_support(
         &mut self,
-        membership: &ValidatorMembership,
-        vote: ConsensusVote,
+        membership: &SignerMembership,
+        support: ConsensusSupport,
         timestamp_ms: u64,
     ) -> VResult<Option<QuorumCertificate>> {
-        self.record_vote_with_store(membership, vote, None, timestamp_ms)
+        self.record_support_with_store(membership, support, None, timestamp_ms)
     }
 
-    pub fn record_vote_with_store(
+    pub fn record_support_with_store(
         &mut self,
-        membership: &ValidatorMembership,
-        vote: ConsensusVote,
+        membership: &SignerMembership,
+        support: ConsensusSupport,
         durable_store: Option<&mut EquivocationStore>,
         timestamp_ms: u64,
     ) -> VResult<Option<QuorumCertificate>> {
-        let _validator = verify_consensus_vote(membership, &vote)?;
+        if support.support_phase == SupportPhase::RoundChange {
+            return Err(VNetworkError::Consensus(
+                "round-change supports cannot be recorded as proposal supports".to_string(),
+            ));
+        }
+        let _signer = verify_consensus_support(membership, &support)?;
         let expected_params_hash = membership.consensus_parameters_hash()?;
-        if vote.consensus_parameters_hash != expected_params_hash {
+        if support.consensus_parameters_hash != expected_params_hash {
             return Err(VNetworkError::Consensus(format!(
-                "vote consensus_parameters_hash `{}` != local `{expected_params_hash}`",
-                vote.consensus_parameters_hash
+                "support consensus_parameters_hash `{}` != local `{expected_params_hash}`",
+                support.consensus_parameters_hash
             )));
         }
         if let Some(store) = durable_store {
-            let expected_prop = self.proposals.get(&vote.proposal_id).map(|c| &c.proposal);
-            store.record_verified_observed_vote(membership, expected_prop, &vote, timestamp_ms)?;
+            let expected_prop = self
+                .proposals
+                .get(&support.proposal_id)
+                .map(|c| &c.proposal);
+            store.record_verified_observed_support(
+                membership,
+                expected_prop,
+                &support,
+                timestamp_ms,
+            )?;
         }
-        self.equivocation.check_and_record(&vote, timestamp_ms)?;
+        self.equivocation.check_and_record(&support, timestamp_ms)?;
 
-        let Some(collector) = self.proposals.get_mut(&vote.proposal_id) else {
-            self.orphan_votes
-                .entry(vote.proposal_id.clone())
+        let Some(collector) = self.proposals.get_mut(&support.proposal_id) else {
+            self.orphan_supports
+                .entry(support.proposal_id.clone())
                 .or_default()
-                .push(vote);
+                .push(support);
             return Ok(None);
         };
 
-        if !vote_matches_proposal(&vote, &collector.proposal) {
+        if !support_matches_proposal(&support, &collector.proposal) {
             return Err(VNetworkError::Consensus(
-                "vote commitments do not match proposal commitments".to_string(),
+                "support commitments do not match proposal commitments".to_string(),
             ));
         }
 
         collector
-            .votes
-            .insert(vote.validator_id.clone(), vote.clone());
+            .supports
+            .insert(support.signer_id.clone(), support.clone());
 
-        self.try_build_certificate(membership, &vote.proposal_id, timestamp_ms)
+        self.try_build_certificate(membership, &support.proposal_id, timestamp_ms)
     }
 
     pub fn try_build_certificate(
         &self,
-        membership: &ValidatorMembership,
+        membership: &SignerMembership,
         proposal_id: &str,
         timestamp_ms: u64,
     ) -> VResult<Option<QuorumCertificate>> {
@@ -134,11 +147,11 @@ impl QuorumTracker {
 
         collector.proposal.verify_digest_and_metadata()?;
 
-        let validator_set_hash = membership.validator_set_hash()?;
-        if collector.proposal.validator_set_hash != validator_set_hash {
+        let signer_set_hash = membership.signer_set_hash()?;
+        if collector.proposal.signer_set_hash != signer_set_hash {
             return Err(VNetworkError::Consensus(format!(
-                "proposal validator_set_hash `{}` != membership `{validator_set_hash}`",
-                collector.proposal.validator_set_hash
+                "proposal signer_set_hash `{}` != membership `{signer_set_hash}`",
+                collector.proposal.signer_set_hash
             )));
         }
         let consensus_parameters_hash = membership.consensus_parameters_hash()?;
@@ -155,34 +168,34 @@ impl QuorumTracker {
         }
 
         let mut approving_weight: u64 = 0;
-        let mut approving_votes = Vec::new();
+        let mut approving_supports = Vec::new();
         let mut seen_pubkeys: BTreeSet<[u8; 32]> = BTreeSet::new();
-        let mut vote_phase: Option<VotePhase> = None;
+        let mut support_phase: Option<SupportPhase> = None;
 
-        for vote in collector.votes.values() {
-            if !vote.approve || !vote_matches_proposal(vote, &collector.proposal) {
+        for support in collector.supports.values() {
+            if !support.approve || !support_matches_proposal(support, &collector.proposal) {
                 continue;
             }
-            if let Some(phase) = vote_phase {
-                if vote.vote_phase != phase {
+            if let Some(phase) = support_phase {
+                if support.support_phase != phase {
                     continue;
                 }
             } else {
-                vote_phase = Some(vote.vote_phase);
+                support_phase = Some(support.support_phase);
             }
-            if let Some(val) = membership.get(&vote.validator_id) {
+            if let Some(val) = membership.get(&support.signer_id) {
                 if val.active && val.weight > 0 {
-                    let pk = canonical_ed25519_pubkey_bytes(&vote.validator_pubkey_hex)?;
+                    let pk = canonical_ed25519_pubkey_bytes(&support.signer_pubkey_hex)?;
                     if !seen_pubkeys.insert(pk) {
                         return Err(VNetworkError::Consensus(format!(
-                            "duplicate public key across votes for proposal `{proposal_id}`"
+                            "duplicate public key across supports for proposal `{proposal_id}`"
                         )));
                     }
                     approving_weight =
                         approving_weight.checked_add(val.weight).ok_or_else(|| {
                             VNetworkError::Consensus("approving quorum weight overflow".to_string())
                         })?;
-                    approving_votes.push(vote.clone());
+                    approving_supports.push(support.clone());
                 }
             }
         }
@@ -210,19 +223,19 @@ impl QuorumTracker {
             height: collector.proposal.height,
             round: collector.proposal.round,
             epoch: collector.proposal.epoch,
-            validator_set_hash,
+            signer_set_hash,
             consensus_parameters_hash,
             parent_commitment: collector.proposal.parent_commitment.clone(),
             pre_state_root: collector.proposal.pre_state_root.clone(),
             post_state_root: collector.proposal.post_state_root.clone(),
             operation_scope: collector.proposal.operation_scope.clone(),
-            vote_phase: vote_phase.unwrap_or(VotePhase::Commit),
+            support_phase: support_phase.unwrap_or(SupportPhase::Commit),
             ordered_event_ids,
             event_hashes,
             total_weight,
             approving_weight,
             quorum_threshold_bps: bps,
-            votes: approving_votes,
+            supports: approving_supports,
             finalized_at_ms: timestamp_ms,
         };
         qc.finalize_certificate_id()?;
@@ -233,10 +246,10 @@ impl QuorumTracker {
         &self.equivocation.evidence
     }
 
-    pub fn vote_count(&self, proposal_id: &str) -> usize {
+    pub fn support_count(&self, proposal_id: &str) -> usize {
         self.proposals
             .get(proposal_id)
-            .map(|c| c.votes.len())
+            .map(|c| c.supports.len())
             .unwrap_or(0)
     }
 }

@@ -12,7 +12,7 @@ fn single_val_qc(
     _qc_id: &str,
     ts: u64,
 ) -> QuorumCertificate {
-    let mut vote = ConsensusVote {
+    let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
         proposal_digest: prop.proposal_digest.clone(),
         network_id: prop.network_id.clone(),
@@ -21,21 +21,21 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
-        validator_id: "val_1".to_string(),
-        validator_pubkey_hex: val_kp.public_key_hex.clone(),
+        support_phase: SupportPhase::Commit,
+        signer_id: "val_1".to_string(),
+        signer_pubkey_hex: val_kp.public_key_hex.clone(),
         approve: true,
         timestamp_ms: ts,
         signature: String::new(),
     };
-    vote.signature = val_kp
-        .sign(&vote.canonical_signing_bytes().unwrap())
+    support.signature = val_kp
+        .sign(&support.canonical_signing_bytes().unwrap())
         .unwrap();
     let mut qc = QuorumCertificate {
         certificate_id: String::new(),
@@ -47,19 +47,19 @@ fn single_val_qc(
         height: prop.height,
         round: prop.round,
         epoch: prop.epoch,
-        validator_set_hash: prop.validator_set_hash.clone(),
+        signer_set_hash: prop.signer_set_hash.clone(),
         consensus_parameters_hash: prop.consensus_parameters_hash.clone(),
         parent_commitment: prop.parent_commitment.clone(),
         pre_state_root: prop.pre_state_root.clone(),
         post_state_root: prop.post_state_root.clone(),
         operation_scope: prop.operation_scope.clone(),
-        vote_phase: VotePhase::Commit,
+        support_phase: SupportPhase::Commit,
         ordered_event_ids: prop.ordered_event_ids(),
         event_hashes: prop.ordered_event_hashes(),
         total_weight: 100,
         approving_weight: 100,
         quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
-        votes: vec![vote],
+        supports: vec![support],
         finalized_at_ms: ts,
     };
     qc.finalize_certificate_id().unwrap();
@@ -74,15 +74,15 @@ fn test_wal_persistence_crash_recovery_and_profile_guard() {
         now_ms()
     ));
     let _ = fs::remove_dir_all(&dir);
-    let val_kp = KeypairMaterial::generate("validator");
+    let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
-        NetworkProfile::Testnet,
-        "vector-testnet-1",
-        "Testnet",
-        vec![ConsensusValidator {
-            validator_id: "val_1".to_string(),
+        NetworkProfile::Beta,
+        "vector-beta-1",
+        "Beta",
+        vec![ConsensusSigner {
+            signer_id: "val_1".to_string(),
             node_id: "nod_val_1".to_string(),
-            validator_pubkey_hex: val_kp.public_key_hex.clone(),
+            signer_pubkey_hex: val_kp.public_key_hex.clone(),
             weight: 100,
             active: true,
             joined_epoch: 1,
@@ -94,22 +94,14 @@ fn test_wal_persistence_crash_recovery_and_profile_guard() {
     db.check_health().unwrap();
     drop(db);
 
-    // Mismatched profile or validator set fails loudly
-    let wrong_genesis = GenesisConfig::for_profile(
-        NetworkProfile::Production,
-        "vector-testnet-1",
-        "Prod",
-        vec![],
-    );
+    // Mismatched profile or signer set fails loudly
+    let wrong_genesis =
+        GenesisConfig::for_profile(NetworkProfile::Live, "vector-beta-1", "Prod", vec![]);
     assert!(StorageDatabase::open_and_recover(&dir, &wrong_genesis).is_err());
 
-    let wrong_val_genesis = GenesisConfig::for_profile(
-        NetworkProfile::Testnet,
-        "vector-testnet-1",
-        "Testnet",
-        vec![],
-    );
-    assert!(StorageDatabase::open_and_recover(&dir, &wrong_val_genesis).is_err());
+    let wrong_signer_genesis =
+        GenesisConfig::for_profile(NetworkProfile::Beta, "vector-beta-1", "Beta", vec![]);
+    assert!(StorageDatabase::open_and_recover(&dir, &wrong_signer_genesis).is_err());
 
     // Simulated uncommitted crash at AfterEventWal rolls back uncertified events
     let (db2, state2, _) = StorageDatabase::open_and_recover(&dir, &genesis).unwrap();

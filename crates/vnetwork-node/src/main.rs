@@ -41,17 +41,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize encrypted node and optional validator keys and output redacted public metadata JSON
+    /// Initialize encrypted node and optional signer keys and output redacted public metadata JSON
     InitKey {
         #[arg(long)]
         node_key: PathBuf,
         #[arg(long)]
-        validator_key: Option<PathBuf>,
+        signer_key: Option<PathBuf>,
         #[arg(long)]
-        validator_id: Option<String>,
+        signer_id: Option<String>,
         #[arg(long, default_value_t = false)]
-        validator: bool,
-        #[arg(long, default_value = "development")]
+        signer: bool,
+        #[arg(long, default_value = "sandbox")]
         profile: String,
     },
     /// Offline migration converting a legacy plaintext key file into an encrypted envelope
@@ -115,9 +115,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     if let Some(Commands::InitKey {
         node_key,
-        validator_key,
-        validator_id,
-        validator,
+        signer_key,
+        signer_id,
+        signer,
         profile,
     }) = cli.command
     {
@@ -130,22 +130,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             kdf_params: None,
             allow_plaintext_key_fallback: false,
             external_node_signer: None,
-            external_validator_signer: None,
+            external_signer_provider: None,
             transport_key_path: None,
         };
         let id = NodeIdentity::load_or_create_secure(
             &node_key,
-            validator_key.as_deref(),
-            validator_id.as_deref(),
-            validator,
+            signer_key.as_deref(),
+            signer_id.as_deref(),
+            signer,
             &opts,
         )?;
         let out = serde_json::json!({
             "node_id": id.node_id,
             "node_metadata": id.node_metadata,
             "peer_id": id.libp2p_peer_id.to_string(),
-            "validator_id": id.validator_id,
-            "validator_metadata": id.validator_metadata,
+            "signer_id": id.signer_id,
+            "signer_metadata": id.signer_metadata,
             "storage_security_mode": id.storage_security_mode,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);

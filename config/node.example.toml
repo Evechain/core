@@ -1,16 +1,16 @@
 # Vector Network Node Configuration Example
 # Separate secrets (keys) from public configuration; pass secret key files or env vars securely.
 
-network_id = "vector-testnet-1"
-network_name = "Vector Testnet"
-profile = "TESTNET" # DEVELOPMENT | TESTNET | PRODUCTION
-protocol_version = "vector-network/1.0.0"
+network_id = "vector-beta-1"
+network_name = "Vector Beta"
+profile = "BETA" # SANDBOX | BETA | LIVE
+protocol_version = "vector-network/2.0.0"
 
 node_name = "vn-node-1"
-node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | VALIDATOR_NODE | BOOTSTRAP_SEED
+node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | SIGNER_NODE | BOOTSTRAP_SEED
 enable_p2p = true
 enable_public_api = true
-enable_validator = false
+enable_signer = false
 enable_relay_server = false
 
 # Public & P2P addresses
@@ -28,7 +28,7 @@ public_api_bind = "0.0.0.0:8080"
 public_api_url = "https://rpc.vectornetwork.example"
 storage_path = "/var/lib/vnetwork/node1"
 node_identity_path = "/var/lib/vnetwork/node1/node.key.json"
-validator_key_path = "/var/lib/vnetwork/node1/validator.key.json"
+signer_key_path = "/var/lib/vnetwork/node1/signer.key.json"
 quorum_threshold_bps = 6667
 
 [tls]

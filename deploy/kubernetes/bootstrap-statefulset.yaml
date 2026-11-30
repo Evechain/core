@@ -81,18 +81,18 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             - name: NETWORK_PROFILE
-              value: TESTNET
+              value: BETA
             - name: NETWORK_NAME
-              value: Vector Network Testnet
+              value: Vector Network Beta
             - name: NETWORK_ID
-              value: vector-testnet-1
+              value: vector-beta-1
             - name: NETWORK_PROTOCOL_VERSION
-              value: vector-network/1.0.0
+              value: vector-network/2.0.0
             - name: NETWORK_GENESIS_FILE
               value: /etc/vnetwork/genesis/genesis.json
             - name: NETWORK_NODE_KIND
               value: BOOTSTRAP_SEED
-            - name: NETWORK_ENABLE_VALIDATOR
+            - name: NETWORK_ENABLE_SIGNER
               value: "false"
             - name: NETWORK_ENABLE_PUBLIC_API
               value: "true"

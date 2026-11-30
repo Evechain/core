@@ -13,7 +13,7 @@ pub struct NodeHealthReport {
     pub height: u64,
     pub state_root: String,
     pub connected_peers: usize,
-    pub validator_active: bool,
+    pub signer_active: bool,
     pub storage_ok: bool,
     pub wal_consistency_ok: bool,
     pub equivocation_store_ok: bool,

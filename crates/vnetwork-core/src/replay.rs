@@ -556,22 +556,22 @@ pub fn verify_replay_equivalence(
 ) -> VResult<ReplayVerificationReport> {
     let mut replayed = replay_from_events(genesis, &live_state.events)?;
     replayed.height = live_state.height;
-    if !live_state.validator_membership_history.is_empty()
-        || live_state.validator_epoch != genesis.genesis_epoch
+    if !live_state.signer_membership_history.is_empty()
+        || live_state.signer_epoch != genesis.genesis_epoch
     {
-        let ctx = genesis.consensus_context_for_epoch(live_state.validator_epoch)?;
+        let ctx = genesis.consensus_context_for_epoch(live_state.signer_epoch)?;
         let proven = crate::consensus_gate::verify_membership_chain_from_genesis(
-            &genesis.initial_validators,
+            &genesis.initial_signers,
             genesis.genesis_epoch,
             &ctx,
-            &live_state.validator_membership_history,
-            live_state.validator_epoch,
-            &validate_validator_set(&live_state.validators)?,
-            &live_state.validators,
+            &live_state.signer_membership_history,
+            live_state.signer_epoch,
+            &validate_signer_set(&live_state.signers)?,
+            &live_state.signers,
         )?;
-        replayed.validator_epoch = live_state.validator_epoch;
-        replayed.validators = proven;
-        replayed.validator_membership_history = live_state.validator_membership_history.clone();
+        replayed.signer_epoch = live_state.signer_epoch;
+        replayed.signers = proven;
+        replayed.signer_membership_history = live_state.signer_membership_history.clone();
     }
     let replayed_state_root = replayed.compute_state_root()?;
     let live_state_root = live_state.compute_state_root()?;

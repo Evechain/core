@@ -1,7 +1,7 @@
-// ATLAS Development/Bootstrap Token Definition (3-Dimensional Token Vector [token, authratio(au), energy])
-// Only permitted in DEVELOPMENT / TESTNET profiles (or explicitly genesis-authorized PRODUCTION).
+// ATLAS Sandbox/Bootstrap Token Definition (3-Dimensional Token Vector [token, authratio(au), energy])
+// Only permitted in SANDBOX / BETA profiles (or explicitly genesis-authorized LIVE).
 // Region: ATLAS (prefix=ATL, title="Atlas Vector Region", visibility="public", section=1)
-// Token: ATLAS TOKEN (symbol="ATLAS", purpose="Development/bootstrap", external_monetary_value="None")
+// Token: ATLAS TOKEN (symbol="ATLAS", purpose="Sandbox/bootstrap", external_monetary_value="None")
 space create AtlasCoreSpace {
     name = "Atlas Core Space";
     visibility = "public";
@@ -30,7 +30,7 @@ token create AtlasToken in "AtlasTreasuryWallet" {
     vector = [1000000, 1000, 0];
     max_supply = 1000000;
     drain_bps = 100;
-    purpose = "Development/bootstrap";
+    purpose = "Sandbox/bootstrap";
     external_monetary_value = "None";
 }
 

@@ -7,7 +7,7 @@ use vnetwork_types::*;
 
 /// Independently recompiles source bytes + verified module bundle and re-executes
 /// against `state`, authenticating actor, versions, execution params, and exact event commitments.
-pub fn validator_verify_program_bundle(
+pub fn signer_verify_program_bundle(
     state: &NetworkLedgerState,
     genesis: &GenesisConfig,
     bundle: &ProgramSourceBundle,
@@ -91,7 +91,7 @@ pub fn validator_verify_program_bundle(
     }
     if compiled.program_hash != bundle.compiled_program_hash {
         return Err(VNetworkError::Consensus(format!(
-            "compiled program hash mismatch during validator verification: expected {}, got {}",
+            "compiled program hash mismatch during signer verification: expected {}, got {}",
             bundle.compiled_program_hash, compiled.program_hash
         )));
     }
@@ -111,14 +111,14 @@ pub fn validator_verify_program_bundle(
     )
     .map_err(|pf| {
         VNetworkError::Consensus(format!(
-            "validator re-execution failed at op {}: {}",
+            "signer re-execution failed at op {}: {}",
             pf.failed_operation_index, pf.error
         ))
     })?;
 
     if staged.post_state_root != proposal.post_state_root {
         return Err(VNetworkError::Consensus(format!(
-            "validator re-execution post_state_root `{}` != proposal `{}`",
+            "signer re-execution post_state_root `{}` != proposal `{}`",
             staged.post_state_root, proposal.post_state_root
         )));
     }
@@ -137,7 +137,7 @@ pub fn validator_verify_program_bundle(
         || staged_event_hashes != proposal.ordered_event_hashes()
     {
         return Err(VNetworkError::Consensus(
-            "validator re-execution generated event IDs/hashes diverge from proposal".to_string(),
+            "signer re-execution generated event IDs/hashes diverge from proposal".to_string(),
         ));
     }
     Ok(())

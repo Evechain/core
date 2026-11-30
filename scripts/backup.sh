@@ -14,7 +14,7 @@ fi
 
 ARCHIVE="${OUT_DIR}/vnetwork-backup-${STAMP}.tar.gz"
 INCLUDE_FILES=()
-for f in genesis.json events.wal consensus_commits.wal certified.checkpoint.json equivocation_votes.wal equivocation_evidence.wal programs.json transactions.json indexes.json migrations.json; do
+for f in genesis.json events.wal consensus_commits.wal certified.checkpoint.json equivocation_supports.wal equivocation_evidence.wal programs.json transactions.json indexes.json migrations.json; do
   if [[ -f "${STORAGE_DIR}/${f}" ]]; then
     INCLUDE_FILES+=("${f}")
   fi
@@ -27,4 +27,4 @@ fi
 
 tar -czf "${ARCHIVE}" -C "${STORAGE_DIR}" "${INCLUDE_FILES[@]}"
 echo "Backup archive written to ${ARCHIVE}"
-echo "Reminder: Node and Validator Ed25519 key files must be backed up separately using encrypted offline storage."
+echo "Reminder: Node and Signer Ed25519 key files must be backed up separately using encrypted offline storage."

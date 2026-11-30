@@ -122,7 +122,7 @@ export class ClientIdentity {
   }
 }
 
-export const PROTOCOL_VERSION = "vector-network/1.0.0";
+export const PROTOCOL_VERSION = "vector-network/2.0.0";
 export const LANGUAGE_VERSION = "v-langx/1.2.0";
 export const COMPILER_VERSION = "vectorspace-compiler/1.2.0";
 export const DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1";

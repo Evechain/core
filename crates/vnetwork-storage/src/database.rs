@@ -48,20 +48,41 @@ impl StorageDatabase {
         &self.data_dir
     }
 
+    /// Fast, bounded-cost health check for liveness/readiness probes.
+    ///
+    /// Full WAL and checkpoint verification is performed during open_and_recover()
+    /// and is also available explicitly through verify_integrity(). Do not scan the
+    /// append-only ledger on every Kubernetes probe or API status request.
     pub fn check_health(&self) -> VResult<()> {
-        let genesis_path = self.data_dir.join("genesis.json");
-        if !genesis_path.exists() {
+        let dir = fs::metadata(&self.data_dir)
+            .map_err(|e| VNetworkError::Storage(format!("storage directory unavailable: {e}")))?;
+        if !dir.is_dir() {
             return Err(VNetworkError::Storage(
-                "missing genesis.json in storage directory".to_string(),
+                "storage path is not a directory".to_string(),
             ));
         }
+        let genesis_path = self.data_dir.join("genesis.json");
+        let genesis = fs::metadata(&genesis_path)
+            .map_err(|e| VNetworkError::Storage(format!("genesis.json unavailable: {e}")))?;
+        if !genesis.is_file() {
+            return Err(VNetworkError::Storage(
+                "genesis.json is not a regular file".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Expensive, full on-disk integrity audit. Invoke at startup, on demand,
+    /// or from scheduled maintenance—not from routine health/readiness probes.
+    pub fn verify_integrity(&self) -> VResult<()> {
+        let genesis_path = self.data_dir.join("genesis.json");
         let raw_genesis = fs::read_to_string(&genesis_path)
             .map_err(|e| VNetworkError::Storage(format!("read genesis.json failed: {e}")))?;
         let genesis: GenesisConfig = serde_json::from_str(&raw_genesis)
             .map_err(|e| VNetworkError::Storage(format!("parse genesis.json failed: {e}")))?;
         genesis.validate()?;
 
-        let probe = self.data_dir.join(".health_probe");
+        let probe = self.data_dir.join(".integrity_probe");
         {
             let mut f = File::create(&probe)
                 .map_err(|e| VNetworkError::Storage(format!("storage not writable: {e}")))?;

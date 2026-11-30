@@ -104,9 +104,9 @@ Do not publish packages.
 
 Do not push directly to main.
 
-Do not deploy production.
+Do not deploy live.
 
-Do not request or expose real private keys, passwords or production credentials.
+Do not request or expose real private keys, passwords or live credentials.
 
 Create or update:
 
@@ -215,7 +215,7 @@ Upgrade actions that produce deprecated Node.js runtime warnings.
 
 Use versions compatible with the current GitHub Actions runner runtime.
 
-Pin third-party actions to immutable commit SHAs for production CI and release workflows.
+Pin third-party actions to immutable commit SHAs for live CI and release workflows.
 
 Use minimum permissions.
 
@@ -273,7 +273,7 @@ pub struct NetworkConsensusParameters {
     pub protocol_version: String,
     pub quorum_threshold_bps: u16,
     pub consensus_algorithm_version: String,
-    pub validator_fault_assumption: ValidatorFaultAssumption,
+    pub signer_fault_assumption: SignerFaultAssumption,
 }
 
 Adapt this to the actual protocol.
@@ -308,20 +308,20 @@ The threshold must match the exact value in the committed consensus configuratio
 
 Do not merely check that it is greater than a default minimum.
 
-Do not allow a validator or proposer to lower the required threshold by altering certificate metadata.
+Do not allow a signer or proposer to lower the required threshold by altering certificate metadata.
 
 4.3 Bind consensus parameters into signed messages
 
 The Network’s consensus-parameter commitment must be bound to:
 
 * Proposal digest.
-* Validator vote.
+* Signer support.
 * Quorum certificate.
-* Validator-set transition.
+* Signer-set transition.
 * Genesis.
 * Recovery checkpoint.
 
-A vote must approve an operation under the actual committed Network consensus rules.
+A support must approve an operation under the actual committed Network consensus rules.
 
 If the threshold changes, the transition must be authorized and recorded as a protocol change.
 
@@ -342,8 +342,8 @@ pub struct ConsensusVerificationContext<'a> {
     pub network_id: &'a str,
     pub genesis_commitment: &'a str,
     pub protocol_version: &'a str,
-    pub validator_epoch: u64,
-    pub validator_set_hash: &'a str,
+    pub signer_epoch: u64,
+    pub signer_set_hash: &'a str,
     pub quorum_threshold_bps: u16,
     pub consensus_parameters_hash: &'a str,
 }
@@ -378,14 +378,14 @@ Every historical transition certificate must be verified against:
 * Expected Network ID.
 * Expected genesis commitment.
 * Protocol version.
-* Historical validator epoch.
-* Historical validator-set hash.
+* Historical signer epoch.
+* Historical signer-set hash.
 * Historical quorum threshold.
 * Consensus-parameter commitment.
 * Transition height.
 * Transition proposal digest.
 
-Do not verify a membership-transition certificate merely because its validator signatures are valid under some validator set.
+Do not verify a membership-transition certificate merely because its signer signatures are valid under some signer set.
 
 Membership transition binding
 
@@ -396,11 +396,11 @@ It must bind:
 * Previous epoch.
 * New epoch.
 * Effective height.
-* Previous validator-set hash.
-* New validator-set hash.
-* Complete new validator membership.
+* Previous signer-set hash.
+* New signer-set hash.
+* Complete new signer membership.
 * Public keys.
-* Validator weights.
+* Signer weights.
 * Activation or deactivation status.
 * Relevant consensus parameter changes.
 
@@ -415,8 +415,8 @@ Validate:
 * No skipped epochs.
 * No duplicate transitions.
 * No conflicting transitions at the same height.
-* Correct parent validator-set commitment.
-* Correct resulting validator-set commitment.
+* Correct parent signer-set commitment.
+* Correct resulting signer-set commitment.
 * Correct activation height.
 * Correct membership order.
 * Correct Network and genesis binding.
@@ -428,16 +428,16 @@ Use checked arithmetic for epoch increments.
 
 Never wrap or saturate epoch numbers.
 
-Validator membership APIs
+Signer membership APIs
 
 Audit:
 
-ValidatorMembership::try_new(...)
-ValidatorMembership::new(...)
-ValidatorMembership::upsert_validator(...)
-ValidatorMembership::deactivate_validator(...)
-ValidatorMembership::total_active_weight(...)
-ValidatorMembership::required_weight(...)
+SignerMembership::try_new(...)
+SignerMembership::new(...)
+SignerMembership::upsert_signer(...)
+SignerMembership::deactivate_signer(...)
+SignerMembership::total_active_weight(...)
+SignerMembership::required_weight(...)
 
 Reject duplicate IDs.
 
@@ -451,7 +451,7 @@ Use checked arithmetic.
 
 Avoid public constructors that panic on invalid configuration.
 
-Ensure that changing a validator set cannot silently change its voting weight or quorum semantics.
+Ensure that changing a signer set cannot silently change its supporting weight or quorum semantics.
 
 ⸻
 
@@ -494,16 +494,16 @@ Implement an explicit verifier that recomputes the ID and checks it.
 
 The certificate identifier must not be able to validate itself merely because the supplied identifier is included in its own hash.
 
-Canonical vote ordering
+Canonical support ordering
 
 Ensure certificate hashing is deterministic regardless of input collection order.
 
 Either:
 
-* Require votes to be in a defined canonical order and reject noncanonical order; or
-* Sort every vote by a stable canonical key before certificate hashing.
+* Require supports to be in a defined canonical order and reject noncanonical order; or
+* Sort every support by a stable canonical key before certificate hashing.
 
-Deduplicate validators and public keys before counting weight.
+Deduplicate signers and public keys before counting weight.
 
 Ensure that event IDs and event hashes maintain their defined protocol ordering.
 
@@ -513,7 +513,7 @@ Do not omit any field that changes the meaning of the finality evidence.
 
 ⸻
 
-7. PRIVATE KEYS: REMOVE INSECURE PRODUCTION FALLBACKS
+7. PRIVATE KEYS: REMOVE INSECURE LIVE FALLBACKS
 
 Inspect
 
@@ -524,17 +524,17 @@ crates/vnetwork-node/src/config.rs
 
 Private-key confidentiality is mandatory.
 
-7.1 Remove production plaintext fallback
+7.1 Remove live plaintext fallback
 
-Production must never accept plaintext private-key files through a normal identity-loading environment variable or configuration option.
+Live must never accept plaintext private-key files through a normal identity-loading environment variable or configuration option.
 
 The current implementation contains:
 
 NETWORK_ALLOW_PLAINTEXT_KEY_FALLBACK
 
-The production node must not use this to enable plaintext key loading.
+The live node must not use this to enable plaintext key loading.
 
-Remove this fallback from normal production startup.
+Remove this fallback from normal live startup.
 
 If legacy key migration is needed, implement a separate offline migration command.
 
@@ -553,7 +553,7 @@ The migration command must:
 
 Do not claim forensic secure erasure where filesystem behaviour cannot guarantee it.
 
-Normal production startup must fail closed if plaintext private-key material is found.
+Normal live startup must fail closed if plaintext private-key material is found.
 
 7.2 Protect passphrases
 
@@ -571,7 +571,7 @@ Option<String>
 
 with an appropriate secret-handling type.
 
-Avoid exposing production passphrases through ordinary process environment variables.
+Avoid exposing live passphrases through ordinary process environment variables.
 
 Provide secure options such as:
 
@@ -634,16 +634,16 @@ Do not overwrite an existing valid identity until the new encrypted identity has
 
 Preserve audit history.
 
-Ensure that validator key rotation requires the appropriate authorized Network membership transition.
+Ensure that signer key rotation requires the appropriate authorized Network membership transition.
 
-A locally rotated validator key must not automatically gain authority under the old validator membership.
+A locally rotated signer key must not automatically gain authority under the old signer membership.
 
 7.6 External signing
 
 Inspect the implementation of:
 
 external_node_signer
-external_validator_signer
+external_signer_signer
 
 Do not advertise an external node-signing capability if the actual code rejects it.
 
@@ -670,15 +670,15 @@ Improve its evidence and integrity model.
 
 Distinguish:
 
-INVALID_OBSERVED_VOTE
+INVALID_OBSERVED_SUPPORT
 LOCAL_SIGNING_INTENT
 CONFLICTING_SIGNING_INTENT
-VALID_SIGNED_VOTE
+VALID_SIGNED_SUPPORT
 PROVEN_EQUIVOCATION
 
-An unsigned signing intention is not proof that a validator signed two conflicting votes.
+An unsigned signing intention is not proof that a signer signed two conflicting supports.
 
-Do not create fabricated ConsensusVote objects with:
+Do not create fabricated ConsensusSupport objects with:
 
 signature: String::new()
 
@@ -689,42 +689,42 @@ If a second proposal conflicts with a durable unsigned signing intent:
 * Refuse the conflicting signing request.
 * Record a signing-conflict incident.
 * Preserve the original intent.
-* Do not fabricate a second signed vote.
+* Do not fabricate a second signed support.
 * Do not claim cryptographic equivocation has been proven.
 
-If a malicious or malformed vote has an invalid public key, record an invalid-vote error rather than building false equivocation evidence from the same vote twice.
+If a malicious or malformed support has an invalid public key, record an invalid-support error rather than building false equivocation evidence from the same support twice.
 
-8.2 Verify observed votes before evidence generation
+8.2 Verify observed supports before evidence generation
 
-An observed vote must undergo:
+An observed support must undergo:
 
 * Canonical public-key validation.
 * Network validation.
 * Genesis validation.
-* Validator identity validation.
+* Signer identity validation.
 * Historical membership validation.
-* Validator public-key matching.
-* Vote signature verification.
+* Signer public-key matching.
+* Support signature verification.
 * Proposal digest validation.
 * Epoch validation.
 * Round and phase validation.
 
-Only two independently valid and cryptographically conflicting signed votes should qualify as proven equivocation evidence.
+Only two independently valid and cryptographically conflicting signed supports should qualify as proven equivocation evidence.
 
 8.3 Signed-record recovery
 
-When loading a persisted signed vote:
+When loading a persisted signed support:
 
 * Recompute the record commitment.
 * Recompute the signing slot.
-* Compare every slot field with the embedded vote.
-* Verify the complete vote signature using the correct historical validator identity.
+* Compare every slot field with the embedded support.
+* Verify the complete support signature using the correct historical signer identity.
 * Verify Network and genesis binding.
 * Verify epoch and protocol version.
 * Verify proposal metadata.
 * Reject inconsistent records.
 
-A record checksum alone does not prove that its embedded vote is cryptographically valid.
+A record checksum alone does not prove that its embedded support is cryptographically valid.
 
 8.4 Health verification
 
@@ -740,14 +740,14 @@ Verify:
 * All evidence records.
 * Record hashes.
 * Evidence ordering.
-* Signed vote validity.
+* Signed support validity.
 * No duplicate or conflicting persisted records.
 
 A modified record must not pass health verification merely because the number of records has remained unchanged.
 
 8.5 Concurrent signing protection
 
-A major safety requirement is protection against multiple processes trying to use the same validator identity and storage simultaneously.
+A major safety requirement is protection against multiple processes trying to use the same signer identity and storage simultaneously.
 
 A Rust &mut self lock is not sufficient when two separate processes or independently opened store instances can access the same directory.
 
@@ -757,7 +757,7 @@ Use an operating-system file lock, database transactional uniqueness or an equiv
 
 The critical reservation must be atomic across processes.
 
-The lock must remain effective through the signing intent and signed-vote persistence sequence.
+The lock must remain effective through the signing intent and signed-support persistence sequence.
 
 8.6 Crash handling
 
@@ -767,14 +767,14 @@ Test crashes:
 2. After intent persistence.
 3. Before signature generation.
 4. After signature generation.
-5. Before signed-vote persistence.
-6. After signed-vote persistence.
+5. Before signed-support persistence.
+6. After signed-support persistence.
 7. Before broadcast.
 8. After broadcast.
 
-A conflicting vote must never be produced after restart because the previous in-memory state disappeared.
+A conflicting support must never be produced after restart because the previous in-memory state disappeared.
 
-If the anti-equivocation store is corrupt or unavailable, the validator must fail closed and refuse to sign.
+If the anti-equivocation store is corrupt or unavailable, the signer must fail closed and refuse to sign.
 
 ⸻
 
@@ -815,11 +815,11 @@ A matching state root alone does not establish the authenticity of the historica
 
 9.2 Historical membership
 
-A checkpoint’s certificate must be verified against the correct historical validator set.
+A checkpoint’s certificate must be verified against the correct historical signer set.
 
 Establish the complete membership transition chain from genesis or an explicitly trusted and independently verified checkpoint.
 
-Do not verify an old checkpoint with an arbitrary current validator set.
+Do not verify an old checkpoint with an arbitrary current signer set.
 
 Verify every relevant membership transition and its Network-bound certificate.
 
@@ -911,7 +911,7 @@ Reconstruct:
 * Ghost entities.
 * Balances.
 * Authorization history.
-* Validator membership.
+* Signer membership.
 * Contracts.
 * Loans.
 * Token supply.
@@ -944,7 +944,7 @@ Do not determine certification using only:
 
 * Nonempty certificate ID.
 * A 64-character proposal digest.
-* At least one vote.
+* At least one support.
 
 Those fields do not prove a valid quorum.
 
@@ -958,7 +958,7 @@ The Rust API must supply genuine verification results supported by:
 
 * Verified certificate.
 * Verified proposal.
-* Verified validator membership.
+* Verified signer membership.
 * Correct Network.
 * Correct genesis.
 * Correct epoch.
@@ -968,7 +968,7 @@ The Rust API must supply genuine verification results supported by:
 
 The Explorer should consume this verified result and expose its supporting proof information.
 
-It must not turn the presence of vote records into successful verification.
+It must not turn the presence of support records into successful verification.
 
 10.2 Missing proof information
 
@@ -994,7 +994,7 @@ Audit and remove fabricated values such as:
 
 auth_ratio: 1000
 section: 1
-kernel_version: "vector-network/1.0.0"
+kernel_version: "vector-network/2.0.0"
 signature: ""
 
 Do not invent an actual value when the API has not supplied it.
@@ -1048,7 +1048,7 @@ Review:
 * Event counts.
 * Certified event counts.
 * Certificate counts.
-* Validator counts.
+* Signer counts.
 * Actual node counts.
 * Kernel version.
 * Protocol version.
@@ -1068,7 +1068,7 @@ Test:
 * Valid certificate.
 * Invalid certificate.
 * Missing certificate.
-* Invalid validator signature.
+* Invalid signer signature.
 * Insufficient quorum.
 * Incorrect Network.
 * Mismatched state root.
@@ -1124,15 +1124,15 @@ Do not silently discard a malformed TLS configuration.
 
 Do not permit a local configuration file and environment override to establish conflicting consensus parameters.
 
-Production validation
+Live validation
 
-Production node validation must check:
+Live node validation must check:
 
 * Network ID.
 * Canonical genesis.
 * Protocol compatibility.
 * Quorum configuration.
-* Validator membership.
+* Signer membership.
 * Storage location.
 * Key protection.
 * P2P listening addresses.
@@ -1148,11 +1148,11 @@ Production node validation must check:
 * Discovery settings.
 * Relay settings.
 
-A production node must not expose a public unauthenticated HTTP API.
+A live node must not expose a public unauthenticated HTTP API.
 
 Require TLS or an explicitly configured and verifiable trusted TLS-termination arrangement.
 
-An insecure default must not become a production setting accidentally.
+An insecure default must not become a live setting accidentally.
 
 Configuration consistency
 
@@ -1180,9 +1180,9 @@ Include, as appropriate:
 * Network name.
 * Network profile.
 * Protocol version.
-* Initial validator membership.
-* Initial validator public keys.
-* Initial validator weights.
+* Initial signer membership.
+* Initial signer public keys.
+* Initial signer weights.
 * Initial membership epoch.
 * Consensus algorithm version.
 * Quorum threshold.
@@ -1193,14 +1193,14 @@ Include, as appropriate:
 * Language version.
 * Compiler version.
 * Relevant protocol limits.
-* Development bootstrap permissions.
+* Sandbox bootstrap permissions.
 * Genesis state.
 
 The node must calculate and verify the complete genesis commitment before joining or validating.
 
 Do not let different nodes use different quorum thresholds while claiming to share the same genesis.
 
-Do not allow development-only bootstrap data into production genesis automatically.
+Do not allow sandbox-only bootstrap data into live genesis automatically.
 
 Do not silently upgrade genesis or consensus parameters through environment variables.
 
@@ -1233,22 +1233,22 @@ A node must be able to:
 12. Commit finality durably.
 13. Publish genuine status.
 14. Recover after restart.
-15. Rejoin without duplicating events or losing validator safety.
+15. Rejoin without duplicating events or losing signer safety.
 
-A node must not report ready to vote if its storage, history, anti-equivocation state or validator membership is unverified.
+A node must not report ready to support if its storage, history, anti-equivocation state or signer membership is unverified.
 
 A node may still operate in a limited read-only or light-client role if its protocol permissions permit it.
 
-Never force ordinary participants to become validators.
+Never force ordinary participants to become signers.
 
 ⸻
 
-14. FIX THE DEVELOPMENT NETWORK AND ACCEPTANCE SCRIPTS
+14. FIX THE SANDBOX NETWORK AND ACCEPTANCE SCRIPTS
 
 Inspect
 
-scripts/devnet-up.sh
-scripts/devnet-down.sh
+scripts/sandbox-up.sh
+scripts/sandbox-down.sh
 scripts/test-network.sh
 scripts/test-all-sdks.sh
 scripts/health-check.sh
@@ -1271,7 +1271,7 @@ Never delete:
 * Home directory.
 * .git.
 * Arbitrary user-selected directories.
-* Existing production storage.
+* Existing live storage.
 * Existing test data not created by this run.
 
 Use a unique temporary directory by default.
@@ -1282,7 +1282,7 @@ If a persistent directory is supplied, require explicit user selection and refus
 
 14.2 Safe node process management
 
-Inspect how devnet-down.sh uses PID files.
+Inspect how sandbox-down.sh uses PID files.
 
 A PID file alone is not proof that the running process is the correct node.
 
@@ -1300,20 +1300,20 @@ Use forced termination only after verifying the process identity and timeout.
 
 Never kill an unrelated process because a stale PID file exists.
 
-14.3 Existing development genesis
+14.3 Existing sandbox genesis
 
 Do not regenerate a different genesis over existing persistent node data.
 
-If the development network already has initialized storage:
+If the sandbox network already has initialized storage:
 
 * Load the existing genesis.
 * Compute its commitment.
 * Compare it with the configured Network.
 * Reuse it if it matches.
 * Reject an incompatible configuration.
-* Require an explicit reset for a genuinely new development Network.
+* Require an explicit reset for a genuinely new sandbox Network.
 
-Do not overwrite committed state by silently changing development configuration.
+Do not overwrite committed state by silently changing sandbox configuration.
 
 14.4 Cross-language acceptance test
 
@@ -1329,7 +1329,7 @@ The existing 2-of-4 test attempts a participant join and treats its failure as p
 
 Replace this with an actual state-changing proposal or authorized transaction.
 
-With only two of four validators available:
+With only two of four signers available:
 
 * Submit a valid operation.
 * Observe its actual status.
@@ -1347,18 +1347,18 @@ Verify:
 
 * Four independent processes.
 * Four distinct node identities.
-* Four distinct validator keys.
+* Four distinct signer keys.
 * Four independent storage directories.
 * Same canonical genesis.
 * Actual P2P connections.
 * Actual peer authentication.
 * Actual state synchronization.
-* Actual validator messages.
+* Actual signer messages.
 * Actual consensus.
 * Actual durable finality.
 * Identical committed results.
 
-Do not simulate four validators inside one process.
+Do not simulate four signers inside one process.
 
 ⸻
 
@@ -1386,7 +1386,7 @@ Ghost entities must not bypass authorization, supply validation or Network-level
 
 Node participation is automatic and determined by verified participation.
 
-A participant’s Wallet identity, node identity and validator key must remain separate.
+A participant’s Wallet identity, node identity and signer key must remain separate.
 
 Token invariants
 
@@ -1515,16 +1515,16 @@ Test:
 * Modified certificate threshold.
 * Invalid Network.
 * Invalid genesis.
-* Wrong validator epoch.
-* Wrong validator set.
+* Wrong signer epoch.
+* Wrong signer set.
 * Duplicate public keys.
 * Invalid signature.
-* Duplicate vote.
-* Conflicting vote.
+* Duplicate support.
+* Conflicting support.
 * Replay.
 * Membership transition substitution.
 * Network partition.
-* Validator restart.
+* Signer restart.
 * Anti-equivocation recovery.
 
 Key security
@@ -1533,7 +1533,7 @@ Test:
 
 * Wrong passphrase.
 * Damaged encrypted envelope.
-* Plaintext production rejection.
+* Plaintext live rejection.
 * Secret redaction.
 * Key rotation.
 * File permissions.
@@ -1563,7 +1563,7 @@ Explorer
 Test:
 
 * Fabricated certificate metadata.
-* Invalid votes.
+* Invalid supports.
 * Missing proof.
 * Partial balances.
 * Unknown account categories.
@@ -1597,7 +1597,7 @@ Test:
 * Stale PID.
 * PID reused by unrelated process.
 * Missing ownership marker.
-* Existing persistent development network.
+* Existing persistent sandbox network.
 * Cleanup after failed startup.
 * Restart after interrupted shutdown.
 
@@ -1609,7 +1609,7 @@ Maintain one reliable command:
 
 ./scripts/test-network.sh
 
-The command must run the full isolated development environment.
+The command must run the full isolated sandbox environment.
 
 It must:
 
@@ -1617,7 +1617,7 @@ It must:
 2. Validate all SDKs.
 3. Validate Vector Language examples.
 4. Create a fresh temporary Network.
-5. Start four independent validator nodes.
+5. Start four independent signer nodes.
 6. Verify genesis consistency.
 7. Establish P2P connectivity.
 8. Join independent participants.
@@ -1641,8 +1641,8 @@ It must:
 26. Verify exact event history.
 27. Verify Explorer status.
 28. Test insufficient quorum.
-29. Test conflicting vote rejection.
-30. Restart a validator.
+29. Test conflicting support rejection.
+30. Restart a signer.
 31. Recover anti-equivocation records.
 32. Restart a node.
 33. Recover certified state.
@@ -1683,25 +1683,25 @@ Prepare:
 * Monitoring.
 * Backup.
 * Recovery.
-* Validator operations.
+* Signer operations.
 * Network upgrades.
 * Protocol-version compatibility.
 
 Provide separate:
 
-DEVELOPMENT
-TESTNET
-PRODUCTION
+SANDBOX
+BETA
+LIVE
 
 profiles.
 
-A local development test is not a globally reachable public Network.
+A local sandbox test is not a globally reachable public Network.
 
-Do not claim worldwide availability until independent public nodes have actually been deployed and contacted from outside the development environment.
+Do not claim worldwide availability until independent public nodes have actually been deployed and contacted from outside the sandbox environment.
 
 Do not deploy infrastructure without authorization.
 
-Do not put development keys or test genesis data into production.
+Do not put sandbox keys or test genesis data into live.
 
 ⸻
 
@@ -1727,7 +1727,7 @@ Review every occurrence.
 
 Do not blindly remove every use in tests or safe construction code.
 
-However, production protocol operations must propagate all important failures.
+However, live protocol operations must propagate all important failures.
 
 Never ignore:
 
@@ -1799,7 +1799,7 @@ Do not invent economic policy.
 
 Do not replace an uncertain security rule with a permissive default.
 
-When a required economic or governance parameter is not yet approved, make it explicit and prevent affected production operations from silently bypassing it.
+When a required economic or governance parameter is not yet approved, make it explicit and prevent affected live operations from silently bypassing it.
 
 ⸻
 
@@ -1868,11 +1868,11 @@ Use these statuses:
 IMPLEMENTED
 TESTED
 INTEGRATION VERIFIED
-PRODUCTION CANDIDATE
+LIVE CANDIDATE
 NOT COMPLETED
 BLOCKED BY ENVIRONMENT
 
-Do not claim a complete production-ready Network while a critical issue remains.
+Do not claim a complete live-ready Network while a critical issue remains.
 
 Do not claim a successful test that was not executed.
 
@@ -1900,7 +1900,7 @@ Ledgers are durable and verifiable.
 
 Snapshots and reconstruction are certified.
 
-Validator keys are protected.
+Signer keys are protected.
 
 Double-signing is prevented across restarts.
 

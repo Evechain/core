@@ -13,7 +13,7 @@ type NetworkInfo struct {
 	Height               uint64   `json:"height"`
 	StateRoot            string   `json:"state_root"`
 	QuorumThresholdBps   uint16   `json:"quorum_threshold_bps"`
-	ValidatorCount       int      `json:"validator_count"`
+	SignerCount       int      `json:"signer_count"`
 	AllowBootstrapAtlas  bool     `json:"allow_bootstrap_atlas"`
 }
 
@@ -24,8 +24,8 @@ type CreatedEntitySummary struct {
 }
 
 type ConsensusSignature struct {
-	ValidatorID        string `json:"validator_id"`
-	ValidatorPubkeyHex string `json:"validator_pubkey_hex"`
+	SignerID        string `json:"signer_id"`
+	SignerPubkeyHex string `json:"signer_pubkey_hex"`
 	Signature          string `json:"signature"`
 }
 
@@ -35,7 +35,7 @@ type QuorumCertificate struct {
 	ProposalID         string               `json:"proposal_id"`
 	Height             uint64               `json:"height"`
 	Epoch              uint64               `json:"epoch"`
-	ValidatorSetHash   string               `json:"validator_set_hash,omitempty"`
+	SignerSetHash   string               `json:"signer_set_hash,omitempty"`
 	StateRoot          string               `json:"state_root"`
 	EventRoot          string               `json:"event_root"`
 	ApprovedWeight     uint64               `json:"approved_weight"`

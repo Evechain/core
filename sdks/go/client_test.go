@@ -52,16 +52,16 @@ func TestClientEndpointsParityAndSignedOperations(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/network/info":
 			_ = json.NewEncoder(w).Encode(NetworkInfo{
-				NetworkID:          "vector-devnet-1",
-				NetworkName:        "Devnet",
-				Profile:            "DEVELOPMENT",
+				NetworkID:          "vector-sandbox-1",
+				NetworkName:        "Sandbox",
+				Profile:            "SANDBOX",
 				ProtocolVersion:    ProtocolVersion,
 				NodeID:             "nod_1",
 				PeerID:             "peer_1",
 				Height:             3,
 				StateRoot:          "root_3",
 				QuorumThresholdBps: 6667,
-				ValidatorCount:     4,
+				SignerCount:     4,
 			})
 		case "/v1/explorer/network":
 			_ = json.NewEncoder(w).Encode(map[string]any{"spaces": []any{}, "ghost_entities": []any{}})
@@ -86,12 +86,12 @@ func TestClientEndpointsParityAndSignedOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity failed: %v", err)
 	}
-	client := NewClient(srv.URL, id, "vector-devnet-1")
+	client := NewClient(srv.URL, id, "vector-sandbox-1")
 	info, err := client.Connect()
 	if err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
-	if info.NetworkID != "vector-devnet-1" {
+	if info.NetworkID != "vector-sandbox-1" {
 		t.Fatalf("unexpected network_id %s", info.NetworkID)
 	}
 	if _, err := client.GetExplorerNetwork(); err != nil {

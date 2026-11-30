@@ -4,8 +4,8 @@ namespace: vnetwork
 resources:
   - namespace.yaml
   - bootstrap-statefulset.yaml
-  - validator-statefulset.yaml
+  - signer-statefulset.yaml
   - bootstrap-pdb.yaml
-  - validator-pdb.yaml
+  - signer-pdb.yaml
   - api-service.yaml
   - ingress.yaml
