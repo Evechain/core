@@ -5,11 +5,17 @@ use vnetwork_core::identity::{
     JoinNetworkRequest,
 };
 use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_core::web4::{agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor};
 use vnetwork_core::transition::apply_network_operation_with_genesis;
+use vnetwork_core::web4::{agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor};
 use vnetwork_types::*;
 
-fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMaterial, KeypairMaterial, PersonIdentity) {
+fn web4_state_with_person() -> (
+    GenesisConfig,
+    NetworkLedgerState,
+    KeypairMaterial,
+    KeypairMaterial,
+    PersonIdentity,
+) {
     let signer = KeypairMaterial::generate("web4-integration-signer");
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Sandbox,
@@ -45,12 +51,19 @@ fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMateri
         node_kind: NodeKind::FullNode,
         requested_scopes: scopes,
         advertised_addresses: Vec::new(),
-        participant_signature: participant_key.sign(&signing_bytes).expect("participant signature"),
+        participant_signature: participant_key
+            .sign(&signing_bytes)
+            .expect("participant signature"),
         node_signature: node_key.sign(&signing_bytes).expect("node signature"),
         scope_authorizations: Vec::new(),
     };
     verify_and_register_participant(&mut state, &request, 100).expect("participant join");
-    let person = state.persons.values().next().expect("personal identity").clone();
+    let person = state
+        .persons
+        .values()
+        .next()
+        .expect("personal identity")
+        .clone();
     (genesis, state, signer, participant_key, person)
 }
 
@@ -106,7 +119,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             agent_id: agent_id.to_string(),
             public_key_hex: agent_key.public_key_hex.clone(),
             pop_nonce: pop_nonce.to_string(),
-            pop_signature: agent_key.sign(&pop_bytes).expect("agent proof of possession"),
+            pop_signature: agent_key
+                .sign(&pop_bytes)
+                .expect("agent proof of possession"),
         },
         &person_key.public_key_hex,
         220,
@@ -170,7 +185,8 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("attach capability to existing assignment");
 
-    let agent_principal = resolve_actor(&state, &agent_key.public_key_hex).expect("active agent principal");
+    let agent_principal =
+        resolve_actor(&state, &agent_key.public_key_hex).expect("active agent principal");
     let organization_scope = ResourceScope::exact("ENTITY", organization_id);
     assert!(authorize_actor(
         &state,
@@ -234,7 +250,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             agent_id: agent_id.to_string(),
             new_public_key_hex: rotated_agent_key.public_key_hex.clone(),
             pop_nonce: rotation_nonce.to_string(),
-            pop_signature: rotated_agent_key.sign(&rotation_bytes).expect("rotation proof"),
+            pop_signature: rotated_agent_key
+                .sign(&rotation_bytes)
+                .expect("rotation proof"),
         },
         &person_key.public_key_hex,
         255,
@@ -272,7 +290,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("agent ACT operation");
     assert_eq!(
-        state.entities.get(organization_id).expect("organization").metadata.get("agent_tasks"),
+        state
+            .entities
+            .get(organization_id)
+            .expect("organization")
+            .metadata
+            .get("agent_tasks"),
         Some(&"5".to_string())
     );
 
@@ -308,7 +331,9 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     assert!(apply_network_operation_with_genesis(
         &mut state,
         &genesis,
-        &NetworkOperation::GrantCapability { grant: self_escalation },
+        &NetworkOperation::GrantCapability {
+            grant: self_escalation
+        },
         &rotated_agent_key.public_key_hex,
         260,
     )
@@ -340,7 +365,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .is_err());
     assert_eq!(
-        state.entities.get(organization_id).expect("organization").metadata.get("agent_tasks"),
+        state
+            .entities
+            .get(organization_id)
+            .expect("organization")
+            .metadata
+            .get("agent_tasks"),
         Some(&"5".to_string())
     );
     assert!(!authorize_actor(
@@ -402,7 +432,6 @@ fn web4_operations_are_rejected_when_genesis_has_not_enabled_them() {
     assert!(state.entities.is_empty());
     assert!(state.events.is_empty());
 }
-
 
 #[test]
 fn explicit_deny_overrides_implicit_entity_owner_rights() {
@@ -468,7 +497,12 @@ fn active_signer_can_migrate_existing_participant_once() {
     assert_eq!(state.agents.len(), 1);
     assert_eq!(state.agent_assignments.len(), 1);
     assert_eq!(
-        state.persons.values().next().expect("migrated person").participant_id,
+        state
+            .persons
+            .values()
+            .next()
+            .expect("migrated person")
+            .participant_id,
         person.participant_id
     );
 
