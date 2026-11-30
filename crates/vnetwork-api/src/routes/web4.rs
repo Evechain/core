@@ -227,22 +227,6 @@ pub async fn list_public_summary(
             "Web4 is not enabled on this network",
         ));
     }
-    let entities: Vec<_> = state.entities.values().map(|entity| {
-        serde_json::json!({
-            "entity_id": entity.entity_id,
-            "entity_type": entity.entity_type,
-            "status": entity.status,
-            "version": entity.version,
-        })
-    }).collect();
-    let agents: Vec<_> = state.agents.values().map(|agent| {
-        serde_json::json!({
-            "agent_id": agent.agent_id,
-            "status": agent.status,
-            "controller": agent.controller,
-            "key_version": agent.key_version,
-        })
-    }).collect();
     let mut counts = BTreeMap::new();
     counts.insert("persons", state.persons.len());
     counts.insert("entities", state.entities.len());
@@ -253,7 +237,5 @@ pub async fn list_public_summary(
         "network_id": state.network_id,
         "web4_enabled": state.web4_enabled,
         "counts": counts,
-        "entities": entities,
-        "agents": agents,
     })))
 }
