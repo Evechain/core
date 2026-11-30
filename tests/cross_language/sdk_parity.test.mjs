@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   canonicalJsonBytes as jsCanonicalJsonBytes,
+  canonicalAgentKeyEnrollmentObject as jsAgentPopObj,
+  canonicalWeb4ReadObject as jsWeb4ReadObj,
   canonicalTransferApprovalObject as jsTransferObj,
   ClientIdentity as JsIdentity,
   loadModulesForSource as jsLoadModules,
@@ -18,6 +20,8 @@ import {
 import {
   browserKeypairFromPrivateHex as jsBrowserFromPriv,
   canonicalProgramSubmitObject as jsBrowserProgramObj,
+  canonicalAgentKeyEnrollmentObject as jsBrowserAgentPopObj,
+  canonicalWeb4ReadObject as jsBrowserWeb4ReadObj,
   canonicalTransferApprovalObject as jsBrowserTransferObj,
   canonicalWalletPopObject as jsBrowserPopObj,
   deriveNodeId as jsBrowserNodeId,
@@ -72,6 +76,8 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
     "web4_sig",
     "agent_pop_str",
     "agent_pop_sig",
+    "web4_read_str",
+    "web4_read_sig",
   ];
 
   for (const field of fields) {
@@ -90,6 +96,20 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
   const parsedAgentPop = JSON.parse(jsOut.agent_pop_str);
   assert.equal(parsedAgentPop.domain, "vnetwork/agent-key-enrollment/v1");
   assert.equal(parsedAgentPop.key_version, 1);
+  const parsedWeb4Read = JSON.parse(jsOut.web4_read_str);
+  assert.equal(parsedWeb4Read.domain, "vnetwork/web4/read/v1");
+  assert.deepEqual(parsedWeb4Read.resource_scope, {
+    resource_id: "ent_parity",
+    resource_kind: "ENTITY",
+  });
+  const nodeWeb4Read = jsCanonicalJsonBytes(jsWeb4ReadObj({
+    networkId: "vector-devnet-1",
+    actorPubkey: jsOut.participant_pubkey,
+    resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
+    timestampMs: 123456,
+  }));
+  assert.equal(Buffer.from(nodeWeb4Read).toString("utf8"), jsOut.web4_read_str);
+  assert.equal(jsSignEd25519("11".repeat(32), nodeWeb4Read), jsOut.web4_read_sig);
 
   // Browser WebCrypto JS parity against Node parity vector
   const SEED_HEX = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -125,16 +145,24 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
   assert.equal(Buffer.from(bWeb4).toString("utf8"), jsOut.web4_str);
   assert.equal(await jsBrowserSign(SEED_HEX, bWeb4), jsOut.web4_sig);
 
-  const bAgentPop = jsCanonicalJsonBytes({
-    agent_id: "agt_parity",
-    domain: "vnetwork/agent-key-enrollment/v1",
-    key_version: 1,
-    network_id: "vector-devnet-1",
-    pop_nonce: "agent-pop-1",
-    public_key_hex: browserN.public_key_hex,
-  });
+  const bAgentPop = jsCanonicalJsonBytes(jsBrowserAgentPopObj({
+    networkId: "vector-devnet-1",
+    agentId: "agt_parity",
+    publicKeyHex: browserN.public_key_hex,
+    keyVersion: 1,
+    popNonce: "agent-pop-1",
+  }));
   assert.equal(Buffer.from(bAgentPop).toString("utf8"), jsOut.agent_pop_str);
   assert.equal(await jsBrowserSign(NODE_SEED_HEX, bAgentPop), jsOut.agent_pop_sig);
+
+  const browserReadBytes = jsCanonicalJsonBytes(jsBrowserWeb4ReadObj({
+    networkId: "vector-devnet-1",
+    actorPubkey: browserP.public_key_hex,
+    resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
+    timestampMs: 123456,
+  }));
+  assert.equal(Buffer.from(browserReadBytes).toString("utf8"), jsOut.web4_read_str);
+  assert.equal(await jsBrowserSign(SEED_HEX, browserReadBytes), jsOut.web4_read_sig);
 
   const bXfer = jsCanonicalJsonBytes(
     jsBrowserTransferObj({
@@ -467,8 +495,20 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
   }
   const tsCheck = `
     import assert from "node:assert/strict";
-    import { VectorNetworkClient, ClientIdentity } from "./sdks/typescript/src/index.js";
-    import { BrowserVectorNetworkClient, browserKeypairFromPrivateHex } from "./sdks/typescript/src/browser.js";
+    import {
+      VectorNetworkClient,
+      ClientIdentity,
+      canonicalAgentKeyEnrollmentObject,
+      canonicalWeb4ReadObject,
+      canonicalJsonBytes,
+    } from "./sdks/typescript/src/index.js";
+    import {
+      BrowserVectorNetworkClient,
+      browserKeypairFromPrivateHex,
+      canonicalAgentKeyEnrollmentObject as browserAgentPopObject,
+      canonicalWeb4ReadObject as browserWeb4ReadObject,
+      canonicalJsonBytes as browserCanonicalJsonBytes,
+    } from "./sdks/typescript/src/browser.js";
 
     const id = ClientIdentity.fromKeys("api", "11".repeat(32), "22".repeat(32));
     const c = new VectorNetworkClient("http://127.0.0.1:8080", id, "vector-devnet-1");
@@ -478,6 +518,26 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
       assert.equal(typeof (c as any)[m], "function", "TS VectorNetworkClient missing " + m);
       assert.equal(typeof (bc as any)[m], "function", "TS BrowserVectorNetworkClient missing " + m);
     }
+    const readPayload = {
+      networkId: "vector-devnet-1",
+      actorPubkey: kp.public_key_hex,
+      resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
+      timestampMs: 123456,
+    };
+    const tsRead = Buffer.from(canonicalJsonBytes(canonicalWeb4ReadObject(readPayload))).toString("utf8");
+    const browserRead = Buffer.from(browserCanonicalJsonBytes(browserWeb4ReadObject(readPayload))).toString("utf8");
+    assert.equal(browserRead, tsRead);
+    const agentPayload = {
+      networkId: "vector-devnet-1",
+      agentId: "agt_parity",
+      publicKeyHex: kp.public_key_hex,
+      keyVersion: 1,
+      popNonce: "agent-pop-1",
+    };
+    assert.deepEqual(
+      canonicalAgentKeyEnrollmentObject(agentPayload),
+      browserAgentPopObject(agentPayload),
+    );
   `;
   execFileSync(tsCmd, ["--input-type=module", "-e", tsCheck], { cwd: ROOT, stdio: "pipe" });
 });
