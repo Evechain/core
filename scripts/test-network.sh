@@ -422,6 +422,58 @@ for i in range(1, 5):
     assert equivs.get("count", len(equivs.get("equivocations", []))) == 0, f"unexpected equivocations on node {i}"
 PY
 
+# The 2-of-4 refusal above is expected to leave durable COMMIT votes at
+# height H+1 / round 1 on the two signers that were online. Those signers
+# must never sign a different proposal in that same slot. After the stopped
+# signers restart and import the durable ROUND_CHANGE supports, wait for a
+# genuine 3-of-4 view change before submitting any new proposal at this height.
+# Otherwise the next proposal can only collect the two restarted signers'
+# votes and will correctly time out at supports=2/4.
+python3 - <<'PY'
+import json, time, urllib.request
+
+urls = {i: f"http://127.0.0.1:{18080+i}" for i in (1, 2, 3, 4)}
+deadline = time.monotonic() + 90
+last = {}
+while time.monotonic() < deadline:
+    try:
+        last = {}
+        for i, endpoint in urls.items():
+            consensus = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/consensus/status", timeout=5).read().decode()
+            )
+            network = json.loads(
+                urllib.request.urlopen(endpoint + "/v1/network/status", timeout=5).read().decode()
+            )
+            last[i] = {
+                "height": network["height"],
+                "state_root": network["state_root"],
+                "round": consensus["current_round"],
+                "proposer": consensus["expected_proposer_signer_id"],
+            }
+        heights = {v["height"] for v in last.values()}
+        roots = {v["state_root"] for v in last.values()}
+        if (
+            len(heights) == 1
+            and len(roots) == 1
+            and all(v["round"] == 2 and v["proposer"] == "signer_2" for v in last.values())
+        ):
+            print(
+                "Recovered the full cluster into round 2 through a quorum-backed "
+                "round change; height=" + str(next(iter(heights)))
+                + ", state_root=" + next(iter(roots))
+            )
+            break
+    except Exception:
+        pass
+    time.sleep(0.25)
+else:
+    raise SystemExit(
+        "three-of-four round-change recovery did not converge before the next proposal; "
+        "last node views=" + repr(last)
+    )
+PY
+
 echo "=================================================================="
 echo "STEP 10: Round-change failover when the scheduled signer is offline"
 echo "=================================================================="
