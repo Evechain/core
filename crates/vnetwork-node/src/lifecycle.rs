@@ -2295,19 +2295,10 @@ async fn finalize_proposal_everywhere(
                             .values()
                             .find(|person| person.participant_id == participant.participant_id)
                             .map(|person| {
-                                let entity = engine
-                                    .state
-                                    .entities
-                                    .get(&person.personal_entity_id);
-                                let agent = engine
-                                    .state
-                                    .agents
-                                    .get(&person.personal_agent_id);
-                                let assignment = engine
-                                    .state
-                                    .agent_assignments
-                                    .values()
-                                    .find(|assignment| {
+                                let entity = engine.state.entities.get(&person.personal_entity_id);
+                                let agent = engine.state.agents.get(&person.personal_agent_id);
+                                let assignment =
+                                    engine.state.agent_assignments.values().find(|assignment| {
                                         assignment.entity_id == person.personal_entity_id
                                             && assignment.agent_id == person.personal_agent_id
                                     });
