@@ -1064,6 +1064,119 @@ mod onboarding_regressions {
     }
 
     #[test]
+    fn web4_enabled_enrollment_atomically_provisions_personal_records_and_replays() {
+        let signer = KeypairMaterial::generate("web4-onboarding-signer");
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "web4-onboarding-regression",
+            "Web4 Onboarding Regression",
+            vec![ConsensusSigner {
+                signer_id: "signer-1".to_string(),
+                node_id: "node-1".to_string(),
+                signer_pubkey_hex: signer.public_key_hex.clone(),
+                weight: 100,
+                active: true,
+                joined_epoch: 1,
+            }],
+        )
+        .with_web4_enabled(true);
+        let mut state = NetworkLedgerState::try_new(&genesis).expect("valid Web4 genesis");
+        let participant = KeypairMaterial::generate("web4-joined-person");
+        let node = KeypairMaterial::generate("web4-joined-node");
+        let request = join_request(&mut state, &participant, &node, 100);
+
+        let (record, _, event) = verify_and_register_participant(&mut state, &request, 100)
+            .expect("Web4 participant join succeeds");
+        assert_eq!(state.persons.len(), 1);
+        assert_eq!(state.entities.len(), 1);
+        assert_eq!(state.agents.len(), 1);
+        assert_eq!(state.agent_assignments.len(), 1);
+        assert!(state.capability_grants.is_empty());
+
+        let person = state
+            .persons
+            .values()
+            .next()
+            .expect("personal principal exists");
+        let entity = state
+            .entities
+            .get(&person.personal_entity_id)
+            .expect("personal entity exists");
+        let agent = state
+            .agents
+            .get(&person.personal_agent_id)
+            .expect("personal agent exists");
+        assert_eq!(person.participant_id, record.participant_id);
+        assert_eq!(entity.owner.id, person.person_id);
+        assert_eq!(agent.status, AgentStatus::PendingKey);
+        assert!(agent.public_key_hex.is_none());
+
+        let replayed = crate::replay::replay_from_events(&genesis, &state.events)
+            .expect("Web4 join event replays");
+        assert_eq!(
+            replayed.compute_state_root().expect("replayed state root"),
+            state.compute_state_root().expect("live state root")
+        );
+        assert_eq!(replayed.persons, state.persons);
+        assert_eq!(replayed.entities, state.entities);
+        assert_eq!(replayed.agents, state.agents);
+        assert_eq!(replayed.agent_assignments, state.agent_assignments);
+        assert_eq!(event.operation, "PARTICIPANT_JOIN");
+        assert!(event.payload.get("web4_bootstrap").is_some());
+    }
+
+    #[test]
+    fn legacy_join_does_not_emit_or_allocate_web4_state() {
+        let (mut state, _) = test_state();
+        assert!(!state.web4_enabled);
+        let participant = KeypairMaterial::generate("legacy-joined-person");
+        let node = KeypairMaterial::generate("legacy-joined-node");
+        let request = join_request(&mut state, &participant, &node, 100);
+
+        let (_, _, event) =
+            verify_and_register_participant(&mut state, &request, 100).expect("legacy join");
+        assert!(state.persons.is_empty());
+        assert!(state.entities.is_empty());
+        assert!(state.agents.is_empty());
+        assert!(state.agent_assignments.is_empty());
+        assert!(event.payload.get("web4_bootstrap").is_none());
+    }
+
+    #[test]
+    fn web4_bootstrap_is_idempotently_rejected_for_duplicate_identity() {
+        let signer = KeypairMaterial::generate("web4-duplicate-signer");
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "web4-duplicate-regression",
+            "Web4 Duplicate Regression",
+            vec![ConsensusSigner {
+                signer_id: "signer-1".to_string(),
+                node_id: "node-1".to_string(),
+                signer_pubkey_hex: signer.public_key_hex.clone(),
+                weight: 100,
+                active: true,
+                joined_epoch: 1,
+            }],
+        )
+        .with_web4_enabled(true);
+        let mut state = NetworkLedgerState::try_new(&genesis).expect("valid Web4 genesis");
+        let participant = KeypairMaterial::generate("web4-duplicate-person");
+        let node = KeypairMaterial::generate("web4-duplicate-node");
+        let first = join_request(&mut state, &participant, &node, 100);
+        verify_and_register_participant(&mut state, &first, 100).expect("first join");
+
+        let second = join_request(&mut state, &participant, &node, 200);
+        assert!(matches!(
+            verify_and_register_participant(&mut state, &second, 200),
+            Err(VNetworkError::Authorization(_))
+        ));
+        assert_eq!(state.persons.len(), 1);
+        assert_eq!(state.entities.len(), 1);
+        assert_eq!(state.agents.len(), 1);
+        assert_eq!(state.agent_assignments.len(), 1);
+    }
+
+    #[test]
     fn enrollment_cannot_overwrite_existing_participant_identity() {
         let (mut state, _) = test_state();
         let participant = KeypairMaterial::generate("repeat-participant");
