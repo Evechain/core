@@ -478,6 +478,34 @@ pub struct PersonalWeb4Bootstrap {
 }
 
 impl PersonalWeb4Bootstrap {
+    pub fn validate(&self) -> VResult<()> {
+        self.person.validate()?;
+        self.entity.validate()?;
+        self.agent.validate()?;
+        self.assignment.validate()?;
+        let expected_person = PrincipalRef::new(PrincipalKind::Person, self.person.person_id.clone());
+        if self.entity.entity_id != self.person.personal_entity_id
+            || self.entity.owner != expected_person
+            || self.entity.controller != expected_person
+            || self.agent.agent_id != self.person.personal_agent_id
+            || self.agent.controller != expected_person
+            || self.assignment.entity_id != self.entity.entity_id
+            || self.assignment.agent_id != self.agent.agent_id
+        {
+            return Err(VNetworkError::Validation(
+                "personal Web4 bootstrap records contain inconsistent principal references".to_string(),
+            ));
+        }
+        if self.agent.status == AgentStatus::PendingKey
+            && !self.assignment.capability_grant_ids.is_empty()
+        {
+            return Err(VNetworkError::Authorization(
+                "pending-key personal agent cannot receive capability grants".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn for_participant(participant: &ParticipantRecord) -> VResult<Self> {
         let person_id = derive_person_id(&participant.participant_id);
         let personal_entity_id = derive_personal_entity_id(&person_id);
@@ -539,17 +567,14 @@ impl PersonalWeb4Bootstrap {
             version: 1,
         };
 
-        person.validate()?;
-        entity.validate()?;
-        agent.validate()?;
-        assignment.validate()?;
-
-        Ok(Self {
+        let bootstrap = Self {
             person,
             entity,
             agent,
             assignment,
-        })
+        };
+        bootstrap.validate()?;
+        Ok(bootstrap)
     }
 }
 
