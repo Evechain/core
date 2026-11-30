@@ -13,8 +13,12 @@ See `docs/final-product/FINAL_ARCHITECTURE.md` for the complete system specifica
 7. **Legacy Facade (`src/*`, `include/v_kernelx.h`)**: Preserved top-level compatibility crate (`vnetworkx`).
 
 
-## Web4 Protocol Foundation
+## Web4 Is the Network Protocol
 
-The Web4 principal and capability layer is implemented as an optional, genesis-gated extension of the authoritative Rust state machine. It distinguishes Person, Entity, Agent, Participant and Node identities; provisions a personal Entity and pending-key Personal Agent during a Web4-enabled participant join; and evaluates entity-scoped READ, WRITE, OWN and ACT capability grants. Agent key enrollment, rotation and revocation are signed and replay-verified. See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md).
+Web4 is not a separate product, optional application layer or parallel network. **Vector Network is the Web4 network.** Its authoritative state machine treats Persons, Entities, Agents, Participants, Nodes, Spaces, Regions, Wallets, Tokens, Contracts and network events as parts of one shared protocol. The Rust kernel, BFT consensus, durable event history, P2P replication, APIs, SDKs, Vector Language and Explorer all implement or expose that same network.
 
-Web4 remains disabled by default. A coordinated, certified in-place activation and protocol-version migration for existing v2 Sandbox/Beta/Live networks remains a separate required upgrade step.
+New network genesis enables Web4 and commits that choice into its genesis hash and state root. A participant join provisions the participant's Person, personal Entity and pending-key Personal Agent atomically. Entity-scoped READ, WRITE, OWN and ACT capabilities, separate agent keys, assignment, revocation, operation validation and deterministic replay are enforced by the same protocol and consensus path.
+
+The historical `web4_enabled` genesis field exists only for backward compatibility with pre-Web4 ledgers. A node loading an old genesis must preserve its committed protocol history; changing an environment variable cannot turn that historical ledger into Web4. New genesis creation, including local, Beta and Live provisioning, defaults to Web4 and has no opt-out. Existing networks need a separately certified, quorum-approved migration before they can become Web4 networks.
+
+See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and [V-SAA](https://github.com/vnetworkx/V-SAA) for the device-resident agent runtime.

@@ -1,8 +1,8 @@
 # Web4 Protocol Foundation
 
-Status: **feature-branch implementation; not approved for production activation**
+Status: **Web4 is the canonical Vector Network protocol; legacy-genesis compatibility is retained**
 
-This document records the Web4 principal, entity, agent and capability layer currently being added to v-kernelx. The Rust kernel remains authoritative. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
+Web4 is the whole Vector Network protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
 
 ## 1. Protocol model
 
@@ -18,7 +18,7 @@ Web4 v1 distinguishes:
 
 Person IDs are derived from participant IDs with a dedicated domain. Personal Entity and Agent IDs use separate domain-separated derivation. Display names and public keys are not permanent primary keys.
 
-A Web4-enabled participant join atomically creates a Person, one personal Entity owned and controlled by that Person, one Personal Agent in PENDING_KEY, and one initial empty Agent assignment. The existing PARTICIPANT_JOIN event carries the bootstrap data. Replay validates relationships and rejects duplicates. Legacy join events without a Web4 payload remain readable.
+A participant join on a canonical Web4 network atomically creates a Person, one personal Entity owned and controlled by that Person, one Personal Agent in PENDING_KEY, and one initial empty Agent assignment. The existing PARTICIPANT_JOIN event carries the bootstrap data. Replay validates relationships and rejects duplicates. Legacy join events without a Web4 payload remain readable.
 
 A pending-key Agent cannot act. It requires an independent Ed25519 public key and proof-of-possession. Key rotation requires a proof signed by the new key, increments key version, records the prior and new keys, and is verified again during replay. Revocation also revokes active assignments.
 
@@ -53,21 +53,19 @@ Web4 writes use the existing signed operation envelope, request ID, nonce, canon
 
 Agent enrollment and rotation proofs use the domain vnetwork/agent-key-enrollment/v1 and bind the network ID, Agent ID, key version, nonce and public key. The proof is stored in the event and verified again during replay.
 
-The authoritative state stores Persons, Entities, Agents, Agent assignments and Capability grants. When Web4 is active, these registries and the activation flag are included in the canonical state root. Every mutation emits a ledger event with before/after commitments. Replay applies and validates event transitions; it does not trust frontend or external agent state.
+The authoritative state stores Persons, Entities, Agents, Agent assignments and Capability grants. On canonical Web4 networks, these registries and the compatibility flag are included in the canonical state root. Every mutation emits a ledger event with before/after commitments. Replay applies and validates event transitions; it does not trust frontend or external agent state.
 
-## 5. Feature gate and network profiles
+## 5. Web4 genesis and legacy compatibility
 
-Web4 is disabled by default.
+Every newly created network is Web4. `GenesisConfig::for_profile`, node genesis construction, the local four-node sandbox and the Beta/Live deployment provisioner default to Web4-enabled genesis. The generated shared genesis commits the Web4 protocol state; all nodes must load the exact same genesis and reject contradictory local configuration.
 
-For a new disposable test network, scripts/prepare-network-deployment.sh accepts the option --web4-enabled true. The flag is serialized into shared genesis and passed to nodes through NETWORK_WEB4_ENABLED. Nodes reject a configured value that conflicts with shared genesis. Beta and Live Compose manifests pass the setting and default to false.
+The historical `web4_enabled` field is retained to decode and replay ledgers created before Web4 became the canonical network protocol. A missing field in an old genesis decodes as `false`; that value is part of the old network identity and must not be changed by editing an environment variable or replacing its genesis file. `NETWORK_WEB4_ENABLED` is a consistency check against the supplied genesis, not a runtime switch.
 
-Do not turn this flag on for an existing Sandbox, Beta or Live network as an informal environment-only change. This implementation does **not** yet provide a complete certified in-place activation for an existing v2 network. A safe upgrade still requires coordinated versioning and signer software rollout, explicit activation, snapshot/replay compatibility tests and operator approval. MigrateLegacyParticipant is available only after Web4 has already been enabled; it does not activate Web4 on a disabled network.
-
-No production genesis, keys, network IDs, secrets or live signers are changed by this feature branch.
+This repository does not claim a certified in-place migration of an already-running pre-Web4 Sandbox, Beta or Live network. Existing operators must continue to honor the original genesis until a separately reviewed, quorum-authorized upgrade has a protocol migration, signer rollout, snapshot and event replay compatibility, state-root reconciliation, rollback plan and operator approval. `MigrateLegacyParticipant` migrates a participant only after the network has already been activated; it is not itself a network activation procedure.
 
 ## 6. API, SDKs, CLI and Explorer
 
-When Web4 is enabled, the Rust API exposes:
+The Rust API exposes the following Web4-native endpoints:
 - GET /v1/web4/summary for minimal public registry counts and public identifiers/status.
 - POST /v1/web4/operations for typed Web4 operations through the standard signed-operation backend.
 - POST /v1/web4/read/entities/{entity_id} for an entity-scoped signed READ.
@@ -89,7 +87,7 @@ This milestone does not change the existing token vector dimensions, Energy sema
 
 The repository's vendored VectorSpace compiler is pinned at v-langx 1.2.0 and verified by scripts/sync-vectorspace.sh --check. This branch does not silently modify that pinned source. Full .vx/.vdx syntax for Web4 needs a separately versioned VectorSpace grammar release and coordinated compiler/SDK synchronization. CLI JSON operations are not a substitute for claiming that language integration is complete.
 
-This is an implementation record for a feature branch, not an assertion that all milestone acceptance gates or production upgrade steps have passed.
+A successful CI run demonstrates that the tested repository revision passed its automated checks; it does not itself provision independent public hosts, signer operators, DNS, TLS, key custody or an already deployed public network.
 
 
 The Explorer also proxies personal reads through POST `/api/web4/read/persons/{personId}`; the proxy forwards the signed request to the Rust `/v1/web4/read/persons/{personId}` endpoint without storing signing keys.
