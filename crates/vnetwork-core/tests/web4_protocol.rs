@@ -1,0 +1,297 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use vnetwork_core::identity::{
+    canonical_join_signing_bytes, issue_participant_challenge, verify_and_register_participant,
+    JoinNetworkRequest,
+};
+use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
+use vnetwork_core::web4::{agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor};
+use vnetwork_core::transition::apply_network_operation_with_genesis;
+use vnetwork_types::*;
+
+fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMaterial, PersonIdentity) {
+    let signer = KeypairMaterial::generate("web4-integration-signer");
+    let genesis = GenesisConfig::for_profile(
+        NetworkProfile::Sandbox,
+        "vector-web4-integration",
+        "Vector Web4 Integration",
+        vec![ConsensusSigner {
+            signer_id: "signer-1".to_string(),
+            node_id: "node-1".to_string(),
+            signer_pubkey_hex: signer.public_key_hex.clone(),
+            weight: 100,
+            active: true,
+            joined_epoch: 1,
+        }],
+    )
+    .with_web4_enabled(true);
+    let mut state = NetworkLedgerState::try_new(&genesis).expect("valid Web4 genesis");
+    let participant_key = KeypairMaterial::generate("web4-integration-person");
+    let node_key = KeypairMaterial::generate("web4-integration-node");
+    let challenge = issue_participant_challenge(&mut state, 100);
+    let scopes = Vec::new();
+    let signing_bytes = canonical_join_signing_bytes(
+        &challenge,
+        &participant_key.public_key_hex,
+        &node_key.public_key_hex,
+        &scopes,
+    )
+    .expect("canonical join signing bytes");
+    let request = JoinNetworkRequest {
+        challenge_id: challenge.challenge_id,
+        participant_pubkey: participant_key.public_key_hex.clone(),
+        node_pubkey: node_key.public_key_hex.clone(),
+        display_name: "Web4 Integration Person".to_string(),
+        node_kind: NodeKind::FullNode,
+        requested_scopes: scopes,
+        advertised_addresses: Vec::new(),
+        participant_signature: participant_key.sign(&signing_bytes).expect("participant signature"),
+        node_signature: node_key.sign(&signing_bytes).expect("node signature"),
+        scope_authorizations: Vec::new(),
+    };
+    verify_and_register_participant(&mut state, &request, 100).expect("participant join");
+    let person = state.persons.values().next().expect("personal identity").clone();
+    (genesis, state, participant_key, person)
+}
+
+#[test]
+fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
+    let (genesis, mut state, person_key, person) = web4_state_with_person();
+    let organization_id = "ent_integration_org";
+    let agent_id = "agt_integration_worker";
+    let assignment_id = "asg_integration_worker";
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::CreateEntity {
+            entity_id: organization_id.to_string(),
+            entity_type: EntityType::Organization,
+            name: "Integration Organization".to_string(),
+            parent_entity_id: None,
+            metadata: BTreeMap::new(),
+        },
+        &person_key.public_key_hex,
+        200,
+    )
+    .expect("entity creation");
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::RegisterAgent {
+            agent_id: agent_id.to_string(),
+            controller: PrincipalRef::new(PrincipalKind::Person, person.person_id.clone()),
+            metadata: BTreeMap::from([("purpose".to_string(), "integration-test".to_string())]),
+        },
+        &person_key.public_key_hex,
+        210,
+    )
+    .expect("agent registration");
+
+    let agent_key = KeypairMaterial::generate("web4-integration-agent-key");
+    let pop_nonce = "integration-enrollment-nonce-v1";
+    let pop_bytes = agent_key_enrollment_signing_bytes(
+        &genesis.network_id,
+        agent_id,
+        &agent_key.public_key_hex,
+        1,
+        pop_nonce,
+    )
+    .expect("agent key enrollment signing bytes");
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::EnrollAgentKey {
+            agent_id: agent_id.to_string(),
+            public_key_hex: agent_key.public_key_hex.clone(),
+            pop_nonce: pop_nonce.to_string(),
+            pop_signature: agent_key.sign(&pop_bytes).expect("agent proof of possession"),
+        },
+        &person_key.public_key_hex,
+        220,
+    )
+    .expect("agent key enrollment");
+
+    let grant_id = "cap_integration_act";
+    let grant = CapabilityGrant {
+        grant_id: grant_id.to_string(),
+        issuer: PrincipalRef::new(PrincipalKind::Person, person.person_id.clone()),
+        subject: PrincipalRef::new(PrincipalKind::Agent, agent_id),
+        scope: ResourceScope::exact("ENTITY", organization_id),
+        rights: BTreeSet::from([Web4Right::Act]),
+        effect: CapabilityEffect::Allow,
+        constraints: CapabilityConstraints {
+            allowed_operations: BTreeSet::from(["execute_task".to_string()]),
+            not_before_ms: Some(220),
+            expires_at_ms: Some(5_000),
+            max_amount_per_operation: Some(25),
+            allow_delegation: false,
+        },
+        parent_grant_id: None,
+        delegation_depth: 0,
+        created_at_ms: 230,
+        revoked_at_ms: None,
+    };
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::GrantCapability { grant },
+        &person_key.public_key_hex,
+        230,
+    )
+    .expect("capability grant");
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::AssignAgent {
+            assignment_id: assignment_id.to_string(),
+            entity_id: organization_id.to_string(),
+            agent_id: agent_id.to_string(),
+            capability_grant_ids: BTreeSet::from([grant_id.to_string()]),
+            expires_at_ms: Some(4_000),
+        },
+        &person_key.public_key_hex,
+        240,
+    )
+    .expect("agent assignment");
+
+    let agent_principal = resolve_actor(&state, &agent_key.public_key_hex).expect("active agent principal");
+    let organization_scope = ResourceScope::exact("ENTITY", organization_id);
+    assert!(authorize_actor(
+        &state,
+        &agent_principal,
+        &agent_key.public_key_hex,
+        &organization_scope,
+        Web4Right::Act,
+        "execute_task",
+        Some(25),
+        250,
+    )
+    .expect("bounded ACT authorization"));
+    assert!(!authorize_actor(
+        &state,
+        &agent_principal,
+        &agent_key.public_key_hex,
+        &organization_scope,
+        Web4Right::Read,
+        "inspect",
+        None,
+        250,
+    )
+    .expect("separate READ right"));
+    assert!(!authorize_actor(
+        &state,
+        &agent_principal,
+        &agent_key.public_key_hex,
+        &organization_scope,
+        Web4Right::Act,
+        "execute_task",
+        Some(26),
+        250,
+    )
+    .expect("ACT amount limit"));
+    assert!(!authorize_actor(
+        &state,
+        &agent_principal,
+        &agent_key.public_key_hex,
+        &ResourceScope::exact("ENTITY", &person.personal_entity_id),
+        Web4Right::Act,
+        "execute_task",
+        Some(1),
+        250,
+    )
+    .expect("entity isolation"));
+
+    let self_escalation = CapabilityGrant {
+        grant_id: "cap_agent_escalation".to_string(),
+        issuer: agent_principal.clone(),
+        subject: PrincipalRef::new(PrincipalKind::Person, person.person_id.clone()),
+        scope: organization_scope.clone(),
+        rights: BTreeSet::from([Web4Right::Own, Web4Right::Act]),
+        effect: CapabilityEffect::Allow,
+        constraints: CapabilityConstraints::default(),
+        parent_grant_id: None,
+        delegation_depth: 0,
+        created_at_ms: 260,
+        revoked_at_ms: None,
+    };
+    assert!(apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::GrantCapability { grant: self_escalation },
+        &agent_key.public_key_hex,
+        260,
+    )
+    .is_err());
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::RevokeCapability {
+            grant_id: grant_id.to_string(),
+        },
+        &person_key.public_key_hex,
+        270,
+    )
+    .expect("capability revocation");
+    assert!(!authorize_actor(
+        &state,
+        &agent_principal,
+        &agent_key.public_key_hex,
+        &organization_scope,
+        Web4Right::Act,
+        "execute_task",
+        Some(1),
+        280,
+    )
+    .expect("revoked capability denial"));
+
+    let replayed = vnetwork_core::replay::replay_from_events(&genesis, &state.events)
+        .expect("Web4 event replay");
+    assert_eq!(
+        replayed.compute_state_root().expect("replayed root"),
+        state.compute_state_root().expect("live root")
+    );
+    assert_eq!(replayed.entities, state.entities);
+    assert_eq!(replayed.agents, state.agents);
+    assert_eq!(replayed.agent_assignments, state.agent_assignments);
+    assert_eq!(replayed.capability_grants, state.capability_grants);
+}
+
+#[test]
+fn web4_operations_are_rejected_when_genesis_has_not_enabled_them() {
+    let signer = KeypairMaterial::generate("web4-disabled-signer");
+    let genesis = GenesisConfig::for_profile(
+        NetworkProfile::Sandbox,
+        "vector-web4-disabled",
+        "Vector Web4 Disabled",
+        vec![ConsensusSigner {
+            signer_id: "signer-1".to_string(),
+            node_id: "node-1".to_string(),
+            signer_pubkey_hex: signer.public_key_hex.clone(),
+            weight: 100,
+            active: true,
+            joined_epoch: 1,
+        }],
+    );
+    let mut state = NetworkLedgerState::try_new(&genesis).expect("legacy genesis");
+    let operation = NetworkOperation::CreateEntity {
+        entity_id: "ent_disabled".to_string(),
+        entity_type: EntityType::Organization,
+        name: "Should Not Exist".to_string(),
+        parent_entity_id: None,
+        metadata: BTreeMap::new(),
+    };
+    assert!(apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &operation,
+        &signer.public_key_hex,
+        200,
+    )
+    .is_err());
+    assert!(state.entities.is_empty());
+    assert!(state.events.is_empty());
+}
