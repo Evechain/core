@@ -608,7 +608,7 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::RegisterAgent { agent_id, controller, metadata } => {
-            let (agent, event) = crate::web4::apply_register_agent(
+            let (agent, event) = apply_register_agent(
                 state, agent_id, controller, metadata, actor_pubkey, timestamp_ms,
             )?;
             created_entities.push(CreatedEntitySummary {
