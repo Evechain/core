@@ -733,6 +733,14 @@ fn capability_chain_is_active(
         && capability_chain_is_active(state, parent, now_ms, visited)
 }
 
+pub fn capability_chain_is_active_for_replay(
+    state: &NetworkLedgerState,
+    grant: &CapabilityGrant,
+    now_ms: u64,
+) -> bool {
+    capability_chain_is_active(state, grant, now_ms, &mut BTreeSet::new())
+}
+
 fn validate_metadata(metadata: &BTreeMap<String, String>) -> VResult<()> {
     if metadata.len() > 64 || metadata.iter().any(|(key, value)| {
         key.trim().is_empty() || key.len() > 128 || value.len() > 4096
