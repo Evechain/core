@@ -15,7 +15,10 @@ pub async fn run_program_submit(
         if !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
             || endpoint.chars().any(char::is_whitespace)
         {
-            return Err("program submit --endpoint must be an absolute HTTP(S) URL without whitespace".into());
+            return Err(
+                "program submit --endpoint must be an absolute HTTP(S) URL without whitespace"
+                    .into(),
+            );
         }
         state.endpoint = endpoint.trim_end_matches('/').to_string();
     }
