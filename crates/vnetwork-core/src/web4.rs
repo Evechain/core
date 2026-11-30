@@ -412,16 +412,12 @@ pub fn authorize_actor(
     now_ms: u64,
 ) -> VResult<bool> {
     let entity_id = require_entity_scope(state, scope)?;
-    if let Some(entity) = state.entities.get(entity_id) {
-        if entity.status == EntityStatus::Active && entity.owner == *actor
-            && matches!(right, Web4Right::Read | Web4Right::Write | Web4Right::Own) {
-            return Ok(true);
-        }
-        if entity.status == EntityStatus::Active && entity.controller == *actor
-            && matches!(right, Web4Right::Read | Web4Right::Write | Web4Right::Own) {
-            return Ok(true);
-        }
-    }
+    let implicit_owner_allow = state.entities.get(entity_id).is_some_and(|entity| {
+        entity.status == EntityStatus::Active
+            && (entity.owner == *actor || entity.controller == *actor)
+            && matches!(right, Web4Right::Read | Web4Right::Write | Web4Right::Own)
+    });
+
     if actor.kind == PrincipalKind::Agent {
         let agent = state.agents.get(&actor.id)
             .ok_or_else(|| VNetworkError::Authorization("unknown agent principal".to_string()))?;
@@ -429,22 +425,47 @@ pub fn authorize_actor(
             return Ok(false);
         }
     }
+
     let mut filtered = BTreeMap::new();
     for grant in state.capability_grants.values() {
-        if grant.subject != *actor || !capability_chain_is_active(state, grant, now_ms, &mut BTreeSet::new()) {
+        if grant.subject != *actor
+            || !capability_chain_is_active(state, grant, now_ms, &mut BTreeSet::new())
+        {
             continue;
         }
-        if actor.kind == PrincipalKind::Agent {
+        if actor.kind == PrincipalKind::Agent && grant.effect == CapabilityEffect::Allow {
             let assigned = state.agent_assignments.values().any(|assignment| {
-                assignment.agent_id == actor.id && assignment.entity_id == entity_id
+                assignment.agent_id == actor.id
+                    && assignment.entity_id == entity_id
                     && assignment.is_active_at(now_ms)
                     && assignment.capability_grant_ids.contains(&grant.grant_id)
             });
-            if !assigned { continue; }
+            if !assigned {
+                continue;
+            }
         }
+        // A matching DENY is honored even when it was not added to an agent's
+        // assignment allow-list; assignment lists can narrow allows, never erase denies.
         filtered.insert(grant.grant_id.clone(), grant.clone());
     }
-    Ok(authorize_capability(&filtered, actor, scope, right, operation, amount, now_ms))
+
+    let explicitly_denied = filtered.values().any(|grant| {
+        grant.effect == CapabilityEffect::Deny
+            && grant.permits(actor, scope, right, operation, amount, now_ms)
+    });
+    if explicitly_denied {
+        return Ok(false);
+    }
+    let explicit_allow = authorize_capability(
+        &filtered,
+        actor,
+        scope,
+        right,
+        operation,
+        amount,
+        now_ms,
+    );
+    Ok(implicit_owner_allow || explicit_allow)
 }
 
 pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> VResult<PrincipalRef> {
