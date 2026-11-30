@@ -172,7 +172,11 @@ impl AgentIdentity {
         }
         match self.status {
             AgentStatus::PendingKey => {
-                if self.public_key_hex.is_some() || self.activated_at_ms.is_some() {
+                if self.public_key_hex.is_some()
+                    || self.activated_at_ms.is_some()
+                    || !self.key_rotation_history.is_empty()
+                    || self.key_version != 1
+                {
                     return Err(VNetworkError::Validation(
                         "PENDING_KEY agent cannot have an enrolled key or activation time"
                             .to_string(),
@@ -584,6 +588,7 @@ impl PersonalWeb4Bootstrap {
             public_key_hex: None,
             status: AgentStatus::PendingKey,
             key_version: 1,
+            key_rotation_history: Vec::new(),
             created_at_ms: participant.joined_at_ms,
             activated_at_ms: None,
             revoked_at_ms: None,
@@ -969,6 +974,7 @@ mod tests {
             public_key_hex: None,
             status: AgentStatus::Active,
             key_version: 1,
+            key_rotation_history: Vec::new(),
             created_at_ms: 1,
             activated_at_ms: Some(2),
             revoked_at_ms: None,
