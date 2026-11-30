@@ -358,6 +358,15 @@ export type NetworkOperation =
         pop_signature: string;
       };
     }
+  | {
+      op: "RotateAgentKey";
+      payload: {
+        agent_id: string;
+        new_public_key_hex: string;
+        pop_nonce: string;
+        pop_signature: string;
+      };
+    }
   | { op: "RevokeAgent"; payload: { agent_id: string } }
   | {
       op: "AssignAgent";
