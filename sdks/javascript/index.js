@@ -387,6 +387,13 @@ export class VectorNetworkClient {
     });
   }
 
+  executeEntityAction(entityId, action, args) {
+    return this.submitOperation({
+      op: "ExecuteEntityAction",
+      payload: { entity_id: entityId, action, args },
+    });
+  }
+
   transferEntityOwnership(entityId, newOwner, newController) {
     return this.submitOperation({
       op: "TransferEntityOwnership",
