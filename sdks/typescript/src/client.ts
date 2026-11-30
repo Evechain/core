@@ -421,6 +421,42 @@ export class VectorNetworkClient {
   getConsensusStatus(): Promise<Record<string, unknown>> { return this.getJson("/v1/consensus/status"); }
   getEquivocations(): Promise<Record<string, unknown>> { return this.getJson("/v1/consensus/equivocations"); }
 
+  createSpace(
+    name: string,
+    visibility = "PUBLIC",
+    ghost = false,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "CreateSpace",
+      payload: { name, visibility, ghost },
+    });
+  }
+
+  createRegion(
+    spaceId: string,
+    name: string,
+    options: {
+      prefix?: string | null;
+      title?: string | null;
+      visibility?: string;
+      section?: number;
+      ghost?: boolean;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "CreateRegion",
+      payload: {
+        space_id: spaceId,
+        name,
+        prefix: options.prefix ?? null,
+        title: options.title ?? null,
+        visibility: options.visibility ?? "PUBLIC",
+        section: options.section ?? 1,
+        ghost: options.ghost ?? false,
+      },
+    });
+  }
+
   createEntity(
     entityId: string,
     entityType: Web4EntityType,

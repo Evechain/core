@@ -1,6 +1,6 @@
 # Web4 Protocol Foundation
 
-Status: **feature-branch implementation; not approved for production activation**
+Status: **merged into `main`; production activation remains genesis-gated and requires a coordinated, certified network upgrade**
 
 This document records the Web4 principal, entity, agent and capability layer currently being added to v-kernelx. The Rust kernel remains authoritative. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
 
