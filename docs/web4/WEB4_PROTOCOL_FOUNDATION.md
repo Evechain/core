@@ -90,3 +90,6 @@ This milestone does not change the existing token vector dimensions, Energy sema
 The repository's vendored VectorSpace compiler is pinned at v-langx 1.2.0 and verified by scripts/sync-vectorspace.sh --check. This branch does not silently modify that pinned source. Full .vx/.vdx syntax for Web4 needs a separately versioned VectorSpace grammar release and coordinated compiler/SDK synchronization. CLI JSON operations are not a substitute for claiming that language integration is complete.
 
 This is an implementation record for a feature branch, not an assertion that all milestone acceptance gates or production upgrade steps have passed.
+
+
+The Explorer also proxies personal reads through POST `/api/web4/read/persons/{personId}`; the proxy forwards the signed request to the Rust `/v1/web4/read/persons/{personId}` endpoint without storing signing keys.
