@@ -514,6 +514,20 @@ class VectorNetworkClient:
             }
         )
 
+    def execute_entity_action(
+        self, entity_id: str, action: str, args: Dict[str, str]
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "ExecuteEntityAction",
+                "payload": {
+                    "entity_id": entity_id,
+                    "action": action,
+                    "args": args,
+                },
+            }
+        )
+
     def transfer_entity_ownership(
         self, entity_id: str, new_owner: Dict[str, str], new_controller: Dict[str, str]
     ) -> Dict[str, Any]:
