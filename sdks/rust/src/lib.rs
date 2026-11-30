@@ -984,6 +984,20 @@ impl VectorNetworkClient {
         .await
     }
 
+    pub async fn execute_entity_action(
+        &mut self,
+        entity_id: &str,
+        action: &str,
+        args: BTreeMap<String, String>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::ExecuteEntityAction {
+            entity_id: entity_id.to_string(),
+            action: action.to_string(),
+            args,
+        })
+        .await
+    }
+
     pub async fn transfer_entity_ownership(
         &mut self,
         entity_id: &str,
