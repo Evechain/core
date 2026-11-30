@@ -7,7 +7,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vnetwork_core::state::{NetworkLedgerState, TransactionReceipt};
-use vnetwork_core::web4::{authorize_actor, resolve_actor, web4_read_signing_bytes};
+use vnetwork_core::web4::{authorize_actor, resolve_actor, web4_read_signing_bytes, AuthorizationRequest};
 use vnetwork_types::*;
 
 const READ_REQUEST_WINDOW_MS: u64 = 300_000;
@@ -50,16 +50,15 @@ impl SignedWeb4ReadRequest {
         let bytes = self.signing_bytes(scope)?;
         verify_ed25519(&self.actor_pubkey, &bytes, &self.signature).map_err(ApiError::from)?;
         let actor = resolve_actor(state, &self.actor_pubkey).map_err(ApiError::from)?;
-        let permitted = authorize_actor(
-            state,
-            &actor,
-            &self.actor_pubkey,
-            scope,
-            Web4Right::Read,
-            "read",
-            None,
-            now,
-        )
+        let permitted = authorize_actor(state, AuthorizationRequest {
+            actor: &actor,
+            actor_pubkey: &self.actor_pubkey,
+            scope: scope,
+            right: Web4Right::Read,
+            operation: "read",
+            amount: None,
+            now_ms: now,
+        })
         .map_err(ApiError::from)?;
         if !permitted {
             return Err(ApiError::new(
