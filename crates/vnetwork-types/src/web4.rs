@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::canonical::derive_prefixed_id;
+use crate::ids::derive_prefixed_id;
 use crate::error::{VNetworkError, VResult};
 use crate::identity::ParticipantRecord;
 
@@ -358,10 +358,8 @@ impl CapabilityGrant {
 
     pub fn is_active_at(&self, now_ms: u64) -> bool {
         self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
-            && self.constraints.permits("", None, now_ms)
-                || (self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
-                    && self.constraints.not_before_ms.is_none_or(|start| now_ms >= start)
-                    && self.constraints.expires_at_ms.is_none_or(|end| now_ms < end))
+            && self.constraints.not_before_ms.is_none_or(|start| now_ms >= start)
+            && self.constraints.expires_at_ms.is_none_or(|end| now_ms < end)
     }
 
     pub fn permits(
