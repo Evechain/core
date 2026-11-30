@@ -489,3 +489,52 @@ impl NetworkLedgerState {
         h.finalize().to_hex().to_string()
     }
 }
+
+#[cfg(test)]
+mod web4_genesis_tests {
+    use super::*;
+
+    #[test]
+    fn web4_activation_is_committed_and_legacy_default_is_unchanged() -> VResult<()> {
+        let legacy = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "vector-web4-gate-test",
+            "Web4 Gate Test",
+            Vec::new(),
+        );
+        assert!(!legacy.web4_enabled);
+
+        let enabled = legacy.clone().with_web4_enabled(true);
+        assert!(enabled.web4_enabled);
+        assert_ne!(legacy.commitment_hash()?, enabled.commitment_hash()?);
+
+        let legacy_state = NetworkLedgerState::try_new(&legacy)?;
+        let enabled_state = NetworkLedgerState::try_new(&enabled)?;
+        assert_ne!(
+            legacy_state.compute_state_root()?,
+            enabled_state.compute_state_root()?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_genesis_without_web4_field_deserializes_as_disabled() -> VResult<()> {
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Beta,
+            "vector-web4-legacy-test",
+            "Web4 Legacy Test",
+            Vec::new(),
+        );
+        let mut value = serde_json::to_value(&genesis)
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+        let object = value.as_object_mut().ok_or_else(|| {
+            VNetworkError::Serialization("genesis serialization must be an object".to_string())
+        })?;
+        object.remove("web4_enabled");
+        let restored: GenesisConfig = serde_json::from_value(value)
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+        assert!(!restored.web4_enabled);
+        assert_eq!(genesis.commitment_hash()?, restored.commitment_hash()?);
+        Ok(())
+    }
+}
