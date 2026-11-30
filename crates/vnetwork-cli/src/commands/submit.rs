@@ -5,10 +5,20 @@ use vnetwork_types::ProgramLifecycleStatus;
 
 pub async fn run_program_submit(
     file: PathBuf,
+    endpoint: Option<&str>,
     passphrase: Option<&str>,
     allow_plaintext_fallback: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut state = load_cli_state()?;
+    if let Some(endpoint) = endpoint {
+        let endpoint = endpoint.trim();
+        if !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
+            || endpoint.chars().any(char::is_whitespace)
+        {
+            return Err("program submit --endpoint must be an absolute HTTP(S) URL without whitespace".into());
+        }
+        state.endpoint = endpoint.trim_end_matches('/').to_string();
+    }
     let id = load_cli_identity(&state, passphrase, allow_plaintext_fallback)?;
     let mut client = VectorNetworkClient::new(&state.endpoint, id);
     client.set_nonce(state.nonce);
