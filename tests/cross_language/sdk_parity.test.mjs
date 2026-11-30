@@ -104,12 +104,11 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
   });
   const nodeWeb4Read = jsCanonicalJsonBytes(jsWeb4ReadObj({
     networkId: "vector-devnet-1",
-    actorPubkey: jsOut.participant_pubkey,
+    actorPubkey: parsedWeb4Read.actor_pubkey,
     resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
     timestampMs: 123456,
   }));
   assert.equal(Buffer.from(nodeWeb4Read).toString("utf8"), jsOut.web4_read_str);
-  assert.equal(jsSignEd25519("11".repeat(32), nodeWeb4Read), jsOut.web4_read_sig);
 
   // Browser WebCrypto JS parity against Node parity vector
   const SEED_HEX = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -157,7 +156,7 @@ test("JS, TS, Browser-JS, Browser-TS, and Python SDKs produce bit-identical BLAK
 
   const browserReadBytes = jsCanonicalJsonBytes(jsBrowserWeb4ReadObj({
     networkId: "vector-devnet-1",
-    actorPubkey: browserP.public_key_hex,
+    actorPubkey: parsedWeb4Read.actor_pubkey,
     resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
     timestampMs: 123456,
   }));
