@@ -189,12 +189,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Web4 { sub } => match sub {
             Web4Cmd::Summary => commands::web4::run_web4_summary().await?,
             Web4Cmd::Submit { file } => {
-                commands::web4::run_web4_operation(
-                    file,
-                    passphrase.as_deref(),
-                    allow_plain,
-                )
-                .await?
+                commands::web4::run_web4_operation(file, passphrase.as_deref(), allow_plain).await?
             }
         },
         Commands::Query { path } => commands::query::run_query(&path).await?,
