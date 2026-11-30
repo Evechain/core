@@ -192,12 +192,8 @@ impl AgentIdentity {
 
     pub fn is_active_at(&self, now_ms: u64) -> bool {
         self.status == AgentStatus::Active
-            && self
-                .activated_at_ms
-                .is_some_and(|activated| activated <= now_ms)
-            && self
-                .revoked_at_ms
-                .is_none_or(|revoked| now_ms < revoked)
+            && self.activated_at_ms.is_some_and(|activated| activated <= now_ms)
+            && self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
     }
 }
 
@@ -282,9 +278,7 @@ impl CapabilityConstraints {
         {
             return false;
         }
-        if !self.allowed_operations.is_empty()
-            && !self.allowed_operations.contains(operation)
-        {
+        if !self.allowed_operations.is_empty() && !self.allowed_operations.contains(operation) {
             return false;
         }
         match (amount, self.max_amount_per_operation) {
@@ -358,8 +352,14 @@ impl CapabilityGrant {
 
     pub fn is_active_at(&self, now_ms: u64) -> bool {
         self.revoked_at_ms.is_none_or(|revoked| now_ms < revoked)
-            && self.constraints.not_before_ms.is_none_or(|start| now_ms >= start)
-            && self.constraints.expires_at_ms.is_none_or(|end| now_ms < end)
+            && self
+                .constraints
+                .not_before_ms
+                .is_none_or(|start| now_ms >= start)
+            && self
+                .constraints
+                .expires_at_ms
+                .is_none_or(|end| now_ms < end)
     }
 
     pub fn permits(
@@ -416,7 +416,10 @@ impl AgentAssignment {
             ));
         }
         self.grantor.validate()?;
-        if self.expires_at_ms.is_some_and(|end| end <= self.created_at_ms) {
+        if self
+            .expires_at_ms
+            .is_some_and(|end| end <= self.created_at_ms)
+        {
             return Err(VNetworkError::Validation(
                 "assignment expires_at_ms must be after created_at_ms".to_string(),
             ));
@@ -486,7 +489,8 @@ impl PersonalWeb4Bootstrap {
         self.entity.validate()?;
         self.agent.validate()?;
         self.assignment.validate()?;
-        let expected_person = PrincipalRef::new(PrincipalKind::Person, self.person.person_id.clone());
+        let expected_person =
+            PrincipalRef::new(PrincipalKind::Person, self.person.person_id.clone());
         if self.entity.entity_id != self.person.personal_entity_id
             || self.entity.owner != expected_person
             || self.entity.controller != expected_person
@@ -497,7 +501,8 @@ impl PersonalWeb4Bootstrap {
             || self.assignment.grantor != expected_person
         {
             return Err(VNetworkError::Validation(
-                "personal Web4 bootstrap records contain inconsistent principal references".to_string(),
+                "personal Web4 bootstrap records contain inconsistent principal references"
+                    .to_string(),
             ));
         }
         if self.agent.status == AgentStatus::PendingKey
@@ -620,9 +625,17 @@ pub fn validate_capability_delegation(
         || child.grant_id == parent.grant_id
         || !parent.constraints.allow_delegation
         || parent.delegation_depth == 0
-        || parent.revoked_at_ms.is_some_and(|revoked| now_ms >= revoked)
-        || parent.constraints.not_before_ms.is_some_and(|start| now_ms < start)
-        || parent.constraints.expires_at_ms.is_some_and(|end| now_ms >= end)
+        || parent
+            .revoked_at_ms
+            .is_some_and(|revoked| now_ms >= revoked)
+        || parent
+            .constraints
+            .not_before_ms
+            .is_some_and(|start| now_ms < start)
+        || parent
+            .constraints
+            .expires_at_ms
+            .is_some_and(|end| now_ms >= end)
     {
         return Err(VNetworkError::Authorization(
             "parent capability is inactive or cannot be delegated".to_string(),
@@ -659,9 +672,7 @@ pub fn validate_capability_delegation(
             ));
         }
     }
-    if parent.constraints.expires_at_ms.is_some()
-        && child.constraints.expires_at_ms.is_none()
-    {
+    if parent.constraints.expires_at_ms.is_some() && child.constraints.expires_at_ms.is_none() {
         return Err(VNetworkError::Authorization(
             "child capability must retain its parent's expiry bound".to_string(),
         ));
@@ -698,11 +709,7 @@ pub fn validate_capability_delegation(
 }
 
 pub fn derive_person_id(participant_id: &str) -> String {
-    derive_prefixed_id(
-        "per",
-        "vnetwork/person-id/v1",
-        participant_id.as_bytes(),
-    )
+    derive_prefixed_id("per", "vnetwork/person-id/v1", participant_id.as_bytes())
 }
 
 pub fn derive_personal_entity_id(person_id: &str) -> String {
@@ -714,18 +721,20 @@ pub fn derive_personal_entity_id(person_id: &str) -> String {
 }
 
 pub fn derive_personal_agent_id(person_id: &str) -> String {
-    derive_prefixed_id(
-        "agt",
-        "vnetwork/personal-agent-id/v1",
-        person_id.as_bytes(),
-    )
+    derive_prefixed_id("agt", "vnetwork/personal-agent-id/v1", person_id.as_bytes())
 }
 
 pub fn derive_entity_id(owner: &PrincipalRef, request_id: &str) -> String {
     derive_prefixed_id(
         "ent",
         "vnetwork/entity-id/v1",
-        format!("{}:{}:{}", principal_kind_name(owner.kind), owner.id, request_id).as_bytes(),
+        format!(
+            "{}:{}:{}",
+            principal_kind_name(owner.kind),
+            owner.id,
+            request_id
+        )
+        .as_bytes(),
     )
 }
 
@@ -872,13 +881,7 @@ mod tests {
         ));
         for right in [Web4Right::Write, Web4Right::Own, Web4Right::Act] {
             assert!(!authorize_capability(
-                &grants,
-                &subject,
-                &scope,
-                right,
-                "inspect",
-                None,
-                20
+                &grants, &subject, &scope, right, "inspect", None, 20
             ));
         }
     }
