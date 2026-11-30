@@ -581,8 +581,8 @@ fn apply_network_operation_inner(
                 parent_entity_id.as_deref(),
                 metadata,
                 Web4ActorContext {
-                    actor_pubkey: actor_pubkey,
-                    timestamp_ms: timestamp_ms,
+                    actor_pubkey,
+                    timestamp_ms,
                 },
             )?;
             created_entities.push(CreatedEntitySummary {
@@ -736,8 +736,8 @@ fn apply_network_operation_inner(
                 capability_grant_ids,
                 *expires_at_ms,
                 Web4ActorContext {
-                    actor_pubkey: actor_pubkey,
-                    timestamp_ms: timestamp_ms,
+                    actor_pubkey,
+                    timestamp_ms,
                 },
             )?;
             outputs.push(format!(
