@@ -461,6 +461,27 @@ pub fn verify_and_register_participant(
         .insert(participant_id.clone(), participant.clone());
     state.nodes.insert(node_id.clone(), node.clone());
 
+    // Provision the personal Entity and pending-key Personal Agent in the same
+    // staged participant-join transition. This is deterministic and replayable.
+    let web4_bootstrap = PersonalWeb4Bootstrap::for_participant(&participant)?;
+    let person_id = web4_bootstrap.person.person_id.clone();
+    let entity_id = web4_bootstrap.entity.entity_id.clone();
+    let agent_id = web4_bootstrap.agent.agent_id.clone();
+    let assignment_id = web4_bootstrap.assignment.assignment_id.clone();
+    if state.persons.contains_key(&person_id)
+        || state.entities.contains_key(&entity_id)
+        || state.agents.contains_key(&agent_id)
+        || state.agent_assignments.contains_key(&assignment_id)
+    {
+        return Err(VNetworkError::Authorization(
+            "personal Web4 identity already exists for this participant".to_string(),
+        ));
+    }
+    state.persons.insert(person_id, web4_bootstrap.person.clone());
+    state.entities.insert(entity_id, web4_bootstrap.entity.clone());
+    state.agents.insert(agent_id, web4_bootstrap.agent.clone());
+    state.agent_assignments.insert(assignment_id, web4_bootstrap.assignment.clone());
+
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
@@ -469,7 +490,12 @@ pub fn verify_and_register_participant(
         .checked_add(1)
         .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
-    let after_hash = blake3_hex(&canonical_json_bytes(&participant)?);
+    let event_payload = serde_json::json!({
+        "participant": &participant,
+        "node": &node,
+        "web4_bootstrap": &web4_bootstrap,
+    });
+    let after_hash = blake3_hex(&canonical_json_bytes(&event_payload)?);
     let event = LedgerEvent::build(
         sequence,
         parents,
@@ -480,10 +506,7 @@ pub fn verify_and_register_participant(
         &req.participant_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::json!({
-            "participant": participant,
-            "node": node,
-        }),
+        event_payload,
         "",
         after_hash,
     )?;
