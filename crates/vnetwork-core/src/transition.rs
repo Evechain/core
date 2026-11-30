@@ -20,7 +20,7 @@ use crate::web4::{
     apply_grant_capability, apply_migrate_legacy_participant, apply_register_agent,
     apply_revoke_agent, apply_revoke_agent_assignment, apply_revoke_capability,
     apply_rotate_agent_key, apply_transfer_entity_ownership, apply_update_agent_assignment,
-    apply_update_entity_metadata,
+    apply_update_entity_metadata, Web4ActorContext,
 };
 use std::collections::BTreeMap;
 use vnetwork_types::*;
