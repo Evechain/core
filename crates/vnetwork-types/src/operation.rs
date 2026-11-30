@@ -154,6 +154,11 @@ pub enum NetworkOperation {
         entity_id: String,
         metadata: std::collections::BTreeMap<String, String>,
     },
+    ExecuteEntityAction {
+        entity_id: String,
+        action: String,
+        args: std::collections::BTreeMap<String, String>,
+    },
     TransferEntityOwnership {
         entity_id: String,
         new_owner: PrincipalRef,
