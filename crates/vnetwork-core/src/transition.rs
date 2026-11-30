@@ -16,7 +16,8 @@ use crate::wallet::{
     apply_rotate_wallet_key, apply_update_wallet_receive_policy,
 };
 use crate::web4::{
-    apply_assign_agent, apply_create_entity, apply_enroll_agent_key, apply_grant_capability,
+    apply_assign_agent, apply_create_entity, apply_enroll_agent_key,
+    apply_execute_entity_action, apply_grant_capability,
     apply_migrate_legacy_participant, apply_register_agent, apply_revoke_agent,
     apply_revoke_agent_assignment, apply_revoke_capability, apply_rotate_agent_key,
     apply_transfer_entity_ownership,
