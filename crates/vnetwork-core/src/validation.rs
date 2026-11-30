@@ -441,6 +441,24 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::RotateAgentKey {
+            agent_id,
+            new_public_key_hex,
+            pop_nonce,
+            pop_signature,
+        } => {
+            if !state.web4_enabled
+                || agent_id.trim().is_empty()
+                || new_public_key_hex.trim().is_empty()
+                || pop_nonce.trim().is_empty()
+                || pop_signature.trim().is_empty()
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent key rotation".to_string(),
+                ));
+            }
+            Ok(())
+        }
         NetworkOperation::RevokeAgent { agent_id } => {
             if !state.web4_enabled || agent_id.trim().is_empty() {
                 return Err(VNetworkError::Validation(
