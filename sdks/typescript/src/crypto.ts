@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { blake3Hex } from "./blake3.js";
-import type { KeypairMaterial, VerificationStatus } from "./types.js";
+import type { KeypairMaterial, VerificationStatus, Web4ResourceScope } from "./types.js";
 
 const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
@@ -238,4 +238,36 @@ export class ClientIdentity {
       keypairFromPrivateHex("node", nodePrivHex),
     );
   }
+}
+
+export function canonicalAgentKeyEnrollmentObject(input: {
+  networkId: string;
+  agentId: string;
+  publicKeyHex: string;
+  keyVersion: number;
+  popNonce: string;
+}): Record<string, string | number> {
+  return {
+    agent_id: input.agentId,
+    domain: "vnetwork/agent-key-enrollment/v1",
+    key_version: input.keyVersion,
+    network_id: input.networkId,
+    pop_nonce: input.popNonce,
+    public_key_hex: input.publicKeyHex,
+  };
+}
+
+export function canonicalWeb4ReadObject(input: {
+  networkId: string;
+  actorPubkey: string;
+  resourceScope: Web4ResourceScope;
+  timestampMs: number;
+}): Record<string, string | number | Web4ResourceScope> {
+  return {
+    actor_pubkey: input.actorPubkey,
+    domain: "vnetwork/web4/read/v1",
+    network_id: input.networkId,
+    resource_scope: input.resourceScope,
+    timestamp_ms: input.timestampMs,
+  };
 }
