@@ -12,6 +12,7 @@ pub mod ids;
 pub mod operation;
 pub mod protocol_version;
 pub mod token;
+pub mod web4;
 
 pub use amount::*;
 pub use authorization::*;
@@ -27,6 +28,7 @@ pub use ids::*;
 pub use operation::*;
 pub use protocol_version::*;
 pub use token::*;
+pub use web4::*;
 
 pub fn now_ms() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};

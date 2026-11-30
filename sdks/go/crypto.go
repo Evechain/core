@@ -253,3 +253,32 @@ func IdentityFromKeys(displayName, participantPrivHex, nodePrivHex string) (Clie
 		NodeID:         nk.DerivedID,
 	}, nil
 }
+
+func CanonicalAgentKeyEnrollmentObject(
+	networkID, agentID, publicKeyHex string,
+	keyVersion uint32,
+	popNonce string,
+) map[string]any {
+	return map[string]any{
+		"agent_id": agentID,
+		"domain": "vnetwork/agent-key-enrollment/v1",
+		"key_version": keyVersion,
+		"network_id": networkID,
+		"pop_nonce": popNonce,
+		"public_key_hex": publicKeyHex,
+	}
+}
+
+func CanonicalWeb4ReadObject(
+	networkID, actorPubkey string,
+	resourceScope map[string]string,
+	timestampMs uint64,
+) map[string]any {
+	return map[string]any{
+		"actor_pubkey": actorPubkey,
+		"domain": "vnetwork/web4/read/v1",
+		"network_id": networkID,
+		"resource_scope": resourceScope,
+		"timestamp_ms": timestampMs,
+	}
+}

@@ -9,12 +9,25 @@ Vector Network uses the following names consistently across protocol types, APIs
 | **Live** | The permanent public network profile |
 | **Support** | A cryptographically signed consensus response by a network signer |
 | **Signer** | A network participant authorized by the active signer set to propose and support state transitions |
+| **Person** | A human principal linked to a participant identity; distinct from node and agent keys |
+| **Entity** | An independently owned or controlled subject such as a personal workspace, organisation or project |
+| **Agent** | A separately keyed machine principal that acts only under scoped capabilities |
+| **Capability** | A signed, scoped READ, WRITE, OWN or ACT authorization with limits, expiry and delegation rules |
 
 ## Protocol compatibility
 
 The vocabulary migration changes serialized consensus type names, JSON field names, configuration keys, and signing-domain labels. The protocol identifier is therefore `vector-network/2.0.0`.
 
 Do not mix version 1 and version 2 nodes or SDKs in the same consensus network. Provision every node from the same Live/Beta/Sandbox genesis format, upgrade all signers together, and verify the shared genesis commitment before reconnecting peers.
+
+## Web4 rights
+
+- **READ** authorizes inspection of a permitted resource.
+- **WRITE** authorizes permitted non-financial state or metadata changes.
+- **OWN** authorizes ownership and lifecycle management within delegated authority.
+- **ACT** authorizes explicitly permitted operations under their constraints.
+
+These rights are independent. OWN does not imply ACT, and a pending-key agent cannot act.
 
 ## Operating principles
 

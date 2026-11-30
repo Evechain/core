@@ -10,6 +10,7 @@ BOOTSTRAP_SEEDS=""
 RPC_DOMAIN=""
 PUBLIC_HOST=""
 DRAIN_POLICY_FILE=""
+WEB4_ENABLED="false"
 NODE_BIN="${VNETWORK_NODE_BIN:-$ROOT/target/release/vnetwork-node}"
 
 usage() {
@@ -28,6 +29,7 @@ Options:
   --rpc-domain HOST                  Required for LIVE (e.g. rpc.example.net)
   --public-host HOST                 Required for LIVE (P2P DNS name)
   --drain-policy-file PATH           Explicit operator-approved policy JSON; required for BETA and LIVE
+  --web4-enabled true|false           Commit Web4 feature activation into genesis (default: false)
   --node-bin PATH                    Existing vnetwork-node binary
   -h, --help                         Show this help
 
@@ -46,6 +48,7 @@ while (($#)); do
     --rpc-domain) RPC_DOMAIN="${2:?missing RPC domain}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing public host}"; shift 2 ;;
     --drain-policy-file) DRAIN_POLICY_FILE="${2:?missing drain policy file}"; shift 2 ;;
+    --web4-enabled) WEB4_ENABLED="${2:?missing Web4 enabled value}"; shift 2 ;;
     --node-bin) NODE_BIN="${2:?missing node binary}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -53,6 +56,11 @@ while (($#)); do
 done
 
 PROFILE="$(printf '%s' "$PROFILE" | tr '[:lower:]' '[:upper:]')"
+WEB4_ENABLED="$(printf '%s' "$WEB4_ENABLED" | tr '[:upper:]' '[:lower:]')"
+case "$WEB4_ENABLED" in
+  true|false) ;;
+  *) echo "--web4-enabled must be true or false." >&2; exit 2 ;;
+esac
 case "$PROFILE" in
   BETA|LIVE) ;;
   *) echo "Only BETA and LIVE may be provisioned by this script." >&2; exit 2 ;;
@@ -209,12 +217,13 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
+python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" "$WEB4_ENABLED" <<'PY'
 import json, os, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
 signer_count, seed_count = int(sys.argv[4]), int(sys.argv[5])
-rpc_domain, public_host, drain_policy_path = sys.argv[6:9]
+rpc_domain, public_host, drain_policy_path, web4_enabled_raw = sys.argv[6:10]
+web4_enabled = web4_enabled_raw.lower() == "true"
 signers = []
 for i in range(1, signer_count + 1):
     metadata = json.loads((out / f"signer-{i}" / "init.json").read_text())
@@ -251,6 +260,8 @@ genesis = {
         "initial_region_auth_ratio_bps": 0,
     },
 }
+if web4_enabled:
+    genesis["web4_enabled"] = True
 if drain_policy_path:
     genesis["drain_policy"] = json.loads(pathlib.Path(drain_policy_path).read_text(encoding="utf-8"))
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
@@ -268,6 +279,7 @@ env = [
     f"NETWORK_ID={network_id}",
     f"NETWORK_PROFILE={profile}",
     f"NETWORK_NAME={genesis['network_name']}",
+    f"NETWORK_WEB4_ENABLED={str(web4_enabled).lower()}",
     # Compose builds the non-root node image with the operator's UID/GID so
     # mode-0600 bind-mounted passphrase files and the named data volumes work
     # without running the node process as root. Kubernetes uses the default 10001.
@@ -280,7 +292,7 @@ if public_host:
     env.append(f"PUBLIC_HOST={public_host}")
 (out / "compose.env").write_text("\n".join(env) + "\n", encoding="utf-8")
 (out / "compose.env").chmod(0o600)
-print(f"Generated shared {profile} genesis for {len(signers)} signers and {seed_count} bootstrap seeds.")
+print(f"Generated shared {profile} genesis for {len(signers)} signers and {seed_count} bootstrap seeds (web4_enabled={web4_enabled}).")
 print("Signer private keys and passphrases remain in the protected output directory.")
 PY
 

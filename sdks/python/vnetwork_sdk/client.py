@@ -7,6 +7,7 @@ import re
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -481,6 +482,211 @@ class VectorNetworkClient:
 
     def get_loan(self, loan_id: str) -> Dict[str, Any]:
         return self.get_json(f"/v1/loans/{loan_id}")
+
+    def create_entity(
+        self,
+        entity_id: str,
+        entity_type: str,
+        name: str,
+        parent_entity_id: Optional[str] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "CreateEntity",
+                "payload": {
+                    "entity_id": entity_id,
+                    "entity_type": entity_type,
+                    "name": name,
+                    "parent_entity_id": parent_entity_id,
+                    "metadata": {} if metadata is None else metadata,
+                },
+            }
+        )
+
+    def update_entity_metadata(
+        self, entity_id: str, metadata: Dict[str, str]
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "UpdateEntityMetadata",
+                "payload": {"entity_id": entity_id, "metadata": metadata},
+            }
+        )
+
+    def execute_entity_action(
+        self, entity_id: str, action: str, args: Dict[str, str]
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "ExecuteEntityAction",
+                "payload": {
+                    "entity_id": entity_id,
+                    "action": action,
+                    "args": args,
+                },
+            }
+        )
+
+    def transfer_entity_ownership(
+        self, entity_id: str, new_owner: Dict[str, str], new_controller: Dict[str, str]
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "TransferEntityOwnership",
+                "payload": {
+                    "entity_id": entity_id,
+                    "new_owner": new_owner,
+                    "new_controller": new_controller,
+                },
+            }
+        )
+
+    def register_agent(
+        self,
+        agent_id: str,
+        controller: Dict[str, str],
+        metadata: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "RegisterAgent",
+                "payload": {
+                    "agent_id": agent_id,
+                    "controller": controller,
+                    "metadata": {} if metadata is None else metadata,
+                },
+            }
+        )
+
+    def enroll_agent_key(
+        self, agent_id: str, public_key_hex: str, pop_nonce: str, pop_signature: str
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "EnrollAgentKey",
+                "payload": {
+                    "agent_id": agent_id,
+                    "public_key_hex": public_key_hex,
+                    "pop_nonce": pop_nonce,
+                    "pop_signature": pop_signature,
+                },
+            }
+        )
+
+    def rotate_agent_key(
+        self,
+        agent_id: str,
+        new_public_key_hex: str,
+        pop_nonce: str,
+        pop_signature: str,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "RotateAgentKey",
+                "payload": {
+                    "agent_id": agent_id,
+                    "new_public_key_hex": new_public_key_hex,
+                    "pop_nonce": pop_nonce,
+                    "pop_signature": pop_signature,
+                },
+            }
+        )
+
+    def revoke_agent(self, agent_id: str) -> Dict[str, Any]:
+        return self.submit_operation(
+            {"op": "RevokeAgent", "payload": {"agent_id": agent_id}}
+        )
+
+    def assign_agent(
+        self,
+        assignment_id: str,
+        entity_id: str,
+        agent_id: str,
+        capability_grant_ids: Optional[List[str]] = None,
+        expires_at_ms: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "AssignAgent",
+                "payload": {
+                    "assignment_id": assignment_id,
+                    "entity_id": entity_id,
+                    "agent_id": agent_id,
+                    "capability_grant_ids": sorted(set(capability_grant_ids or [])),
+                    "expires_at_ms": expires_at_ms,
+                },
+            }
+        )
+
+    def update_agent_assignment(
+        self,
+        assignment_id: str,
+        capability_grant_ids: List[str],
+        expires_at_ms: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "UpdateAgentAssignment",
+                "payload": {
+                    "assignment_id": assignment_id,
+                    "capability_grant_ids": sorted(set(capability_grant_ids)),
+                    "expires_at_ms": expires_at_ms,
+                },
+            }
+        )
+
+    def revoke_agent_assignment(self, assignment_id: str) -> Dict[str, Any]:
+        return self.submit_operation(
+            {"op": "RevokeAgentAssignment", "payload": {"assignment_id": assignment_id}}
+        )
+
+    def grant_capability(self, grant: Dict[str, Any]) -> Dict[str, Any]:
+        normalized = dict(grant)
+        constraints = dict(normalized.get("constraints") or {})
+        normalized["rights"] = sorted(
+            set(normalized.get("rights") or []),
+            key={"READ": 0, "WRITE": 1, "OWN": 2, "ACT": 3}.get,
+        )
+        constraints["allowed_operations"] = sorted(
+            set(constraints.get("allowed_operations") or [])
+        )
+        normalized["constraints"] = constraints
+        return self.submit_operation(
+            {"op": "GrantCapability", "payload": {"grant": normalized}}
+        )
+
+    def revoke_capability(self, grant_id: str) -> Dict[str, Any]:
+        return self.submit_operation(
+            {"op": "RevokeCapability", "payload": {"grant_id": grant_id}}
+        )
+
+    def migrate_legacy_participant(self, participant_id: str) -> Dict[str, Any]:
+        return self.submit_operation(
+            {
+                "op": "MigrateLegacyParticipant",
+                "payload": {"participant_id": participant_id},
+            }
+        )
+
+    def get_web4_summary(self) -> Dict[str, Any]:
+        return self.get_json("/v1/web4/summary")
+
+    def read_web4_entity(
+        self, entity_id: str, signed_read_request: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        return self.post_json(
+            f"/v1/web4/read/entities/{urllib.parse.quote(entity_id, safe='')}",
+            signed_read_request,
+        )
+
+    def read_web4_person(
+        self, person_id: str, signed_read_request: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        return self.post_json(
+            f"/v1/web4/read/persons/{urllib.parse.quote(person_id, safe='')}",
+            signed_read_request,
+        )
 
     def create_contract(
         self,

@@ -360,5 +360,248 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::CreateEntity {
+            entity_id,
+            name,
+            parent_entity_id,
+            metadata,
+            ..
+        } => {
+            if !state.web4_enabled
+                || !entity_id.starts_with("ent_")
+                || name.trim().is_empty()
+                || metadata.len() > 64
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
+                || parent_entity_id.as_deref().is_some_and(str::is_empty)
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 entity creation request".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::UpdateEntityMetadata {
+            entity_id,
+            metadata,
+        } => {
+            if !state.web4_enabled
+                || entity_id.trim().is_empty()
+                || metadata.len() > 64
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 entity metadata update".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::ExecuteEntityAction {
+            entity_id,
+            action,
+            args,
+        } => {
+            if !state.web4_enabled
+                || entity_id.trim().is_empty()
+                || action.trim().is_empty()
+                || args.len() > 2
+                || args.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 entity action".to_string(),
+                ));
+            }
+            match action.as_str() {
+                "set_metadata"
+                    if args.len() == 2
+                        && args.contains_key("key")
+                        && args.contains_key("value") =>
+                {
+                    Ok(())
+                }
+                "remove_metadata" if args.len() == 1 && args.contains_key("key") => Ok(()),
+                "increment_counter"
+                    if args.len() == 2
+                        && args.contains_key("key")
+                        && args.contains_key("delta") =>
+                {
+                    let delta = args
+                        .get("delta")
+                        .ok_or_else(|| {
+                            VNetworkError::Validation(
+                                "increment_counter requires delta".to_string(),
+                            )
+                        })?
+                        .parse::<u128>()
+                        .map_err(|_| {
+                            VNetworkError::Validation(
+                                "increment_counter delta must be a valid u128 decimal string"
+                                    .to_string(),
+                            )
+                        })?;
+                    if delta == 0 {
+                        return Err(VNetworkError::Validation(
+                            "increment_counter delta must be greater than zero".to_string(),
+                        ));
+                    }
+                    Ok(())
+                }
+                _ => Err(VNetworkError::Validation(format!(
+                    "unsupported or malformed Web4 entity action {action}"
+                ))),
+            }
+        }
+        NetworkOperation::TransferEntityOwnership {
+            entity_id,
+            new_owner,
+            new_controller,
+        } => {
+            if !state.web4_enabled
+                || entity_id.trim().is_empty()
+                || new_owner.validate().is_err()
+                || new_controller.validate().is_err()
+                || new_owner.kind == PrincipalKind::Agent
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 entity ownership transfer".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::RegisterAgent {
+            agent_id,
+            controller,
+            metadata,
+        } => {
+            if !state.web4_enabled
+                || !agent_id.starts_with("agt_")
+                || controller.validate().is_err()
+                || controller.kind == PrincipalKind::Agent
+                || metadata.len() > 64
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent registration".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::EnrollAgentKey {
+            agent_id,
+            public_key_hex,
+            pop_nonce,
+            pop_signature,
+        } => {
+            if !state.web4_enabled
+                || agent_id.trim().is_empty()
+                || public_key_hex.trim().is_empty()
+                || pop_nonce.trim().is_empty()
+                || pop_signature.trim().is_empty()
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent key enrollment".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::RotateAgentKey {
+            agent_id,
+            new_public_key_hex,
+            pop_nonce,
+            pop_signature,
+        } => {
+            if !state.web4_enabled
+                || agent_id.trim().is_empty()
+                || new_public_key_hex.trim().is_empty()
+                || pop_nonce.trim().is_empty()
+                || pop_signature.trim().is_empty()
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent key rotation".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::RevokeAgent { agent_id } => {
+            if !state.web4_enabled || agent_id.trim().is_empty() {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent revocation".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::AssignAgent {
+            assignment_id,
+            entity_id,
+            agent_id,
+            expires_at_ms,
+            ..
+        } => {
+            if !state.web4_enabled
+                || !assignment_id.starts_with("asg_")
+                || entity_id.trim().is_empty()
+                || agent_id.trim().is_empty()
+                || expires_at_ms.is_some_and(|expiry| expiry == 0)
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 agent assignment".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::RevokeAgentAssignment { assignment_id } => {
+            if !state.web4_enabled || assignment_id.trim().is_empty() {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 assignment revocation".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::UpdateAgentAssignment {
+            assignment_id,
+            expires_at_ms,
+            ..
+        } => {
+            if !state.web4_enabled
+                || assignment_id.trim().is_empty()
+                || expires_at_ms.is_some_and(|expiry| expiry == 0)
+            {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 assignment update".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::MigrateLegacyParticipant { participant_id } => {
+            if !state.web4_enabled || participant_id.trim().is_empty() {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 legacy participant migration".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::GrantCapability { grant } => {
+            if !state.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(
+                    "Web4 capabilities are disabled by network genesis".to_string(),
+                ));
+            }
+            grant.validate()
+        }
+        NetworkOperation::RevokeCapability { grant_id } => {
+            if !state.web4_enabled || grant_id.trim().is_empty() {
+                return Err(VNetworkError::Validation(
+                    "invalid or disabled Web4 capability revocation".to_string(),
+                ));
+            }
+            Ok(())
+        }
     }
 }

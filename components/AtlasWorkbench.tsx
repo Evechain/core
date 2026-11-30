@@ -13,6 +13,7 @@ import {
   Wallet,
   Menu,
   RefreshCw,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { shortenHash } from "@/lib/format";
@@ -45,8 +46,9 @@ import { SandboxPanel } from "./SandboxPanel";
 import { TokensPanel } from "./TokensPanel";
 import { VectorsPanel } from "./VectorsPanel";
 import { WalletsPanel } from "./WalletsPanel";
+import { Web4Panel } from "./Web4Panel";
 
-type NavTab = "overview" | "regions" | "wallets" | "tokens" | "vectors" | "dag" | "sandbox";
+type NavTab = "overview" | "regions" | "wallets" | "tokens" | "vectors" | "dag" | "sandbox" | "web4";
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Activity }> = [
   { id: "overview", label: "Overview", icon: Activity },
@@ -56,6 +58,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Activity }> = [
   { id: "vectors", label: "Vectors, Contracts & Loans", icon: Network },
   { id: "dag", label: "DAG & Consensus", icon: GitBranch },
   { id: "sandbox", label: "Vector Language (.vx)", icon: Terminal },
+  { id: "web4", label: "Web4 Principals & Agents", icon: ShieldCheck },
 ];
 
 export function AtlasWorkbench({
@@ -515,6 +518,7 @@ export function AtlasWorkbench({
               onNotify={notify}
             />
           )}
+          {activeTab === "web4" && <Web4Panel />}
         </main>
       </div>
     </div>

@@ -21,6 +21,7 @@ pub mod token;
 pub mod transition;
 pub mod validation;
 pub mod wallet;
+pub mod web4;
 
 pub use authorization::*;
 pub use consensus_gate::*;
@@ -45,3 +46,4 @@ pub use token::*;
 pub use transition::*;
 pub use validation::*;
 pub use wallet::*;
+pub use web4::*;

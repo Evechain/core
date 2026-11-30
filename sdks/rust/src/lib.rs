@@ -1,7 +1,7 @@
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -14,6 +14,41 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
 use v_langx::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
 use vnetwork_types::*;
+
+/// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
+pub fn canonical_agent_key_enrollment_bytes(
+    network_id: &str,
+    agent_id: &str,
+    public_key_hex: &str,
+    key_version: u32,
+    pop_nonce: &str,
+) -> VResult<Vec<u8>> {
+    canonical_json_bytes(&serde_json::json!({
+        "agent_id": agent_id,
+        "domain": "vnetwork/agent-key-enrollment/v1",
+        "key_version": key_version,
+        "network_id": network_id,
+        "pop_nonce": pop_nonce,
+        "public_key_hex": public_key_hex,
+    }))
+}
+
+/// Canonical payload for a signed entity-scoped Web4 READ request.
+pub fn canonical_web4_read_bytes(
+    network_id: &str,
+    actor_pubkey: &str,
+    resource_scope: &ResourceScope,
+    timestamp_ms: u64,
+) -> VResult<Vec<u8>> {
+    resource_scope.validate()?;
+    canonical_json_bytes(&serde_json::json!({
+        "actor_pubkey": actor_pubkey,
+        "domain": "vnetwork/web4/read/v1",
+        "network_id": network_id,
+        "resource_scope": resource_scope,
+        "timestamp_ms": timestamp_ms,
+    }))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientIdentityMetadata {
@@ -917,6 +952,209 @@ impl VectorNetworkClient {
 
     pub async fn get_loan(&self, loan_id: &str) -> VResult<serde_json::Value> {
         self.get_json(&format!("/v1/loans/{loan_id}")).await
+    }
+
+    pub async fn create_entity(
+        &mut self,
+        entity_id: &str,
+        entity_type: EntityType,
+        name: &str,
+        parent_entity_id: Option<String>,
+        metadata: BTreeMap<String, String>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::CreateEntity {
+            entity_id: entity_id.to_string(),
+            entity_type,
+            name: name.to_string(),
+            parent_entity_id,
+            metadata,
+        })
+        .await
+    }
+
+    pub async fn update_entity_metadata(
+        &mut self,
+        entity_id: &str,
+        metadata: BTreeMap<String, String>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::UpdateEntityMetadata {
+            entity_id: entity_id.to_string(),
+            metadata,
+        })
+        .await
+    }
+
+    pub async fn execute_entity_action(
+        &mut self,
+        entity_id: &str,
+        action: &str,
+        args: BTreeMap<String, String>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::ExecuteEntityAction {
+            entity_id: entity_id.to_string(),
+            action: action.to_string(),
+            args,
+        })
+        .await
+    }
+
+    pub async fn transfer_entity_ownership(
+        &mut self,
+        entity_id: &str,
+        new_owner: PrincipalRef,
+        new_controller: PrincipalRef,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::TransferEntityOwnership {
+            entity_id: entity_id.to_string(),
+            new_owner,
+            new_controller,
+        })
+        .await
+    }
+
+    pub async fn register_agent(
+        &mut self,
+        agent_id: &str,
+        controller: PrincipalRef,
+        metadata: BTreeMap<String, String>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RegisterAgent {
+            agent_id: agent_id.to_string(),
+            controller,
+            metadata,
+        })
+        .await
+    }
+
+    pub async fn enroll_agent_key(
+        &mut self,
+        agent_id: &str,
+        public_key_hex: &str,
+        pop_nonce: &str,
+        pop_signature: &str,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::EnrollAgentKey {
+            agent_id: agent_id.to_string(),
+            public_key_hex: public_key_hex.to_string(),
+            pop_nonce: pop_nonce.to_string(),
+            pop_signature: pop_signature.to_string(),
+        })
+        .await
+    }
+
+    pub async fn rotate_agent_key(
+        &mut self,
+        agent_id: &str,
+        new_public_key_hex: &str,
+        pop_nonce: &str,
+        pop_signature: &str,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RotateAgentKey {
+            agent_id: agent_id.to_string(),
+            new_public_key_hex: new_public_key_hex.to_string(),
+            pop_nonce: pop_nonce.to_string(),
+            pop_signature: pop_signature.to_string(),
+        })
+        .await
+    }
+
+    pub async fn revoke_agent(&mut self, agent_id: &str) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RevokeAgent {
+            agent_id: agent_id.to_string(),
+        })
+        .await
+    }
+
+    pub async fn assign_agent(
+        &mut self,
+        assignment_id: &str,
+        entity_id: &str,
+        agent_id: &str,
+        capability_grant_ids: BTreeSet<String>,
+        expires_at_ms: Option<u64>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::AssignAgent {
+            assignment_id: assignment_id.to_string(),
+            entity_id: entity_id.to_string(),
+            agent_id: agent_id.to_string(),
+            capability_grant_ids,
+            expires_at_ms,
+        })
+        .await
+    }
+
+    pub async fn update_agent_assignment(
+        &mut self,
+        assignment_id: &str,
+        capability_grant_ids: BTreeSet<String>,
+        expires_at_ms: Option<u64>,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::UpdateAgentAssignment {
+            assignment_id: assignment_id.to_string(),
+            capability_grant_ids,
+            expires_at_ms,
+        })
+        .await
+    }
+
+    pub async fn revoke_agent_assignment(
+        &mut self,
+        assignment_id: &str,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RevokeAgentAssignment {
+            assignment_id: assignment_id.to_string(),
+        })
+        .await
+    }
+
+    pub async fn grant_capability(&mut self, grant: CapabilityGrant) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::GrantCapability { grant })
+            .await
+    }
+
+    pub async fn revoke_capability(&mut self, grant_id: &str) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::RevokeCapability {
+            grant_id: grant_id.to_string(),
+        })
+        .await
+    }
+
+    pub async fn migrate_legacy_participant(
+        &mut self,
+        participant_id: &str,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::MigrateLegacyParticipant {
+            participant_id: participant_id.to_string(),
+        })
+        .await
+    }
+
+    pub async fn get_web4_summary(&self) -> VResult<serde_json::Value> {
+        self.get_json("/v1/web4/summary").await
+    }
+
+    pub async fn read_web4_entity(
+        &self,
+        entity_id: &str,
+        signed_read_request: &serde_json::Value,
+    ) -> VResult<serde_json::Value> {
+        self.post_json(
+            &format!("/v1/web4/read/entities/{entity_id}"),
+            signed_read_request,
+        )
+        .await
+    }
+
+    pub async fn read_web4_person(
+        &self,
+        person_id: &str,
+        signed_read_request: &serde_json::Value,
+    ) -> VResult<serde_json::Value> {
+        self.post_json(
+            &format!("/v1/web4/read/persons/{person_id}"),
+            signed_read_request,
+        )
+        .await
     }
 
     pub async fn create_contract(

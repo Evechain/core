@@ -63,6 +63,10 @@ enum Commands {
         #[command(subcommand)]
         sub: LedgerCmd,
     },
+    Web4 {
+        #[command(subcommand)]
+        sub: Web4Cmd,
+    },
     Query {
         path: String,
     },
@@ -123,6 +127,14 @@ enum LedgerCmd {
     Replay,
 }
 
+#[derive(Subcommand, Debug)]
+enum Web4Cmd {
+    /// Display Web4 registry counts and publicly visible entity/agent summaries.
+    Summary,
+    /// Submit one typed Web4 NetworkOperation from a JSON file using the saved identity.
+    Submit { file: PathBuf },
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
@@ -173,6 +185,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Ledger { sub } => match sub {
             LedgerCmd::Verify => commands::status::run_ledger_verify().await?,
             LedgerCmd::Replay => commands::status::run_ledger_replay().await?,
+        },
+        Commands::Web4 { sub } => match sub {
+            Web4Cmd::Summary => commands::web4::run_web4_summary().await?,
+            Web4Cmd::Submit { file } => {
+                commands::web4::run_web4_operation(file, passphrase.as_deref(), allow_plain).await?
+            }
         },
         Commands::Query { path } => commands::query::run_query(&path).await?,
         Commands::Reconstruct {

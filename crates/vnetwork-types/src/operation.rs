@@ -1,3 +1,4 @@
+use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,5 +141,71 @@ pub enum NetworkOperation {
         loan_id: String,
         action: String,
         amount: u128,
+    },
+    /// Create an Entity owned and initially controlled by the authenticated actor.
+    CreateEntity {
+        entity_id: String,
+        entity_type: EntityType,
+        name: String,
+        parent_entity_id: Option<String>,
+        metadata: std::collections::BTreeMap<String, String>,
+    },
+    UpdateEntityMetadata {
+        entity_id: String,
+        metadata: std::collections::BTreeMap<String, String>,
+    },
+    ExecuteEntityAction {
+        entity_id: String,
+        action: String,
+        args: std::collections::BTreeMap<String, String>,
+    },
+    TransferEntityOwnership {
+        entity_id: String,
+        new_owner: PrincipalRef,
+        new_controller: PrincipalRef,
+    },
+    RegisterAgent {
+        agent_id: String,
+        controller: PrincipalRef,
+        metadata: std::collections::BTreeMap<String, String>,
+    },
+    EnrollAgentKey {
+        agent_id: String,
+        public_key_hex: String,
+        pop_nonce: String,
+        pop_signature: String,
+    },
+    RotateAgentKey {
+        agent_id: String,
+        new_public_key_hex: String,
+        pop_nonce: String,
+        pop_signature: String,
+    },
+    RevokeAgent {
+        agent_id: String,
+    },
+    AssignAgent {
+        assignment_id: String,
+        entity_id: String,
+        agent_id: String,
+        capability_grant_ids: std::collections::BTreeSet<String>,
+        expires_at_ms: Option<u64>,
+    },
+    RevokeAgentAssignment {
+        assignment_id: String,
+    },
+    UpdateAgentAssignment {
+        assignment_id: String,
+        capability_grant_ids: std::collections::BTreeSet<String>,
+        expires_at_ms: Option<u64>,
+    },
+    MigrateLegacyParticipant {
+        participant_id: String,
+    },
+    GrantCapability {
+        grant: CapabilityGrant,
+    },
+    RevokeCapability {
+        grant_id: String,
     },
 }

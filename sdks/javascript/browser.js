@@ -455,6 +455,159 @@ export class BrowserVectorNetworkClient {
   verifyTokenSupply(tokenId) { return this.getJson(`/v1/tokens/${tokenId}/supply`); }
   getConsensusStatus() { return this.getJson("/v1/consensus/status"); }
   getEquivocations() { return this.getJson("/v1/consensus/equivocations"); }
+  createEntity(entityId, entityType, name, parentEntityId = null, metadata = {}) {
+    return this.submitOperation({
+      op: "CreateEntity",
+      payload: {
+        entity_id: entityId,
+        entity_type: entityType,
+        name,
+        parent_entity_id: parentEntityId,
+        metadata,
+      },
+    });
+  }
+
+  updateEntityMetadata(entityId, metadata) {
+    return this.submitOperation({
+      op: "UpdateEntityMetadata",
+      payload: { entity_id: entityId, metadata },
+    });
+  }
+
+  executeEntityAction(entityId, action, args) {
+    return this.submitOperation({
+      op: "ExecuteEntityAction",
+      payload: { entity_id: entityId, action, args },
+    });
+  }
+
+  transferEntityOwnership(entityId, newOwner, newController) {
+    return this.submitOperation({
+      op: "TransferEntityOwnership",
+      payload: {
+        entity_id: entityId,
+        new_owner: newOwner,
+        new_controller: newController,
+      },
+    });
+  }
+
+  registerAgent(agentId, controller, metadata = {}) {
+    return this.submitOperation({
+      op: "RegisterAgent",
+      payload: { agent_id: agentId, controller, metadata },
+    });
+  }
+
+  enrollAgentKey(agentId, publicKeyHex, popNonce, popSignature) {
+    return this.submitOperation({
+      op: "EnrollAgentKey",
+      payload: {
+        agent_id: agentId,
+        public_key_hex: publicKeyHex,
+        pop_nonce: popNonce,
+        pop_signature: popSignature,
+      },
+    });
+  }
+
+  rotateAgentKey(agentId, newPublicKeyHex, popNonce, popSignature) {
+    return this.submitOperation({
+      op: "RotateAgentKey",
+      payload: {
+        agent_id: agentId,
+        new_public_key_hex: newPublicKeyHex,
+        pop_nonce: popNonce,
+        pop_signature: popSignature,
+      },
+    });
+  }
+
+  revokeAgent(agentId) {
+    return this.submitOperation({ op: "RevokeAgent", payload: { agent_id: agentId } });
+  }
+
+  assignAgent(assignmentId, entityId, agentId, capabilityGrantIds = [], expiresAtMs = null) {
+    return this.submitOperation({
+      op: "AssignAgent",
+      payload: {
+        assignment_id: assignmentId,
+        entity_id: entityId,
+        agent_id: agentId,
+        capability_grant_ids: [...new Set(capabilityGrantIds)].sort(),
+        expires_at_ms: expiresAtMs,
+      },
+    });
+  }
+
+  updateAgentAssignment(assignmentId, capabilityGrantIds = [], expiresAtMs = null) {
+    return this.submitOperation({
+      op: "UpdateAgentAssignment",
+      payload: {
+        assignment_id: assignmentId,
+        capability_grant_ids: [...new Set(capabilityGrantIds)].sort(),
+        expires_at_ms: expiresAtMs,
+      },
+    });
+  }
+
+  revokeAgentAssignment(assignmentId) {
+    return this.submitOperation({
+      op: "RevokeAgentAssignment",
+      payload: { assignment_id: assignmentId },
+    });
+  }
+
+  grantCapability(grant) {
+    if (!grant || !grant.constraints) throw new TypeError("capability grant and constraints are required");
+    const rightOrder = new Map([["READ", 0], ["WRITE", 1], ["OWN", 2], ["ACT", 3]]);
+    const rights = [...new Set(grant.rights ?? [])];
+    if (rights.some((right) => !rightOrder.has(right))) throw new TypeError("unknown Web4 right");
+    const maxAmount = grant.constraints.max_amount_per_operation;
+    if (maxAmount !== undefined && maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0)) {
+      throw new RangeError("max_amount_per_operation must be a non-negative safe integer in the JavaScript SDK");
+    }
+    const normalized = {
+      ...grant,
+      rights: rights.sort((a, b) => rightOrder.get(a) - rightOrder.get(b)),
+      constraints: {
+        ...grant.constraints,
+        allowed_operations: [...new Set(grant.constraints.allowed_operations ?? [])].sort(),
+      },
+    };
+    return this.submitOperation({ op: "GrantCapability", payload: { grant: normalized } });
+  }
+
+  revokeCapability(grantId) {
+    return this.submitOperation({ op: "RevokeCapability", payload: { grant_id: grantId } });
+  }
+
+  migrateLegacyParticipant(participantId) {
+    return this.submitOperation({
+      op: "MigrateLegacyParticipant",
+      payload: { participant_id: participantId },
+    });
+  }
+
+  getWeb4Summary() {
+    return this.getJson("/v1/web4/summary");
+  }
+
+  readWeb4Entity(entityId, signedReadRequest) {
+    return this.postJson(
+      `/v1/web4/read/entities/${encodeURIComponent(entityId)}`,
+      signedReadRequest,
+    );
+  }
+
+  readWeb4Person(personId, signedReadRequest) {
+    return this.postJson(
+      `/v1/web4/read/persons/${encodeURIComponent(personId)}`,
+      signedReadRequest,
+    );
+  }
+
   createContract(name, regionId, rules, actions) {
     return this.submitOperation({ op: "CreateContract", payload: { name, region_id: regionId, rules, actions } });
   }
@@ -500,4 +653,36 @@ export class BrowserVectorNetworkClient {
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${body.error ?? JSON.stringify(body)}`);
     return body;
   }
+}
+
+export function canonicalAgentKeyEnrollmentObject({
+  networkId,
+  agentId,
+  publicKeyHex,
+  keyVersion,
+  popNonce,
+}) {
+  return {
+    agent_id: agentId,
+    domain: "vnetwork/agent-key-enrollment/v1",
+    key_version: keyVersion,
+    network_id: networkId,
+    pop_nonce: popNonce,
+    public_key_hex: publicKeyHex,
+  };
+}
+
+export function canonicalWeb4ReadObject({
+  networkId,
+  actorPubkey,
+  resourceScope,
+  timestampMs,
+}) {
+  return {
+    actor_pubkey: actorPubkey,
+    domain: "vnetwork/web4/read/v1",
+    network_id: networkId,
+    resource_scope: resourceScope,
+    timestamp_ms: timestampMs,
+  };
 }

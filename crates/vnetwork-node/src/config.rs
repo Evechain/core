@@ -89,6 +89,7 @@ pub struct NodeConfig {
     pub genesis_signers: Vec<ConsensusSigner>,
     pub quorum_threshold_bps: u16,
     pub allow_bootstrap_atlas: Option<bool>,
+    pub web4_enabled: Option<bool>,
     pub genesis_file: Option<PathBuf>,
     pub key_passphrase_env: String,
     pub key_passphrase_file: Option<PathBuf>,
@@ -128,6 +129,7 @@ impl Default for NodeConfig {
             genesis_signers: Vec::new(),
             quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
             allow_bootstrap_atlas: None,
+            web4_enabled: None,
             genesis_file: None,
             key_passphrase_env: default_passphrase_env(),
             key_passphrase_file: None,
@@ -353,6 +355,9 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_ALLOW_BOOTSTRAP_ATLAS") {
             self.allow_bootstrap_atlas =
                 Some(parse_strict_bool(&v, "NETWORK_ALLOW_BOOTSTRAP_ATLAS")?);
+        }
+        if let Ok(v) = std::env::var("NETWORK_WEB4_ENABLED") {
+            self.web4_enabled = Some(parse_strict_bool(&v, "NETWORK_WEB4_ENABLED")?);
         }
         if let Ok(v) = std::env::var("NETWORK_KEY_PASSPHRASE_FILE") {
             let trimmed = v.trim();
@@ -595,6 +600,14 @@ impl NodeConfig {
                 return Err(VNetworkError::ProfileMismatch(format!(
                     "config allow_bootstrap_atlas `{local_allow}` conflicts with genesis allow_bootstrap_atlas `{}`",
                     genesis.allow_bootstrap_atlas
+                )));
+            }
+        }
+        if let Some(local_web4) = self.web4_enabled {
+            if local_web4 != genesis.web4_enabled {
+                return Err(VNetworkError::ProfileMismatch(format!(
+                    "config NETWORK_WEB4_ENABLED `{local_web4}` conflicts with genesis web4_enabled `{}`",
+                    genesis.web4_enabled
                 )));
             }
         }

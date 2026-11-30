@@ -205,3 +205,35 @@ class ClientIdentity:
             participant_id=pk.derived_id,
             node_id=nk.derived_id,
         )
+
+
+def canonical_agent_key_enrollment_object(
+    network_id: str,
+    agent_id: str,
+    public_key_hex: str,
+    key_version: int,
+    pop_nonce: str,
+) -> dict:
+    return {
+        "agent_id": agent_id,
+        "domain": "vnetwork/agent-key-enrollment/v1",
+        "key_version": key_version,
+        "network_id": network_id,
+        "pop_nonce": pop_nonce,
+        "public_key_hex": public_key_hex,
+    }
+
+
+def canonical_web4_read_object(
+    network_id: str,
+    actor_pubkey: str,
+    resource_scope: dict,
+    timestamp_ms: int,
+) -> dict:
+    return {
+        "actor_pubkey": actor_pubkey,
+        "domain": "vnetwork/web4/read/v1",
+        "network_id": network_id,
+        "resource_scope": resource_scope,
+        "timestamp_ms": timestamp_ms,
+    }

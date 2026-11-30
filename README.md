@@ -29,3 +29,8 @@ SANDBOX_CLEAN=1 ./scripts/sandbox-up.sh
 ```
 
 See `docs/final-product/FINAL_ARCHITECTURE.md`, `docs/language/`, `docs/sdk/`, and `docs/operations/` for complete reference guides.
+
+
+## Web4 Protocol Foundation
+
+The Web4 feature branch introduces first-class Person, Entity and Agent principals with entity-scoped READ, WRITE, OWN and ACT capabilities. Web4 is disabled by default and must be explicitly committed into a new shared genesis; do not flip the flag on an existing Beta or Live network. See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) for the data model, signed operations, API, current limitations and upgrade safety requirements.

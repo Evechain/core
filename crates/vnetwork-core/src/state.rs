@@ -12,6 +12,8 @@ pub struct GenesisConfig {
     pub network_name: String,
     pub profile: NetworkProfile,
     pub protocol_version: String,
+    #[serde(default)]
+    pub web4_enabled: bool,
     pub genesis_timestamp_ms: u64,
     #[serde(default = "default_signer_epoch")]
     pub genesis_epoch: u64,
@@ -35,6 +37,7 @@ impl GenesisConfig {
             network_name: network_name.into(),
             profile,
             protocol_version: PROTOCOL_VERSION.to_string(),
+            web4_enabled: false,
             genesis_timestamp_ms: 1_764_150_000_000,
             genesis_epoch: 1,
             initial_signers: signers,
@@ -42,6 +45,14 @@ impl GenesisConfig {
             drain_policy: DrainPolicy::unconfigured(),
             consensus_parameters: NetworkConsensusParameters::default(),
         }
+    }
+
+    /// Enable the Web4 state commitment for a coordinated network upgrade.
+    /// This flag is committed into genesis so legacy binaries cannot silently
+    /// join a network that has activated Web4 state semantics.
+    pub fn with_web4_enabled(mut self, enabled: bool) -> Self {
+        self.web4_enabled = enabled;
+        self
     }
 
     pub fn with_drain_policy(mut self, policy: DrainPolicy) -> Self {
@@ -158,7 +169,7 @@ impl GenesisConfig {
     pub fn commitment_hash(&self) -> VResult<String> {
         let mut sorted_signers = self.initial_signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
-        let obj = serde_json::json!({
+        let mut obj = serde_json::json!({
             "allow_bootstrap_atlas": self.allow_bootstrap_atlas,
             "consensus_parameters": self.consensus_parameters,
             "drain_policy": self.drain_policy,
@@ -170,6 +181,12 @@ impl GenesisConfig {
             "profile": self.profile,
             "protocol_version": self.protocol_version,
         });
+        if self.web4_enabled {
+            let root = obj.as_object_mut().ok_or_else(|| {
+                VNetworkError::Serialization("genesis commitment must be a JSON object".to_string())
+            })?;
+            root.insert("web4_enabled".to_string(), serde_json::Value::Bool(true));
+        }
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
 }
@@ -230,6 +247,8 @@ pub struct NetworkLedgerState {
     pub profile: NetworkProfile,
     pub protocol_version: String,
     #[serde(default)]
+    pub web4_enabled: bool,
+    #[serde(default)]
     pub genesis_commitment: String,
     pub height: u64,
     pub logical_clock: u64,
@@ -259,6 +278,16 @@ pub struct NetworkLedgerState {
     pub loans: BTreeMap<String, VLoanEntity>,
     pub participants: BTreeMap<String, ParticipantRecord>,
     pub nodes: BTreeMap<String, NodeRecord>,
+    #[serde(default)]
+    pub persons: BTreeMap<String, PersonIdentity>,
+    #[serde(default)]
+    pub entities: BTreeMap<String, EntityRecord>,
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentIdentity>,
+    #[serde(default)]
+    pub agent_assignments: BTreeMap<String, AgentAssignment>,
+    #[serde(default)]
+    pub capability_grants: BTreeMap<String, CapabilityGrant>,
     pub programs: BTreeMap<String, ProgramSubmission>,
     pub events: Vec<LedgerEvent>,
     pub certificates: BTreeMap<String, QuorumCertificate>,
@@ -297,6 +326,7 @@ impl NetworkLedgerState {
             network_id: genesis.network_id.clone(),
             profile: genesis.profile,
             protocol_version: genesis.protocol_version.clone(),
+            web4_enabled: genesis.web4_enabled,
             genesis_commitment: genesis_commitment.clone(),
             height: 0,
             logical_clock: 0,
@@ -317,6 +347,11 @@ impl NetworkLedgerState {
             loans: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
+            persons: BTreeMap::new(),
+            entities: BTreeMap::new(),
+            agents: BTreeMap::new(),
+            agent_assignments: BTreeMap::new(),
+            capability_grants: BTreeMap::new(),
             programs: BTreeMap::new(),
             events: Vec::new(),
             certificates: BTreeMap::new(),
@@ -390,7 +425,7 @@ impl NetworkLedgerState {
     pub fn compute_state_root(&self) -> VResult<String> {
         let mut sorted_signers = self.signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
-        let root_obj = serde_json::json!({
+        let mut root_obj = serde_json::json!({
             "actor_nonces": self.actor_nonces,
             "balances": self.balances,
             "consensus_parameters": self.consensus_parameters,
@@ -416,6 +451,48 @@ impl NetworkLedgerState {
             "signers": sorted_signers,
             "wallets": self.wallets,
         });
+        // Preserve historical v2 state roots when the optional Web4 registry is
+        // empty. Once Web4 records exist, all registry maps become consensus state.
+        if self.web4_enabled
+            || !self.persons.is_empty()
+            || !self.entities.is_empty()
+            || !self.agents.is_empty()
+            || !self.agent_assignments.is_empty()
+            || !self.capability_grants.is_empty()
+        {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                VNetworkError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert(
+                "persons".to_string(),
+                serde_json::to_value(&self.persons)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "entities".to_string(),
+                serde_json::to_value(&self.entities)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "agents".to_string(),
+                serde_json::to_value(&self.agents)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "agent_assignments".to_string(),
+                serde_json::to_value(&self.agent_assignments)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "capability_grants".to_string(),
+                serde_json::to_value(&self.capability_grants)
+                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "web4_enabled".to_string(),
+                serde_json::Value::Bool(self.web4_enabled),
+            );
+        }
         let bytes = canonical_json_bytes(&root_obj)?;
         Ok(blake3_hex(&bytes))
     }
@@ -428,5 +505,54 @@ impl NetworkLedgerState {
             h.update(b"|");
         }
         h.finalize().to_hex().to_string()
+    }
+}
+
+#[cfg(test)]
+mod web4_genesis_tests {
+    use super::*;
+
+    #[test]
+    fn web4_activation_is_committed_and_legacy_default_is_unchanged() -> VResult<()> {
+        let legacy = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "vector-web4-gate-test",
+            "Web4 Gate Test",
+            Vec::new(),
+        );
+        assert!(!legacy.web4_enabled);
+
+        let enabled = legacy.clone().with_web4_enabled(true);
+        assert!(enabled.web4_enabled);
+        assert_ne!(legacy.commitment_hash()?, enabled.commitment_hash()?);
+
+        let legacy_state = NetworkLedgerState::try_new(&legacy)?;
+        let enabled_state = NetworkLedgerState::try_new(&enabled)?;
+        assert_ne!(
+            legacy_state.compute_state_root()?,
+            enabled_state.compute_state_root()?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_genesis_without_web4_field_deserializes_as_disabled() -> VResult<()> {
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Beta,
+            "vector-web4-legacy-test",
+            "Web4 Legacy Test",
+            Vec::new(),
+        );
+        let mut value = serde_json::to_value(&genesis)
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+        let object = value.as_object_mut().ok_or_else(|| {
+            VNetworkError::Serialization("genesis serialization must be an object".to_string())
+        })?;
+        object.remove("web4_enabled");
+        let restored: GenesisConfig = serde_json::from_value(value)
+            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+        assert!(!restored.web4_enabled);
+        assert_eq!(genesis.commitment_hash()?, restored.commitment_hash()?);
+        Ok(())
     }
 }

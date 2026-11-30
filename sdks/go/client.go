@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"path/filepath"
+	"sort"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -648,6 +650,194 @@ func (c *Client) ListLoans() (map[string]any, error) {
 func (c *Client) GetLoan(loanID string) (map[string]any, error) {
 	var out map[string]any
 	err := c.GetJSON("/v1/loans/"+loanID, &out)
+	return out, err
+}
+
+func (c *Client) CreateEntity(entityID, entityType, name string, parentEntityID *string, metadata map[string]string) (map[string]any, error) {
+	if metadata == nil {
+		metadata = map[string]string{}
+	}
+	return c.SubmitOperation(map[string]any{
+		"op": "CreateEntity",
+		"payload": map[string]any{
+			"entity_id": entityID,
+			"entity_type": entityType,
+			"name": name,
+			"parent_entity_id": parentEntityID,
+			"metadata": metadata,
+		},
+	})
+}
+
+func (c *Client) UpdateEntityMetadata(entityID string, metadata map[string]string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "UpdateEntityMetadata",
+		"payload": map[string]any{"entity_id": entityID, "metadata": metadata},
+	})
+}
+
+func (c *Client) ExecuteEntityAction(entityID, action string, args map[string]string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "ExecuteEntityAction",
+		"payload": map[string]any{
+			"entity_id": entityID,
+			"action": action,
+			"args": args,
+		},
+	})
+}
+
+func (c *Client) TransferEntityOwnership(entityID string, newOwner, newController map[string]string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "TransferEntityOwnership",
+		"payload": map[string]any{
+			"entity_id": entityID,
+			"new_owner": newOwner,
+			"new_controller": newController,
+		},
+	})
+}
+
+func (c *Client) RegisterAgent(agentID string, controller map[string]string, metadata map[string]string) (map[string]any, error) {
+	if metadata == nil {
+		metadata = map[string]string{}
+	}
+	return c.SubmitOperation(map[string]any{
+		"op": "RegisterAgent",
+		"payload": map[string]any{
+			"agent_id": agentID,
+			"controller": controller,
+			"metadata": metadata,
+		},
+	})
+}
+
+func (c *Client) EnrollAgentKey(agentID, publicKeyHex, popNonce, popSignature string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "EnrollAgentKey",
+		"payload": map[string]any{
+			"agent_id": agentID,
+			"public_key_hex": publicKeyHex,
+			"pop_nonce": popNonce,
+			"pop_signature": popSignature,
+		},
+	})
+}
+
+func (c *Client) RotateAgentKey(agentID, newPublicKeyHex, popNonce, popSignature string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "RotateAgentKey",
+		"payload": map[string]any{
+			"agent_id": agentID,
+			"new_public_key_hex": newPublicKeyHex,
+			"pop_nonce": popNonce,
+			"pop_signature": popSignature,
+		},
+	})
+}
+
+func (c *Client) RevokeAgent(agentID string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{"op": "RevokeAgent", "payload": map[string]any{"agent_id": agentID}})
+}
+
+func (c *Client) AssignAgent(assignmentID, entityID, agentID string, capabilityGrantIDs []string, expiresAtMs *uint64) (map[string]any, error) {
+	ids := append([]string(nil), capabilityGrantIDs...)
+	sort.Strings(ids)
+	return c.SubmitOperation(map[string]any{
+		"op": "AssignAgent",
+		"payload": map[string]any{
+			"assignment_id": assignmentID,
+			"entity_id": entityID,
+			"agent_id": agentID,
+			"capability_grant_ids": ids,
+			"expires_at_ms": expiresAtMs,
+		},
+	})
+}
+
+func (c *Client) UpdateAgentAssignment(assignmentID string, capabilityGrantIDs []string, expiresAtMs *uint64) (map[string]any, error) {
+	ids := append([]string(nil), capabilityGrantIDs...)
+	sort.Strings(ids)
+	return c.SubmitOperation(map[string]any{
+		"op": "UpdateAgentAssignment",
+		"payload": map[string]any{
+			"assignment_id": assignmentID,
+			"capability_grant_ids": ids,
+			"expires_at_ms": expiresAtMs,
+		},
+	})
+}
+
+func (c *Client) RevokeAgentAssignment(assignmentID string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "RevokeAgentAssignment",
+		"payload": map[string]any{"assignment_id": assignmentID},
+	})
+}
+
+func (c *Client) GrantCapability(grant map[string]any) (map[string]any, error) {
+	normalized := make(map[string]any, len(grant))
+	for key, value := range grant {
+		normalized[key] = value
+	}
+	if rights, ok := normalized["rights"].([]string); ok {
+		rank := map[string]int{"READ": 0, "WRITE": 1, "OWN": 2, "ACT": 3}
+		for _, right := range rights {
+			if _, exists := rank[right]; !exists {
+				return nil, fmt.Errorf("unknown Web4 right %q", right)
+			}
+		}
+		sort.Slice(rights, func(i, j int) bool { return rank[rights[i]] < rank[rights[j]] })
+		normalized["rights"] = rights
+	}
+	if constraints, ok := normalized["constraints"].(map[string]any); ok {
+		copyConstraints := make(map[string]any, len(constraints))
+		for key, value := range constraints {
+			copyConstraints[key] = value
+		}
+		if operations, ok := copyConstraints["allowed_operations"].([]string); ok {
+			sort.Strings(operations)
+			copyConstraints["allowed_operations"] = operations
+		}
+		normalized["constraints"] = copyConstraints
+	}
+	// Use json.Number for max_amount_per_operation values beyond uint64 to
+	// preserve the exact JSON integer accepted by Rust's u128 deserializer.
+	return c.SubmitOperation(map[string]any{
+		"op": "GrantCapability",
+		"payload": map[string]any{"grant": normalized},
+	})
+}
+
+func (c *Client) RevokeCapability(grantID string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "RevokeCapability",
+		"payload": map[string]any{"grant_id": grantID},
+	})
+}
+
+func (c *Client) MigrateLegacyParticipant(participantID string) (map[string]any, error) {
+	return c.SubmitOperation(map[string]any{
+		"op": "MigrateLegacyParticipant",
+		"payload": map[string]any{"participant_id": participantID},
+	})
+}
+
+func (c *Client) GetWeb4Summary() (map[string]any, error) {
+	var out map[string]any
+	err := c.GetJSON("/v1/web4/summary", &out)
+	return out, err
+}
+
+func (c *Client) ReadWeb4Entity(entityID string, signedReadRequest map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.PostJSON("/v1/web4/read/entities/"+url.PathEscape(entityID), signedReadRequest, &out)
+	return out, err
+}
+
+func (c *Client) ReadWeb4Person(personID string, signedReadRequest map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.PostJSON("/v1/web4/read/persons/"+url.PathEscape(personID), signedReadRequest, &out)
 	return out, err
 }
 

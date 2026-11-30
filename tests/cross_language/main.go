@@ -88,6 +88,53 @@ func main() {
 		log.Fatal(err)
 	}
 
+	web4Canon, err := vnetwork.CanonicalJSONBytes(map[string]any{
+		"op": "CreateEntity",
+		"payload": map[string]any{
+			"entity_id": "ent_parity",
+			"entity_type": "ORGANIZATION",
+			"name": "Parity Entity",
+			"parent_entity_id": nil,
+			"metadata": map[string]string{"department": "protocol", "purpose": "parity"},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	web4Sig, err := id.ParticipantKey.Sign(web4Canon)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	agentPopCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalAgentKeyEnrollmentObject(
+		"vector-devnet-1",
+		"agt_parity",
+		id.NodeKey.PublicKeyHex,
+		1,
+		"agent-pop-1",
+	))
+	if err != nil {
+		log.Fatal(err)
+	}
+	agentPopSig, err := id.NodeKey.Sign(agentPopCanon)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	web4ReadCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalWeb4ReadObject(
+		"vector-devnet-1",
+		id.ParticipantKey.PublicKeyHex,
+		map[string]string{"resource_kind": "ENTITY", "resource_id": "ent_parity"},
+		123456,
+	))
+	if err != nil {
+		log.Fatal(err)
+	}
+	web4ReadSig, err := id.ParticipantKey.Sign(web4ReadCanon)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	out, _ := json.Marshal(map[string]any{
 		"lang":               "go",
 		"empty_b3":           vnetwork.Blake3Hex([]byte("")),
@@ -104,6 +151,12 @@ func main() {
 		"pop_sig":            popSig,
 		"xfer_str":           string(xferCanon),
 		"xfer_sig":           xferSig,
+		"web4_str":           string(web4Canon),
+		"web4_sig":           web4Sig,
+		"agent_pop_str":      string(agentPopCanon),
+		"agent_pop_sig":      agentPopSig,
+		"web4_read_str":       string(web4ReadCanon),
+		"web4_read_sig":       web4ReadSig,
 	})
 	fmt.Println(string(out))
 }

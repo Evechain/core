@@ -11,3 +11,10 @@ See `docs/final-product/FINAL_ARCHITECTURE.md` for the complete system specifica
 5. **Multi-Node Networking (`crates/vnetwork-node`)**: Runs `libp2p` discovery/gossip/sync, consensus loops, and public/private API services.
 6. **SDKs & Explorer (`sdks/*`, `crates/vnetwork-cli`, `app/*`)**: Thin cryptographic clients with distinct Node, Participant, Wallet, and Signer keys; zero authoritative ledger re-implementation outside Rust.
 7. **Legacy Facade (`src/*`, `include/v_kernelx.h`)**: Preserved top-level compatibility crate (`vnetworkx`).
+
+
+## Web4 Protocol Foundation
+
+The Web4 principal and capability layer is implemented as an optional, genesis-gated extension of the authoritative Rust state machine. It distinguishes Person, Entity, Agent, Participant and Node identities; provisions a personal Entity and pending-key Personal Agent during a Web4-enabled participant join; and evaluates entity-scoped READ, WRITE, OWN and ACT capability grants. Agent key enrollment, rotation and revocation are signed and replay-verified. See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md).
+
+Web4 remains disabled by default. A coordinated, certified in-place activation and protocol-version migration for existing v2 Sandbox/Beta/Live networks remains a separate required upgrade step.
