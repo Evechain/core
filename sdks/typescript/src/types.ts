@@ -22,6 +22,12 @@ export interface KeypairMaterial {
   private_key_hex: string;
 }
 
+/** A signer for one network actor (Participant, Agent, or another enrolled principal). */
+export interface NetworkOperationSigner {
+  public_key_hex: string;
+  sign(message: Uint8Array): string | Promise<string>;
+}
+
 export interface NetworkInfo {
   network_id: string;
   network_name: string;
