@@ -371,7 +371,9 @@ pub fn validate_operation_preconditions_with_policy(
                 || !entity_id.starts_with("ent_")
                 || name.trim().is_empty()
                 || metadata.len() > 64
-                || metadata.iter().any(|(key, value)| key.trim().is_empty() || key.len() > 128 || value.len() > 4096)
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
                 || parent_entity_id.as_deref().is_some_and(str::is_empty)
             {
                 return Err(VNetworkError::Validation(
@@ -380,11 +382,16 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
-        NetworkOperation::UpdateEntityMetadata { entity_id, metadata } => {
+        NetworkOperation::UpdateEntityMetadata {
+            entity_id,
+            metadata,
+        } => {
             if !state.web4_enabled
                 || entity_id.trim().is_empty()
                 || metadata.len() > 64
-                || metadata.iter().any(|(key, value)| key.trim().is_empty() || key.len() > 128 || value.len() > 4096)
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
             {
                 return Err(VNetworkError::Validation(
                     "invalid or disabled Web4 entity metadata update".to_string(),
@@ -466,13 +473,19 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
-        NetworkOperation::RegisterAgent { agent_id, controller, metadata } => {
+        NetworkOperation::RegisterAgent {
+            agent_id,
+            controller,
+            metadata,
+        } => {
             if !state.web4_enabled
                 || !agent_id.starts_with("agt_")
                 || controller.validate().is_err()
                 || controller.kind == PrincipalKind::Agent
                 || metadata.len() > 64
-                || metadata.iter().any(|(key, value)| key.trim().is_empty() || key.len() > 128 || value.len() > 4096)
+                || metadata.iter().any(|(key, value)| {
+                    key.trim().is_empty() || key.len() > 128 || value.len() > 4096
+                })
             {
                 return Err(VNetworkError::Validation(
                     "invalid or disabled Web4 agent registration".to_string(),
