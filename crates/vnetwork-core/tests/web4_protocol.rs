@@ -9,7 +9,7 @@ use vnetwork_core::web4::{agent_key_enrollment_signing_bytes, authorize_actor, r
 use vnetwork_core::transition::apply_network_operation_with_genesis;
 use vnetwork_types::*;
 
-fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMaterial, PersonIdentity) {
+fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMaterial, KeypairMaterial, PersonIdentity) {
     let signer = KeypairMaterial::generate("web4-integration-signer");
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Sandbox,
@@ -51,12 +51,12 @@ fn web4_state_with_person() -> (GenesisConfig, NetworkLedgerState, KeypairMateri
     };
     verify_and_register_participant(&mut state, &request, 100).expect("participant join");
     let person = state.persons.values().next().expect("personal identity").clone();
-    (genesis, state, participant_key, person)
+    (genesis, state, signer, participant_key, person)
 }
 
 #[test]
 fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
-    let (genesis, mut state, person_key, person) = web4_state_with_person();
+    let (genesis, mut state, _signer_key, person_key, person) = web4_state_with_person();
     let organization_id = "ent_integration_org";
     let agent_id = "agt_integration_worker";
     let assignment_id = "asg_integration_worker";
@@ -307,4 +307,89 @@ fn web4_operations_are_rejected_when_genesis_has_not_enabled_them() {
     .is_err());
     assert!(state.entities.is_empty());
     assert!(state.events.is_empty());
+}
+
+
+#[test]
+fn explicit_deny_overrides_implicit_entity_owner_rights() {
+    let (genesis, mut state, _signer, person_key, person) = web4_state_with_person();
+    let entity_id = &person.personal_entity_id;
+    let grant = CapabilityGrant {
+        grant_id: "cap_deny_person_read".to_string(),
+        issuer: PrincipalRef::new(PrincipalKind::Entity, entity_id),
+        subject: PrincipalRef::new(PrincipalKind::Person, person.person_id.clone()),
+        scope: ResourceScope::exact("ENTITY", entity_id),
+        rights: BTreeSet::from([Web4Right::Read]),
+        effect: CapabilityEffect::Deny,
+        constraints: CapabilityConstraints::default(),
+        parent_grant_id: None,
+        delegation_depth: 0,
+        created_at_ms: 150,
+        revoked_at_ms: None,
+    };
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::GrantCapability { grant },
+        &person_key.public_key_hex,
+        150,
+    )
+    .expect("owner may issue a scoped explicit deny");
+
+    let principal = resolve_actor(&state, &person_key.public_key_hex).expect("person principal");
+    assert!(!authorize_actor(
+        &state,
+        &principal,
+        &person_key.public_key_hex,
+        &ResourceScope::exact("ENTITY", entity_id),
+        Web4Right::Read,
+        "inspect",
+        None,
+        160,
+    )
+    .expect("deny evaluation"));
+}
+
+#[test]
+fn active_signer_can_migrate_existing_participant_once() {
+    let (genesis, mut state, signer_key, _person_key, person) = web4_state_with_person();
+    state.persons.clear();
+    state.entities.clear();
+    state.agents.clear();
+    state.agent_assignments.clear();
+
+    apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::MigrateLegacyParticipant {
+            participant_id: person.participant_id.clone(),
+        },
+        &signer_key.public_key_hex,
+        180,
+    )
+    .expect("active signer migration");
+
+    assert_eq!(state.persons.len(), 1);
+    assert_eq!(state.entities.len(), 1);
+    assert_eq!(state.agents.len(), 1);
+    assert_eq!(state.agent_assignments.len(), 1);
+    assert_eq!(
+        state.persons.values().next().expect("migrated person").participant_id,
+        person.participant_id
+    );
+
+    assert!(apply_network_operation_with_genesis(
+        &mut state,
+        &genesis,
+        &NetworkOperation::MigrateLegacyParticipant {
+            participant_id: person.participant_id.clone(),
+        },
+        &signer_key.public_key_hex,
+        190,
+    )
+    .is_err());
+    assert_eq!(state.persons.len(), 1);
+    assert_eq!(state.entities.len(), 1);
+    assert_eq!(state.agents.len(), 1);
+    assert_eq!(state.agent_assignments.len(), 1);
 }
