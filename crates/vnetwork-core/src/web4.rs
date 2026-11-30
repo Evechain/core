@@ -180,8 +180,9 @@ pub fn apply_enroll_agent_key(
     }
     ensure_controller_authority(state, &agent.controller, &actor, timestamp_ms)?;
     if state.agents.values().any(|existing| existing.agent_id != agent_id
-        && existing.public_key_hex.as_deref() == Some(public_key_hex)) {
-        return Err(VNetworkError::AlreadyExists("agent public key is already registered to another agent".to_string()));
+        && existing.public_key_hex.as_deref() == Some(public_key_hex))
+        || state.persons.values().any(|person| person.public_key_hex == public_key_hex) {
+        return Err(VNetworkError::AlreadyExists("agent public key is already registered to another principal".to_string()));
     }
     let message = agent_key_enrollment_signing_bytes(&state.network_id, agent_id, public_key_hex, agent.key_version, pop_nonce)?;
     verify_ed25519(public_key_hex, &message, pop_signature)?;
@@ -192,7 +193,15 @@ pub fn apply_enroll_agent_key(
     agent.validate()?;
     state.agents.insert(agent_id.to_string(), agent.clone());
     let event = append_web4_event(state, "agent", agent_id, "WEB4_AGENT_KEY_ENROLL", actor_pubkey,
-        serde_json::json!({ "agent": agent }), before_hash, timestamp_ms)?;
+        serde_json::json!({
+            "agent": agent,
+            "proof_of_possession": {
+                "public_key_hex": public_key_hex,
+                "key_version": 1,
+                "pop_nonce": pop_nonce,
+                "pop_signature": pop_signature,
+            }
+        }), before_hash, timestamp_ms)?;
     Ok((agent, event))
 }
 
@@ -327,23 +336,28 @@ pub fn apply_grant_capability(
     grant.validate()?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let resource_entity_id = require_entity_scope(state, &grant.scope)?;
+    ensure_principal_exists(state, &grant.subject)?;
+    if grant.revoked_at_ms.is_some() {
+        return Err(VNetworkError::Validation("new capability grant cannot already be revoked".to_string()));
+    }
     if let Some(parent_id) = &grant.parent_grant_id {
         let parent = state.capability_grants.get(parent_id)
             .ok_or_else(|| VNetworkError::NotFound(format!("parent capability {parent_id} not found")))?;
-        if parent.subject != actor || grant.issuer != actor {
-            return Err(VNetworkError::Authorization("delegated capability must be issued by the parent grant subject".to_string()));
+        if parent.subject != actor || grant.issuer != actor
+            || !parent_grant_is_bound_to_actor(state, parent, &actor, timestamp_ms) {
+            return Err(VNetworkError::Authorization("delegated capability must be issued by an active parent-grant subject".to_string()));
         }
         validate_capability_delegation(parent, grant, timestamp_ms)?;
-    } else if grant.issuer == actor {
-        if !can_control_entity(state, &actor, resource_entity_id, timestamp_ms) {
-            return Err(VNetworkError::Authorization("granting a capability requires OWN authority over its target entity".to_string()));
-        }
-    } else if grant.issuer == PrincipalRef::new(PrincipalKind::Entity, resource_entity_id) {
-        if !can_control_entity(state, &actor, resource_entity_id, timestamp_ms) {
-            return Err(VNetworkError::Authorization("actor cannot issue capabilities on behalf of this entity".to_string()));
-        }
     } else {
-        return Err(VNetworkError::Authorization("capability issuer does not match the authenticated principal or controlled entity".to_string()));
+        let direct_controller = directly_controls_entity(state, &actor, resource_entity_id);
+        let valid_issuer = grant.issuer == actor
+            || grant.issuer == PrincipalRef::new(PrincipalKind::Entity, resource_entity_id);
+        if !valid_issuer || !direct_controller {
+            return Err(VNetworkError::Authorization(
+                "root capabilities may only be issued by a direct entity owner or controller; delegated authority requires a parent grant"
+                    .to_string(),
+            ));
+        }
     }
     if grant.effect == CapabilityEffect::Deny && grant.delegation_depth > 0 {
         return Err(VNetworkError::Authorization("deny capabilities cannot be delegated".to_string()));
@@ -371,7 +385,7 @@ pub fn apply_revoke_capability(
     let resource_entity_id = require_entity_scope(state, &grant.scope)?;
     let can_revoke = grant.issuer == actor || (grant.issuer.kind == PrincipalKind::Entity
         && grant.issuer.id == resource_entity_id
-        && can_control_entity(state, &actor, resource_entity_id, timestamp_ms));
+        && directly_controls_entity(state, &actor, resource_entity_id));
     if !can_revoke {
         return Err(VNetworkError::Authorization("only the capability issuer or its authorized entity controller may revoke it".to_string()));
     }
@@ -505,10 +519,33 @@ fn ensure_controller_authority(
     Ok(())
 }
 
+fn directly_controls_entity(state: &NetworkLedgerState, actor: &PrincipalRef, entity_id: &str) -> bool {
+    state.entities.get(entity_id).is_some_and(|entity| {
+        entity.status == EntityStatus::Active && (entity.owner == *actor || entity.controller == *actor)
+    })
+}
+
+fn parent_grant_is_bound_to_actor(
+    state: &NetworkLedgerState,
+    parent: &CapabilityGrant,
+    actor: &PrincipalRef,
+    now_ms: u64,
+) -> bool {
+    if actor.kind != PrincipalKind::Agent {
+        return true;
+    }
+    state.agent_assignments.values().any(|assignment| {
+        assignment.agent_id == actor.id
+            && assignment.entity_id == parent.scope.resource_id
+            && assignment.is_active_at(now_ms)
+            && assignment.capability_grant_ids.contains(&parent.grant_id)
+    })
+}
+
 fn can_control_entity(state: &NetworkLedgerState, actor: &PrincipalRef, entity_id: &str, now_ms: u64) -> bool {
+    if directly_controls_entity(state, actor, entity_id) { return true; }
     let Some(entity) = state.entities.get(entity_id) else { return false; };
     if entity.status != EntityStatus::Active { return false; }
-    if entity.owner == *actor || entity.controller == *actor { return true; }
     let scope = ResourceScope::exact("ENTITY", entity_id);
     let actor_pubkey = match actor.kind {
         PrincipalKind::Agent => state.agents.get(&actor.id).and_then(|agent| agent.public_key_hex.as_deref()).unwrap_or(""),
