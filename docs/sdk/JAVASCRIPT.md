@@ -1,4 +1,4 @@
-# Vector Network JavaScript SDK (`@vnetwork/sdk`)
+### (`@vnetwork/sdk`)
 
 ## Overview
 
