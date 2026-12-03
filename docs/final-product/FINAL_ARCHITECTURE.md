@@ -1,6 +1,6 @@
-# Final Vector Network Architecture
+# Evechain Core Architecture
 
-Vector Network (`v-kernelx` v0.2.0) is a multi-node, Byzantine Fault Tolerant (BFT), event-sourced distributed protocol engineered around a single authoritative Rust engine and native **Vector Language (`.vx` / `.vdx`)** integration via `vendor/vectorspace` (`v-langx` v1.2.0).
+Evechain (`v-kernelx` v0.2.0) is a multi-node, Byzantine Fault Tolerant (BFT), event-sourced distributed protocol engineered around a single authoritative Rust engine and native **Vector Language (`.vx` / `.vdx`)** integration via `vendor/vectorspace` (`v-langx` v1.2.0).
 
 ## Crate & Component Topology
 
