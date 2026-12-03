@@ -36,8 +36,10 @@ Do not replace these values as a cosmetic rename. A protocol-domain migration re
 - Vector Language source: `https://github.com/Evechain/evebook`
 - Go SDK module: `github.com/evechain/core/sdks/go`
 - JavaScript SDK package: `@evechain/sdk`
+- Optional Node native binding package: `@evechain/native-binding`
 - TypeScript SDK package: `@evechain/ts-sdk`
-- Python distribution: `evechain-sdk`
+- Python SDK distribution: `evechain-sdk`
+- Optional Python native distribution: `evechain-native` (native import module remains `vnetwork_native`)
 - Container images: `ghcr.io/evechain/evechain-node` and `ghcr.io/evechain/evechain-api`
 
 The Python import package remains `vnetwork_sdk` for now; the distribution name and import-module name are separate compatibility surfaces.
