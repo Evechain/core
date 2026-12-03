@@ -15,10 +15,10 @@ See `docs/final-product/FINAL_ARCHITECTURE.md` for the complete system specifica
 
 ## Web4 Is the Network Protocol
 
-Web4 is not a separate product, optional application layer or parallel network. **Vector Network is the Web4 network.** Its authoritative state machine treats Persons, Entities, Agents, Participants, Nodes, Spaces, Regions, Wallets, Tokens, Contracts and network events as parts of one shared protocol. The Rust kernel, BFT consensus, durable event history, P2P replication, APIs, SDKs, Vector Language and Explorer all implement or expose that same network.
+Web4 is not a separate product, optional application layer or parallel network. **Evechain is the Web4 network.** Its authoritative state machine treats Persons, Entities, Agents, Participants, Nodes, Spaces, Regions, Wallets, Tokens, Contracts and network events as parts of one shared protocol. The Rust kernel, BFT consensus, durable event history, P2P replication, APIs, SDKs, Vector Language and Explorer all implement or expose that same network.
 
 New network genesis enables Web4 and commits that choice into its genesis hash and state root. A participant join provisions the participant's Person, personal Entity and pending-key Personal Agent atomically. Entity-scoped READ, WRITE, OWN and ACT capabilities, separate agent keys, assignment, revocation, operation validation and deterministic replay are enforced by the same protocol and consensus path.
 
 The historical `web4_enabled` genesis field exists only for backward compatibility with pre-Web4 ledgers. A node loading an old genesis must preserve its committed protocol history; changing an environment variable cannot turn that historical ledger into Web4. New genesis creation, including local, Beta and Live provisioning, defaults to Web4 and has no opt-out. Existing networks need a separately certified, quorum-approved migration before they can become Web4 networks.
 
-See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and [V-SAA](V-SAA project) for the device-resident agent runtime.
+See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and V-SAA for the device-resident agent runtime.
