@@ -210,7 +210,7 @@ jobs:
           IMAGE_VERSION: ${{ github.ref_name }}
         run: |
           VERSION="${IMAGE_VERSION#v}"
-          IMAGE="ghcr.io/vnetworkx/vnetwork-node"
+          IMAGE="ghcr.io/evechain/evechain-node"
           docker build --pull --file deploy/Dockerfile.node --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" .
           docker push "$IMAGE:$VERSION"
           docker push "$IMAGE:latest"
@@ -219,7 +219,7 @@ jobs:
           IMAGE_VERSION: ${{ github.ref_name }}
         run: |
           VERSION="${IMAGE_VERSION#v}"
-          IMAGE="ghcr.io/vnetworkx/vnetwork-api"
+          IMAGE="ghcr.io/evechain/evechain-api"
           docker build --pull --file deploy/Dockerfile.api --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" .
           docker push "$IMAGE:$VERSION"
           docker push "$IMAGE:latest"
