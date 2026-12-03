@@ -1,5 +1,5 @@
 {
   "name": "Evechain Explorer",
-  "description": "Evechain Explorer connecting to the Evechain's Web4 network, including its Rust protocol core, BFT consensus, and Vector Language.",
+  "description": "Evechain Explorer for the Web4 network, including its Rust protocol core, BFT consensus, and Vector Language.",
   "capabilities": []
 }
