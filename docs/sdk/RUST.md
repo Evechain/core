@@ -1,8 +1,8 @@
-# Vector Network Rust SDK (`vnetwork-sdk`)
+## Evechain Rust SDK (`vnetwork-sdk`)
 
 ## Overview
 
-`vnetwork-sdk` (`sdks/rust`) is the official Rust client for connecting to Vector Network nodes, verifying network profiles, performing challenge-response participant onboarding, compiling/submitting `.vx`/`.vdx` programs, signing transactions, subscribing to WebSocket events, and verifying entity reconstruction.
+`vnetwork-sdk` (`sdks/rust`) is the official Rust client for connecting to Evechain nodes, verifying network profiles, performing challenge-response participant onboarding, compiling/submitting `.vx`/`.vdx` programs, signing transactions, subscribing to WebSocket events, and verifying entity reconstruction.
 
 ## Installation & Build
 
