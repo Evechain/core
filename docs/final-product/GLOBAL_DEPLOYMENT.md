@@ -15,7 +15,7 @@ The deployment tree contains:
 - `deploy/kubernetes/live`: LIVE profile, network ID and TLS
   ingress overlay.
 - The tag-triggered release workflow builds and publishes version-matched
-  `ghcr.io/vnetworkx/vnetwork-node` and `ghcr.io/vnetworkx/vnetwork-api`
+  `ghcr.io/evechain/evechain-node` and `ghcr.io/evechain/evechain-api`
   images. The Kubernetes node image tag is checked against the root Cargo
   package version by deployment CI.
 
