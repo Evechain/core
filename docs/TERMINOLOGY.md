@@ -1,6 +1,6 @@
-# Canonical Network Vocabulary
+# Evechain Protocol Vocabulary
 
-Vector Network uses the following names consistently across protocol types, APIs, configuration, SDKs, operator tooling, deployment resources, tests, and documentation.
+Evechain uses the following protocol names consistently across protocol types, APIs, configuration, SDKs, operator tooling, deployment resources, tests, and documentation.
 
 | Canonical term | Meaning |
 |---|---|
