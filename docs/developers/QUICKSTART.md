@@ -71,7 +71,7 @@ Space creation requires network-governance authority. Region creation requires a
 
 A Web4-enabled network provisions a Person, personal Entity and personal Agent as part of participant join. Additional Agents are first-class protocol principals: register the Agent, enroll its own Ed25519 public key with proof-of-possession, assign it to an Entity, and grant exact-scope capabilities.
 
-READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. See the V-SAA repository for the device-side agent runtime, unique personalities and encrypted local memory.
+READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. The device-side V-SAA runtime is maintained separately; verify its current repository location before integrating it. Its implementation is not part of this core repository.
 
 ## API overview
 
