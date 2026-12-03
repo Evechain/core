@@ -15,7 +15,7 @@ This repository is Evechain’s protocol core and reference implementation. The 
 - libp2p discovery, gossip, synchronization and public HTTP/WebSocket APIs.
 - Rust, TypeScript, JavaScript, Python and Go SDKs.
 
-See [Architecture](ARCHITECTURE.md) and [Web4 protocol details](docs/web4/WEB4_PROTOCOL_FOUNDATION.md).
+See [Architecture](ARCHITECTURE.md) and [Web4 protocol details](docs/web4/WEB4_PROTOCOL_FOUNDATION.md). For current public naming and the compatibility identifiers intentionally retained in code, see [Evechain naming and compatibility](docs/BRANDING_AND_COMPATIBILITY.md).
 
 New developers: follow the [Developer Quickstart](docs/developers/QUICKSTART.md), then the [Run a Node guide](docs/developers/RUN_A_NODE.md).
 
