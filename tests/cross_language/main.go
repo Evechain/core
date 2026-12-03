@@ -6,7 +6,7 @@ import (
 	"log"
 	"strings"
 
-	vnetwork "github.com/vnetworkx/vnetwork-sdk-go"
+	vnetwork "github.com/evechain/core/sdks/go"
 )
 
 func main() {
