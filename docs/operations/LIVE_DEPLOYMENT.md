@@ -127,8 +127,8 @@ power supply, storage system, network uplink or administrator.
 ## 5. Kubernetes live topology
 
 Create a Git tag matching the Cargo release (for example `v0.2.0`) after the
-release workflow has passed. It publishes `ghcr.io/vnetworkx/vnetwork-node:0.2.0`
-and `ghcr.io/vnetworkx/vnetwork-api:0.2.0`. The live StatefulSets use
+release workflow has passed. It publishes `ghcr.io/evechain/evechain-node:0.2.0`
+and `ghcr.io/evechain/evechain-api:0.2.0`. The live StatefulSets use
 the node image. Keep the deployed tag or digest pinned during operation; do not
 deploy an unreviewed `latest` tag.
 
