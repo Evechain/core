@@ -129,7 +129,7 @@ for workload in (bootstrap, signers):
     require(any(secret.get("name") == "ghcr-pull" for secret in pod_spec.get("imagePullSecrets", [])),
             f"{workload['metadata']['name']} must reference the GHCR read-only pull secret")
     image = pod_spec["containers"][0].get("image", "")
-    require(image == f"ghcr.io/vnetworkx/vnetwork-node:{expected_version}",
+    require(image == f"ghcr.io/evechain/evechain-node:{expected_version}",
             f"{workload['metadata']['name']} image tag must match Cargo release {expected_version}")
 
 for workload, secret_name, required_files in [
@@ -225,7 +225,7 @@ for workload in (live_bootstrap, live_signers):
     require(any(secret.get("name") == "ghcr-pull" for secret in template.get("imagePullSecrets", [])),
             f"live workload {workload['metadata']['name']} must reference the GHCR read-only pull secret")
     image = template["containers"][0].get("image", "")
-    require(image == f"ghcr.io/vnetworkx/vnetwork-node:{expected_version}",
+    require(image == f"ghcr.io/evechain/evechain-node:{expected_version}",
             f"live workload {workload['metadata']['name']} image tag must match Cargo release {expected_version}")
     env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
     require(env.get("NETWORK_PROFILE") == "LIVE",
