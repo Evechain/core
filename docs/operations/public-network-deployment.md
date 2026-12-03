@@ -1,4 +1,4 @@
-# Public Network Deployment Checklist
+# Evechain Public Network Deployment Checklist
 
 The network has two deployment profiles: BETA and LIVE. Both require a
 single, shared genesis and an explicitly configured transfer `DrainPolicy`.
