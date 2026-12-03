@@ -1,6 +1,6 @@
 # Developer Quickstart
 
-**Vector Network is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
+**Evechain is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
 
 ## Start a local four-node network
 
