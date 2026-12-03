@@ -1,4 +1,4 @@
-# Run a Vector Network Node
+# Run an Evechain Node
 
 This guide covers joining an existing, operator-provisioned network. It does not authorize a new signer or allow a node to invent another genesis.
 
@@ -20,8 +20,8 @@ Do not accept genesis from an untrusted URL or generate a private per-node genes
 ## Build and initialize a node key
 
 ```bash
-git clone https://github.com/vnetworkx/v-kernelx.git
-cd v-kernelx
+git clone https://github.com/Evechain/core.git
+cd core
 cargo build --release -p vnetwork-node
 ```
 
