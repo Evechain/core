@@ -1,4 +1,4 @@
-# Vector Network Go SDK (`github.com/vnetworkx/vnetwork-sdk-go`)
+# Evechain Go SDK (`github.com/evechain/core/sdks/go`)
 
 ## Overview
 
