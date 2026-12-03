@@ -1,4 +1,4 @@
-# Node Configuration Reference
+# Evechain Node Configuration Reference
 
 `vnetwork-node` loads defaults, optional `--config <node.toml>`, and environment variable overrides:
 
