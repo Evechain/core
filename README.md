@@ -1,4 +1,4 @@
-# Vector Network — Web4
+# Evechain — Web4 Network
 
 **Vector Network is Web4.** Web4 is the entire network: identities, entities, agents, spaces, regions, wallets, tokens, contracts, consensus, durable event history, P2P transport, Vector Language, APIs, SDKs and Explorer. It is not a separate application, optional add-on or second network layered on top of Vector Network.
 
@@ -24,8 +24,8 @@ New developers: follow the [Developer Quickstart](docs/developers/QUICKSTART.md)
 Install Rust stable with rustfmt and clippy, Node.js 22, Python 3 and Go 1.22 for the full cross-language suite.
 
 ```bash
-git clone https://github.com/vnetworkx/v-kernelx.git
-cd v-kernelx
+git clone https://github.com/Evechain/core.git
+cd core
 cargo build --workspace
 ./scripts/sandbox-up.sh
 ./scripts/health-check.sh
@@ -128,7 +128,7 @@ A participant join on a newly created Web4 network atomically provisions the par
 
 ## Web4 agents and V-SAA
 
-[V-SAA](https://github.com/vnetworkx/V-SAA) is the device-first agent runtime for Vector Network. Its model adapter connects a DeepSeek 9B checkpoint through a separately hosted OpenAI-compatible inference endpoint. Participant and agent keys remain under device control. Local agent memory is encrypted on the user's device. Committed actions can be rebuilt from immutable event history; private thoughts, unsent chat and local files that never became events cannot be reconstructed from the ledger.
+[V-SAA](V-SAA project) is the device-first agent runtime for Vector Network. Its model adapter connects a DeepSeek 9B checkpoint through a separately hosted OpenAI-compatible inference endpoint. Participant and agent keys remain under device control. Local agent memory is encrypted on the user's device. Committed actions can be rebuilt from immutable event history; private thoughts, unsent chat and local files that never became events cannot be reconstructed from the ledger.
 
 The model is an inference provider, not a signer or network authority. Device policy and network capability checks determine which actions are permitted. Users must approve sensitive actions, and the appropriate local key signs each network operation.
 
