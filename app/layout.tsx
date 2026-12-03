@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Evechain Explorer",
     description:
-      "Evechain Explorer connecting to the authoritative Rust node runtime, BFT consensus ledger, and Vector Language verifier.",
+      "Evechain Explorer for the authoritative Rust protocol core, BFT consensus network, and Vector Language.",
   },
 };
 
