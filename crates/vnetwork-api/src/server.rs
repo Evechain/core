@@ -267,12 +267,12 @@ mod tests {
         assert!(wildcard.is_empty());
 
         let mixed = parse_cors_allowed_origins(Some(
-            "*, https://explorer.vectornetwork.example , javascript:alert(1), http://localhost:3000",
+            "*, https://explorer.evechain.example , javascript:alert(1), http://localhost:3000",
         ));
         assert_eq!(mixed.len(), 2);
         assert_eq!(
             mixed[0].to_str().ok(),
-            Some("https://explorer.vectornetwork.example")
+            Some("https://explorer.evechain.example")
         );
         assert_eq!(mixed[1].to_str().ok(), Some("http://localhost:3000"));
     }
