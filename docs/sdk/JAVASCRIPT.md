@@ -1,8 +1,8 @@
-### (`@vnetwork/sdk`)
+# Evechain JavaScript SDK (`@evechain/sdk`)
 
 ## Overview
 
-`@vnetwork/sdk` (`sdks/javascript`) provides zero-dependency pure JS BLAKE3 hashing, canonical JSON serialization, RFC 8032 / Node `node:crypto` + browser WebCrypto Ed25519 signing, `.vdx` module bundling, HTTP client, and WebSocket event streaming.
+`@evechain/sdk` (`sdks/javascript`) provides zero-dependency pure JS BLAKE3 hashing, canonical JSON serialization, RFC 8032 / Node `node:crypto` + browser WebCrypto Ed25519 signing, `.vdx` module bundling, HTTP client, and WebSocket event streaming.
 
 ## Modules
 - `sdks/javascript/index.js` — Node.js entrypoint (`ClientIdentity`, `VectorNetworkClient`, `bundleVxImports`, `blake3Hex`, `canonicalJsonBytes`).
