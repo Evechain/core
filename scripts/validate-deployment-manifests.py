@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Vector Network Compose/Kubernetes deployment manifests without a cluster."""
+"""Validate Evechain Compose/Kubernetes deployment manifests without a cluster."""
 from __future__ import annotations
 
 import pathlib
