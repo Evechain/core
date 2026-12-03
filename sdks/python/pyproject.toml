@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "evechain-sdk"
 version = "0.2.0"
-description = "Official Python SDK for Vector Network and Vector Language (.vx / .vdx)."
+description = "Official Python SDK for Evechain and Vector Language (.vx / .vdx)."
 requires-python = ">=3.9"
 dependencies = []
 
 [project.optional-dependencies]
-native = ["vnetwork-native>=0.2.0"]
+native = ["evechain-native>=0.2.0"]
