@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vnetwork-sdk"
+name = "evechain-sdk"
 version = "0.2.0"
 description = "Official Python SDK for Vector Network and Vector Language (.vx / .vdx)."
 requires-python = ">=3.9"
