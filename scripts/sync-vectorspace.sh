@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UPSTREAM_REPO="https://github.com/vnetworkx/vectorspace.git"
+UPSTREAM_REPO="https://github.com/Evechain/evebook.git"
 PINNED_COMMIT="1a080053679625c7979416ccecc6f1003c4b2262"
 
 MODE="check"
