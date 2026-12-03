@@ -1,8 +1,8 @@
 # Web4 Protocol Foundation
 
-Status: **Web4 is the canonical Vector Network protocol; legacy-genesis compatibility is retained**
+Status: **Web4 is the canonical Evechain protocol; legacy-genesis compatibility is retained**
 
-Web4 is the whole Vector Network protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
+Web4 is the whole Evechain protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
 
 ## 1. Protocol model
 
