@@ -1,6 +1,6 @@
 # Evechain Node Configuration Reference
 
-`vnetwork-node` loads defaults, optional `--config <node.toml>`, and environment variable overrides:
+`vnetwork-node` loads defaults, optional `--config <node.toml>`, and environment variable overrides. The executable name, crate identifiers and `NETWORK_*` environment variables remain compatibility-facing implementation names; the public product is Evechain:
 
 - `NETWORK_ID`, `NETWORK_NAME`, `NETWORK_PROFILE` (`SANDBOX` | `BETA` | `LIVE`)
 - `NETWORK_PROTOCOL_VERSION` (`vector-network/2.0.0`)
