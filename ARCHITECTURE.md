@@ -21,4 +21,4 @@ New network genesis enables Web4 and commits that choice into its genesis hash a
 
 The historical `web4_enabled` genesis field exists only for backward compatibility with pre-Web4 ledgers. A node loading an old genesis must preserve its committed protocol history; changing an environment variable cannot turn that historical ledger into Web4. New genesis creation, including local, Beta and Live provisioning, defaults to Web4 and has no opt-out. Existing networks need a separately certified, quorum-approved migration before they can become Web4 networks.
 
-See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and V-SAA for the device-resident agent runtime.
+See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md). The device-side V-SAA reasoning runtime is separate from this repository; core supplies the Person, Entity, Agent, assignment and capability protocol primitives it can use.
