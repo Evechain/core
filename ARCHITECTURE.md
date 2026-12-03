@@ -1,4 +1,4 @@
-# Vector Network Architecture Guide
+# Evechain Network Architecture Guide
 
 See `docs/final-product/FINAL_ARCHITECTURE.md` for the complete system specification.
 
@@ -21,4 +21,4 @@ New network genesis enables Web4 and commits that choice into its genesis hash a
 
 The historical `web4_enabled` genesis field exists only for backward compatibility with pre-Web4 ledgers. A node loading an old genesis must preserve its committed protocol history; changing an environment variable cannot turn that historical ledger into Web4. New genesis creation, including local, Beta and Live provisioning, defaults to Web4 and has no opt-out. Existing networks need a separately certified, quorum-approved migration before they can become Web4 networks.
 
-See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and [V-SAA](https://github.com/vnetworkx/V-SAA) for the device-resident agent runtime.
+See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) and [V-SAA](V-SAA project) for the device-resident agent runtime.
