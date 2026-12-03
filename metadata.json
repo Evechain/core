@@ -1,5 +1,5 @@
 {
-  "name": "Vector Network Explorer",
-  "description": "Vector Network Explorer connecting to the authoritative Rust node runtime, BFT consensus ledger, and Vector Language verifier.",
+  "name": "Evechain Explorer",
+  "description": "Evechain Explorer connecting to the Evechain's Web4 network, including its Rust protocol core, BFT consensus, and Vector Language.",
   "capabilities": []
 }
