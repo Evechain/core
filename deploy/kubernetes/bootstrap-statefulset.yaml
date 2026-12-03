@@ -66,7 +66,7 @@ spec:
               mountPath: /key-material
       containers:
         - name: vnetwork-node
-          image: ghcr.io/vnetworkx/vnetwork-node:0.2.0
+          image: ghcr.io/evechain/evechain-node:0.2.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
