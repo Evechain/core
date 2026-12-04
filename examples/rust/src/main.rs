@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use vnetwork_sdk::{ClientIdentity, VectorNetworkClient};
-use vnetwork_types::{ParticipationLevel, ProgramLifecycleStatus};
+use evechain_sdk::{ClientIdentity, EvechainClient};
+use evechain_types::{ParticipationLevel, ProgramLifecycleStatus};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint =
-        std::env::var("VNETWORK_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
+        std::env::var("EVECHAIN_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
     let network_id =
-        std::env::var("VNETWORK_NETWORK_ID").unwrap_or_else(|_| "vector-devnet-1".to_string());
+        std::env::var("EVECHAIN_NETWORK_ID").unwrap_or_else(|_| "vector-devnet-1".to_string());
     let vx_path = std::env::args().nth(1).map(PathBuf::from);
 
     let identity = ClientIdentity::generate("rust-sdk-participant");
@@ -18,7 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let mut client =
-        VectorNetworkClient::new(&endpoint, identity).with_expected_network(&network_id);
+        EvechainClient::new(&endpoint, identity).with_expected_network(&network_id);
     let info = client.connect().await?;
     println!("Connected to network {} (profile={}, height={})", info.network_id, info.profile, info.height);
 
