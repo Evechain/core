@@ -70,7 +70,7 @@ pub fn resolve_cli_passphrase(
             return Ok(Some(trimmed));
         }
     }
-    for env_name in ["EVECHAIN_CLI_PASSPHRASE", "NETWORK_KEY_PASSPHRASE"] {
+    for env_name in ["EVECHAIN_CLI_PASSPHRASE", "EVECHAIN_KEY_PASSPHRASE"] {
         if let Ok(val) = std::env::var(env_name) {
             if !val.is_empty() {
                 return Ok(Some(val));
@@ -106,7 +106,7 @@ pub fn store_cli_identity(
         });
         return Ok(());
     }
-    Err("refusing to persist CLI identity without encryption passphrase; set EVECHAIN_CLI_PASSPHRASE / NETWORK_KEY_PASSPHRASE or pass --passphrase / --passphrase-file (or explicit --allow-plaintext-key-fallback for dev)".into())
+    Err("refusing to persist CLI identity without encryption passphrase; set EVECHAIN_CLI_PASSPHRASE / EVECHAIN_KEY_PASSPHRASE or pass --passphrase / --passphrase-file (or explicit --allow-plaintext-key-fallback for dev)".into())
 }
 
 pub fn load_cli_identity(
@@ -116,7 +116,7 @@ pub fn load_cli_identity(
 ) -> Result<ClientIdentity, Box<dyn std::error::Error>> {
     if let Some(enc) = &state.encrypted_identity {
         let pass = passphrase.ok_or(
-            "encrypted CLI identity requires passphrase via --passphrase, --passphrase-file, EVECHAIN_CLI_PASSPHRASE, or NETWORK_KEY_PASSPHRASE",
+            "encrypted CLI identity requires passphrase via --passphrase, --passphrase-file, EVECHAIN_CLI_PASSPHRASE, or EVECHAIN_KEY_PASSPHRASE",
         )?;
         return Ok(ClientIdentity::from_envelopes(enc, pass)?);
     }
