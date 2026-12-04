@@ -2,7 +2,7 @@ use crate::equivocation::{EquivocationDetector, EquivocationStore};
 use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct ProposalSupportCollector {
@@ -87,14 +87,14 @@ impl QuorumTracker {
         timestamp_ms: u64,
     ) -> VResult<Option<QuorumCertificate>> {
         if support.support_phase == SupportPhase::RoundChange {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "round-change supports cannot be recorded as proposal supports".to_string(),
             ));
         }
         let _signer = verify_consensus_support(membership, &support)?;
         let expected_params_hash = membership.consensus_parameters_hash()?;
         if support.consensus_parameters_hash != expected_params_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "support consensus_parameters_hash `{}` != local `{expected_params_hash}`",
                 support.consensus_parameters_hash
             )));
@@ -122,7 +122,7 @@ impl QuorumTracker {
         };
 
         if !support_matches_proposal(&support, &collector.proposal) {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "support commitments do not match proposal commitments".to_string(),
             ));
         }
@@ -143,20 +143,20 @@ impl QuorumTracker {
         let collector = self
             .proposals
             .get(proposal_id)
-            .ok_or_else(|| VNetworkError::NotFound(format!("proposal `{proposal_id}`")))?;
+            .ok_or_else(|| EvechainError::NotFound(format!("proposal `{proposal_id}`")))?;
 
         collector.proposal.verify_digest_and_metadata()?;
 
         let signer_set_hash = membership.signer_set_hash()?;
         if collector.proposal.signer_set_hash != signer_set_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "proposal signer_set_hash `{}` != membership `{signer_set_hash}`",
                 collector.proposal.signer_set_hash
             )));
         }
         let consensus_parameters_hash = membership.consensus_parameters_hash()?;
         if collector.proposal.consensus_parameters_hash != consensus_parameters_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "proposal consensus_parameters_hash `{}` != membership `{consensus_parameters_hash}`",
                 collector.proposal.consensus_parameters_hash
             )));
@@ -187,13 +187,13 @@ impl QuorumTracker {
                 if val.active && val.weight > 0 {
                     let pk = canonical_ed25519_pubkey_bytes(&support.signer_pubkey_hex)?;
                     if !seen_pubkeys.insert(pk) {
-                        return Err(VNetworkError::Consensus(format!(
+                        return Err(EvechainError::Consensus(format!(
                             "duplicate public key across supports for proposal `{proposal_id}`"
                         )));
                     }
                     approving_weight =
                         approving_weight.checked_add(val.weight).ok_or_else(|| {
-                            VNetworkError::Consensus("approving quorum weight overflow".to_string())
+                            EvechainError::Consensus("approving quorum weight overflow".to_string())
                         })?;
                     approving_supports.push(support.clone());
                 }
@@ -202,7 +202,7 @@ impl QuorumTracker {
 
         let bps = membership.quorum_threshold_bps();
         if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&bps) {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "invalid quorum_threshold_bps `{bps}`"
             )));
         }
