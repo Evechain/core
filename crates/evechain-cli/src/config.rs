@@ -1,9 +1,9 @@
+use evechain_sdk::{ClientIdentity, ClientIdentityMetadata, EncryptedClientIdentity};
+use evechain_types::{KeyKdfParams, KeypairMaterial};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use evechain_sdk::{ClientIdentity, ClientIdentityMetadata, EncryptedClientIdentity};
-use evechain_types::{KeyKdfParams, KeypairMaterial};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LegacyPlaintextCliIdentity {
