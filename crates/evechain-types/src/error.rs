@@ -46,3 +46,8 @@ pub enum EvechainError {
 }
 
 pub type EResult<T> = Result<T, EvechainError>;
+
+// Source-compatibility aliases for modules and integrations built before the
+// Evechain package rename. New code should use EvechainError and EResult.
+pub type VNetworkError = EvechainError;
+pub type VResult<T> = EResult<T>;
