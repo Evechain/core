@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 fn default_signer_epoch() -> u64 {
     1
@@ -87,18 +87,18 @@ impl GenesisConfig {
 
     pub fn validate(&self) -> VResult<()> {
         if self.network_id.trim().is_empty() {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "genesis network_id cannot be empty".to_string(),
             ));
         }
         if self.protocol_version != PROTOCOL_VERSION {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "genesis protocol_version `{}` != `{PROTOCOL_VERSION}`",
                 self.protocol_version
             )));
         }
         if self.genesis_epoch == 0 {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "genesis_epoch must be >= 1".to_string(),
             ));
         }
@@ -118,7 +118,7 @@ impl GenesisConfig {
         }
         const MIN_LIVE_SIGNERS: usize = 4;
         if self.initial_signers.is_empty() {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "LIVE genesis requires an explicit initial signer set".to_string(),
             ));
         }
@@ -129,7 +129,7 @@ impl GenesisConfig {
             .filter(|signer| signer.active)
             .collect();
         if active.len() < MIN_LIVE_SIGNERS {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "LIVE genesis requires at least {} active signers; found {}",
                 MIN_LIVE_SIGNERS,
                 active.len()
@@ -139,7 +139,7 @@ impl GenesisConfig {
         let mut seen_node_ids = BTreeSet::new();
         for signer in &self.initial_signers {
             if !seen_node_ids.insert(signer.node_id.as_str()) {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "LIVE genesis reuses node identity {} across signers",
                     signer.node_id
                 )));
@@ -148,16 +148,16 @@ impl GenesisConfig {
 
         let total_weight = active.iter().try_fold(0u64, |sum, signer| {
             sum.checked_add(signer.weight)
-                .ok_or_else(|| VNetworkError::Consensus("LIVE signer weight overflow".to_string()))
+                .ok_or_else(|| EvechainError::Consensus("LIVE signer weight overflow".to_string()))
         })?;
         if total_weight == 0 {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "LIVE genesis requires positive active signer weight".to_string(),
             ));
         }
         for signer in active {
             if (signer.weight as u128) * 3 > total_weight as u128 {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "LIVE signer {} exceeds one-third of active supporting weight",
                     signer.signer_id
                 )));
@@ -183,7 +183,7 @@ impl GenesisConfig {
         });
         if self.web4_enabled {
             let root = obj.as_object_mut().ok_or_else(|| {
-                VNetworkError::Serialization("genesis commitment must be a JSON object".to_string())
+                EvechainError::Serialization("genesis commitment must be a JSON object".to_string())
             })?;
             root.insert("web4_enabled".to_string(), serde_json::Value::Bool(true));
         }
@@ -375,7 +375,7 @@ impl NetworkLedgerState {
         if !self.consensus_parameters_hash.is_empty()
             && self.consensus_parameters_hash != ctx.consensus_parameters_hash
         {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "state consensus_parameters_hash `{}` != computed `{}`",
                 self.consensus_parameters_hash, ctx.consensus_parameters_hash
             )));
@@ -461,32 +461,32 @@ impl NetworkLedgerState {
             || !self.capability_grants.is_empty()
         {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
-                VNetworkError::Serialization("state root must be a JSON object".to_string())
+                EvechainError::Serialization("state root must be a JSON object".to_string())
             })?;
             root_map.insert(
                 "persons".to_string(),
                 serde_json::to_value(&self.persons)
-                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
                 "entities".to_string(),
                 serde_json::to_value(&self.entities)
-                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
                 "agents".to_string(),
                 serde_json::to_value(&self.agents)
-                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
                 "agent_assignments".to_string(),
                 serde_json::to_value(&self.agent_assignments)
-                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
                 "capability_grants".to_string(),
                 serde_json::to_value(&self.capability_grants)
-                    .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
                 "web4_enabled".to_string(),
@@ -545,13 +545,13 @@ mod web4_genesis_tests {
         )
         .with_web4_enabled(false);
         let mut value = serde_json::to_value(&legacy)
-            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
         let object = value.as_object_mut().ok_or_else(|| {
-            VNetworkError::Serialization("genesis serialization must be an object".to_string())
+            EvechainError::Serialization("genesis serialization must be an object".to_string())
         })?;
         object.remove("web4_enabled");
         let restored: GenesisConfig = serde_json::from_value(value)
-            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
         assert!(!restored.web4_enabled);
         assert_eq!(legacy.commitment_hash()?, restored.commitment_hash()?);
         Ok(())
