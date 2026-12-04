@@ -2,8 +2,8 @@ use libp2p::{multiaddr::Protocol, Multiaddr};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_types::*;
+use evechain_core::state::GenesisConfig;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -22,7 +22,7 @@ impl TlsConfig {
             let cert = self.cert_path.trim();
             let key = self.key_path.trim();
             if cert.is_empty() || key.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "tls.enabled=true requires non-empty tls.cert_path and tls.key_path"
                         .to_string(),
                 ));
@@ -30,32 +30,32 @@ impl TlsConfig {
             let cert_p = Path::new(cert);
             let key_p = Path::new(key);
             let cert_raw = std::fs::read_to_string(cert_p).map_err(|e| {
-                VNetworkError::Storage(format!(
+                EvechainError::Storage(format!(
                     "read tls.cert_path `{}` failed: {e}",
                     cert_p.display()
                 ))
             })?;
             if !cert_raw.contains("-----BEGIN CERTIFICATE-----") {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "tls.cert_path `{}` does not contain a PEM certificate",
                     cert_p.display()
                 )));
             }
             crate::identity::enforce_strict_key_file_permissions(key_p)?;
             let key_raw = std::fs::read_to_string(key_p).map_err(|e| {
-                VNetworkError::Storage(format!(
+                EvechainError::Storage(format!(
                     "read tls.key_path `{}` failed: {e}",
                     key_p.display()
                 ))
             })?;
             if !key_raw.contains("-----BEGIN ") || !key_raw.contains("PRIVATE KEY-----") {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "tls.key_path `{}` does not contain a PEM private key",
                     key_p.display()
                 )));
             }
         } else if !self.cert_path.trim().is_empty() || !self.key_path.trim().is_empty() {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "tls.cert_path / tls.key_path are set while tls.enabled=false".to_string(),
             ));
         }
@@ -144,9 +144,9 @@ impl Default for NodeConfig {
 impl NodeConfig {
     pub fn from_toml_file(path: &Path) -> VResult<Self> {
         let raw = std::fs::read_to_string(path)
-            .map_err(|e| VNetworkError::Storage(format!("read config {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("read config {:?} failed: {e}", path)))?;
         let mut cfg: Self = toml::from_str(&raw).map_err(|e| {
-            VNetworkError::Validation(format!("parse config {:?} failed: {e}", path))
+            EvechainError::Validation(format!("parse config {:?} failed: {e}", path))
         })?;
         cfg.apply_env_overrides()?;
         Ok(cfg)
@@ -156,7 +156,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_ID") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_ID env override cannot be empty".to_string(),
                 ));
             }
@@ -165,7 +165,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_NAME") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_NAME env override cannot be empty".to_string(),
                 ));
             }
@@ -173,7 +173,7 @@ impl NodeConfig {
         }
         if let Ok(v) = std::env::var("NETWORK_PROFILE") {
             let p = NetworkProfile::parse(&v).ok_or_else(|| {
-                VNetworkError::Validation(format!(
+                EvechainError::Validation(format!(
                     "invalid NETWORK_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
                     v.trim()
                 ))
@@ -183,7 +183,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_PROTOCOL_VERSION") {
             let trimmed = v.trim();
             if trimmed != PROTOCOL_VERSION {
-                return Err(VNetworkError::ProfileMismatch(format!(
+                return Err(EvechainError::ProfileMismatch(format!(
                     "unsupported NETWORK_PROTOCOL_VERSION `{trimmed}`; expected `{PROTOCOL_VERSION}`"
                 )));
             }
@@ -197,7 +197,7 @@ impl NodeConfig {
         {
             let list = split_csv(&v);
             if list.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_P2P_LISTEN_ADDRS / NETWORK_LISTEN_ADDRESSES cannot be empty when set"
                         .to_string(),
                 ));
@@ -214,7 +214,7 @@ impl NodeConfig {
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_PUBLIC_API_URL cannot be empty when set".to_string(),
                 ));
             }
@@ -225,7 +225,7 @@ impl NodeConfig {
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_PUBLIC_API_BIND / NETWORK_API_LISTEN_ADDR cannot be empty when set"
                         .to_string(),
                 ));
@@ -237,7 +237,7 @@ impl NodeConfig {
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_IDENTITY_PATH cannot be empty when set".to_string(),
                 ));
             }
@@ -246,7 +246,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_SIGNER_KEY_PATH") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_SIGNER_KEY_PATH cannot be empty when set".to_string(),
                 ));
             }
@@ -255,7 +255,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_SIGNER_ID") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_SIGNER_ID cannot be empty when set".to_string(),
                 ));
             }
@@ -264,7 +264,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_STORAGE_PATH") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_STORAGE_PATH cannot be empty when set".to_string(),
                 ));
             }
@@ -280,7 +280,7 @@ impl NodeConfig {
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_GENESIS_FILE cannot be empty when set".to_string(),
                 ));
             }
@@ -288,13 +288,13 @@ impl NodeConfig {
         }
         if let Ok(v) = std::env::var("NETWORK_QUORUM_THRESHOLD_BPS") {
             let bps = v.trim().parse::<u16>().map_err(|_| {
-                VNetworkError::Validation(format!(
+                EvechainError::Validation(format!(
                     "invalid NETWORK_QUORUM_THRESHOLD_BPS `{}`: expected integer between {DEFAULT_BFT_QUORUM_BPS} and 10000",
                     v.trim()
                 ))
             })?;
             if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&bps) {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "NETWORK_QUORUM_THRESHOLD_BPS `{bps}` must be between {DEFAULT_BFT_QUORUM_BPS} and 10000"
                 )));
             }
@@ -320,7 +320,7 @@ impl NodeConfig {
                 "LIGHT" | "LIGHT_PARTICIPANT" | "LIGHTPARTICIPANT" | "OBSERVER"
                 | "OBSERVER_NODE" => NodeKind::LightParticipant,
                 other => {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "invalid NETWORK_NODE_KIND `{other}`"
                     )));
                 }
@@ -335,13 +335,13 @@ impl NodeConfig {
             let enabled = parse_strict_bool(&v, "NETWORK_ENABLE_SIGNER")?;
             if let Some(kind) = explicit_node_kind {
                 if enabled && kind != NodeKind::SignerNode {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "conflicting env configuration: NETWORK_ENABLE_SIGNER=true conflicts with NETWORK_NODE_KIND={:?}",
                         kind
                     )));
                 }
                 if !enabled && kind == NodeKind::SignerNode {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "conflicting env configuration: NETWORK_ENABLE_SIGNER=false conflicts with NETWORK_NODE_KIND=SIGNER_NODE".to_string(),
                     ));
                 }
@@ -362,7 +362,7 @@ impl NodeConfig {
         if let Ok(v) = std::env::var("NETWORK_KEY_PASSPHRASE_FILE") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "NETWORK_KEY_PASSPHRASE_FILE cannot be empty when set".to_string(),
                 ));
             }
@@ -370,7 +370,7 @@ impl NodeConfig {
         }
         if let Ok(v) = std::env::var("NETWORK_DRAIN_POLICY") {
             let dp = serde_json::from_str::<DrainPolicy>(&v).map_err(|e| {
-                VNetworkError::Validation(format!("invalid NETWORK_DRAIN_POLICY JSON: {e}"))
+                EvechainError::Validation(format!("invalid NETWORK_DRAIN_POLICY JSON: {e}"))
             })?;
             dp.validate()?;
             self.drain_policy = dp;
@@ -380,7 +380,7 @@ impl NodeConfig {
         }
         if let Ok(v) = std::env::var("NETWORK_TLS_CONFIGURATION") {
             let tls = serde_json::from_str::<TlsConfig>(&v).map_err(|e| {
-                VNetworkError::Validation(format!("invalid NETWORK_TLS_CONFIGURATION JSON: {e}"))
+                EvechainError::Validation(format!("invalid NETWORK_TLS_CONFIGURATION JSON: {e}"))
             })?;
             self.tls = tls;
         }
@@ -391,7 +391,7 @@ impl NodeConfig {
         if let Some(path) = &self.key_passphrase_file {
             crate::identity::enforce_strict_key_file_permissions(path)?;
             let raw = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(|e| {
-                VNetworkError::Storage(format!("read key passphrase file {:?} failed: {e}", path))
+                EvechainError::Storage(format!("read key passphrase file {:?} failed: {e}", path))
             })?);
             let trimmed = raw.trim().to_string();
             if !trimmed.is_empty() {
@@ -415,29 +415,29 @@ impl NodeConfig {
 
     pub fn validate(&self) -> VResult<()> {
         if self.network_id.trim().is_empty() {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "NETWORK_ID cannot be empty".to_string(),
             ));
         }
         if self.network_name.trim().is_empty() {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "network_name cannot be empty".to_string(),
             ));
         }
         if self.node_name.trim().is_empty() {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "node_name cannot be empty".to_string(),
             ));
         }
         if self.protocol_version != PROTOCOL_VERSION {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "unsupported protocol version `{}`; expected `{PROTOCOL_VERSION}`",
                 self.protocol_version
             )));
         }
         if self.quorum_threshold_bps < DEFAULT_BFT_QUORUM_BPS || self.quorum_threshold_bps > 10_000
         {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "quorum_threshold_bps `{}` must be between {DEFAULT_BFT_QUORUM_BPS} and 10000",
                 self.quorum_threshold_bps
             )));
@@ -445,20 +445,20 @@ impl NodeConfig {
         validate_discovery_mode(&self.discovery_mode)?;
 
         if self.enable_signer && self.node_kind != NodeKind::SignerNode {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "enable_signer=true conflicts with node_kind `{:?}`",
                 self.node_kind
             )));
         }
         if !self.enable_signer && self.node_kind == NodeKind::SignerNode {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "node_kind=SIGNER_NODE requires enable_signer=true".to_string(),
             ));
         }
 
         if self.enable_p2p {
             if self.p2p_listen_addresses.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "enable_p2p=true requires at least one p2p_listen_addresses entry".to_string(),
                 ));
             }
@@ -475,14 +475,14 @@ impl NodeConfig {
 
         let parsed_api_bind = if self.enable_public_api {
             let sock = self.public_api_bind.parse::<SocketAddr>().map_err(|e| {
-                VNetworkError::Validation(format!(
+                EvechainError::Validation(format!(
                     "invalid public_api_bind `{}`: {e}",
                     self.public_api_bind
                 ))
             })?;
             let api_url = self.public_api_url.trim();
             if !api_url.starts_with("http://") && !api_url.starts_with("https://") {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "invalid public_api_url `{api_url}`: must begin with http:// or https://"
                 )));
             }
@@ -500,17 +500,17 @@ impl NodeConfig {
 
         if self.profile == NetworkProfile::Live {
             if self.allow_plaintext_key_fallback {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "allow_plaintext_key_fallback is forbidden in LIVE profile".to_string(),
                 ));
             }
             if self.allow_bootstrap_atlas == Some(true) {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "allow_bootstrap_atlas=true is forbidden in LIVE profile".to_string(),
                 ));
             }
             if self.network_id.to_ascii_lowercase().contains("sandbox") {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "LIVE profile cannot use a sandbox network_id".to_string(),
                 ));
             }
@@ -519,7 +519,7 @@ impl NodeConfig {
                     && !self.tls.enabled
                     && !self.tls.terminated_by_reverse_proxy
                 {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "LIVE public_api_bind `{}` exposes plaintext HTTP/WS on non-loopback interface without tls.enabled=true or tls.terminated_by_reverse_proxy=true",
                         self.public_api_bind
                     )));
@@ -530,7 +530,7 @@ impl NodeConfig {
                     && !url_lower.starts_with("http://localhost")
                     && !url_lower.starts_with("http://[::1]")
                 {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "LIVE public_api_url `{}` must use https:// for non-loopback endpoints",
                         self.public_api_url
                     )));
@@ -549,55 +549,55 @@ impl NodeConfig {
         }
 
         if self.network_id != genesis.network_id {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "config network_id `{}` conflicts with genesis network_id `{}`",
                 self.network_id, genesis.network_id
             )));
         }
         if self.network_name != genesis.network_name {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "config network_name `{}` conflicts with genesis network_name `{}`",
                 self.network_name, genesis.network_name
             )));
         }
         if self.profile != genesis.profile {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "config profile `{:?}` conflicts with genesis profile `{:?}`",
                 self.profile, genesis.profile
             )));
         }
         if self.protocol_version != genesis.protocol_version {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "config protocol_version `{}` conflicts with genesis protocol_version `{}`",
                 self.protocol_version, genesis.protocol_version
             )));
         }
         if self.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "config quorum_threshold_bps `{}` conflicts with genesis consensus_parameters.quorum_threshold_bps `{}`",
                 self.quorum_threshold_bps, genesis.consensus_parameters.quorum_threshold_bps
             )));
         }
         if !self.genesis_signers.is_empty() && self.genesis_signers != genesis.initial_signers {
-            return Err(VNetworkError::ProfileMismatch(
+            return Err(EvechainError::ProfileMismatch(
                 "config genesis_signers list conflicts with genesis initial_signers".to_string(),
             ));
         }
         if self.drain_policy != DrainPolicy::unconfigured()
             && self.drain_policy != genesis.drain_policy
         {
-            return Err(VNetworkError::ProfileMismatch(
+            return Err(EvechainError::ProfileMismatch(
                 "config drain_policy conflicts with genesis drain_policy".to_string(),
             ));
         }
         if self.profile == NetworkProfile::Live && genesis.allow_bootstrap_atlas {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "genesis.allow_bootstrap_atlas is forbidden in LIVE profile".to_string(),
             ));
         }
         if let Some(local_allow) = self.allow_bootstrap_atlas {
             if local_allow != genesis.allow_bootstrap_atlas {
-                return Err(VNetworkError::ProfileMismatch(format!(
+                return Err(EvechainError::ProfileMismatch(format!(
                     "config allow_bootstrap_atlas `{local_allow}` conflicts with genesis allow_bootstrap_atlas `{}`",
                     genesis.allow_bootstrap_atlas
                 )));
@@ -605,7 +605,7 @@ impl NodeConfig {
         }
         if let Some(local_web4) = self.web4_enabled {
             if local_web4 != genesis.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(format!(
+                return Err(EvechainError::ProfileMismatch(format!(
                     "config NETWORK_WEB4_ENABLED `{local_web4}` conflicts with genesis web4_enabled `{}`",
                     genesis.web4_enabled
                 )));
@@ -618,7 +618,7 @@ impl NodeConfig {
 fn validate_discovery_mode(mode: &str) -> VResult<()> {
     match mode {
         "hybrid" | "kademlia" | "bootstrap" | "mdns" | "none" => Ok(()),
-        other => Err(VNetworkError::Validation(format!(
+        other => Err(EvechainError::Validation(format!(
             "invalid discovery_mode `{other}`; expected hybrid, kademlia, bootstrap, mdns, or none"
         ))),
     }
@@ -626,7 +626,7 @@ fn validate_discovery_mode(mode: &str) -> VResult<()> {
 
 fn validate_multiaddr(raw: &str, field: &str) -> VResult<()> {
     raw.trim().parse::<Multiaddr>().map(|_| ()).map_err(|e| {
-        VNetworkError::Validation(format!("invalid multiaddr `{raw}` in {field}: {e}"))
+        EvechainError::Validation(format!("invalid multiaddr `{raw}` in {field}: {e}"))
     })
 }
 
@@ -641,7 +641,7 @@ fn parse_strict_bool(raw: &str, var_name: &str) -> VResult<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Ok(true),
         "0" | "false" | "no" | "off" => Ok(false),
-        other => Err(VNetworkError::Validation(format!(
+        other => Err(EvechainError::Validation(format!(
             "invalid boolean `{other}` for {var_name}; expected true/false/1/0/yes/no/on/off"
         ))),
     }
@@ -687,7 +687,7 @@ pub fn validate_peer_dial_multiaddr(
             Protocol::Ip4(ip) => {
                 has_host_proto = true;
                 if !permit_local && is_non_public_ipv4(ip) {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "refusing non-public IPv4 peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
@@ -696,7 +696,7 @@ pub fn validate_peer_dial_multiaddr(
             Protocol::Ip6(ip) => {
                 has_host_proto = true;
                 if !permit_local && is_non_public_ipv6(ip) {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "refusing non-public IPv6 peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
@@ -709,7 +709,7 @@ pub fn validate_peer_dial_multiaddr(
                 has_host_proto = true;
                 let lower = host.trim().to_ascii_lowercase();
                 if lower.is_empty() {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "peer multiaddr DNS host cannot be empty".to_string(),
                     ));
                 }
@@ -719,7 +719,7 @@ pub fn validate_peer_dial_multiaddr(
                         IpAddr::V6(v6) => is_non_public_ipv6(v6),
                     };
                     if !permit_local && blocked {
-                        return Err(VNetworkError::Authorization(format!(
+                        return Err(EvechainError::Authorization(format!(
                             "refusing non-public IP DNS target `{ma}` under {:?} profile",
                             profile
                         )));
@@ -731,7 +731,7 @@ pub fn validate_peer_dial_multiaddr(
                         || lower.ends_with(".local")
                         || lower.ends_with(".internal"))
                 {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "refusing local/internal DNS peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
@@ -742,7 +742,7 @@ pub fn validate_peer_dial_multiaddr(
     }
 
     if !has_host_proto {
-        return Err(VNetworkError::Validation(format!(
+        return Err(EvechainError::Validation(format!(
             "peer multiaddr `{ma}` must contain an /ip4, /ip6, or /dns* network address component"
         )));
     }
