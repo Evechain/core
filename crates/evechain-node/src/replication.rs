@@ -1,5 +1,5 @@
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_types::*;
+use evechain_core::engine::ProtocolEngine;
+use evechain_types::*;
 
 pub fn replica_summary(engine: &ProtocolEngine) -> VResult<serde_json::Value> {
     Ok(serde_json::json!({
