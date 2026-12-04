@@ -2,7 +2,7 @@ use crate::state::ApiAppState;
 use axum::extract::State;
 use axum::Json;
 use std::collections::BTreeMap;
-use vnetwork_core::supply::compute_token_supply_breakdown;
+use evechain_core::supply::compute_token_supply_breakdown;
 
 pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
@@ -32,8 +32,8 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
     let loans: Vec<_> = state.loans.values().collect();
     let programs: Vec<_> = state.programs.values().collect();
     let certificates: Vec<_> = state.certificates.values().collect();
-    let ghost_entities = vnetwork_core::ghost::list_ghost_entities(&state);
-    let ghost_assessment = vnetwork_core::ghost::inspect_ghost_entities(&state).ok();
+    let ghost_entities = evechain_core::ghost::list_ghost_entities(&state);
+    let ghost_assessment = evechain_core::ghost::inspect_ghost_entities(&state).ok();
 
     let mut supply_breakdowns = BTreeMap::new();
     for token in &tokens {
@@ -48,7 +48,7 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
     };
 
     Json(serde_json::json!({
-        "kernel_version": format!("vnetwork-node/{}", env!("CARGO_PKG_VERSION")),
+        "kernel_version": format!("evechain-node/{}", env!("CARGO_PKG_VERSION")),
         "protocol_version": state.protocol_version,
         "health": health,
         "network_info": info,
@@ -62,7 +62,7 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
         "proofs_error": proofs_error,
         "replay": replay,
         "replay_error": replay_error,
-        "storage_engine": "vnetwork-wal-json",
+        "storage_engine": "evechain-wal-json",
         "drain_policy": state.drain_policy,
         "spaces": spaces,
         "regions": regions,
