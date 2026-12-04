@@ -1,11 +1,11 @@
-use std::fs;
-use std::sync::atomic::{AtomicU64, Ordering};
 use evechain_consensus::{
     proposer_for_round, sign_consensus_support_with_provider, EquivocationStore,
     RoundChangeTracker, SignerMembership,
 };
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
+use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn fixture() -> (
     GenesisConfig,
