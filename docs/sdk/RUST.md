@@ -24,7 +24,7 @@ evechain-types = { path = "../../crates/evechain-types" }
 
 ```bash
 EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
-EVECHAIN_NETWORK_ID=vector-sandbox-1 \
+EVECHAIN_EVECHAIN_ID=vector-sandbox-1 \
 cargo run --manifest-path examples/rust/Cargo.toml
 ```
 
@@ -37,4 +37,4 @@ cargo run --manifest-path examples/rust/Cargo.toml
 
 ## Durable request nonces
 
-The Rust client persists request nonce reservations per network and participant under `~/.vnetwork/nonces` before signing and sending writes. Use `reserve_nonce()` when constructing custom signed requests; it returns storage errors rather than silently reusing an in-memory value. A custom nonce file can be selected with `with_nonce_store(path)`. The legacy `next_nonce()` method remains for source compatibility and panics if durable reservation fails.
+The Rust client persists request nonce reservations per network and participant under `~/.evechain/nonces` before signing and sending writes. Use `reserve_nonce()` when constructing custom signed requests; it returns storage errors rather than silently reusing an in-memory value. A custom nonce file can be selected with `with_nonce_store(path)`. The legacy `next_nonce()` method remains for source compatibility and panics if durable reservation fails.
