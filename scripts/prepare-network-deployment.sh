@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="BETA"
-NETWORK_ID="vector-beta-1"
+EVECHAIN_ID="vector-beta-1"
 OUTPUT_DIR=""
 SIGNERS=4
 BOOTSTRAP_SEEDS=""
@@ -41,7 +41,7 @@ EOF
 while (($#)); do
   case "$1" in
     --profile) PROFILE="${2:?missing profile}"; shift 2 ;;
-    --network-id) NETWORK_ID="${2:?missing network id}"; shift 2 ;;
+    --network-id) EVECHAIN_ID="${2:?missing network id}"; shift 2 ;;
     --output-dir) OUTPUT_DIR="${2:?missing output dir}"; shift 2 ;;
     --signers) SIGNERS="${2:?missing signer count}"; shift 2 ;;
     --bootstrap-seeds) BOOTSTRAP_SEEDS="${2:?missing bootstrap count}"; shift 2 ;;
@@ -60,8 +60,8 @@ case "$PROFILE" in
   *) echo "Only BETA and LIVE may be provisioned by this script." >&2; exit 2 ;;
 esac
 
-if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
-  echo "Invalid NETWORK_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
+if ! [[ "$EVECHAIN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
+  echo "Invalid EVECHAIN_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
   exit 2
 fi
 if ! [[ "$SIGNERS" =~ ^[0-9]+$ ]] || ((SIGNERS != 4)); then
@@ -186,7 +186,7 @@ for i in $(seq 1 "$SIGNERS"); do
   pass_file="$dir/key-passphrase"
   make_passphrase "$pass_file"
   passphrase="$(cat "$pass_file")"
-  NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
+  EVECHAIN_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
     --signer-key "$dir/signer-key.json" \
     --signer \
@@ -203,7 +203,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   pass_file="$dir/key-passphrase"
   make_passphrase "$pass_file"
   passphrase="$(cat "$pass_file")"
-  NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
+  EVECHAIN_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
     --profile "$(printf '%s' "$PROFILE" | tr '[:upper:]' '[:lower:]')" \
     > "$dir/init.json"
@@ -211,7 +211,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
+python3 - "$OUTPUT_DIR" "$EVECHAIN_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
 import json, os, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
@@ -269,10 +269,10 @@ if runtime_uid == 0 or runtime_gid == 0:
     )
 
 env = [
-    f"NETWORK_ID={network_id}",
-    f"NETWORK_PROFILE={profile}",
-    f"NETWORK_NAME={genesis['network_name']}",
-    f"NETWORK_WEB4_ENABLED={str(web4_enabled).lower()}",
+    f"EVECHAIN_ID={network_id}",
+    f"EVECHAIN_PROFILE={profile}",
+    f"EVECHAIN_NAME={genesis['network_name']}",
+    f"EVECHAIN_WEB4_ENABLED={str(web4_enabled).lower()}",
     # Compose builds the non-root node image with the operator's UID/GID so
     # mode-0600 bind-mounted passphrase files and the named data volumes work
     # without running the node process as root. Kubernetes uses the default 10001.
