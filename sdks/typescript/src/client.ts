@@ -165,7 +165,7 @@ export async function loadModulesForSource(
   return modules;
 }
 
-export class VectorNetworkClient {
+export class EvechainClient {
   readonly baseUrl: string;
   readonly identity: ClientIdentity;
   readonly expectedNetworkId: string | null;
@@ -185,7 +185,7 @@ export class VectorNetworkClient {
     const normalizedActorPubkey = actorPubkey.trim().toLowerCase();
     const key = crypto.createHash("sha256").update(`${networkId}::${normalizedActorPubkey}`).digest("hex");
     const useDefaultStore = this.nonceStorePath === null;
-    const defaultStorePath = path.join(os.homedir(), ".vnetwork", "nonces", `${key}.json`);
+    const defaultStorePath = path.join(os.homedir(), ".evechain", "nonces", `${key}.json`);
     const participantKey = this.identity.participant_key.public_key_hex.toLowerCase();
     const customStorePath = this.nonceStorePath === null
       ? null
