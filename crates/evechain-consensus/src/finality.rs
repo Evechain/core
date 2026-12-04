@@ -1,7 +1,7 @@
 use crate::certificate::verify_certificate_strict;
 use crate::membership::SignerMembership;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_types::*;
+use evechain_core::engine::ProtocolEngine;
+use evechain_types::*;
 
 pub fn finalize_and_commit(
     engine: &mut ProtocolEngine,
