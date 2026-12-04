@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
-use vnetwork_core::apply_create_space;
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_core::transition::apply_network_operation_with_policy;
-use vnetwork_types::*;
+use evechain_core::apply_create_space;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_core::transition::apply_network_operation_with_policy;
+use evechain_types::*;
 
 fn state_with_participant(basis: &str) -> (NetworkLedgerState, KeypairMaterial) {
     let signer = KeypairMaterial::generate("space-test-signer");
@@ -66,7 +66,7 @@ fn ordinary_network_membership_cannot_create_first_space() {
         BTreeMap::new(),
         10,
     );
-    assert!(matches!(result, Err(VNetworkError::Authorization(_))));
+    assert!(matches!(result, Err(EvechainError::Authorization(_))));
     assert!(state.spaces.is_empty());
     assert!(state.events.is_empty());
 }
@@ -105,7 +105,7 @@ fn expired_or_revoked_governance_cannot_create_space() {
             BTreeMap::new(),
             10,
         );
-        assert!(matches!(result, Err(VNetworkError::Authorization(_))));
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
         assert!(state.spaces.is_empty());
     }
 }
