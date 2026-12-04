@@ -1,6 +1,6 @@
 from .blake3 import blake3_bytes, blake3_hex
 from .canonical import canonical_json_bytes, canonical_json_string, sort_json_value
-from .client import VectorNetworkClient, VectorNetworkError
+from .client import EvechainClient, EvechainError
 from .crypto import (
     COMPILER_VERSION,
     DOM_TRANSFER_APPROVAL_V1,
@@ -27,8 +27,8 @@ __all__ = [
     "LANGUAGE_VERSION",
     "PROTOCOL_VERSION",
     "VERIFICATION_STATUSES",
-    "VectorNetworkClient",
-    "VectorNetworkError",
+    "EvechainClient",
+    "EvechainError",
     "ClientIdentity",
     "KeypairMaterial",
     "blake3_bytes",
