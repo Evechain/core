@@ -17,25 +17,25 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    #[arg(long, env = "NETWORK_CONFIG_FILE")]
+    #[arg(long, env = "EVECHAIN_CONFIG_FILE")]
     config: Option<PathBuf>,
 
-    #[arg(long, env = "NETWORK_GENESIS_FILE")]
+    #[arg(long, env = "EVECHAIN_GENESIS_FILE")]
     genesis_file: Option<PathBuf>,
 
-    #[arg(long, env = "NETWORK_ID")]
+    #[arg(long, env = "EVECHAIN_ID")]
     network_id: Option<String>,
 
-    #[arg(long, env = "NETWORK_STORAGE_PATH")]
+    #[arg(long, env = "EVECHAIN_STORAGE_PATH")]
     storage_path: Option<PathBuf>,
 
-    #[arg(long, env = "NETWORK_PUBLIC_API_BIND")]
+    #[arg(long, env = "EVECHAIN_PUBLIC_API_BIND")]
     api_bind: Option<String>,
 
-    #[arg(long, env = "NETWORK_KEY_PASSPHRASE")]
+    #[arg(long, env = "EVECHAIN_KEY_PASSPHRASE")]
     key_passphrase: Option<String>,
 
-    #[arg(long, env = "NETWORK_KEY_PASSPHRASE_FILE")]
+    #[arg(long, env = "EVECHAIN_KEY_PASSPHRASE_FILE")]
     key_passphrase_file: Option<PathBuf>,
 }
 
@@ -71,9 +71,9 @@ enum Commands {
     RotateKey {
         #[arg(long)]
         key_path: PathBuf,
-        #[arg(long, env = "NETWORK_KEY_PASSPHRASE")]
+        #[arg(long, env = "EVECHAIN_KEY_PASSPHRASE")]
         current_passphrase: String,
-        #[arg(long, env = "NETWORK_NEW_KEY_PASSPHRASE")]
+        #[arg(long, env = "EVECHAIN_NEW_KEY_PASSPHRASE")]
         new_passphrase: String,
         #[arg(long, default_value = "scheduled_rotation")]
         reason: String,
