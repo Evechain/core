@@ -2,7 +2,7 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use v_langx::runtime::Runtime;
+use evebook_language::runtime::Runtime;
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
@@ -24,7 +24,7 @@ fn main() -> ExitCode {
     let path = match args.first() {
         Some(path) => path,
         None => {
-            eprintln!("usage: v-langx [--ast] [--events] <file.vx|file.vdx>");
+            eprintln!("usage: evebook [--ast] [--events] <file.vx|file.vdx>");
             return ExitCode::from(2);
         }
     };
