@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use vnetwork_types::*;
+use evechain_types::*;
 use zeroize::Zeroizing;
 
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -111,12 +111,12 @@ impl NodeIdentity {
         explicit_signer_id: Option<&str>,
         enable_signer: bool,
         options: &NodeIdentityLoadOptions,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         let (node_signer, node_metadata, transport_protected) = if let Some(ext) =
             &options.external_node_signer
         {
             let transport_path = options.transport_key_path.as_deref().ok_or_else(|| {
-                    VNetworkError::Authorization(
+                    EvechainError::Authorization(
                         "external_node_signer requires `transport_key_path` for libp2p Noise session transport authentication"
                             .to_string(),
                     )
@@ -168,7 +168,7 @@ impl NodeIdentity {
             let node_pk = canonical_ed25519_pubkey_bytes(&node_metadata.public_key_hex)?;
             let consensus_signer_pk = canonical_ed25519_pubkey_bytes(&signer_meta.public_key_hex)?;
             if node_pk == consensus_signer_pk {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "signer key must remain distinct from node identity key".to_string(),
                 ));
             }
@@ -202,7 +202,7 @@ impl NodeIdentity {
         signer_key_path: Option<&Path>,
         explicit_signer_id: Option<&str>,
         enable_signer: bool,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         let passphrase = std::env::var("NETWORK_KEY_PASSPHRASE")
             .ok()
             .filter(|s| !s.is_empty())
@@ -230,9 +230,9 @@ pub fn load_or_generate_encrypted_key(
     path: &Path,
     role: &str,
     options: &NodeIdentityLoadOptions,
-) -> VResult<(ProtectedSigningKey, NodeIdentityMetadata)> {
+) -> EResult<(ProtectedSigningKey, NodeIdentityMetadata)> {
     if options.profile == NetworkProfile::Live && options.allow_plaintext_key_fallback {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "plaintext private key fallback is forbidden in LIVE profile; use offline key migration"
                 .to_string(),
         ));
@@ -240,14 +240,14 @@ pub fn load_or_generate_encrypted_key(
     if path.exists() {
         enforce_strict_key_file_permissions(path)?;
         let raw = fs::read_to_string(path)
-            .map_err(|e| VNetworkError::Storage(format!("read key {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("read key {:?} failed: {e}", path)))?;
         let val: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
-            VNetworkError::Serialization(format!("parse key {:?} failed: {e}", path))
+            EvechainError::Serialization(format!("parse key {:?} failed: {e}", path))
         })?;
 
         if val.get("ciphertext_hex").is_some() {
             let env: EncryptedKeyEnvelope = serde_json::from_value(val).map_err(|e| {
-                VNetworkError::Serialization(format!(
+                EvechainError::Serialization(format!(
                     "parse encrypted key envelope {:?} failed: {e}",
                     path
                 ))
@@ -257,7 +257,7 @@ pub fn load_or_generate_encrypted_key(
                 .as_deref()
                 .map(|s| s.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Authorization(format!(
+                    EvechainError::Authorization(format!(
                         "passphrase required to unlock encrypted key `{:?}`",
                         path
                     ))
@@ -269,20 +269,20 @@ pub fn load_or_generate_encrypted_key(
 
         if val.get("private_key_hex").is_some() {
             if options.profile == NetworkProfile::Live || !options.allow_plaintext_key_fallback {
-                return Err(VNetworkError::Authorization(format!(
+                return Err(EvechainError::Authorization(format!(
                     "plaintext private key file `{:?}` refused (profile={}): run offline `migrate-key` to convert to an encrypted envelope",
                     path,
                     options.profile.as_str()
                 )));
             }
             let legacy: LegacyPlaintextKeyFile = serde_json::from_value(val).map_err(|e| {
-                VNetworkError::Serialization(format!("parse legacy key {:?} failed: {e}", path))
+                EvechainError::Serialization(format!("parse legacy key {:?} failed: {e}", path))
             })?;
             let actual_role = legacy.key_role.as_deref().unwrap_or(role);
             let sk = ProtectedSigningKey::from_private_hex(actual_role, &legacy.private_key_hex)?;
             if let Some(expected_pk) = &legacy.public_key_hex {
                 if expected_pk != &sk.public_key_hex {
-                    return Err(VNetworkError::Signature(
+                    return Err(EvechainError::Signature(
                         "legacy plaintext key public_key_hex does not match private seed"
                             .to_string(),
                     ));
@@ -292,7 +292,7 @@ pub fn load_or_generate_encrypted_key(
             return Ok((sk, meta));
         }
 
-        return Err(VNetworkError::Storage(format!(
+        return Err(EvechainError::Storage(format!(
             "unrecognized key file format at `{:?}`",
             path
         )));
@@ -303,7 +303,7 @@ pub fn load_or_generate_encrypted_key(
         .as_deref()
         .map(|s| s.as_str())
         .ok_or_else(|| {
-            VNetworkError::Authorization(format!(
+            EvechainError::Authorization(format!(
                 "cannot generate encrypted key `{:?}` without keystore passphrase",
                 path
             ))
@@ -353,14 +353,14 @@ pub fn migrate_plaintext_key_to_encrypted(
     backup_path: Option<&Path>,
     remove_legacy_source: bool,
     timestamp_ms: u64,
-) -> VResult<NodeIdentityMetadata> {
+) -> EResult<NodeIdentityMetadata> {
     if passphrase.is_empty() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "migration requires a non-empty passphrase".to_string(),
         ));
     }
     if !legacy_path.exists() {
-        return Err(VNetworkError::NotFound(format!(
+        return Err(EvechainError::NotFound(format!(
             "legacy plaintext key `{:?}` does not exist",
             legacy_path
         )));
@@ -368,32 +368,32 @@ pub fn migrate_plaintext_key_to_encrypted(
     enforce_strict_key_file_permissions(legacy_path)?;
 
     let raw = Zeroizing::new(fs::read_to_string(legacy_path).map_err(|e| {
-        VNetworkError::Storage(format!("read legacy key {:?} failed: {e}", legacy_path))
+        EvechainError::Storage(format!("read legacy key {:?} failed: {e}", legacy_path))
     })?);
     let val: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
-        VNetworkError::Serialization(format!("parse legacy key {:?} failed: {e}", legacy_path))
+        EvechainError::Serialization(format!("parse legacy key {:?} failed: {e}", legacy_path))
     })?;
     if val.get("ciphertext_hex").is_some() {
-        return Err(VNetworkError::Validation(format!(
+        return Err(EvechainError::Validation(format!(
             "source `{:?}` is already an encrypted key envelope",
             legacy_path
         )));
     }
     if val.get("private_key_hex").is_none() {
-        return Err(VNetworkError::Validation(format!(
+        return Err(EvechainError::Validation(format!(
             "source `{:?}` is not a legacy plaintext private_key_hex file",
             legacy_path
         )));
     }
     let legacy: LegacyPlaintextKeyFile = serde_json::from_value(val).map_err(|e| {
-        VNetworkError::Serialization(format!("parse legacy key {:?} failed: {e}", legacy_path))
+        EvechainError::Serialization(format!("parse legacy key {:?} failed: {e}", legacy_path))
     })?;
     let role = expected_role
         .or(legacy.key_role.as_deref())
         .unwrap_or("node");
     if let (Some(exp), Some(actual)) = (expected_role, legacy.key_role.as_deref()) {
         if exp != actual {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "legacy key role `{actual}` does not match expected role `{exp}`"
             )));
         }
@@ -401,14 +401,14 @@ pub fn migrate_plaintext_key_to_encrypted(
     let sk = ProtectedSigningKey::from_private_hex(role, &legacy.private_key_hex)?;
     if let Some(expected_pk) = &legacy.public_key_hex {
         if expected_pk != &sk.public_key_hex {
-            return Err(VNetworkError::Signature(
+            return Err(EvechainError::Signature(
                 "legacy plaintext key public_key_hex does not match private seed".to_string(),
             ));
         }
     }
 
     if encrypted_dest_path != legacy_path && encrypted_dest_path.exists() {
-        return Err(VNetworkError::Storage(format!(
+        return Err(EvechainError::Storage(format!(
             "refusing to overwrite existing destination key file `{:?}`",
             encrypted_dest_path
         )));
@@ -440,13 +440,13 @@ pub fn migrate_plaintext_key_to_encrypted(
     // Reload persisted file and verify decryption recovers identical public identity
     enforce_strict_key_file_permissions(encrypted_dest_path)?;
     let reloaded_raw = fs::read_to_string(encrypted_dest_path).map_err(|e| {
-        VNetworkError::Storage(format!(
+        EvechainError::Storage(format!(
             "reload migrated envelope {:?} failed: {e}",
             encrypted_dest_path
         ))
     })?;
     let reloaded_env: EncryptedKeyEnvelope = serde_json::from_str(&reloaded_raw).map_err(|e| {
-        VNetworkError::Serialization(format!(
+        EvechainError::Serialization(format!(
             "parse reloaded migrated envelope {:?} failed: {e}",
             encrypted_dest_path
         ))
@@ -456,7 +456,7 @@ pub fn migrate_plaintext_key_to_encrypted(
         || verified_sk.derived_id != sk.derived_id
         || verified_sk.pubkey_fingerprint != sk.pubkey_fingerprint
     {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "migrated key verification failed: reloaded public identity diverges from source"
                 .to_string(),
         ));
@@ -464,7 +464,7 @@ pub fn migrate_plaintext_key_to_encrypted(
 
     if remove_legacy_source && legacy_path != encrypted_dest_path {
         fs::remove_file(legacy_path).map_err(|e| {
-            VNetworkError::Storage(format!(
+            EvechainError::Storage(format!(
                 "migrated encrypted copy verified, but removing legacy source {:?} failed: {e}",
                 legacy_path
             ))
@@ -481,17 +481,17 @@ pub fn rotate_encrypted_key(
     kdf_params: Option<KeyKdfParams>,
     reason: &str,
     timestamp_ms: u64,
-) -> VResult<(ProtectedSigningKey, NodeIdentityMetadata)> {
+) -> EResult<(ProtectedSigningKey, NodeIdentityMetadata)> {
     if new_passphrase.is_empty() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "new key rotation passphrase cannot be empty".to_string(),
         ));
     }
     enforce_strict_key_file_permissions(path)?;
     let raw = fs::read_to_string(path)
-        .map_err(|e| VNetworkError::Storage(format!("read key {:?} failed: {e}", path)))?;
+        .map_err(|e| EvechainError::Storage(format!("read key {:?} failed: {e}", path)))?;
     let prev_env: EncryptedKeyEnvelope = serde_json::from_str(&raw).map_err(|e| {
-        VNetworkError::Serialization(format!(
+        EvechainError::Serialization(format!(
             "parse encrypted key envelope {:?} failed: {e}",
             path
         ))
@@ -500,7 +500,7 @@ pub fn rotate_encrypted_key(
 
     let new_sk = ProtectedSigningKey::generate(&prev_env.key_role);
     let next_version = prev_env.key_version.checked_add(1).ok_or_else(|| {
-        VNetworkError::Validation("key_version u32 overflow during key rotation".to_string())
+        EvechainError::Validation("key_version u32 overflow during key rotation".to_string())
     })?;
     let mut history = prev_env.rotation_history.clone();
     history.push(KeyRotationRecord {
@@ -524,7 +524,7 @@ pub fn rotate_encrypted_key(
     // Verify new encrypted envelope decrypts cleanly BEFORE replacing existing file
     let preflight_sk = ProtectedSigningKey::from_envelope(&next_env, new_passphrase)?;
     if preflight_sk.public_key_hex != new_sk.public_key_hex {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "pre-write verification of rotated key envelope failed".to_string(),
         ));
     }
@@ -534,10 +534,10 @@ pub fn rotate_encrypted_key(
     // Reload & decrypt from disk to verify durable replacement
     enforce_strict_key_file_permissions(path)?;
     let reloaded_raw = fs::read_to_string(path).map_err(|e| {
-        VNetworkError::Storage(format!("reload rotated key {:?} failed: {e}", path))
+        EvechainError::Storage(format!("reload rotated key {:?} failed: {e}", path))
     })?;
     let reloaded_env: EncryptedKeyEnvelope = serde_json::from_str(&reloaded_raw).map_err(|e| {
-        VNetworkError::Serialization(format!(
+        EvechainError::Serialization(format!(
             "parse reloaded rotated envelope {:?} failed: {e}",
             path
         ))
@@ -546,7 +546,7 @@ pub fn rotate_encrypted_key(
     if verified_sk.public_key_hex != new_sk.public_key_hex
         || reloaded_env.key_version != next_version
     {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "rotated key verification failed after atomic write".to_string(),
         ));
     }
@@ -555,16 +555,16 @@ pub fn rotate_encrypted_key(
     Ok((verified_sk, meta))
 }
 
-fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
+fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> EResult<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)
-                .map_err(|e| VNetworkError::Storage(format!("create key dir failed: {e}")))?;
+                .map_err(|e| EvechainError::Storage(format!("create key dir failed: {e}")))?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "set mode 0700 on key dir {:?} failed: {e}",
                         parent
                     ))
@@ -580,7 +580,7 @@ fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
         .unwrap_or("key.json");
     let tmp = path.with_file_name(format!("{fname}.tmp.{}.{seq}", std::process::id()));
 
-    let write_res: VResult<()> = (|| {
+    let write_res: EResult<()> = (|| {
         #[cfg(unix)]
         let mut f = {
             use std::os::unix::fs::OpenOptionsExt;
@@ -590,7 +590,7 @@ fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
                 .mode(0o600)
                 .open(&tmp)
                 .map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "create exclusive tmp key {:?} failed: {e}",
                         tmp
                     ))
@@ -603,23 +603,23 @@ fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
             .write(true)
             .open(&tmp)
             .map_err(|e| {
-                VNetworkError::Storage(format!("create exclusive tmp key {:?} failed: {e}", tmp))
+                EvechainError::Storage(format!("create exclusive tmp key {:?} failed: {e}", tmp))
             })?;
 
         f.write_all(payload)
-            .map_err(|e| VNetworkError::Storage(format!("write tmp key {:?} failed: {e}", tmp)))?;
+            .map_err(|e| EvechainError::Storage(format!("write tmp key {:?} failed: {e}", tmp)))?;
         f.sync_all()
-            .map_err(|e| VNetworkError::Storage(format!("fsync tmp key {:?} failed: {e}", tmp)))?;
+            .map_err(|e| EvechainError::Storage(format!("fsync tmp key {:?} failed: {e}", tmp)))?;
         drop(f);
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
-                .map_err(|e| VNetworkError::Storage(format!("chmod 0600 {:?} failed: {e}", tmp)))?;
+                .map_err(|e| EvechainError::Storage(format!("chmod 0600 {:?} failed: {e}", tmp)))?;
         }
         fs::rename(&tmp, path)
-            .map_err(|e| VNetworkError::Storage(format!("atomic rename {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("atomic rename {:?} failed: {e}", path)))?;
         Ok(())
     })();
 
@@ -635,13 +635,13 @@ fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
             _ => Path::new("."),
         };
         let d = fs::File::open(parent_dir).map_err(|e| {
-            VNetworkError::Storage(format!(
+            EvechainError::Storage(format!(
                 "open key parent dir {:?} for fsync failed: {e}",
                 parent_dir
             ))
         })?;
         d.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync key parent dir {:?} failed: {e}", parent_dir))
+            EvechainError::Storage(format!("fsync key parent dir {:?} failed: {e}", parent_dir))
         })?;
     }
 
@@ -651,23 +651,23 @@ fn write_protected_file_atomic(path: &Path, payload: &[u8]) -> VResult<()> {
 pub fn write_encrypted_envelope_atomic(
     path: &Path,
     envelope: &EncryptedKeyEnvelope,
-) -> VResult<()> {
+) -> EResult<()> {
     let json = Zeroizing::new(
         serde_json::to_vec_pretty(envelope)
-            .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+            .map_err(|e| EvechainError::Serialization(e.to_string()))?,
     );
     write_protected_file_atomic(path, &json)
 }
 
-pub fn enforce_strict_key_file_permissions(path: &Path) -> VResult<()> {
+pub fn enforce_strict_key_file_permissions(path: &Path) -> EResult<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let meta = fs::metadata(path)
-            .map_err(|e| VNetworkError::Storage(format!("stat key {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("stat key {:?} failed: {e}", path)))?;
         let mode = meta.permissions().mode() & 0o777;
         if mode & 0o077 != 0 {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "insecure permissions {mode:04o} on key file `{:?}`; expected 0600",
                 path
             )));
@@ -677,7 +677,7 @@ pub fn enforce_strict_key_file_permissions(path: &Path) -> VResult<()> {
     {
         // On non-Unix targets (e.g. Windows), POSIX mode bits do not exist; callers should ensure ACL isolation.
         if !path.exists() {
-            return Err(VNetworkError::NotFound(format!(
+            return Err(EvechainError::NotFound(format!(
                 "key file `{:?}` does not exist",
                 path
             )));
@@ -686,16 +686,16 @@ pub fn enforce_strict_key_file_permissions(path: &Path) -> VResult<()> {
     Ok(())
 }
 
-pub fn export_redacted_metadata_json(path: &Path, metadata: &NodeIdentityMetadata) -> VResult<()> {
+pub fn export_redacted_metadata_json(path: &Path, metadata: &NodeIdentityMetadata) -> EResult<()> {
     let bytes = serde_json::to_vec_pretty(metadata)
-        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
     fs::write(path, bytes)
-        .map_err(|e| VNetworkError::Storage(format!("write metadata {:?} failed: {e}", path)))?;
+        .map_err(|e| EvechainError::Storage(format!("write metadata {:?} failed: {e}", path)))?;
     Ok(())
 }
 
-pub fn to_libp2p_ed25519(sk: &ProtectedSigningKey) -> VResult<p2p_id::Keypair> {
+pub fn to_libp2p_ed25519(sk: &ProtectedSigningKey) -> EResult<p2p_id::Keypair> {
     let mut seed_copy = Zeroizing::new(*sk.signing_key_bytes());
     p2p_id::Keypair::ed25519_from_bytes(seed_copy.as_mut())
-        .map_err(|e| VNetworkError::Signature(format!("libp2p ed25519 key error: {e}")))
+        .map_err(|e| EvechainError::Signature(format!("libp2p ed25519 key error: {e}")))
 }
