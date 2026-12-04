@@ -604,68 +604,139 @@ pub fn validate_operation_preconditions_with_policy(
             Ok(())
         }
         NetworkOperation::CreateDeEcoEconomy {
-            economy_id, name, space_id, base_token_id, treasury_wallet_id, reserve_wallet_id,
-            policy, cpi_basket, ppi_basket, ..
+            economy_id,
+            name,
+            space_id,
+            base_token_id,
+            treasury_wallet_id,
+            reserve_wallet_id,
+            policy,
+            cpi_basket,
+            ppi_basket,
+            ..
         } => {
-            if economy_id.trim().is_empty() || name.trim().is_empty() || space_id.trim().is_empty()
-                || base_token_id.trim().is_empty() || treasury_wallet_id.trim().is_empty()
-                || reserve_wallet_id.trim().is_empty() || cpi_basket.is_empty() || ppi_basket.is_empty()
+            if economy_id.trim().is_empty()
+                || name.trim().is_empty()
+                || space_id.trim().is_empty()
+                || base_token_id.trim().is_empty()
+                || treasury_wallet_id.trim().is_empty()
+                || reserve_wallet_id.trim().is_empty()
+                || cpi_basket.is_empty()
+                || ppi_basket.is_empty()
             {
                 return Err(EvechainError::Validation("DeEco economy requires identity, Space, base token, treasury, reserve and CPI/PPI baskets".to_string()));
             }
             policy.validate().map_err(EvechainError::Validation)
         }
         NetworkOperation::RecordDeEcoPriceObservation {
-            economy_id, token_id, consumer_price, producer_price, observer_wallet_id, ..
+            economy_id,
+            token_id,
+            consumer_price,
+            producer_price,
+            observer_wallet_id,
+            ..
         } => {
-            if economy_id.trim().is_empty() || token_id.trim().is_empty()
-                || *consumer_price == 0 || *producer_price == 0 || observer_wallet_id.trim().is_empty()
+            if economy_id.trim().is_empty()
+                || token_id.trim().is_empty()
+                || *consumer_price == 0
+                || *producer_price == 0
+                || observer_wallet_id.trim().is_empty()
             {
-                return Err(EvechainError::Validation("invalid DeEco price observation".to_string()));
+                return Err(EvechainError::Validation(
+                    "invalid DeEco price observation".to_string(),
+                ));
             }
             Ok(())
         }
         NetworkOperation::RecordDeEcoProduction {
-            economy_id, activity_id, sector, output_token_id, output_quantity,
-            gross_output_value, intermediate_input_value, producer_wallet_id,
+            economy_id,
+            activity_id,
+            sector,
+            output_token_id,
+            output_quantity,
+            gross_output_value,
+            intermediate_input_value,
+            producer_wallet_id,
         } => {
-            if economy_id.trim().is_empty() || activity_id.trim().is_empty() || sector.trim().is_empty()
-                || output_token_id.trim().is_empty() || producer_wallet_id.trim().is_empty()
-                || *output_quantity == 0 || *gross_output_value == 0 || intermediate_input_value >= gross_output_value
+            if economy_id.trim().is_empty()
+                || activity_id.trim().is_empty()
+                || sector.trim().is_empty()
+                || output_token_id.trim().is_empty()
+                || producer_wallet_id.trim().is_empty()
+                || *output_quantity == 0
+                || *gross_output_value == 0
+                || intermediate_input_value >= gross_output_value
             {
-                return Err(EvechainError::Validation("invalid DeEco production record; gross output must exceed intermediate inputs".to_string()));
+                return Err(EvechainError::Validation(
+                    "invalid DeEco production record; gross output must exceed intermediate inputs"
+                        .to_string(),
+                ));
             }
             Ok(())
         }
         NetworkOperation::DeEcoTrade {
-            economy_id, trade_id, commodity_token_id, seller_wallet_id, buyer_wallet_id,
-            quantity, unit_price, ..
+            economy_id,
+            trade_id,
+            commodity_token_id,
+            seller_wallet_id,
+            buyer_wallet_id,
+            quantity,
+            unit_price,
+            ..
         } => {
-            if economy_id.trim().is_empty() || trade_id.trim().is_empty() || commodity_token_id.trim().is_empty()
-                || seller_wallet_id.trim().is_empty() || buyer_wallet_id.trim().is_empty()
-                || seller_wallet_id == buyer_wallet_id || *quantity == 0 || *unit_price == 0
+            if economy_id.trim().is_empty()
+                || trade_id.trim().is_empty()
+                || commodity_token_id.trim().is_empty()
+                || seller_wallet_id.trim().is_empty()
+                || buyer_wallet_id.trim().is_empty()
+                || seller_wallet_id == buyer_wallet_id
+                || *quantity == 0
+                || *unit_price == 0
             {
-                return Err(EvechainError::Validation("invalid DeEco trade operation".to_string()));
+                return Err(EvechainError::Validation(
+                    "invalid DeEco trade operation".to_string(),
+                ));
             }
             Ok(())
         }
-        NetworkOperation::DeEcoOpenMarket { economy_id, action, wallet_id, amount } => {
-            if economy_id.trim().is_empty() || wallet_id.trim().is_empty() || *amount == 0
-                || !matches!(action.trim().to_ascii_uppercase().as_str(), "INJECT" | "BUY" | "ABSORB" | "SELL")
+        NetworkOperation::DeEcoOpenMarket {
+            economy_id,
+            action,
+            wallet_id,
+            amount,
+        } => {
+            if economy_id.trim().is_empty()
+                || wallet_id.trim().is_empty()
+                || *amount == 0
+                || !matches!(
+                    action.trim().to_ascii_uppercase().as_str(),
+                    "INJECT" | "BUY" | "ABSORB" | "SELL"
+                )
             {
-                return Err(EvechainError::Validation("invalid DeEco open-market operation".to_string()));
+                return Err(EvechainError::Validation(
+                    "invalid DeEco open-market operation".to_string(),
+                ));
             }
             Ok(())
         }
-        NetworkOperation::DeEcoMarketShock { economy_id, market_id, magnitude_bps, .. } => {
+        NetworkOperation::DeEcoMarketShock {
+            economy_id,
+            market_id,
+            magnitude_bps,
+            ..
+        } => {
             if economy_id.trim().is_empty() || market_id.trim().is_empty() || *magnitude_bps == 0 {
-                return Err(EvechainError::Validation("invalid DeEco market shock".to_string()));
+                return Err(EvechainError::Validation(
+                    "invalid DeEco market shock".to_string(),
+                ));
             }
             Ok(())
         }
         NetworkOperation::UpdateDeEcoPolicy { economy_id, policy } => {
             if economy_id.trim().is_empty() {
-                return Err(EvechainError::Validation("economy_id is required for DeEco policy updates".to_string()));
+                return Err(EvechainError::Validation(
+                    "economy_id is required for DeEco policy updates".to_string(),
+                ));
             }
             policy.validate().map_err(EvechainError::Validation)
         }
