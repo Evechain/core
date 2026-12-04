@@ -1,15 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_node::NodeConfig;
-use vnetwork_types::*;
+use evechain_core::state::GenesisConfig;
+use evechain_node::NodeConfig;
+use evechain_types::*;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn temp_test_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "vnetwork_cfg_{}_{}_{}",
+        "evechain_cfg_{}_{}_{}",
         label,
         std::process::id(),
         now_ms()
@@ -260,7 +260,7 @@ fn test_live_genesis_requires_four_distinct_weighted_signers() {
 #[test]
 fn test_peer_dial_multiaddr_ssrf_guard() {
     use libp2p::Multiaddr;
-    use vnetwork_node::config::validate_peer_dial_multiaddr;
+    use evechain_node::config::validate_peer_dial_multiaddr;
 
     with_env_vars(&[("NETWORK_ALLOW_LOCAL_P2P", "invalid-bool")], || {
         let mut cfg = NodeConfig::default();
