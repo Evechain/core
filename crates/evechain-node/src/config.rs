@@ -100,7 +100,7 @@ pub struct NodeConfig {
 }
 
 fn default_passphrase_env() -> String {
-    "NETWORK_KEY_PASSPHRASE".to_string()
+    "EVECHAIN_KEY_PASSPHRASE".to_string()
 }
 
 impl Default for NodeConfig {
@@ -153,162 +153,162 @@ impl NodeConfig {
     }
 
     pub fn apply_env_overrides(&mut self) -> VResult<()> {
-        if let Ok(v) = std::env::var("NETWORK_ID") {
+        if let Ok(v) = std::env::var("EVECHAIN_ID") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_ID env override cannot be empty".to_string(),
+                    "EVECHAIN_ID env override cannot be empty".to_string(),
                 ));
             }
             self.network_id = trimmed.to_string();
         }
-        if let Ok(v) = std::env::var("NETWORK_NAME") {
+        if let Ok(v) = std::env::var("EVECHAIN_NAME") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_NAME env override cannot be empty".to_string(),
+                    "EVECHAIN_NAME env override cannot be empty".to_string(),
                 ));
             }
             self.network_name = trimmed.to_string();
         }
-        if let Ok(v) = std::env::var("NETWORK_PROFILE") {
+        if let Ok(v) = std::env::var("EVECHAIN_PROFILE") {
             let p = NetworkProfile::parse(&v).ok_or_else(|| {
                 EvechainError::Validation(format!(
-                    "invalid NETWORK_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
+                    "invalid EVECHAIN_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
                     v.trim()
                 ))
             })?;
             self.profile = p;
         }
-        if let Ok(v) = std::env::var("NETWORK_PROTOCOL_VERSION") {
+        if let Ok(v) = std::env::var("EVECHAIN_PROTOCOL_VERSION") {
             let trimmed = v.trim();
             if trimmed != PROTOCOL_VERSION {
                 return Err(EvechainError::ProfileMismatch(format!(
-                    "unsupported NETWORK_PROTOCOL_VERSION `{trimmed}`; expected `{PROTOCOL_VERSION}`"
+                    "unsupported EVECHAIN_PROTOCOL_VERSION `{trimmed}`; expected `{PROTOCOL_VERSION}`"
                 )));
             }
             self.protocol_version = trimmed.to_string();
         }
-        if let Ok(v) = std::env::var("NETWORK_BOOTSTRAP_PEERS") {
+        if let Ok(v) = std::env::var("EVECHAIN_BOOTSTRAP_PEERS") {
             self.bootstrap_peers = split_csv(&v);
         }
-        if let Ok(v) = std::env::var("NETWORK_LISTEN_ADDRESSES")
-            .or_else(|_| std::env::var("NETWORK_P2P_LISTEN_ADDRS"))
+        if let Ok(v) = std::env::var("EVECHAIN_LISTEN_ADDRESSES")
+            .or_else(|_| std::env::var("EVECHAIN_P2P_LISTEN_ADDRS"))
         {
             let list = split_csv(&v);
             if list.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_P2P_LISTEN_ADDRS / NETWORK_LISTEN_ADDRESSES cannot be empty when set"
+                    "EVECHAIN_P2P_LISTEN_ADDRS / EVECHAIN_LISTEN_ADDRESSES cannot be empty when set"
                         .to_string(),
                 ));
             }
             self.p2p_listen_addresses = list;
         }
-        if let Ok(v) = std::env::var("NETWORK_ADVERTISED_ADDRESSES")
-            .or_else(|_| std::env::var("NETWORK_ADVERTISED_ADDRS"))
+        if let Ok(v) = std::env::var("EVECHAIN_ADVERTISED_ADDRESSES")
+            .or_else(|_| std::env::var("EVECHAIN_ADVERTISED_ADDRS"))
         {
             self.advertised_addresses = split_csv(&v);
         }
         if let Ok(v) =
-            std::env::var("NETWORK_PUBLIC_API").or_else(|_| std::env::var("NETWORK_PUBLIC_API_URL"))
+            std::env::var("EVECHAIN_PUBLIC_API").or_else(|_| std::env::var("EVECHAIN_PUBLIC_API_URL"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_PUBLIC_API_URL cannot be empty when set".to_string(),
+                    "EVECHAIN_PUBLIC_API_URL cannot be empty when set".to_string(),
                 ));
             }
             self.public_api_url = trimmed.to_string();
         }
-        if let Ok(v) = std::env::var("NETWORK_PUBLIC_API_BIND")
-            .or_else(|_| std::env::var("NETWORK_API_LISTEN_ADDR"))
+        if let Ok(v) = std::env::var("EVECHAIN_PUBLIC_API_BIND")
+            .or_else(|_| std::env::var("EVECHAIN_API_LISTEN_ADDR"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_PUBLIC_API_BIND / NETWORK_API_LISTEN_ADDR cannot be empty when set"
+                    "EVECHAIN_PUBLIC_API_BIND / EVECHAIN_API_LISTEN_ADDR cannot be empty when set"
                         .to_string(),
                 ));
             }
             self.public_api_bind = trimmed.to_string();
         }
-        if let Ok(v) = std::env::var("NETWORK_NODE_IDENTITY")
-            .or_else(|_| std::env::var("NETWORK_IDENTITY_PATH"))
+        if let Ok(v) = std::env::var("EVECHAIN_NODE_IDENTITY")
+            .or_else(|_| std::env::var("EVECHAIN_IDENTITY_PATH"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_IDENTITY_PATH cannot be empty when set".to_string(),
+                    "EVECHAIN_IDENTITY_PATH cannot be empty when set".to_string(),
                 ));
             }
             self.node_identity_path = PathBuf::from(trimmed);
         }
-        if let Ok(v) = std::env::var("NETWORK_SIGNER_KEY_PATH") {
+        if let Ok(v) = std::env::var("EVECHAIN_SIGNER_KEY_PATH") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_SIGNER_KEY_PATH cannot be empty when set".to_string(),
+                    "EVECHAIN_SIGNER_KEY_PATH cannot be empty when set".to_string(),
                 ));
             }
             self.signer_key_path = Some(PathBuf::from(trimmed));
         }
-        if let Ok(v) = std::env::var("NETWORK_SIGNER_ID") {
+        if let Ok(v) = std::env::var("EVECHAIN_SIGNER_ID") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_SIGNER_ID cannot be empty when set".to_string(),
+                    "EVECHAIN_SIGNER_ID cannot be empty when set".to_string(),
                 ));
             }
             self.signer_id = Some(trimmed.to_string());
         }
-        if let Ok(v) = std::env::var("NETWORK_STORAGE_PATH") {
+        if let Ok(v) = std::env::var("EVECHAIN_STORAGE_PATH") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_STORAGE_PATH cannot be empty when set".to_string(),
+                    "EVECHAIN_STORAGE_PATH cannot be empty when set".to_string(),
                 ));
             }
             self.storage_path = PathBuf::from(trimmed);
         }
-        if let Ok(v) = std::env::var("NETWORK_DISCOVERY_MODE") {
+        if let Ok(v) = std::env::var("EVECHAIN_DISCOVERY_MODE") {
             let trimmed = v.trim();
             validate_discovery_mode(trimmed)?;
             self.discovery_mode = trimmed.to_string();
         }
         if let Ok(v) =
-            std::env::var("NETWORK_GENESIS_FILE").or_else(|_| std::env::var("NETWORK_GENESIS_PATH"))
+            std::env::var("EVECHAIN_GENESIS_FILE").or_else(|_| std::env::var("EVECHAIN_GENESIS_PATH"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_GENESIS_FILE cannot be empty when set".to_string(),
+                    "EVECHAIN_GENESIS_FILE cannot be empty when set".to_string(),
                 ));
             }
             self.genesis_file = Some(PathBuf::from(trimmed));
         }
-        if let Ok(v) = std::env::var("NETWORK_QUORUM_THRESHOLD_BPS") {
+        if let Ok(v) = std::env::var("EVECHAIN_QUORUM_THRESHOLD_BPS") {
             let bps = v.trim().parse::<u16>().map_err(|_| {
                 EvechainError::Validation(format!(
-                    "invalid NETWORK_QUORUM_THRESHOLD_BPS `{}`: expected integer between {DEFAULT_BFT_QUORUM_BPS} and 10000",
+                    "invalid EVECHAIN_QUORUM_THRESHOLD_BPS `{}`: expected integer between {DEFAULT_BFT_QUORUM_BPS} and 10000",
                     v.trim()
                 ))
             })?;
             if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&bps) {
                 return Err(EvechainError::Validation(format!(
-                    "NETWORK_QUORUM_THRESHOLD_BPS `{bps}` must be between {DEFAULT_BFT_QUORUM_BPS} and 10000"
+                    "EVECHAIN_QUORUM_THRESHOLD_BPS `{bps}` must be between {DEFAULT_BFT_QUORUM_BPS} and 10000"
                 )));
             }
             self.quorum_threshold_bps = bps;
         }
-        if let Ok(v) = std::env::var("NETWORK_ENABLE_PUBLIC_API") {
-            self.enable_public_api = parse_strict_bool(&v, "NETWORK_ENABLE_PUBLIC_API")?;
+        if let Ok(v) = std::env::var("EVECHAIN_ENABLE_PUBLIC_API") {
+            self.enable_public_api = parse_strict_bool(&v, "EVECHAIN_ENABLE_PUBLIC_API")?;
         }
-        if let Ok(v) = std::env::var("NETWORK_ENABLE_P2P") {
-            self.enable_p2p = parse_strict_bool(&v, "NETWORK_ENABLE_P2P")?;
+        if let Ok(v) = std::env::var("EVECHAIN_ENABLE_P2P") {
+            self.enable_p2p = parse_strict_bool(&v, "EVECHAIN_ENABLE_P2P")?;
         }
 
         let mut explicit_node_kind: Option<NodeKind> = None;
-        if let Ok(v) = std::env::var("NETWORK_NODE_KIND") {
+        if let Ok(v) = std::env::var("EVECHAIN_NODE_KIND") {
             let kind = match v.trim().to_ascii_uppercase().as_str() {
                 "SIGNER" | "SIGNER_NODE" | "SIGNERNODE" => NodeKind::SignerNode,
                 "BOOTSTRAP" | "BOOTSTRAP_SEED" | "BOOTSTRAPSEED" | "BOOTSTRAP_NODE" => {
@@ -321,7 +321,7 @@ impl NodeConfig {
                 | "OBSERVER_NODE" => NodeKind::LightParticipant,
                 other => {
                     return Err(EvechainError::Validation(format!(
-                        "invalid NETWORK_NODE_KIND `{other}`"
+                        "invalid EVECHAIN_NODE_KIND `{other}`"
                     )));
                 }
             };
@@ -331,18 +331,18 @@ impl NodeConfig {
             }
             explicit_node_kind = Some(kind);
         }
-        if let Ok(v) = std::env::var("NETWORK_ENABLE_SIGNER") {
-            let enabled = parse_strict_bool(&v, "NETWORK_ENABLE_SIGNER")?;
+        if let Ok(v) = std::env::var("EVECHAIN_ENABLE_SIGNER") {
+            let enabled = parse_strict_bool(&v, "EVECHAIN_ENABLE_SIGNER")?;
             if let Some(kind) = explicit_node_kind {
                 if enabled && kind != NodeKind::SignerNode {
                     return Err(EvechainError::Validation(format!(
-                        "conflicting env configuration: NETWORK_ENABLE_SIGNER=true conflicts with NETWORK_NODE_KIND={:?}",
+                        "conflicting env configuration: EVECHAIN_ENABLE_SIGNER=true conflicts with EVECHAIN_NODE_KIND={:?}",
                         kind
                     )));
                 }
                 if !enabled && kind == NodeKind::SignerNode {
                     return Err(EvechainError::Validation(
-                        "conflicting env configuration: NETWORK_ENABLE_SIGNER=false conflicts with NETWORK_NODE_KIND=SIGNER_NODE".to_string(),
+                        "conflicting env configuration: EVECHAIN_ENABLE_SIGNER=false conflicts with EVECHAIN_NODE_KIND=SIGNER_NODE".to_string(),
                     ));
                 }
             } else if enabled {
@@ -352,35 +352,35 @@ impl NodeConfig {
             }
             self.enable_signer = enabled;
         }
-        if let Ok(v) = std::env::var("NETWORK_ALLOW_BOOTSTRAP_ATLAS") {
+        if let Ok(v) = std::env::var("EVECHAIN_ALLOW_BOOTSTRAP_ATLAS") {
             self.allow_bootstrap_atlas =
-                Some(parse_strict_bool(&v, "NETWORK_ALLOW_BOOTSTRAP_ATLAS")?);
+                Some(parse_strict_bool(&v, "EVECHAIN_ALLOW_BOOTSTRAP_ATLAS")?);
         }
-        if let Ok(v) = std::env::var("NETWORK_WEB4_ENABLED") {
-            self.web4_enabled = Some(parse_strict_bool(&v, "NETWORK_WEB4_ENABLED")?);
+        if let Ok(v) = std::env::var("EVECHAIN_WEB4_ENABLED") {
+            self.web4_enabled = Some(parse_strict_bool(&v, "EVECHAIN_WEB4_ENABLED")?);
         }
-        if let Ok(v) = std::env::var("NETWORK_KEY_PASSPHRASE_FILE") {
+        if let Ok(v) = std::env::var("EVECHAIN_KEY_PASSPHRASE_FILE") {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
-                    "NETWORK_KEY_PASSPHRASE_FILE cannot be empty when set".to_string(),
+                    "EVECHAIN_KEY_PASSPHRASE_FILE cannot be empty when set".to_string(),
                 ));
             }
             self.key_passphrase_file = Some(PathBuf::from(trimmed));
         }
-        if let Ok(v) = std::env::var("NETWORK_DRAIN_POLICY") {
+        if let Ok(v) = std::env::var("EVECHAIN_DRAIN_POLICY") {
             let dp = serde_json::from_str::<DrainPolicy>(&v).map_err(|e| {
-                EvechainError::Validation(format!("invalid NETWORK_DRAIN_POLICY JSON: {e}"))
+                EvechainError::Validation(format!("invalid EVECHAIN_DRAIN_POLICY JSON: {e}"))
             })?;
             dp.validate()?;
             self.drain_policy = dp;
         }
-        if let Ok(v) = std::env::var("NETWORK_ALLOW_LOCAL_P2P") {
-            self.allow_local_p2p = parse_strict_bool(&v, "NETWORK_ALLOW_LOCAL_P2P")?;
+        if let Ok(v) = std::env::var("EVECHAIN_ALLOW_LOCAL_P2P") {
+            self.allow_local_p2p = parse_strict_bool(&v, "EVECHAIN_ALLOW_LOCAL_P2P")?;
         }
-        if let Ok(v) = std::env::var("NETWORK_TLS_CONFIGURATION") {
+        if let Ok(v) = std::env::var("EVECHAIN_TLS_CONFIGURATION") {
             let tls = serde_json::from_str::<TlsConfig>(&v).map_err(|e| {
-                EvechainError::Validation(format!("invalid NETWORK_TLS_CONFIGURATION JSON: {e}"))
+                EvechainError::Validation(format!("invalid EVECHAIN_TLS_CONFIGURATION JSON: {e}"))
             })?;
             self.tls = tls;
         }
@@ -405,7 +405,7 @@ impl NodeConfig {
                 }
             }
         }
-        if let Ok(val) = std::env::var("NETWORK_KEY_PASSPHRASE") {
+        if let Ok(val) = std::env::var("EVECHAIN_KEY_PASSPHRASE") {
             if !val.is_empty() {
                 return Ok(Some(zeroize::Zeroizing::new(val)));
             }
@@ -416,7 +416,7 @@ impl NodeConfig {
     pub fn validate(&self) -> VResult<()> {
         if self.network_id.trim().is_empty() {
             return Err(EvechainError::Validation(
-                "NETWORK_ID cannot be empty".to_string(),
+                "EVECHAIN_ID cannot be empty".to_string(),
             ));
         }
         if self.network_name.trim().is_empty() {
@@ -606,7 +606,7 @@ impl NodeConfig {
         if let Some(local_web4) = self.web4_enabled {
             if local_web4 != genesis.web4_enabled {
                 return Err(EvechainError::ProfileMismatch(format!(
-                    "config NETWORK_WEB4_ENABLED `{local_web4}` conflicts with genesis web4_enabled `{}`",
+                    "config EVECHAIN_WEB4_ENABLED `{local_web4}` conflicts with genesis web4_enabled `{}`",
                     genesis.web4_enabled
                 )));
             }
@@ -688,7 +688,7 @@ pub fn validate_peer_dial_multiaddr(
                 has_host_proto = true;
                 if !permit_local && is_non_public_ipv4(ip) {
                     return Err(EvechainError::Authorization(format!(
-                        "refusing non-public IPv4 peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
+                        "refusing non-public IPv4 peer multiaddr `{ma}` under {:?} profile without EVECHAIN_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
                 }
@@ -697,7 +697,7 @@ pub fn validate_peer_dial_multiaddr(
                 has_host_proto = true;
                 if !permit_local && is_non_public_ipv6(ip) {
                     return Err(EvechainError::Authorization(format!(
-                        "refusing non-public IPv6 peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
+                        "refusing non-public IPv6 peer multiaddr `{ma}` under {:?} profile without EVECHAIN_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
                 }
@@ -732,7 +732,7 @@ pub fn validate_peer_dial_multiaddr(
                         || lower.ends_with(".internal"))
                 {
                     return Err(EvechainError::Authorization(format!(
-                        "refusing local/internal DNS peer multiaddr `{ma}` under {:?} profile without NETWORK_ALLOW_LOCAL_P2P=true",
+                        "refusing local/internal DNS peer multiaddr `{ma}` under {:?} profile without EVECHAIN_ALLOW_LOCAL_P2P=true",
                         profile
                     )));
                 }
