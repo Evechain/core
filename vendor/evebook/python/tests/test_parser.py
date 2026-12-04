@@ -1,6 +1,6 @@
 import unittest
-from vectorspace.parser import parse
-from vectorspace.ast import VectorDecl, WalletDecl, CertifyStmt, TransferStmt
+from evebook.parser import parse
+from evebook.ast import VectorDecl, WalletDecl, CertifyStmt, TransferStmt
 
 class ParserTests(unittest.TestCase):
     def test_basic_program(self):
