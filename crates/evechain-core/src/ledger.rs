@@ -107,7 +107,7 @@ pub fn compute_hierarchy_commitments(
     state: &NetworkLedgerState,
     state_root: &str,
     event_history_root: &str,
-) -> VResult<HierarchyCommitmentSummary> {
+) -> EResult<HierarchyCommitmentSummary> {
     let network_commitment = blake3_hex(&canonical_json_bytes(&serde_json::json!({
         "domain": "vnetwork/network-ledger-v1",
         "event_history_root": event_history_root,
@@ -250,7 +250,7 @@ pub fn compute_hierarchy_commitments(
 pub fn build_verified_ledger_proof_report(
     state: &NetworkLedgerState,
     genesis: Option<&GenesisConfig>,
-) -> VResult<LedgerProofReport> {
+) -> EResult<LedgerProofReport> {
     let chain_valid = verify_event_chain(&state.events)?;
     let state_root = state.compute_state_root()?;
     let replay_hash = state.compute_replay_hash();
@@ -425,7 +425,7 @@ pub fn build_verified_ledger_proof_report(
     })
 }
 
-pub fn build_ledger_proof_report(state: &NetworkLedgerState) -> VResult<LedgerProofReport> {
+pub fn build_ledger_proof_report(state: &NetworkLedgerState) -> EResult<LedgerProofReport> {
     build_verified_ledger_proof_report(state, None)
 }
 
