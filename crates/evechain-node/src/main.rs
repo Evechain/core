@@ -2,17 +2,17 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
-use vnetwork_api::{serve_api, ApiServerConfig};
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_node::{
+use evechain_api::{serve_api, ApiServerConfig};
+use evechain_core::state::GenesisConfig;
+use evechain_node::{
     enforce_strict_key_file_permissions, migrate_plaintext_key_to_encrypted, rotate_encrypted_key,
     start_node_runtime, NodeConfig, NodeIdentity, NodeIdentityLoadOptions, ShutdownSignal,
 };
-use vnetwork_types::{NetworkProfile, VNetworkError};
+use evechain_types::{NetworkProfile, EvechainError};
 use zeroize::Zeroizing;
 
 #[derive(Parser)]
-#[command(name = "vnetwork-node", about = "Vector Network P2P + Consensus Node")]
+#[command(name = "evechain-node", about = "Evechain P2P + Consensus Node")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -122,7 +122,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }) = cli.command
     {
         let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
-            VNetworkError::Validation(format!("invalid network profile `{profile}`"))
+            EvechainError::Validation(format!("invalid network profile `{profile}`"))
         })?;
         let opts = NodeIdentityLoadOptions {
             profile: parsed_profile,
@@ -161,7 +161,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }) = cli.command
     {
         let pass = passphrase.ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "offline key migration requires --key-passphrase-file or passphrase env"
                     .to_string(),
             )
@@ -174,7 +174,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             None,
             backup_path.as_deref(),
             remove_legacy_source,
-            vnetwork_types::now_ms(),
+            evechain_types::now_ms(),
         )?;
         println!("{}", serde_json::to_string_pretty(&meta)?);
         return Ok(());
@@ -195,7 +195,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             new_z.as_str(),
             None,
             &reason,
-            vnetwork_types::now_ms(),
+            evechain_types::now_ms(),
         )?;
         println!("{}", serde_json::to_string_pretty(&meta)?);
         return Ok(());
@@ -211,7 +211,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     if let Some(nid) = cli.network_id {
         if nid.trim().is_empty() {
-            return Err(Box::new(VNetworkError::Validation(
+            return Err(Box::new(EvechainError::Validation(
                 "--network-id cannot be empty".to_string(),
             )) as Box<dyn std::error::Error + Send + Sync>);
         }
@@ -285,7 +285,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 .then(|| PathBuf::from(&cfg.tls.cert_path)),
             tls_key_path: (!cfg.tls.key_path.is_empty()).then(|| PathBuf::from(&cfg.tls.key_path)),
         };
-        let backend: Arc<dyn vnetwork_api::NetworkNodeBackend> = Arc::new(handle);
+        let backend: Arc<dyn evechain_api::NetworkNodeBackend> = Arc::new(handle);
         Some(tokio::spawn(async move {
             if let Err(e) = serve_api(backend, api_cfg).await {
                 tracing::error!(error = %e, "API server exited with error");
