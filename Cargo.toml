@@ -15,7 +15,7 @@ members = [
     "crates/evechain-cli",
     "sdks/rust",
 ]
-exclude = ["vendor/vectorspace"]
+exclude = ["vendor/evebook"]
 resolver = "2"
 
 [lib]
