@@ -11,7 +11,7 @@ RPC_DOMAIN=""
 PUBLIC_HOST=""
 DRAIN_POLICY_FILE=""
 WEB4_ENABLED="true"
-NODE_BIN="${VNETWORK_NODE_BIN:-$ROOT/target/release/vnetwork-node}"
+NODE_BIN="${EVECHAIN_NODE_BIN:-$ROOT/target/release/evechain-node}"
 
 usage() {
   cat <<'EOF'
@@ -30,7 +30,7 @@ Options:
   --public-host HOST                 Required for LIVE (P2P DNS name)
   --drain-policy-file PATH           Explicit operator-approved policy JSON; required for BETA and LIVE
   Web4 is included in every new network genesis; new networks have no Web4 opt-out.
-  --node-bin PATH                    Existing vnetwork-node binary
+  --node-bin PATH                    Existing evechain-node binary
   -h, --help                         Show this help
 
 The output contains encrypted private-key envelopes and passphrase files. Keep the
@@ -155,11 +155,11 @@ if [[ -e "$OUTPUT_DIR" && ( ! -d "$OUTPUT_DIR" || -n "$(ls -A "$OUTPUT_DIR" 2>/d
 fi
 
 if [[ ! -x "$NODE_BIN" ]]; then
-  echo "Building vnetwork-node release binary..."
-  cargo build --manifest-path "$ROOT/Cargo.toml" --release -p vnetwork-node
+  echo "Building evechain-node release binary..."
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release -p evechain-node
 fi
 if [[ ! -x "$NODE_BIN" ]]; then
-  echo "vnetwork-node binary not found or not executable: $NODE_BIN" >&2
+  echo "evechain-node binary not found or not executable: $NODE_BIN" >&2
   exit 1
 fi
 
@@ -240,7 +240,7 @@ if len({v["signer_pubkey_hex"] for v in signers}) != len(signers):
 
 genesis = {
     "network_id": network_id,
-    "network_name": "Vector Network " + ("Live" if profile == "LIVE" else "Beta"),
+    "network_name": "Evechain " + ("Live" if profile == "LIVE" else "Beta"),
     "profile": profile,
     "protocol_version": "vector-network/2.0.0",
     "web4_enabled": True,
@@ -260,12 +260,12 @@ if drain_policy_path:
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
 (out / "genesis.json").chmod(0o644)
 
-runtime_uid = int(os.environ.get("VNETWORK_RUNTIME_UID", os.getuid()))
-runtime_gid = int(os.environ.get("VNETWORK_RUNTIME_GID", os.getgid()))
+runtime_uid = int(os.environ.get("EVECHAIN_RUNTIME_UID", os.getuid()))
+runtime_gid = int(os.environ.get("EVECHAIN_RUNTIME_GID", os.getgid()))
 if runtime_uid == 0 or runtime_gid == 0:
     raise SystemExit(
         "Docker Compose runtime identity must be non-root; run provisioning as an unprivileged operator "
-        "or set VNETWORK_RUNTIME_UID/GID to a dedicated non-root account."
+        "or set EVECHAIN_RUNTIME_UID/GID to a dedicated non-root account."
     )
 
 env = [
@@ -276,8 +276,8 @@ env = [
     # Compose builds the non-root node image with the operator's UID/GID so
     # mode-0600 bind-mounted passphrase files and the named data volumes work
     # without running the node process as root. Kubernetes uses the default 10001.
-    f"VNETWORK_RUNTIME_UID={runtime_uid}",
-    f"VNETWORK_RUNTIME_GID={runtime_gid}",
+    f"EVECHAIN_RUNTIME_UID={runtime_uid}",
+    f"EVECHAIN_RUNTIME_GID={runtime_gid}",
 ]
 if rpc_domain:
     env.append(f"RPC_DOMAIN={rpc_domain}")
