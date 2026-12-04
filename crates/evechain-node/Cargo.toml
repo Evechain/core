@@ -1,16 +1,16 @@
 [package]
-name = "vnetwork-node"
+name = "evechain-node"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Vector Network P2P node runtime, libp2p discovery & transport, validator consensus coordination, sync, and lifecycle."
+description = "Evechain P2P node runtime, libp2p discovery & transport, validator consensus coordination, sync, and lifecycle."
 
 [dependencies]
-vnetwork-types = { path = "../vnetwork-types" }
-vnetwork-core = { path = "../vnetwork-core" }
-vnetwork-storage = { path = "../vnetwork-storage" }
-vnetwork-consensus = { path = "../vnetwork-consensus" }
-vnetwork-api = { path = "../vnetwork-api" }
+evechain-types = { path = "../evechain-types" }
+evechain-core = { path = "../evechain-core" }
+evechain-storage = { path = "../evechain-storage" }
+evechain-consensus = { path = "../evechain-consensus" }
+evechain-api = { path = "../evechain-api" }
 tokio = { version = "1", features = ["full"] }
 libp2p = { version = "0.54", features = ["tokio", "tcp", "noise", "yamux", "gossipsub", "identify", "kad", "request-response", "relay", "autonat", "macros", "serde", "dns"] }
 serde = { version = "1", features = ["derive"] }
