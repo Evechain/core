@@ -4,13 +4,13 @@ use crate::loans::move_loan_escrow_balance;
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn contract_escrow_wallet_id(contract_id: &str) -> String {
     format!("escrow::contract::{contract_id}")
 }
 
-fn reject_nondeterministic_keys(val: &serde_json::Value) -> VResult<()> {
+fn reject_nondeterministic_keys(val: &serde_json::Value) -> EResult<()> {
     const DISALLOWED: &[&str] = &[
         "host_fs",
         "fs_path",
@@ -31,12 +31,12 @@ fn reject_nondeterministic_keys(val: &serde_json::Value) -> VResult<()> {
             for (k, v) in map {
                 let low = k.trim().to_ascii_lowercase();
                 if DISALLOWED.contains(&low.as_str()) {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "nondeterministic host operation `{k}` is forbidden in vContracts"
                     )));
                 }
                 if low == "nondeterministic" && v.as_bool() == Some(true) {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "nondeterministic vContract execution is forbidden".to_string(),
                     ));
                 }
@@ -53,16 +53,16 @@ fn reject_nondeterministic_keys(val: &serde_json::Value) -> VResult<()> {
     Ok(())
 }
 
-fn parse_u128_arg(val: &serde_json::Value, field: &str) -> VResult<u128> {
+fn parse_u128_arg(val: &serde_json::Value, field: &str) -> EResult<u128> {
     if let Some(u) = val.as_u64() {
         return Ok(u as u128);
     }
     if let Some(s) = val.as_str() {
         return s.trim().replace('_', "").parse::<u128>().map_err(|_| {
-            VNetworkError::Validation(format!("invalid unsigned integer `{s}` for `{field}`"))
+            EvechainError::Validation(format!("invalid unsigned integer `{s}` for `{field}`"))
         });
     }
-    Err(VNetworkError::Validation(format!(
+    Err(EvechainError::Validation(format!(
         "expected unsigned integer for `{field}`"
     )))
 }
@@ -75,7 +75,7 @@ pub fn apply_create_contract(
     actions: Vec<serde_json::Value>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(VContractEntity, LedgerEvent)> {
+) -> EResult<(VContractEntity, LedgerEvent)> {
     require_participant_scope_at(
         state,
         actor_pubkey,
@@ -86,7 +86,7 @@ pub fn apply_create_contract(
 
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "contract name cannot be empty".to_string(),
         ));
     }
@@ -95,7 +95,7 @@ pub fn apply_create_contract(
         .values()
         .any(|c| c.name.eq_ignore_ascii_case(clean_name))
     {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "contract `{clean_name}` already exists"
         )));
     }
@@ -109,7 +109,7 @@ pub fn apply_create_contract(
             low.as_str(),
             "host_fs" | "http_call" | "network_call" | "external_call" | "system_exec" | "random"
         ) {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "nondeterministic host operation `{k}` is forbidden in vContracts"
             )));
         }
@@ -139,7 +139,7 @@ pub fn apply_create_contract(
     let max_executions = match rules.get("max_executions") {
         None | Some(serde_json::Value::Null) => None,
         Some(v) => Some(v.as_u64().ok_or_else(|| {
-            VNetworkError::Validation(
+            EvechainError::Validation(
                 "contract max_executions must be unsigned integer".to_string(),
             )
         })?),
@@ -147,12 +147,12 @@ pub fn apply_create_contract(
     let expires_at_ms = match rules.get("expires_at_ms") {
         None | Some(serde_json::Value::Null) => None,
         Some(v) => Some(v.as_u64().ok_or_else(|| {
-            VNetworkError::Validation("contract expires_at_ms must be unsigned integer".to_string())
+            EvechainError::Validation("contract expires_at_ms must be unsigned integer".to_string())
         })?),
     };
     if let Some(exp) = expires_at_ms {
         if timestamp_ms >= exp {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "contract expires_at_ms must be in the future".to_string(),
             ));
         }
@@ -160,13 +160,13 @@ pub fn apply_create_contract(
     let min_auth_ratio_bps = match rules.get("min_auth_ratio_bps") {
         None | Some(serde_json::Value::Null) => 0,
         Some(v) => v.as_u64().ok_or_else(|| {
-            VNetworkError::Validation(
+            EvechainError::Validation(
                 "contract min_auth_ratio_bps must be unsigned integer".to_string(),
             )
         })?,
     };
     if min_auth_ratio_bps > 10_000 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "contract min_auth_ratio_bps must be <= 10000".to_string(),
         ));
     }
@@ -180,7 +180,7 @@ pub fn apply_create_contract(
 
     let nonce = (state.contracts.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("contract nonce overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("contract nonce overflow".to_string()))?;
     let contract_id = derive_contract_id(clean_name, actor_pubkey, nonce);
     let contract = VContractEntity {
         contract_id: contract_id.clone(),
@@ -209,10 +209,10 @@ pub fn apply_create_contract(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&contract)?);
     let event = LedgerEvent::build(
@@ -225,7 +225,7 @@ pub fn apply_create_contract(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&contract).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&contract).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
@@ -240,7 +240,7 @@ pub fn apply_execute_contract(
     args: serde_json::Value,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(VContractEntity, LedgerEvent)> {
+) -> EResult<(VContractEntity, LedgerEvent)> {
     require_participant_scope_at(
         state,
         actor_pubkey,
@@ -260,16 +260,16 @@ pub fn apply_execute_contract(
                 .find(|c| c.name.eq_ignore_ascii_case(contract_ref))
         })
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("contract `{contract_ref}` not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("contract `{contract_ref}` not found")))?;
 
     if !contract.active {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "contract is inactive".to_string(),
         ));
     }
     if let Some(exp) = contract.expires_at_ms {
         if timestamp_ms >= exp {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "contract `{}` expired at {exp}",
                 contract.name
             )));
@@ -277,7 +277,7 @@ pub fn apply_execute_contract(
     }
     if let Some(max_exec) = contract.max_executions {
         if contract.execution_count >= max_exec {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "contract `{}` reached max_executions ({max_exec})",
                 contract.name
             )));
@@ -291,20 +291,20 @@ pub fn apply_execute_contract(
     let is_creator = contract.creator_pubkey == actor_pubkey;
     let is_listed = contract.authorized_actors.contains(actor_pubkey);
     if !allow_public && !is_creator && !is_listed {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "actor `{actor_pubkey}` is not authorized to execute contract `{}`",
             contract.name
         )));
     }
     if contract.min_auth_ratio_bps > 0 {
         let reg_id = contract.region_id.as_deref().ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "contract requires a minimum AuthRatio but is not bound to a Region".to_string(),
             )
         })?;
         let reg = verify_region_exists(state, reg_id)?;
         if reg.auth_ratio_bps < contract.min_auth_ratio_bps {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "region auth_ratio_bps {} < required {}",
                 reg.auth_ratio_bps, contract.min_auth_ratio_bps
             )));
@@ -317,7 +317,7 @@ pub fn apply_execute_contract(
             .iter()
             .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(action));
         if found.is_none() {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "action `{action}` is not declared on contract `{}`",
                 contract.name
             )));
@@ -333,12 +333,12 @@ pub fn apply_execute_contract(
         .and_then(|v| v.as_array())
     {
         let args_obj = args.as_object().ok_or_else(|| {
-            VNetworkError::Validation("contract action arguments must be an object".to_string())
+            EvechainError::Validation("contract action arguments must be an object".to_string())
         })?;
         for r in req_args {
             if let Some(key) = r.as_str() {
                 if !args_obj.contains_key(key) {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "missing required argument `{key}` for contract action `{action}`"
                     )));
                 }
@@ -355,7 +355,7 @@ pub fn apply_execute_contract(
             let expected = verify_token_exists(state, rule_tok)?.token_id.clone();
             let actual = verify_token_exists(state, arg_tok)?.token_id.clone();
             if expected != actual {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "contract `{}` restricts token to `{expected}`, got `{actual}`",
                     contract.name
                 )));
@@ -376,7 +376,7 @@ pub fn apply_execute_contract(
 
     // Work on cloned snapshot of balances to preserve strict atomicity on any failure
     let balances_backup = state.balances.clone();
-    let exec_result: VResult<()> = (|| {
+    let exec_result: EResult<()> = (|| {
         let is_deposit = matches!(
             norm_action.as_str(),
             "deposit" | "fund" | "lock" | "escrow_deposit"
@@ -395,7 +395,7 @@ pub fn apply_execute_contract(
                 .or_else(|| contract.rules.get("token"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "contract escrow deposit requires `token`".to_string(),
                     )
                 })?;
@@ -405,7 +405,7 @@ pub fn apply_execute_contract(
                 .or_else(|| dep_obj.get("wallet"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "contract escrow deposit requires `from_wallet`".to_string(),
                     )
                 })?;
@@ -413,19 +413,19 @@ pub fn apply_execute_contract(
                 .get("amount")
                 .or_else(|| dep_obj.get("arg_0"))
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "contract escrow deposit requires `amount`".to_string(),
                     )
                 })?;
             let amount = parse_u128_arg(amt_val, "amount")?;
             if amount == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "contract escrow deposit amount must be > 0".to_string(),
                 ));
             }
             if let Some(cap) = max_amt_rule {
                 if amount > cap {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "contract deposit amount {amount} exceeds max_amount_per_op {cap}"
                     )));
                 }
@@ -440,7 +440,7 @@ pub fn apply_execute_contract(
             {
                 if let Some(ref rid) = contract.region_id {
                     if &from_wallet.region_id != rid {
-                        return Err(VNetworkError::Authorization(format!(
+                        return Err(EvechainError::Authorization(format!(
                             "wallet `{}` outside contract region `{rid}`",
                             from_wallet.wallet_id
                         )));
@@ -476,7 +476,7 @@ pub fn apply_execute_contract(
                 .copied()
                 .unwrap_or(0);
             let next_escrow = prev_escrow.checked_add(amount).ok_or_else(|| {
-                VNetworkError::Validation("contract escrow balance overflow".to_string())
+                EvechainError::Validation("contract escrow balance overflow".to_string())
             })?;
             contract
                 .escrow_balances
@@ -496,7 +496,7 @@ pub fn apply_execute_contract(
                 .or_else(|| contract.rules.get("token"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "contract escrow release requires `token`".to_string(),
                     )
                 })?;
@@ -506,7 +506,7 @@ pub fn apply_execute_contract(
                 .or_else(|| rel_obj.get("wallet"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "contract escrow release requires `to_wallet`".to_string(),
                     )
                 })?;
@@ -521,25 +521,25 @@ pub fn apply_execute_contract(
                 Some(v) => parse_u128_arg(v, "amount")?,
                 None if norm_action == "settle" => avail,
                 None => {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "contract escrow release requires `amount`".to_string(),
                     ))
                 }
             };
             if amount == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "contract escrow release amount must be > 0".to_string(),
                 ));
             }
             if amount > avail {
-                return Err(VNetworkError::InsufficientBalance(format!(
+                return Err(EvechainError::InsufficientBalance(format!(
                     "contract `{}` escrow for `{}` has {avail}, requested {amount}",
                     contract.name, token.symbol
                 )));
             }
             if let Some(cap) = max_amt_rule {
                 if amount > cap {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "contract release amount {amount} exceeds max_amount_per_op {cap}"
                     )));
                 }
@@ -552,7 +552,7 @@ pub fn apply_execute_contract(
             {
                 if let Some(ref rid) = contract.region_id {
                     if &to_wallet.region_id != rid {
-                        return Err(VNetworkError::Authorization(format!(
+                        return Err(EvechainError::Authorization(format!(
                             "destination wallet `{}` outside contract region `{rid}`",
                             to_wallet.wallet_id
                         )));
@@ -591,11 +591,11 @@ pub fn apply_execute_contract(
                     .values()
                     .try_fold(0u128, |total, amount| {
                         total.checked_add(*amount).ok_or_else(|| {
-                            VNetworkError::Validation("contract escrow total overflow".to_string())
+                            EvechainError::Validation("contract escrow total overflow".to_string())
                         })
                     })?;
             if nonzero_escrow > 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "cannot close contract while escrow balances remain non-zero".to_string(),
                 ));
             }
@@ -626,17 +626,17 @@ pub fn apply_execute_contract(
                 .transpose()?
                 .unwrap_or(0);
             let next = cur.checked_add(delta).ok_or_else(|| {
-                VNetworkError::Validation("contract state counter overflow".to_string())
+                EvechainError::Validation("contract state counter overflow".to_string())
             })?;
             contract
                 .state_data
                 .insert(key, serde_json::json!(next.to_string()));
         } else if matches!(norm_action.as_str(), "set_state" | "update_state") {
             let obj = args.as_object().ok_or_else(|| {
-                VNetworkError::Validation("set_state requires object arguments".to_string())
+                EvechainError::Validation("set_state requires object arguments".to_string())
             })?;
             if obj.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "set_state requires at least one state field".to_string(),
                 ));
             }
@@ -664,7 +664,7 @@ pub fn apply_execute_contract(
 
         for tid in &touched_tokens {
             if !verify_token_supply_conservation(state, tid)? {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "token supply conservation check failed in contract execution".to_string(),
                 ));
             }
@@ -679,14 +679,14 @@ pub fn apply_execute_contract(
 
     let before_hash = blake3_hex(&canonical_json_bytes(&contract)?);
     contract.execution_count = contract.execution_count.checked_add(1).ok_or_else(|| {
-        VNetworkError::Validation("contract execution_count overflow".to_string())
+        EvechainError::Validation("contract execution_count overflow".to_string())
     })?;
     let exec_entry = format!("{}:{}@{}", contract.execution_count, action, timestamp_ms);
     contract.execution_history.push(exec_entry);
     contract.version = contract
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("contract version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("contract version overflow".to_string()))?;
     state
         .contracts
         .insert(contract.contract_id.clone(), contract.clone());
@@ -694,10 +694,10 @@ pub fn apply_execute_contract(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&contract)?);
     let event = LedgerEvent::build(
