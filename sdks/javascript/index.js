@@ -524,6 +524,14 @@ export class EvechainClient {
     });
   }
 
+  listDeEcoEconomies() { return this.getJson("/v1/deeco"); }
+  getDeEcoEconomy(economyId) {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId));
+  }
+  getDeEcoMacroReport(economyId) {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId) + "/report");
+  }
+
   getWeb4Summary() {
     return this.getJson("/v1/web4/summary");
   }
