@@ -1,7 +1,7 @@
 use crate::replay::replay_from_events;
 use crate::state::{GenesisConfig, NetworkLedgerState};
-use serde::{Deserialize, Serialize};
 use evechain_types::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReconstructionReport {
