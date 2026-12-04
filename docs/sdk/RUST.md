@@ -1,17 +1,17 @@
-# Evechain Rust SDK (`vnetwork-sdk`)
+# Evechain Rust SDK (`evechain-sdk`)
 
 ## Overview
 
-`vnetwork-sdk` (`sdks/rust`) is the official Rust client for connecting to Evechain nodes, verifying network profiles, performing challenge-response participant onboarding, compiling/submitting `.vx`/`.vdx` programs, signing transactions, subscribing to WebSocket events, and verifying entity reconstruction.
+`evechain-sdk` (`sdks/rust`) is the official Rust client for connecting to Evechain nodes, verifying network profiles, performing challenge-response participant onboarding, compiling/submitting `.vx`/`.vdx` programs, signing transactions, subscribing to WebSocket events, and verifying entity reconstruction.
 
 ## Installation & Build
 
-Add `vnetwork-sdk` to your workspace or `Cargo.toml`:
+Add `evechain-sdk` to your workspace or `Cargo.toml`:
 
 ```toml
 [dependencies]
-vnetwork-sdk = { path = "../../sdks/rust" }
-vnetwork-types = { path = "../../crates/vnetwork-types" }
+evechain-sdk = { path = "../../sdks/rust" }
+evechain-types = { path = "../../crates/evechain-types" }
 ```
 
 ## Key Separation
@@ -23,8 +23,8 @@ vnetwork-types = { path = "../../crates/vnetwork-types" }
 ## Live Workflow (`examples/rust/src/main.rs`)
 
 ```bash
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 \
-VNETWORK_NETWORK_ID=vector-sandbox-1 \
+EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
+EVECHAIN_NETWORK_ID=vector-sandbox-1 \
 cargo run --manifest-path examples/rust/Cargo.toml
 ```
 
