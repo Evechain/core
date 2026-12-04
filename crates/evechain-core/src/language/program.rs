@@ -4,7 +4,7 @@ use crate::reconstruction::reconstruct_entity;
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use crate::transition::apply_network_operation_with_genesis;
 use std::collections::BTreeMap;
-use v_langx::compiler::{CompiledOp, CompiledProgram};
+use evebook_language::compiler::{CompiledOp, CompiledProgram};
 use evechain_types::*;
 
 #[derive(Debug, Clone)]
