@@ -1,9 +1,9 @@
 use crate::transactions::atomic_write_json;
-use std::fs;
-use std::path::Path;
 use evechain_core::snapshot::CertifiedCheckpoint;
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
+use std::fs;
+use std::path::Path;
 
 pub const CERTIFIED_CHECKPOINT_FILE: &str = "certified.checkpoint.json";
 pub const LEGACY_UNCERTIFIED_SNAPSHOT_FILE: &str = "state.snapshot.json";
