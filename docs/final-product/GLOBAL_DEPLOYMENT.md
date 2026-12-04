@@ -9,7 +9,7 @@ The deployment tree contains:
   is **not** a high-availability failure-domain design.
 - `deploy/reverse-proxy/Caddyfile`: HTTPS RPC routing to healthy signer API
   backends.
-- `deploy/systemd/vnetwork-node.service`: systemd service example.
+- `deploy/systemd/evechain-node.service`: systemd service example.
 - `deploy/kubernetes`: two bootstrap seed pods, four signer pods, stable
   StatefulSet DNS, headless P2P services, persistent volumes and ingress.
 - `deploy/kubernetes/live`: LIVE profile, network ID and TLS
