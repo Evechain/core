@@ -1,5 +1,3 @@
-use std::fs;
-use std::sync::Arc;
 use evechain_consensus::{EquivocationDetector, EquivocationStore, SignerMembership};
 use evechain_core::consensus_gate::verify_quorum_certificate_strict;
 use evechain_node::{
@@ -7,6 +5,8 @@ use evechain_node::{
     NodeConfig, NodeIdentity, NodeIdentityLoadOptions,
 };
 use evechain_types::*;
+use std::fs;
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 fn test_temp_dir(label: &str) -> std::path::PathBuf {
