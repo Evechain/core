@@ -4,7 +4,7 @@ use evechain_types::*;
 pub fn verify_space_exists<'a>(
     state: &'a NetworkLedgerState,
     space_id_or_name: &str,
-) -> VResult<&'a SpaceEntity> {
+) -> EResult<&'a SpaceEntity> {
     state
         .spaces
         .get(space_id_or_name)
@@ -22,7 +22,7 @@ pub fn verify_space_exists<'a>(
 pub fn verify_region_exists<'a>(
     state: &'a NetworkLedgerState,
     region_id_or_name: &str,
-) -> VResult<&'a RegionEntity> {
+) -> EResult<&'a RegionEntity> {
     state
         .regions
         .get(region_id_or_name)
@@ -44,7 +44,7 @@ pub fn verify_region_exists<'a>(
 pub fn verify_wallet_exists<'a>(
     state: &'a NetworkLedgerState,
     wallet_id_or_name: &str,
-) -> VResult<&'a WalletEntity> {
+) -> EResult<&'a WalletEntity> {
     state
         .wallets
         .get(wallet_id_or_name)
@@ -64,7 +64,7 @@ pub fn verify_wallet_exists<'a>(
 pub fn verify_token_exists<'a>(
     state: &'a NetworkLedgerState,
     token_id_or_symbol: &str,
-) -> VResult<&'a TokenEntity> {
+) -> EResult<&'a TokenEntity> {
     state
         .tokens
         .get(token_id_or_symbol)
