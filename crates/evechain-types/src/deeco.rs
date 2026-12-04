@@ -209,12 +209,16 @@ mod tests {
 
     #[test]
     fn policy_rejects_unsafe_basis_points_and_zero_reporters() {
-        let mut policy = DeEcoPolicy::default();
-        policy.import_tariff_bps = 10_001;
+        let policy = DeEcoPolicy {
+            import_tariff_bps: 10_001,
+            ..DeEcoPolicy::default()
+        };
         assert!(policy.validate().is_err());
 
-        let mut policy = DeEcoPolicy::default();
-        policy.minimum_price_reporters = 0;
+        let policy = DeEcoPolicy {
+            minimum_price_reporters: 0,
+            ..DeEcoPolicy::default()
+        };
         assert!(policy.validate().is_err());
     }
 
