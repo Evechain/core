@@ -1,10 +1,10 @@
 use crate::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn validate_operation_preconditions(
     state: &NetworkLedgerState,
     op: &NetworkOperation,
-) -> VResult<()> {
+) -> EResult<()> {
     validate_operation_preconditions_with_policy(
         state,
         state.profile.allows_dev_atlas_fixture(),
@@ -16,22 +16,22 @@ pub fn validate_operation_preconditions_with_policy(
     state: &NetworkLedgerState,
     allow_bootstrap_atlas: bool,
     op: &NetworkOperation,
-) -> VResult<()> {
+) -> EResult<()> {
     let atlas_allowed = state.profile.allows_dev_atlas_fixture() || allow_bootstrap_atlas;
     match op {
         NetworkOperation::CreateSpace {
             name, visibility, ..
         } => {
             if name.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "space name cannot be empty".to_string(),
                 ));
             }
             Visibility::parse(visibility).ok_or_else(|| {
-                VNetworkError::Validation(format!("invalid visibility `{visibility}`"))
+                EvechainError::Validation(format!("invalid visibility `{visibility}`"))
             })?;
             if !atlas_allowed && name.trim().eq_ignore_ascii_case("Atlas Core Space") {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
@@ -46,12 +46,12 @@ pub fn validate_operation_preconditions_with_policy(
             ..
         } => {
             if (!*ghost && space_id.trim().is_empty()) || name.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "region name is required, and non-ghost regions require space_id".to_string(),
                 ));
             }
             Visibility::parse(visibility).ok_or_else(|| {
-                VNetworkError::Validation(format!("invalid visibility `{visibility}`"))
+                EvechainError::Validation(format!("invalid visibility `{visibility}`"))
             })?;
             let is_atlas = name.trim().eq_ignore_ascii_case("ATLAS")
                 || name.trim().eq_ignore_ascii_case("Atlas Genesis Region")
@@ -63,7 +63,7 @@ pub fn validate_operation_preconditions_with_policy(
                     })
                     .unwrap_or(false);
             if !atlas_allowed && is_atlas {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
@@ -76,13 +76,13 @@ pub fn validate_operation_preconditions_with_policy(
             approval_threshold,
         } => {
             if (!*ghost && region_id.trim().is_empty()) || name.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "wallet name is required, and non-ghost wallets require region_id".to_string(),
                 ));
             }
             if let Some(t) = approval_threshold {
                 if *t == 0 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "approval_threshold must be >= 1".to_string(),
                     ));
                 }
@@ -97,7 +97,7 @@ pub fn validate_operation_preconditions_with_policy(
             ..
         } => {
             if wallet_id.trim().is_empty() || authorized_pubkey.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "wallet_id and authorized_pubkey are required".to_string(),
                 ));
             }
@@ -108,7 +108,7 @@ pub fn validate_operation_preconditions_with_policy(
                     .unwrap_or("")
                     .is_empty()
             {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "AuthorizeWalletKey requires non-empty pop_nonce and pop_signature".to_string(),
                 ));
             }
@@ -119,7 +119,7 @@ pub fn validate_operation_preconditions_with_policy(
             target_pubkey,
         } => {
             if wallet_id.trim().is_empty() || target_pubkey.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "wallet_id and target_pubkey are required".to_string(),
                 ));
             }
@@ -137,7 +137,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || old_pubkey.trim().is_empty()
                 || new_pubkey.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "wallet_id, old_pubkey, and new_pubkey are required".to_string(),
                 ));
             }
@@ -148,7 +148,7 @@ pub fn validate_operation_preconditions_with_policy(
                     .unwrap_or("")
                     .is_empty()
             {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "RotateWalletKey requires non-empty pop_nonce and pop_signature".to_string(),
                 ));
             }
@@ -158,7 +158,7 @@ pub fn validate_operation_preconditions_with_policy(
             target_participant_id,
         } => {
             if target_participant_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "target_participant_id is required".to_string(),
                 ));
             }
@@ -175,12 +175,12 @@ pub fn validate_operation_preconditions_with_policy(
             ..
         } => {
             if target_participant_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "target_participant_id is required".to_string(),
                 ));
             }
             ParticipationLevel::parse(level).ok_or_else(|| {
-                VNetworkError::Validation(format!("invalid participation level `{level}`"))
+                EvechainError::Validation(format!("invalid participation level `{level}`"))
             })?;
             Ok(())
         }
@@ -199,7 +199,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || name.trim().is_empty()
                 || symbol.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "token name and symbol are required, and non-ghost tokens require wallet_id"
                         .to_string(),
                 ));
@@ -209,24 +209,24 @@ pub fn validate_operation_preconditions_with_policy(
                     || name.trim().eq_ignore_ascii_case("ATLAS TOKEN")
                     || symbol.trim().eq_ignore_ascii_case("ATLAS"))
             {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "ATLAS sandbox bootstrap is forbidden in LIVE profile unless explicitly genesis-authorized".to_string(),
                 ));
             }
             if !*unlimited_supply {
                 if *max_supply == 0 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "max_supply must be > 0 unless unlimited_supply is true".to_string(),
                     ));
                 }
                 if *initial_supply > *max_supply {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "initial_supply exceeds max_supply".to_string(),
                     ));
                 }
             }
             if *drain_bps > 10_000 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "drain_bps cannot exceed 10000".to_string(),
                 ));
             }
@@ -243,12 +243,12 @@ pub fn validate_operation_preconditions_with_policy(
                 || from_wallet_id.trim().is_empty()
                 || to_wallet_id.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "token_id, from_wallet_id, and to_wallet_id are required".to_string(),
                 ));
             }
             if *amount == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "transfer amount must be positive".to_string(),
                 ));
             }
@@ -260,18 +260,18 @@ pub fn validate_operation_preconditions_with_policy(
             allowed_senders,
         } => {
             if wallet_id.trim().is_empty() || mode.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "wallet_id and mode are required".to_string(),
                 ));
             }
             let norm = mode.trim().to_ascii_uppercase();
             if !matches!(norm.as_str(), "OPEN" | "RESTRICTED" | "FROZEN") {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "unsupported receive policy mode `{mode}`"
                 )));
             }
             if norm == "RESTRICTED" && allowed_senders.iter().all(|s| s.trim().is_empty()) {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "RESTRICTED receive policy requires at least one allowed sender".to_string(),
                 ));
             }
@@ -283,7 +283,7 @@ pub fn validate_operation_preconditions_with_policy(
             amount,
         } => {
             if token_id.trim().is_empty() || wallet_id.trim().is_empty() || *amount == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "token_id, wallet_id, and positive amount required for drain".to_string(),
                 ));
             }
@@ -301,7 +301,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || reason.trim().is_empty()
                 || (new_auth_ratio_au.is_none() && new_energy.is_none())
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "token_id, wallet_id, reason, and at least one non-transferable dimension required"
                         .to_string(),
                 ));
@@ -310,7 +310,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::CreateContract { name, .. } => {
             if name.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "contract name cannot be empty".to_string(),
                 ));
             }
@@ -322,7 +322,7 @@ pub fn validate_operation_preconditions_with_policy(
             ..
         } => {
             if contract_id.trim().is_empty() || action.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "contract_id and action are required".to_string(),
                 ));
             }
@@ -344,7 +344,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || *principal == 0
                 || *interest_bps > 10_000
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid loan parameters".to_string(),
                 ));
             }
@@ -354,7 +354,7 @@ pub fn validate_operation_preconditions_with_policy(
             loan_id, action, ..
         } => {
             if loan_id.trim().is_empty() || action.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan_id and action are required".to_string(),
                 ));
             }
@@ -376,7 +376,7 @@ pub fn validate_operation_preconditions_with_policy(
                 })
                 || parent_entity_id.as_deref().is_some_and(str::is_empty)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 entity creation request".to_string(),
                 ));
             }
@@ -393,7 +393,7 @@ pub fn validate_operation_preconditions_with_policy(
                     key.trim().is_empty() || key.len() > 128 || value.len() > 4096
                 })
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 entity metadata update".to_string(),
                 ));
             }
@@ -412,7 +412,7 @@ pub fn validate_operation_preconditions_with_policy(
                     key.trim().is_empty() || key.len() > 128 || value.len() > 4096
                 })
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 entity action".to_string(),
                 ));
             }
@@ -433,25 +433,25 @@ pub fn validate_operation_preconditions_with_policy(
                     let delta = args
                         .get("delta")
                         .ok_or_else(|| {
-                            VNetworkError::Validation(
+                            EvechainError::Validation(
                                 "increment_counter requires delta".to_string(),
                             )
                         })?
                         .parse::<u128>()
                         .map_err(|_| {
-                            VNetworkError::Validation(
+                            EvechainError::Validation(
                                 "increment_counter delta must be a valid u128 decimal string"
                                     .to_string(),
                             )
                         })?;
                     if delta == 0 {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "increment_counter delta must be greater than zero".to_string(),
                         ));
                     }
                     Ok(())
                 }
-                _ => Err(VNetworkError::Validation(format!(
+                _ => Err(EvechainError::Validation(format!(
                     "unsupported or malformed Web4 entity action {action}"
                 ))),
             }
@@ -467,7 +467,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || new_controller.validate().is_err()
                 || new_owner.kind == PrincipalKind::Agent
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 entity ownership transfer".to_string(),
                 ));
             }
@@ -487,7 +487,7 @@ pub fn validate_operation_preconditions_with_policy(
                     key.trim().is_empty() || key.len() > 128 || value.len() > 4096
                 })
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 agent registration".to_string(),
                 ));
             }
@@ -505,7 +505,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || pop_nonce.trim().is_empty()
                 || pop_signature.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 agent key enrollment".to_string(),
                 ));
             }
@@ -523,7 +523,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || pop_nonce.trim().is_empty()
                 || pop_signature.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 agent key rotation".to_string(),
                 ));
             }
@@ -531,7 +531,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::RevokeAgent { agent_id } => {
             if !state.web4_enabled || agent_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 agent revocation".to_string(),
                 ));
             }
@@ -550,7 +550,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || agent_id.trim().is_empty()
                 || expires_at_ms.is_some_and(|expiry| expiry == 0)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 agent assignment".to_string(),
                 ));
             }
@@ -558,7 +558,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::RevokeAgentAssignment { assignment_id } => {
             if !state.web4_enabled || assignment_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 assignment revocation".to_string(),
                 ));
             }
@@ -573,7 +573,7 @@ pub fn validate_operation_preconditions_with_policy(
                 || assignment_id.trim().is_empty()
                 || expires_at_ms.is_some_and(|expiry| expiry == 0)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 assignment update".to_string(),
                 ));
             }
@@ -581,7 +581,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::MigrateLegacyParticipant { participant_id } => {
             if !state.web4_enabled || participant_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 legacy participant migration".to_string(),
                 ));
             }
@@ -589,7 +589,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::GrantCapability { grant } => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 capabilities are disabled by network genesis".to_string(),
                 ));
             }
@@ -597,7 +597,7 @@ pub fn validate_operation_preconditions_with_policy(
         }
         NetworkOperation::RevokeCapability { grant_id } => {
             if !state.web4_enabled || grant_id.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or disabled Web4 capability revocation".to_string(),
                 ));
             }
