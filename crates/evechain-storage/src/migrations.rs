@@ -2,7 +2,7 @@ use crate::transactions::atomic_write_json;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub const INITIAL_MIGRATION_SQL: &str = include_str!("../migrations/0001_initial.sql");
 
@@ -15,12 +15,12 @@ pub struct MigrationRecord {
 }
 
 pub fn run_migrations(data_dir: &Path, now_ms: u64) -> VResult<Vec<MigrationRecord>> {
-    fs::create_dir_all(data_dir).map_err(|e| VNetworkError::Storage(e.to_string()))?;
+    fs::create_dir_all(data_dir).map_err(|e| EvechainError::Storage(e.to_string()))?;
     let migrations_path = data_dir.join("migrations.json");
     let mut records: Vec<MigrationRecord> = if migrations_path.exists() {
         let raw = fs::read_to_string(&migrations_path)
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
-        serde_json::from_str(&raw).map_err(|e| VNetworkError::Storage(e.to_string()))?
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
+        serde_json::from_str(&raw).map_err(|e| EvechainError::Storage(e.to_string()))?
     } else {
         Vec::new()
     };
