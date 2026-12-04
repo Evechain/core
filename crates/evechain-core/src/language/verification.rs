@@ -3,7 +3,7 @@ use crate::language::program::execute_compiled_program_staged;
 use crate::language::submission::SubmitProgramRequest;
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 /// Independently recompiles source bytes + verified module bundle and re-executes
 /// against `state`, authenticating actor, versions, execution params, and exact event commitments.
@@ -13,21 +13,21 @@ pub fn signer_verify_program_bundle(
     bundle: &ProgramSourceBundle,
     proposal: &ConsensusProposal,
     actor_pubkey: &str,
-) -> VResult<()> {
+) -> EResult<()> {
     let (bound_actor, bound_request_id, bound_nonce) =
         proposal.nonce_binding.as_ref().ok_or_else(|| {
-            VNetworkError::Consensus(
+            EvechainError::Consensus(
                 "program proposal missing mandatory nonce_binding actor commitment".to_string(),
             )
         })?;
     if bound_actor != actor_pubkey {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "program actor_pubkey `{actor_pubkey}` does not match proposal nonce_binding `{bound_actor}`"
         )));
     }
 
     let submitter_signature = bundle.submitter_signature.as_ref().ok_or_else(|| {
-        VNetworkError::Authorization(
+        EvechainError::Authorization(
             "program proposal is missing the submitter's authenticated signature".to_string(),
         )
     })?;
@@ -49,27 +49,27 @@ pub fn signer_verify_program_bundle(
         || proposal.tx_id.as_deref() != Some(expected_program_id.as_str())
         || proposal.operation_scope != format!("VX_PROGRAM:{}", bundle.file_name)
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "program proposal identity/scope does not match the signed submission".to_string(),
         ));
     }
     if bundle.language_version != v_langx::compiler::LANGUAGE_VERSION
         || bundle.compiler_version != v_langx::compiler::COMPILER_VERSION
     {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "program bundle language/compiler version mismatch: got {}/{}",
             bundle.language_version, bundle.compiler_version
         )));
     }
     if proposal.execution_params != bundle.execution_params {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "proposal execution_params diverge from program source bundle".to_string(),
         ));
     }
 
     let actual_source_hash = blake3_hex(bundle.source_bytes.as_bytes());
     if actual_source_hash != bundle.source_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "program source hash mismatch: expected {}, got {actual_source_hash}",
             bundle.source_hash
         )));
@@ -85,12 +85,12 @@ pub fn signer_verify_program_bundle(
     if compiled.language_version != bundle.language_version
         || compiled.compiler_version != bundle.compiler_version
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "compiled language/compiler version differs from bundle metadata".to_string(),
         ));
     }
     if compiled.program_hash != bundle.compiled_program_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "compiled program hash mismatch during signer verification: expected {}, got {}",
             bundle.compiled_program_hash, compiled.program_hash
         )));
@@ -110,14 +110,14 @@ pub fn signer_verify_program_bundle(
         nonce_ref,
     )
     .map_err(|pf| {
-        VNetworkError::Consensus(format!(
+        EvechainError::Consensus(format!(
             "signer re-execution failed at op {}: {}",
             pf.failed_operation_index, pf.error
         ))
     })?;
 
     if staged.post_state_root != proposal.post_state_root {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "signer re-execution post_state_root `{}` != proposal `{}`",
             staged.post_state_root, proposal.post_state_root
         )));
@@ -136,7 +136,7 @@ pub fn signer_verify_program_bundle(
     if staged_event_ids != proposal.ordered_event_ids()
         || staged_event_hashes != proposal.ordered_event_hashes()
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "signer re-execution generated event IDs/hashes diverge from proposal".to_string(),
         ));
     }
