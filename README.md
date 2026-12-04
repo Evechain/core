@@ -40,7 +40,7 @@ The sandbox starts a disposable four-node development network on local loopback 
 Run automated checks before relying on a change:
 
 ```bash
-cargo fmt --check --package vnetworkx
+cargo fmt --check --package evechain
 cargo check --workspace --all-targets --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -50,7 +50,7 @@ node --test tests/cross_language/sdk_parity.test.mjs
 ## Build and run a node
 
 ```bash
-cargo build --release -p vnetwork-node -p vnetwork-cli
+cargo build --release -p evechain-node -p evechain-cli
 ```
 
 Create a node identity using a passphrase file outside the repository. Never put a key, passphrase, secret or generated deployment directory in Git.
@@ -60,7 +60,7 @@ umask 077
 printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/path/node-passphrase
 chmod 600 /secure/path/node-passphrase
 NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/vnetwork-node init-key \
+  target/release/evechain-node init-key \
   --node-key /secure/path/node-identity.json \
   --profile live
 ```
@@ -69,7 +69,7 @@ To join an existing network, obtain its exact network ID, shared genesis, protoc
 
 ```bash
 NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/vnetwork-node \
+  target/release/evechain-node \
   --config /secure/path/node.toml \
   --genesis-file /secure/path/genesis.json \
   run
@@ -137,7 +137,7 @@ The model is an inference provider, not a signer or network authority. Device po
 New genesis always includes Web4. The provisioner creates encrypted keys and shared genesis:
 
 ```bash
-cargo build --release -p vnetwork-node
+cargo build --release -p evechain-node
 scripts/prepare-network-deployment.sh \
   --profile LIVE \
   --network-id vector-main \
@@ -159,13 +159,13 @@ A public Live network also needs reachable DNS and P2P ports, TLS, monitoring, i
 
 | Path | Responsibility |
 |---|---|
-| `crates/vnetwork-types` | Canonical protocol types, events and signed operations |
-| `crates/vnetwork-core` | State machine, validation, transitions, replay and reconstruction |
-| `crates/vnetwork-consensus` | Proposals, quorum certificates and signer membership |
-| `crates/vnetwork-storage` | Event/commit WALs, snapshots and recovery |
-| `crates/vnetwork-node` | Node lifecycle, libp2p, synchronization and signer runtime |
-| `crates/vnetwork-api` | HTTP and WebSocket API |
-| `crates/vnetwork-cli` | vn developer/operator CLI |
+| `crates/evechain-types` | Canonical protocol types, events and signed operations |
+| `crates/evechain-core` | State machine, validation, transitions, replay and reconstruction |
+| `crates/evechain-consensus` | Proposals, quorum certificates and signer membership |
+| `crates/evechain-storage` | Event/commit WALs, snapshots and recovery |
+| `crates/evechain-node` | Node lifecycle, libp2p, synchronization and signer runtime |
+| `crates/evechain-api` | HTTP and WebSocket API |
+| `crates/evechain-cli` | vn developer/operator CLI |
 | `sdks/` | Rust, TypeScript, JavaScript, Python and Go SDKs |
 | `vendor/vectorspace` | Pinned Vector Language frontend |
 | `app/`, `components/` | Network Explorer |
