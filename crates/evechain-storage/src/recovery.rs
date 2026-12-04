@@ -8,13 +8,13 @@ use crate::transactions::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use vnetwork_core::consensus_gate::{
+use evechain_core::consensus_gate::{
     commit_verified_proposal, replay_signer_epoch_history, verify_membership_chain_from_genesis,
     verify_quorum_certificate_strict,
 };
-use vnetwork_core::events::verify_event_chain;
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_core::events::verify_event_chain;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct RecoveryReport {
@@ -46,14 +46,14 @@ fn quarantine_artifact(data_dir: &Path, path: &Path, tag: &str) -> VResult<Optio
     }
     let qdir = data_dir.join("forensic_quarantine");
     fs::create_dir_all(&qdir)
-        .map_err(|e| VNetworkError::Storage(format!("create forensic_quarantine failed: {e}")))?;
+        .map_err(|e| EvechainError::Storage(format!("create forensic_quarantine failed: {e}")))?;
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("artifact");
     let dest = qdir.join(format!("{}_{}_{}", now_ms(), tag, name));
     fs::rename(path, &dest).map_err(|e| {
-        VNetworkError::Storage(format!(
+        EvechainError::Storage(format!(
             "failed quarantining forensic artifact {:?} -> {:?}: {e}",
             path, dest
         ))
@@ -79,20 +79,20 @@ pub fn verify_wal_exact_alignment(
     let mut expected_events: Vec<&LedgerEvent> = Vec::new();
     for rec in committed_proposals {
         if !seen_heights.insert(rec.proposal.height) {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "duplicate consensus WAL height {}",
                 rec.proposal.height
             )));
         }
         if rec.proposal.height != expected_height {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "consensus WAL height continuity gap: expected height {expected_height}, got {}",
                 rec.proposal.height
             )));
         }
         expected_height = expected_height
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Storage("consensus WAL height overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Storage("consensus WAL height overflow".to_string()))?;
 
         rec.proposal.verify_digest_and_metadata()?;
         rec.certificate.verify_certificate_id()?;
@@ -103,7 +103,7 @@ pub fn verify_wal_exact_alignment(
             || rec.certificate.genesis_commitment != expected_genesis_commitment
             || rec.certificate.protocol_version != expected_genesis.protocol_version
         {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "consensus WAL entry at height {} diverges from genesis metadata",
                 rec.proposal.height
             )));
@@ -113,19 +113,19 @@ pub fn verify_wal_exact_alignment(
             || rec.certificate.quorum_threshold_bps
                 != expected_genesis.consensus_parameters.quorum_threshold_bps
         {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "consensus WAL entry at height {} diverges from genesis consensus policy",
                 rec.proposal.height
             )));
         }
         if rec.proposal.parent_commitment != expected_parent {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "consensus WAL parent_commitment break at height {}: expected `{expected_parent}`, got `{}`",
                 rec.proposal.height, rec.proposal.parent_commitment
             )));
         }
         if rec.proposal.pre_state_root != expected_pre_root {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "consensus WAL pre_state_root break at height {}: expected `{expected_pre_root}`, got `{}`",
                 rec.proposal.height, rec.proposal.pre_state_root
             )));
@@ -143,7 +143,7 @@ pub fn verify_wal_exact_alignment(
             || rec.certificate.post_state_root != rec.proposal.post_state_root
             || rec.certificate.operation_scope != rec.proposal.operation_scope
         {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "consensus WAL certificate/proposal commitment mismatch at height {}",
                 rec.proposal.height
             )));
@@ -156,7 +156,7 @@ pub fn verify_wal_exact_alignment(
     }
 
     if wal_events.len() != expected_events.len() {
-        return Err(VNetworkError::Storage(format!(
+        return Err(EvechainError::Storage(format!(
             "strict WAL divergence: events.wal has {} events vs {} certified events in consensus_commits.wal",
             wal_events.len(),
             expected_events.len()
@@ -170,7 +170,7 @@ pub fn verify_wal_exact_alignment(
             || wal_ev.sequence != cert_ev.sequence
             || wal_ev.payload_hash != cert_ev.payload_hash
         {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "strict WAL divergence at event index {idx}: events.wal `{}` ({}) != certified event `{}` ({})",
                 wal_ev.event_id, wal_ev.event_hash, cert_ev.event_id, cert_ev.event_hash
             )));
@@ -190,12 +190,12 @@ pub fn recover_state_from_disk(
     let genesis_path = data_dir.join("genesis.json");
     if genesis_path.exists() {
         let raw =
-            fs::read_to_string(&genesis_path).map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            fs::read_to_string(&genesis_path).map_err(|e| EvechainError::Storage(e.to_string()))?;
         let stored: GenesisConfig =
-            serde_json::from_str(&raw).map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            serde_json::from_str(&raw).map_err(|e| EvechainError::Storage(e.to_string()))?;
         let stored_hash = stored.commitment_hash()?;
         if stored_hash != expected_genesis_hash {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "persisted storage genesis commitment `{stored_hash}` ({}, {}) != node genesis `{expected_genesis_hash}` ({}, {})",
                 stored.network_id,
                 stored.profile.as_str(),
@@ -215,9 +215,9 @@ pub fn recover_state_from_disk(
 
     if tx_dir.exists() {
         let mut pending_files = Vec::new();
-        for entry in fs::read_dir(&tx_dir).map_err(|e| VNetworkError::Storage(e.to_string()))? {
+        for entry in fs::read_dir(&tx_dir).map_err(|e| EvechainError::Storage(e.to_string()))? {
             let path = entry
-                .map_err(|e| VNetworkError::Storage(e.to_string()))?
+                .map_err(|e| EvechainError::Storage(e.to_string()))?
                 .path();
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.ends_with("_pending.json") {
@@ -228,20 +228,20 @@ pub fn recover_state_from_disk(
         pending_files.sort();
         for p_path in pending_files {
             let raw = fs::read_to_string(&p_path).map_err(|e| {
-                VNetworkError::Storage(format!("read pending tx {:?}: {e}", p_path))
+                EvechainError::Storage(format!("read pending tx {:?}: {e}", p_path))
             })?;
             let pending: PendingCommitRecord = serde_json::from_str(&raw).map_err(|e| {
-                VNetworkError::Storage(format!("parse pending tx {:?}: {e}", p_path))
+                EvechainError::Storage(format!("parse pending tx {:?}: {e}", p_path))
             })?;
             let expected_path = pending_tx_path(data_dir, pending.height);
             if p_path != expected_path {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "pending tx path {:?} does not match recorded height {}",
                     p_path, pending.height
                 )));
             }
             if committed_pending_records.contains_key(&pending.height) {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "duplicate pending commit marker for height {}",
                     pending.height
                 )));
@@ -297,9 +297,9 @@ pub fn recover_state_from_disk(
 
     if tx_dir.exists() {
         let mut seen_marker_heights = BTreeSet::new();
-        for entry in fs::read_dir(&tx_dir).map_err(|e| VNetworkError::Storage(e.to_string()))? {
+        for entry in fs::read_dir(&tx_dir).map_err(|e| EvechainError::Storage(e.to_string()))? {
             let path = entry
-                .map_err(|e| VNetworkError::Storage(e.to_string()))?
+                .map_err(|e| EvechainError::Storage(e.to_string()))?
                 .path();
             if path
                 .file_name()
@@ -307,24 +307,24 @@ pub fn recover_state_from_disk(
                 .is_some_and(|s| s.ends_with("_committed.marker"))
             {
                 let raw =
-                    fs::read_to_string(&path).map_err(|e| VNetworkError::Storage(e.to_string()))?;
+                    fs::read_to_string(&path).map_err(|e| EvechainError::Storage(e.to_string()))?;
                 let marker: CommittedCommitMarker = serde_json::from_str(&raw).map_err(|e| {
-                    VNetworkError::Storage(format!("corrupt committed marker: {e}"))
+                    EvechainError::Storage(format!("corrupt committed marker: {e}"))
                 })?;
                 if path != committed_tx_path(data_dir, marker.height) {
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "committed marker path {:?} does not match height {}",
                         path, marker.height
                     )));
                 }
                 if !seen_marker_heights.insert(marker.height) {
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "duplicate committed marker for height {}",
                         marker.height
                     )));
                 }
                 if marker.event_count > wal_events.len() {
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "committed marker event_count {} exceeds events.wal length {}",
                         marker.event_count,
                         wal_events.len()
@@ -339,7 +339,7 @@ pub fn recover_state_from_disk(
                         || pending.post_state_root != marker.post_state_root
                         || pending.event_count != marker.event_count
                     {
-                        return Err(VNetworkError::Storage(format!(
+                        return Err(EvechainError::Storage(format!(
                             "pending/committed WAL markers disagree at height {}",
                             marker.height
                         )));
@@ -354,7 +354,7 @@ pub fn recover_state_from_disk(
                         && c.certificate.post_state_root == marker.post_state_root
                 });
                 if !found {
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "committed marker at height {} lacks matching consensus WAL entry",
                         marker.height
                     )));
@@ -381,7 +381,7 @@ pub fn recover_state_from_disk(
                     .iter()
                     .find(|c| c.proposal.height == ckpt.height)
                     .ok_or_else(|| {
-                        VNetworkError::Storage(format!(
+                        EvechainError::Storage(format!(
                             "certified checkpoint at height {} has no matching commit in consensus_commits.wal",
                             ckpt.height
                         ))
@@ -391,7 +391,7 @@ pub fn recover_state_from_disk(
                         != ckpt.quorum_certificate.certificate_id
                     || matching_commit.proposal.post_state_root != ckpt.state_root
                 {
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "certified checkpoint at height {} diverges from consensus_commits.wal",
                         ckpt.height
                     )));
@@ -416,7 +416,7 @@ pub fn recover_state_from_disk(
             .filter(|c| c.proposal.height <= state.height)
         {
             let vals = epoch_signers.get(&rec.proposal.epoch).ok_or_else(|| {
-                VNetworkError::Consensus(format!(
+                EvechainError::Consensus(format!(
                     "historical commit at height {} references unproven signer epoch {}",
                     rec.proposal.height, rec.proposal.epoch
                 ))
@@ -429,7 +429,7 @@ pub fn recover_state_from_disk(
                     v.active && v.weight > 0 && v.signer_id == rec.proposal.proposer_signer_id
                 })
                 .ok_or_else(|| {
-                    VNetworkError::Consensus(format!(
+                    EvechainError::Consensus(format!(
                         "historical commit at height {} has ineligible proposer `{}`",
                         rec.proposal.height, rec.proposal.proposer_signer_id
                     ))
@@ -461,7 +461,7 @@ pub fn recover_state_from_disk(
     if let Some(last) = committed_proposals.last() {
         let final_root = state.compute_state_root()?;
         if state.height != last.proposal.height || final_root != last.proposal.post_state_root {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "recovered state root `{final_root}` at height {} != last certified root `{}` at height {}",
                 state.height, last.proposal.post_state_root, last.proposal.height
             )));
@@ -486,7 +486,7 @@ pub fn recover_state_from_disk(
             .zip(wal_events.iter())
             .any(|(a, b)| a.event_id != b.event_id || a.event_hash != b.event_hash)
     {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "recovered state event history diverges from certified events.wal".to_string(),
         ));
     }
@@ -497,13 +497,13 @@ pub fn recover_state_from_disk(
     }
 
     if tx_dir.exists() {
-        for entry in fs::read_dir(&tx_dir).map_err(|e| VNetworkError::Storage(e.to_string()))? {
+        for entry in fs::read_dir(&tx_dir).map_err(|e| EvechainError::Storage(e.to_string()))? {
             let path = entry
-                .map_err(|e| VNetworkError::Storage(e.to_string()))?
+                .map_err(|e| EvechainError::Storage(e.to_string()))?
                 .path();
             if path.is_file() {
                 fs::remove_file(&path).map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "remove processed wal_tx marker {:?}: {e}",
                         path
                     ))
