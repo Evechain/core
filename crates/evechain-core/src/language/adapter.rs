@@ -13,7 +13,7 @@ pub fn compile_vx_source(
     file_name: &str,
     inline_modules: &BTreeMap<String, String>,
     fs_base_dir: Option<&Path>,
-) -> VResult<CompiledProgram> {
+) -> EResult<CompiledProgram> {
     let resolver = HybridModuleResolver {
         inline_modules,
         fs_base_dir,
@@ -22,7 +22,7 @@ pub fn compile_vx_source(
         .map_err(|e| EvechainError::Language(format!("{e}")))
 }
 
-pub fn parse_vx_source(source: &str) -> VResult<serde_json::Value> {
+pub fn parse_vx_source(source: &str) -> EResult<serde_json::Value> {
     let program = parse(source).map_err(|e| EvechainError::Language(format!("{e}")))?;
     Ok(serde_json::json!({
         "statement_count": program.statements.len(),
