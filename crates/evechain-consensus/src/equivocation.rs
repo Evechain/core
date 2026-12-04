@@ -6,7 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vnetwork_types::*;
+use evechain_types::*;
 
 type VerifiedEquivocationDiskState = (
     BTreeMap<String, PersistedSupportRecord>,
@@ -28,7 +28,7 @@ pub struct SupportSlotKey {
 }
 
 impl SupportSlotKey {
-    pub fn from_support(support: &ConsensusSupport) -> VResult<Self> {
+    pub fn from_support(support: &ConsensusSupport) -> EResult<Self> {
         let fp = pubkey_fingerprint(&support.signer_pubkey_hex)?;
         Ok(Self {
             network_id: support.network_id.clone(),
@@ -47,7 +47,7 @@ impl SupportSlotKey {
         proposal: &ConsensusProposal,
         signer: &ConsensusSigner,
         support_phase: SupportPhase,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         let fp = signer.pubkey_fingerprint()?;
         Ok(Self {
             network_id: proposal.network_id.clone(),
@@ -62,7 +62,7 @@ impl SupportSlotKey {
         })
     }
 
-    pub fn slot_id(&self) -> VResult<String> {
+    pub fn slot_id(&self) -> EResult<String> {
         let bytes = canonical_json_bytes(self)?;
         Ok(blake3_hex(&bytes))
     }
@@ -96,7 +96,7 @@ fn supports_conflict(
 
 fn verify_standalone_support_signature_and_fields(
     support: &ConsensusSupport,
-) -> VResult<SupportSlotKey> {
+) -> EResult<SupportSlotKey> {
     if support.network_id.trim().is_empty()
         || support.genesis_commitment.trim().is_empty()
         || support.protocol_version.trim().is_empty()
@@ -109,7 +109,7 @@ fn verify_standalone_support_signature_and_fields(
         || support.pre_state_root.trim().is_empty()
         || support.post_state_root.trim().is_empty()
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "observed support missing required binding metadata".to_string(),
         ));
     }
@@ -135,7 +135,7 @@ impl EquivocationDetector {
         &mut self,
         support: &ConsensusSupport,
         timestamp_ms: u64,
-    ) -> VResult<()> {
+    ) -> EResult<()> {
         let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {
@@ -201,7 +201,7 @@ impl EquivocationDetector {
                 };
                 ev.verify_cryptographic_conflict()?;
                 self.evidence.push(ev);
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "equivocation detected from signer `{}` at height {} round {}",
                     support.signer_id, support.height, support.round
                 )));
@@ -241,7 +241,7 @@ pub struct PersistedSupportRecord {
 }
 
 impl PersistedSupportRecord {
-    fn compute_record_hash(&self) -> VResult<String> {
+    fn compute_record_hash(&self) -> EResult<String> {
         let obj = serde_json::json!({
             "approve": self.approve,
             "consensus_parameters_hash": self.consensus_parameters_hash,
@@ -262,7 +262,7 @@ impl PersistedSupportRecord {
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
 
-    fn verify_integrity(&self) -> VResult<()> {
+    fn verify_integrity(&self) -> EResult<()> {
         if self.slot.network_id.trim().is_empty()
             || self.slot.genesis_commitment.trim().is_empty()
             || self.slot.protocol_version.trim().is_empty()
@@ -275,27 +275,27 @@ impl PersistedSupportRecord {
             || self.pre_state_root.trim().is_empty()
             || self.post_state_root.trim().is_empty()
         {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "corrupt equivocation record: missing required binding metadata".to_string(),
             ));
         }
         let expected_slot_id = self.slot.slot_id()?;
         if self.slot_id != expected_slot_id {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "corrupt equivocation record slot_id `{}` != expected `{expected_slot_id}`",
                 self.slot_id
             )));
         }
         let expected_hash = self.compute_record_hash()?;
         if self.record_hash != expected_hash {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "corrupt equivocation record checksum at slot `{}`",
                 self.slot_id
             )));
         }
         if self.status == PersistedSupportStatus::Signed {
             let support = self.signed_support.as_ref().ok_or_else(|| {
-                VNetworkError::Storage(
+                EvechainError::Storage(
                     "corrupt equivocation record: Signed status missing signed_support".to_string(),
                 )
             })?;
@@ -317,14 +317,14 @@ impl PersistedSupportRecord {
                 || support.operation_scope != self.operation_scope
                 || support.approve != self.approve
             {
-                return Err(VNetworkError::Storage(
+                return Err(EvechainError::Storage(
                     "corrupt equivocation record: embedded signed_support diverges from slot metadata"
                         .to_string(),
                 ));
             }
             let fp = pubkey_fingerprint(&support.signer_pubkey_hex)?;
             if fp != self.slot.pubkey_fingerprint {
-                return Err(VNetworkError::Storage(
+                return Err(EvechainError::Storage(
                     "corrupt equivocation record: embedded support pubkey fingerprint diverges from slot"
                         .to_string(),
                 ));
@@ -332,7 +332,7 @@ impl PersistedSupportRecord {
             let signing_bytes = support.canonical_signing_bytes()?;
             verify_ed25519(&support.signer_pubkey_hex, &signing_bytes, &support.signature).map_err(
                 |e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "corrupt equivocation record: embedded support signature verification failed: {e}"
                     ))
                 },
@@ -355,7 +355,7 @@ struct EquivocationLockGuard {
 }
 
 impl EquivocationLockGuard {
-    fn acquire(dir: &Path) -> VResult<Self> {
+    fn acquire(dir: &Path) -> EResult<Self> {
         let lock_path = dir.join("equivocation_store.lock");
         let open_lock = || {
             #[cfg(unix)]
@@ -405,13 +405,13 @@ impl EquivocationLockGuard {
         let mut file = match open_res {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "equivocation store `{:?}` is already locked by an active writer",
                     lock_path
                 )));
             }
             Err(error) => {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "acquire equivocation store lock `{:?}` failed: {error}",
                     lock_path
                 )));
@@ -423,12 +423,12 @@ impl EquivocationLockGuard {
             created_at_ms: now_ms(),
         };
         let bytes = serde_json::to_vec(&meta)
-            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
         file.write_all(&bytes).map_err(|error| {
-            VNetworkError::Storage(format!("write equivocation lock failed: {error}"))
+            EvechainError::Storage(format!("write equivocation lock failed: {error}"))
         })?;
         file.sync_all().map_err(|error| {
-            VNetworkError::Storage(format!("fsync equivocation lock failed: {error}"))
+            EvechainError::Storage(format!("fsync equivocation lock failed: {error}"))
         })?;
 
         Ok(Self { lock_path })
@@ -475,10 +475,10 @@ impl EquivocationStore {
             })
     }
 
-    pub fn open(storage_dir: impl AsRef<Path>) -> VResult<Self> {
+    pub fn open(storage_dir: impl AsRef<Path>) -> EResult<Self> {
         let dir = storage_dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir).map_err(|e| {
-            VNetworkError::Storage(format!(
+            EvechainError::Storage(format!(
                 "failed creating durable equivocation store directory {:?}: {e}",
                 dir
             ))
@@ -506,21 +506,21 @@ impl EquivocationStore {
         supports_wal_path: &Path,
         evidence_wal_path: &Path,
         incidents_wal_path: &Path,
-    ) -> VResult<VerifiedEquivocationDiskState> {
+    ) -> EResult<VerifiedEquivocationDiskState> {
         let mut slots: BTreeMap<String, PersistedSupportRecord> = BTreeMap::new();
         if supports_wal_path.exists() {
             let file = File::open(supports_wal_path).map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_supports.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_supports.wal failed: {e}"))
             })?;
             let reader = BufReader::new(file);
             for (idx, line) in reader.lines().enumerate() {
-                let line = line.map_err(|e| VNetworkError::Storage(e.to_string()))?;
+                let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
                 let rec: PersistedSupportRecord = serde_json::from_str(trimmed).map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "corrupt equivocation_supports.wal line {}: {e}",
                         idx + 1
                     ))
@@ -543,7 +543,7 @@ impl EquivocationStore {
                         &rec.parent_commitment,
                         rec.approve,
                     ) {
-                        return Err(VNetworkError::Storage(format!(
+                        return Err(EvechainError::Storage(format!(
                             "equivocation_supports.wal corruption: conflicting proposals in same slot {}",
                             rec.slot_id
                         )));
@@ -562,23 +562,23 @@ impl EquivocationStore {
         let mut evidence = Vec::new();
         if evidence_wal_path.exists() {
             let file = File::open(evidence_wal_path).map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_evidence.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_evidence.wal failed: {e}"))
             })?;
             let reader = BufReader::new(file);
             for (idx, line) in reader.lines().enumerate() {
-                let line = line.map_err(|e| VNetworkError::Storage(e.to_string()))?;
+                let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
                 let ev: EquivocationEvidence = serde_json::from_str(trimmed).map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "corrupt equivocation_evidence.wal line {}: {e}",
                         idx + 1
                     ))
                 })?;
                 ev.verify_cryptographic_conflict().map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "corrupt equivocation_evidence.wal line {}: {e}",
                         idx + 1
                     ))
@@ -590,17 +590,17 @@ impl EquivocationStore {
         let mut incidents = Vec::new();
         if incidents_wal_path.exists() {
             let file = File::open(incidents_wal_path).map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_incidents.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_incidents.wal failed: {e}"))
             })?;
             let reader = BufReader::new(file);
             for (idx, line) in reader.lines().enumerate() {
-                let line = line.map_err(|e| VNetworkError::Storage(e.to_string()))?;
+                let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
                 let inc: SigningConflictIncident = serde_json::from_str(trimmed).map_err(|e| {
-                    VNetworkError::Storage(format!(
+                    EvechainError::Storage(format!(
                         "corrupt equivocation_incidents.wal line {}: {e}",
                         idx + 1
                     ))
@@ -612,7 +612,7 @@ impl EquivocationStore {
         Ok((slots, evidence, incidents))
     }
 
-    pub fn reload_strict(&mut self) -> VResult<()> {
+    pub fn reload_strict(&mut self) -> EResult<()> {
         let (slots, evidence, incidents) = Self::read_and_verify_from_disk(
             &self.supports_wal_path,
             &self.evidence_wal_path,
@@ -625,24 +625,24 @@ impl EquivocationStore {
     }
 
     /// Full content-and-cryptographic health comparison between in-memory state and on-disk WALs.
-    pub fn check_health(&self) -> VResult<()> {
+    pub fn check_health(&self) -> EResult<()> {
         let (disk_slots, disk_evidence, disk_incidents) = Self::read_and_verify_from_disk(
             &self.supports_wal_path,
             &self.evidence_wal_path,
             &self.incidents_wal_path,
         )?;
         if disk_slots != self.slots {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "in-memory equivocation slot map diverged from disk WAL contents".to_string(),
             ));
         }
         if disk_evidence != self.evidence {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "in-memory equivocation evidence log diverged from disk WAL contents".to_string(),
             ));
         }
         if disk_incidents != self.incidents {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "in-memory signing conflict incidents diverged from disk WAL contents".to_string(),
             ));
         }
@@ -693,61 +693,61 @@ impl EquivocationStore {
         supports
     }
 
-    fn append_support_record_fsync(&self, record: &PersistedSupportRecord) -> VResult<()> {
+    fn append_support_record_fsync(&self, record: &PersistedSupportRecord) -> EResult<()> {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.supports_wal_path)
             .map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_supports.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_supports.wal failed: {e}"))
             })?;
         let line = serde_json::to_string(record)
-            .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+            .map_err(|e| EvechainError::Serialization(e.to_string()))?;
         writeln!(file, "{line}").map_err(|e| {
-            VNetworkError::Storage(format!("write equivocation_supports.wal failed: {e}"))
+            EvechainError::Storage(format!("write equivocation_supports.wal failed: {e}"))
         })?;
         file.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync equivocation_supports.wal failed: {e}"))
+            EvechainError::Storage(format!("fsync equivocation_supports.wal failed: {e}"))
         })?;
         Ok(())
     }
 
-    fn append_evidence_fsync(&mut self, ev: EquivocationEvidence) -> VResult<()> {
+    fn append_evidence_fsync(&mut self, ev: EquivocationEvidence) -> EResult<()> {
         ev.verify_cryptographic_conflict()?;
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.evidence_wal_path)
             .map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_evidence.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_evidence.wal failed: {e}"))
             })?;
         let line =
-            serde_json::to_string(&ev).map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+            serde_json::to_string(&ev).map_err(|e| EvechainError::Serialization(e.to_string()))?;
         writeln!(file, "{line}").map_err(|e| {
-            VNetworkError::Storage(format!("write equivocation_evidence.wal failed: {e}"))
+            EvechainError::Storage(format!("write equivocation_evidence.wal failed: {e}"))
         })?;
         file.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync equivocation_evidence.wal failed: {e}"))
+            EvechainError::Storage(format!("fsync equivocation_evidence.wal failed: {e}"))
         })?;
         self.evidence.push(ev);
         Ok(())
     }
 
-    fn append_incident_fsync(&mut self, inc: SigningConflictIncident) -> VResult<()> {
+    fn append_incident_fsync(&mut self, inc: SigningConflictIncident) -> EResult<()> {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.incidents_wal_path)
             .map_err(|e| {
-                VNetworkError::Storage(format!("open equivocation_incidents.wal failed: {e}"))
+                EvechainError::Storage(format!("open equivocation_incidents.wal failed: {e}"))
             })?;
         let line =
-            serde_json::to_string(&inc).map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+            serde_json::to_string(&inc).map_err(|e| EvechainError::Serialization(e.to_string()))?;
         writeln!(file, "{line}").map_err(|e| {
-            VNetworkError::Storage(format!("write equivocation_incidents.wal failed: {e}"))
+            EvechainError::Storage(format!("write equivocation_incidents.wal failed: {e}"))
         })?;
         file.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync equivocation_incidents.wal failed: {e}"))
+            EvechainError::Storage(format!("fsync equivocation_incidents.wal failed: {e}"))
         })?;
         self.incidents.push(inc);
         Ok(())
@@ -770,7 +770,7 @@ impl EquivocationStore {
         approve: bool,
         support_phase: SupportPhase,
         timestamp_ms: u64,
-    ) -> VResult<ConsensusSupport> {
+    ) -> EResult<ConsensusSupport> {
         self.sign_support_safely_with_failpoint(
             consensus_signer,
             signer,
@@ -792,9 +792,9 @@ impl EquivocationStore {
         support_phase: SupportPhase,
         timestamp_ms: u64,
         fail_after_intent_before_sign: bool,
-    ) -> VResult<ConsensusSupport> {
+    ) -> EResult<ConsensusSupport> {
         if !consensus_signer.active || consensus_signer.weight == 0 {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer `{}` is inactive or zero-weight",
                 consensus_signer.signer_id
             )));
@@ -802,7 +802,7 @@ impl EquivocationStore {
         let val_pk = consensus_signer.canonical_pubkey_bytes()?;
         let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
         if val_pk != signer_pk {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "signing provider public key does not match signer public key".to_string(),
             ));
         }
@@ -817,7 +817,7 @@ impl EquivocationStore {
             proposal.round,
             support_phase,
         ) {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer `{}` is locked out of older round {} by a durable round-change Support",
                 consensus_signer.signer_id, proposal.round
             )));
@@ -867,7 +867,7 @@ impl EquivocationStore {
                     detected_at_ms: timestamp_ms,
                 };
                 self.append_incident_fsync(incident)?;
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "equivocation refused: signer `{}` already committed slot (epoch={}, height={}, round={}, phase={}) to proposal `{}` (digest {})",
                     consensus_signer.signer_id,
                     proposal.epoch,
@@ -911,7 +911,7 @@ impl EquivocationStore {
         }
 
         if fail_after_intent_before_sign {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash after persisting support signing intent".to_string(),
             ));
         }
@@ -974,12 +974,12 @@ impl EquivocationStore {
         expected_proposal: Option<&ConsensusProposal>,
         support: &ConsensusSupport,
         timestamp_ms: u64,
-    ) -> VResult<()> {
-        if let Err(err) = (|| -> VResult<()> {
+    ) -> EResult<()> {
+        if let Err(err) = (|| -> EResult<()> {
             let _val = verify_consensus_support(membership, support)?;
             let expected_vhash = membership.signer_set_hash()?;
             if support.signer_set_hash != expected_vhash {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "observed support signer_set_hash `{}` != historical `{expected_vhash}`",
                     support.signer_set_hash
                 )));
@@ -993,13 +993,13 @@ impl EquivocationStore {
                 support.round,
                 support.support_phase,
             ) {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "observed older-round Support from signer `{}` conflicts with its durable round-change lock",
                     support.signer_id
                 )));
             }
             if support.consensus_parameters_hash != expected_params_hash {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "observed support consensus_parameters_hash `{}` != historical `{expected_params_hash}`",
                     support.consensus_parameters_hash
                 )));
@@ -1015,7 +1015,7 @@ impl EquivocationStore {
                         || support.round != prop.round
                         || support.epoch != prop.epoch)
                 {
-                    return Err(VNetworkError::Consensus(
+                    return Err(EvechainError::Consensus(
                         "observed support commitments diverge from expected proposal".to_string(),
                     ));
                 }
@@ -1054,7 +1054,7 @@ impl EquivocationStore {
         &mut self,
         support: &ConsensusSupport,
         timestamp_ms: u64,
-    ) -> VResult<()> {
+    ) -> EResult<()> {
         let slot = match verify_standalone_support_signature_and_fields(support) {
             Ok(s) => s,
             Err(err) => {
@@ -1123,7 +1123,7 @@ impl EquivocationStore {
                             detected_at_ms: timestamp_ms,
                         };
                         self.append_evidence_fsync(ev)?;
-                        return Err(VNetworkError::Consensus(format!(
+                        return Err(EvechainError::Consensus(format!(
                             "equivocation detected from signer `{}` at height {} round {}",
                             support.signer_id, support.height, support.round
                         )));
@@ -1154,7 +1154,7 @@ impl EquivocationStore {
                             detected_at_ms: timestamp_ms,
                         };
                         self.append_incident_fsync(inc)?;
-                        return Err(VNetworkError::Consensus(format!(
+                        return Err(EvechainError::Consensus(format!(
                             "conflicting support for signer `{}` against durable IntentPending slot `{}` at height {} round {}",
                             support.signer_id, prev.proposal_id, support.height, support.round
                         )));
