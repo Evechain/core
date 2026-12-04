@@ -57,15 +57,11 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn configured_admin_token() -> Option<String> {
-    for name in ["EVECHAIN_ADMIN_TOKEN"] {
-        if let Ok(raw) = std::env::var(name) {
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() && trimmed != "null" && trimmed != "undefined" {
-                return Some(trimmed.to_string());
-            }
-        }
-    }
-    None
+    std::env::var("EVECHAIN_ADMIN_TOKEN").ok().and_then(|raw| {
+        let trimmed = raw.trim();
+        (!trimmed.is_empty() && trimmed != "null" && trimmed != "undefined")
+            .then(|| trimmed.to_string())
+    })
 }
 
 fn extract_admin_token(headers: &axum::http::HeaderMap) -> Option<&str> {
