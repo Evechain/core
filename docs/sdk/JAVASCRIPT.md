@@ -12,7 +12,7 @@
 
 ```bash
 EVECHAIN_ENDPOINT=http://127.0.0.1:18082 \
-EVECHAIN_NETWORK_ID=vector-devnet-1 \
+EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
 node examples/javascript/workflow.mjs
 ```
 
