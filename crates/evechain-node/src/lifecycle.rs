@@ -4,7 +4,7 @@ use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
 use crate::metrics::NodeMetrics;
-use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent};
+use crate::networking::{build_behaviour, EvechainBehaviour, EvechainBehaviourEvent};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
@@ -21,25 +21,25 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
-use vnetwork_api::{
+use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
 };
-use vnetwork_consensus::{
+use evechain_consensus::{
     finalize_and_commit, proposer_for_round, EquivocationStore, QuorumTracker, RoundChangeTracker,
     SignerMembership,
 };
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{
     commit_participant_join_intent_event, verify_and_register_participant, JoinNetworkRequest,
 };
-use vnetwork_core::language::SubmitProgramRequest;
-use vnetwork_core::ledger::LedgerProofReport;
-use vnetwork_core::reconstruction::ReconstructionReport;
-use vnetwork_core::replay::ReplayVerificationReport;
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
-use vnetwork_core::supply::SupplyConservationBreakdown;
-use vnetwork_storage::{CommittedProposalRecord, StorageDatabase};
-use vnetwork_types::*;
+use evechain_core::language::SubmitProgramRequest;
+use evechain_core::ledger::LedgerProofReport;
+use evechain_core::reconstruction::ReconstructionReport;
+use evechain_core::replay::ReplayVerificationReport;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
+use evechain_core::supply::SupplyConservationBreakdown;
+use evechain_storage::{CommittedProposalRecord, StorageDatabase};
+use evechain_types::*;
 
 fn consensus_timeout_ms() -> u64 {
     std::env::var("NETWORK_CONSENSUS_TIMEOUT_MS")
@@ -65,7 +65,7 @@ fn validate_join_request_for_round_change(
         .get(&req.challenge_id)
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::Authorization("unknown or already used challenge_id".to_string())
+            EvechainError::Authorization("unknown or already used challenge_id".to_string())
         })?;
     commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
     verify_and_register_participant(&mut staged, req, timestamp_ms)?;
@@ -141,7 +141,7 @@ fn bind_proposal_to_round(
 ) -> VResult<()> {
     let scheduled = proposer_for_round(membership, round)?;
     if scheduled.signer_id != signer_id {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "signer `{signer_id}` is not scheduled to propose round {round}"
         )));
     }
@@ -150,7 +150,7 @@ fn bind_proposal_to_round(
     proposal.finalize_digest_and_id()?;
     proposal.proposer_signature = signer_provider.sign(&proposal.canonical_signing_bytes()?)?;
     let signer = membership.get(signer_id).ok_or_else(|| {
-        VNetworkError::Consensus(format!("unknown proposal signer `{signer_id}`"))
+        EvechainError::Consensus(format!("unknown proposal signer `{signer_id}`"))
     })?;
     proposal.verify_proposer_signature(signer)
 }
@@ -267,7 +267,7 @@ impl NetworkNodeBackend for NodeHandle {
             api_enabled: self.config.enable_public_api,
             p2p_enabled: self.config.enable_p2p,
             protocol_version: self.config.protocol_version.clone(),
-            kernel_version: format!("vnetwork-node/{}", env!("CARGO_PKG_VERSION")),
+            kernel_version: format!("evechain-node/{}", env!("CARGO_PKG_VERSION")),
         };
         serde_json::to_value(report).unwrap_or_else(|e| {
             serde_json::json!({
@@ -335,7 +335,7 @@ impl NetworkNodeBackend for NodeHandle {
             "profile": self.config.profile,
             "protocol_version": self.config.protocol_version,
             "web4_enabled": state.web4_enabled,
-            "kernel_version": format!("vnetwork-node/{}", env!("CARGO_PKG_VERSION")),
+            "kernel_version": format!("evechain-node/{}", env!("CARGO_PKG_VERSION")),
             "genesis_commitment": state.genesis_commitment,
             "node_id": self.identity.node_id,
             "peer_id": self.identity.libp2p_peer_id.to_string(),
@@ -375,7 +375,7 @@ impl NetworkNodeBackend for NodeHandle {
             "network_id": self.config.network_id,
             "profile": self.config.profile,
             "protocol_version": self.config.protocol_version,
-            "kernel_version": format!("vnetwork-node/{}", env!("CARGO_PKG_VERSION")),
+            "kernel_version": format!("evechain-node/{}", env!("CARGO_PKG_VERSION")),
             "node_id": self.identity.node_id,
             "peer_id": self.identity.libp2p_peer_id.to_string(),
             "genesis_commitment": state.genesis_commitment,
@@ -401,7 +401,7 @@ impl NetworkNodeBackend for NodeHandle {
             "state_root": state.compute_state_root().ok(),
             "event_history_root": state.event_history_root,
             "replay_hash": state.compute_replay_hash(),
-            "storage_engine": "vnetwork-wal-json",
+            "storage_engine": "evechain-wal-json",
             "storage_ok": storage_ok,
             "wal_consistency_ok": wal_ok,
             "equivocation_store_ok": eq_ok,
@@ -416,14 +416,14 @@ impl NetworkNodeBackend for NodeHandle {
         &self,
         limit: usize,
         offset: usize,
-    ) -> Result<vnetwork_api::state::LedgerEventPage, ApiError> {
+    ) -> Result<evechain_api::state::LedgerEventPage, ApiError> {
         let state = self.shared_state.read().await;
         let total = state.events.len();
         let page = state.events.get(offset..).unwrap_or(&[]);
         let events: Vec<_> = page.iter().take(limit).cloned().collect();
         let next_offset = offset.saturating_add(events.len());
         let has_more = next_offset < total;
-        Ok(vnetwork_api::state::LedgerEventPage {
+        Ok(evechain_api::state::LedgerEventPage {
             network_id: state.network_id.clone(),
             height: state.height,
             count: events.len(),
@@ -650,13 +650,13 @@ impl NetworkNodeBackend for NodeHandle {
 
     async fn verify_ledger_proofs(&self) -> Result<LedgerProofReport, ApiError> {
         let state = self.shared_state.read().await;
-        vnetwork_core::ledger::build_verified_ledger_proof_report(&state, Some(&self.genesis))
+        evechain_core::ledger::build_verified_ledger_proof_report(&state, Some(&self.genesis))
             .map_err(ApiError::from)
     }
 
     async fn verify_replay(&self) -> Result<ReplayVerificationReport, ApiError> {
         let state = self.shared_state.read().await;
-        vnetwork_core::replay::verify_replay_equivalence(&state, &self.genesis)
+        evechain_core::replay::verify_replay_equivalence(&state, &self.genesis)
             .map_err(ApiError::from)
     }
 
@@ -665,7 +665,7 @@ impl NetworkNodeBackend for NodeHandle {
         token_id: &str,
     ) -> Result<SupplyConservationBreakdown, ApiError> {
         let state = self.shared_state.read().await;
-        vnetwork_core::supply::compute_token_supply_breakdown(&state, token_id)
+        evechain_core::supply::compute_token_supply_breakdown(&state, token_id)
             .map_err(ApiError::from)
     }
 
@@ -679,7 +679,7 @@ impl NetworkNodeBackend for NodeHandle {
         entity_id: &str,
     ) -> Result<ReconstructionReport, ApiError> {
         let state = self.shared_state.read().await;
-        vnetwork_core::reconstruction::reconstruct_entity(
+        evechain_core::reconstruction::reconstruct_entity(
             &state,
             &self.genesis,
             entity_kind,
@@ -711,7 +711,7 @@ pub fn build_genesis_from_config(
         }
     }
     if cfg.web4_enabled == Some(false) {
-        return Err(VNetworkError::ProfileMismatch(
+        return Err(EvechainError::ProfileMismatch(
             "new network genesis cannot disable Web4; load the original shared genesis to run a historical pre-Web4 network".to_string(),
         ));
     }
@@ -723,7 +723,7 @@ pub fn build_genesis_from_config(
             .with_consensus_parameters(params)?;
     if let Some(allow) = cfg.allow_bootstrap_atlas {
         if cfg.profile == NetworkProfile::Live && allow {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "allow_bootstrap_atlas cannot be enabled in LIVE".to_string(),
             ));
         }
@@ -747,7 +747,7 @@ pub async fn start_node_runtime(
         && explicit_genesis.is_none()
         && cfg.genesis_signers.is_empty()
     {
-        return Err(Box::new(VNetworkError::Validation(format!(
+        return Err(Box::new(EvechainError::Validation(format!(
             "{} profile requires a shared genesis_file or a configured genesis_signers set; per-node key-derived genesis is sandbox-only",
             cfg.profile.as_str()
         ))));
@@ -1069,7 +1069,7 @@ async fn run_node_loop(
                                 }
                             }
                             Err(e) => {
-                                if matches!(e, VNetworkError::Storage(_)) {
+                                if matches!(e, EvechainError::Storage(_)) {
                                     equivocation_store_healthy.store(false, Ordering::Relaxed);
                                 }
                                 tracing::warn!(node_id = %identity.node_id, error = %e, "failed to create or broadcast round-change Support");
@@ -1499,7 +1499,7 @@ async fn run_node_loop(
                         connected_peer_ids.remove(&peer_id);
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
-                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
+                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
                         match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
                             Ok((peer_node_id, peer_height)) => {
                                 let addrs: Vec<String> = info.listen_addrs.iter().map(|a| a.to_string()).collect();
@@ -1529,7 +1529,7 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
+                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
                         if let Ok(msg) = serde_json::from_slice::<P2pGossipMessage>(&message.data) {
                             handle_gossip_or_relay_message(
                                 msg,
@@ -1560,7 +1560,7 @@ async fn run_node_loop(
                             ).await;
                         }
                     }
-                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
+                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
                         match message {
                             request_response::Message::Request { request, channel, .. } => {
                                 match request {
@@ -1762,7 +1762,7 @@ async fn run_node_loop(
                                                 }
                                                 Ok(_) => {}
                                                 Err(e) => {
-                                                    if matches!(e, VNetworkError::Storage(_)) {
+                                                    if matches!(e, EvechainError::Storage(_)) {
                                                         storage_healthy.store(false, Ordering::Relaxed);
                                                     }
                                                     tracing::warn!(node_id = %identity.node_id, error = %e, "sync verification or persistence failed");
@@ -1796,7 +1796,7 @@ async fn process_new_proposal(
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     quorum_tracker: &mut QuorumTracker,
@@ -1886,7 +1886,7 @@ async fn process_new_proposal(
                 }
             }
             Err(e) => {
-                if matches!(e, VNetworkError::Storage(_)) {
+                if matches!(e, EvechainError::Storage(_)) {
                     equivocation_store_healthy.store(false, Ordering::Relaxed);
                 }
                 tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "failed or refused self-support in equivocation store");
@@ -1911,7 +1911,7 @@ async fn handle_gossip_or_relay_message(
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     quorum_tracker: &mut QuorumTracker,
@@ -1944,7 +1944,7 @@ async fn handle_gossip_or_relay_message(
                 return;
             }
             let membership = shared_membership.read().await.clone();
-            if let Err(e) = vnetwork_consensus::validate_proposal_against_state(
+            if let Err(e) = evechain_consensus::validate_proposal_against_state(
                 &engine.state,
                 genesis,
                 &membership,
@@ -2024,7 +2024,7 @@ async fn handle_gossip_or_relay_message(
                         }
                     }
                     Err(e) => {
-                        if matches!(e, VNetworkError::Storage(_)) {
+                        if matches!(e, EvechainError::Storage(_)) {
                             equivocation_store_healthy.store(false, Ordering::Relaxed);
                         }
                         tracing::warn!(proposal_id = %proposal.proposal_id, error = %e, "refused support signing via durable equivocation store");
@@ -2066,7 +2066,7 @@ async fn handle_gossip_or_relay_message(
                         }
                     }
                     Err(e) => {
-                        if matches!(e, VNetworkError::Storage(_)) {
+                        if matches!(e, EvechainError::Storage(_)) {
                             equivocation_store_healthy.store(false, Ordering::Relaxed);
                         }
                         tracing::warn!(support_id = %support_round, error = %e, "rejected round-change Support");
@@ -2115,7 +2115,7 @@ async fn handle_gossip_or_relay_message(
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    if matches!(e, VNetworkError::Storage(_)) {
+                    if matches!(e, EvechainError::Storage(_)) {
                         equivocation_store_healthy.store(false, Ordering::Relaxed);
                     }
                     *shared_equivocations.write().await = equivocation_store.evidence().to_vec();
@@ -2195,7 +2195,7 @@ async fn finalize_proposal_everywhere(
     membership: &SignerMembership,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
@@ -2365,7 +2365,7 @@ async fn finalize_proposal_everywhere(
 
 fn broadcast_gossip_and_direct(
     cfg: &NodeConfig,
-    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     gossip_msg: P2pGossipMessage,
@@ -2411,7 +2411,7 @@ impl<'a, A, B> OptPair<&'a A, &'a B> for (&'a Option<A>, &'a Option<B>) {
 #[cfg(test)]
 mod shared_genesis_policy_tests {
     use super::requires_shared_genesis;
-    use vnetwork_types::NetworkProfile;
+    use evechain_types::NetworkProfile;
 
     #[test]
     fn beta_and_live_require_shared_genesis() {
