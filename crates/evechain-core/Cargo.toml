@@ -1,12 +1,12 @@
 [package]
-name = "vnetwork-core"
+name = "evechain-core"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Authoritative Vector Network protocol engine, entity state machine, language verification, replay, and reconstruction."
+description = "Authoritative Evechain protocol engine, entity state machine, language verification, replay, and reconstruction."
 
 [dependencies]
-vnetwork-types = { path = "../vnetwork-types" }
+evechain-types = { path = "../evechain-types" }
 v-langx = { path = "../../vendor/vectorspace" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
