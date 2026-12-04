@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-use std::path::Path;
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::identity::{
     canonical_join_signing_bytes, JoinNetworkRequest, SignedScopeAuthorization,
@@ -9,6 +7,8 @@ use evechain_core::state::GenesisConfig;
 use evechain_core::token::canonical_transfer_approval_bytes;
 use evechain_core::wallet::canonical_wallet_pop_bytes;
 use evechain_types::*;
+use std::collections::BTreeMap;
+use std::path::Path;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
