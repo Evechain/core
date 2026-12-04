@@ -81,17 +81,17 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            test -f target/release/libv_kernelx.so
+            test -f target/release/libevechain_core.so
           else
-            test -f target/release/libv_kernelx.dylib
+            test -f target/release/libevechain_core.dylib
           fi
 
       - name: Verify Windows GNU release library exists
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dll = "target\x86_64-pc-windows-gnu\release\v_kernelx.dll"
-          $imp = "target\x86_64-pc-windows-gnu\release\libv_kernelx.dll.a"
+          $dll = "target\x86_64-pc-windows-gnu\release\evechain_core.dll"
+          $imp = "target\x86_64-pc-windows-gnu\release\libevechain_core.dll.a"
 
           if (!(Test-Path $dll)) {
             Write-Error "$dll not found"
@@ -123,15 +123,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path native\include | Out-Null
 
-          Copy-Item target\x86_64-pc-windows-gnu\release\v_kernelx.dll native\
-          Copy-Item target\x86_64-pc-windows-gnu\release\libv_kernelx.dll.a native\
+          Copy-Item target\x86_64-pc-windows-gnu\release\evechain_core.dll native\
+          Copy-Item target\x86_64-pc-windows-gnu\release\libevechain_core.dll.a native\
           Copy-Item include\v_kernelx.h native\include\
 
           Set-Content -Path native\ABI_VERSION -Value "1"
 
           Compress-Archive `
             -Path native\* `
-            -DestinationPath v-kernelx-windows-x86_64.zip
+            -DestinationPath evechain-core-windows-x86_64.zip
 
       - name: Package Linux native bundle
         if: runner.os == 'Linux'
@@ -139,11 +139,11 @@ jobs:
         run: |
           mkdir -p native/include
 
-          cp target/release/libv_kernelx.so native/
+          cp target/release/libevechain_core.so native/
           cp include/v_kernelx.h native/include/
           echo "1" > native/ABI_VERSION
 
-          tar -czf v-kernelx-linux-x86_64.tar.gz -C native .
+          tar -czf evechain-core-linux-x86_64.tar.gz -C native .
 
       - name: Package macOS native bundle
         if: runner.os == 'macOS'
@@ -151,11 +151,11 @@ jobs:
         run: |
           mkdir -p native/include
 
-          cp target/release/libv_kernelx.dylib native/
+          cp target/release/libevechain_core.dylib native/
           cp include/v_kernelx.h native/include/
           echo "1" > native/ABI_VERSION
 
-          tar -czf v-kernelx-macos-x86_64.tar.gz -C native .
+          tar -czf evechain-core-macos-x86_64.tar.gz -C native .
 
       #
       # ----------------------------
@@ -173,22 +173,22 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
-          name: v-kernelx-windows-x86_64
-          path: v-kernelx-windows-x86_64.zip
+          name: evechain-core-windows-x86_64
+          path: evechain-core-windows-x86_64.zip
 
       - name: Upload Linux native artifact
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
-          name: v-kernelx-linux-x86_64
-          path: v-kernelx-linux-x86_64.tar.gz
+          name: evechain-core-linux-x86_64
+          path: evechain-core-linux-x86_64.tar.gz
 
       - name: Upload macOS native artifact
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
-          name: v-kernelx-macos-x86_64
-          path: v-kernelx-macos-x86_64.tar.gz
+          name: evechain-core-macos-x86_64
+          path: evechain-core-macos-x86_64.tar.gz
 
   publish-containers:
     name: Publish versioned GHCR container images
