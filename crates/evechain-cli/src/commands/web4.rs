@@ -1,12 +1,11 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
-use std::path::PathBuf;
 use evechain_sdk::{ClientIdentity, EvechainClient};
 use evechain_types::NetworkOperation;
+use std::path::PathBuf;
 
 pub async fn run_web4_summary() -> Result<(), Box<dyn std::error::Error>> {
     let state = load_cli_state()?;
-    let client =
-        EvechainClient::new(&state.endpoint, ClientIdentity::generate("vn-web4-summary"));
+    let client = EvechainClient::new(&state.endpoint, ClientIdentity::generate("vn-web4-summary"));
     let result = client.get_web4_summary().await?;
     println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())
