@@ -1,5 +1,6 @@
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
+use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,4 +210,62 @@ pub enum NetworkOperation {
     RevokeCapability {
         grant_id: String,
     },
+    CreateDeEcoEconomy {
+        economy_id: String,
+        name: String,
+        space_id: String,
+        region_id: Option<String>,
+        base_token_id: String,
+        treasury_wallet_id: String,
+        reserve_wallet_id: String,
+        policy: DeEcoPolicy,
+        cpi_basket: Vec<DeEcoBasketItem>,
+        ppi_basket: Vec<DeEcoBasketItem>,
+    },
+    RecordDeEcoPriceObservation {
+        economy_id: String,
+        token_id: String,
+        consumer_price: u128,
+        producer_price: u128,
+        observer_wallet_id: String,
+    },
+    RecordDeEcoProduction {
+        economy_id: String,
+        activity_id: String,
+        sector: String,
+        output_token_id: String,
+        output_quantity: u128,
+        gross_output_value: u128,
+        intermediate_input_value: u128,
+        producer_wallet_id: String,
+    },
+    DeEcoTrade {
+        economy_id: String,
+        trade_id: String,
+        commodity_token_id: String,
+        seller_wallet_id: String,
+        buyer_wallet_id: String,
+        quantity: u128,
+        unit_price: u128,
+        counterparty_economy_id: Option<String>,
+        #[serde(default)]
+        cosignatures: Vec<(String, String)>,
+    },
+    DeEcoOpenMarket {
+        economy_id: String,
+        action: String,
+        wallet_id: String,
+        amount: u128,
+    },
+    DeEcoMarketShock {
+        economy_id: String,
+        market_id: String,
+        shock_type: DeEcoShockType,
+        magnitude_bps: i32,
+    },
+    UpdateDeEcoPolicy {
+        economy_id: String,
+        policy: DeEcoPolicy,
+    },
+
 }
