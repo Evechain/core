@@ -17,7 +17,7 @@ pub struct GhostRiskAssessment {
     pub ghost_ledger_commitment: String,
 }
 
-pub fn inspect_ghost_entities(state: &NetworkLedgerState) -> VResult<GhostRiskAssessment> {
+pub fn inspect_ghost_entities(state: &NetworkLedgerState) -> EResult<GhostRiskAssessment> {
     let mut ghost_spaces: Vec<String> = state
         .spaces
         .values()
@@ -124,7 +124,7 @@ pub fn validate_ghost_permissions(
     state: &NetworkLedgerState,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     crate::identity::require_participant_scope_at(
         state,
         actor_pubkey,
