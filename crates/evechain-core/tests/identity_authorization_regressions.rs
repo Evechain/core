@@ -1,7 +1,7 @@
-use vnetwork_core::identity::{apply_grant_participant_scope, apply_revoke_participant_scope};
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_core::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_core::identity::{apply_grant_participant_scope, apply_revoke_participant_scope};
+use evechain_core::state::GenesisConfig;
+use evechain_core::state::NetworkLedgerState;
+use evechain_types::*;
 
 fn state_with_participants() -> (NetworkLedgerState, String, String, String) {
     let signer = KeypairMaterial::generate("signer");
@@ -118,7 +118,7 @@ fn ordinary_network_membership_is_not_network_governance() {
     let target_id = state.participants.keys().next().unwrap().clone();
     let result =
         apply_grant_participant_scope(&mut state, &target_id, "NETWORK", None, None, &ordinary, 20);
-    assert!(matches!(result, Err(VNetworkError::Authorization(_))));
+    assert!(matches!(result, Err(EvechainError::Authorization(_))));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn only_explicit_network_authority_can_remove_membership_and_removal_is_recorded
 
     let denied =
         apply_revoke_participant_scope(&mut state, &ordinary_id, "NETWORK", None, &ordinary, 20);
-    assert!(matches!(denied, Err(VNetworkError::Authorization(_))));
+    assert!(matches!(denied, Err(EvechainError::Authorization(_))));
     assert_eq!(
         state.participants[&ordinary_id].status,
         ParticipationStatus::Active
@@ -202,7 +202,7 @@ fn network_governance_can_delegate_initial_scope_for_an_existing_space() {
             &authority,
             21,
         ),
-        Err(VNetworkError::Authorization(_))
+        Err(EvechainError::Authorization(_))
     ));
 }
 
@@ -278,7 +278,7 @@ fn signers_and_unknown_or_revoked_authorities_cannot_delegate_network_scope() {
     let target_id = state.participants.keys().next().unwrap().clone();
     assert!(matches!(
         apply_grant_participant_scope(&mut state, &target_id, "NETWORK", None, None, &outsider, 20,),
-        Err(VNetworkError::Authorization(_))
+        Err(EvechainError::Authorization(_))
     ));
 
     let authority_id = state
@@ -308,7 +308,7 @@ fn signers_and_unknown_or_revoked_authorities_cannot_delegate_network_scope() {
             &authority_pubkey,
             21,
         ),
-        Err(VNetworkError::Authorization(_))
+        Err(EvechainError::Authorization(_))
     ));
 }
 
@@ -325,5 +325,5 @@ fn network_grants_are_not_delegable_for_non_network_targets() {
         &authority,
         20,
     );
-    assert!(matches!(result, Err(VNetworkError::Authorization(_))));
+    assert!(matches!(result, Err(EvechainError::Authorization(_))));
 }
