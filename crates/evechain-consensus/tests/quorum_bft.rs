@@ -1,7 +1,7 @@
-use vnetwork_consensus::{
+use evechain_consensus::{
     sign_consensus_support, verify_certificate_strict, QuorumTracker, SignerMembership,
 };
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[test]
 fn test_bft_supermajority_quorum_and_equivocation() {
