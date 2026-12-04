@@ -1,9 +1,6 @@
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use clap::Parser;
-use std::sync::Arc;
-use tokio::sync::broadcast;
-use tracing_subscriber::EnvFilter;
 use evechain_api::{
     serve_api, ApiError, ApiServerConfig, NetworkNodeBackend, NetworkWsEvent,
     SignedOperationHttpRequest,
@@ -16,6 +13,9 @@ use evechain_core::replay::ReplayVerificationReport;
 use evechain_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
 use evechain_core::supply::SupplyConservationBreakdown;
 use evechain_types::*;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -233,8 +233,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "LIVE profile cannot use a sandbox network_id".to_string(),
         )) as Box<dyn std::error::Error + Send + Sync>);
     }
-    let genesis =
-        GenesisConfig::for_profile(profile, &args.network_id, "Evechain", Vec::new());
+    let genesis = GenesisConfig::for_profile(profile, &args.network_id, "Evechain", Vec::new());
     let (ws_tx, _) = broadcast::channel(64);
     let backend: Arc<dyn NetworkNodeBackend> = Arc::new(DetachedApiBackend {
         network_id: args.network_id,
