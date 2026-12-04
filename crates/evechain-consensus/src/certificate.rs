@@ -1,6 +1,6 @@
 use crate::membership::SignerMembership;
-use vnetwork_core::consensus_gate::verify_quorum_certificate_strict;
-use vnetwork_types::*;
+use evechain_core::consensus_gate::verify_quorum_certificate_strict;
+use evechain_types::*;
 
 pub fn verify_certificate(
     membership: &SignerMembership,
@@ -16,7 +16,7 @@ pub fn verify_certificate_strict(
     ctx: &ConsensusVerificationContext,
 ) -> VResult<()> {
     if membership.consensus_parameters() != &ctx.consensus_parameters {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "signer membership consensus parameters diverge from verification context".to_string(),
         ));
     }
