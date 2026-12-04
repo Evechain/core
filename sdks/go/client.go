@@ -57,7 +57,7 @@ func (c *Client) ReserveNonce() (uint64, error) {
 	storePath := c.NonceStorePath
 	if storePath == "" {
 		digest := sha256.Sum256([]byte(networkID + "::" + c.Identity.ParticipantKey.PublicKeyHex))
-		storePath = filepath.Join(home, ".vnetwork", "nonces", hex.EncodeToString(digest[:])+".json")
+		storePath = filepath.Join(home, ".evechain", "nonces", hex.EncodeToString(digest[:])+".json")
 	}
 	reserved, err := reserveDurableNonce(
 		storePath,
@@ -78,7 +78,7 @@ func (c *Client) ReserveNonce() (uint64, error) {
 func (c *Client) NextNonce() uint64 {
 	nonce, err := c.ReserveNonce()
 	if err != nil {
-		panic(fmt.Sprintf("failed to reserve durable Vector Network request nonce: %v", err))
+		panic(fmt.Sprintf("failed to reserve durable Evechain request nonce: %v", err))
 	}
 	return nonce
 }
