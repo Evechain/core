@@ -3,7 +3,7 @@ name = "evechain-cli"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Evechain developer CLI (`vn`) for connecting, joining, compiling, submitting .vx programs, and querying the network."
+description = "Evechain developer CLI (`eve`) for connecting, joining, compiling, submitting .vx programs, and querying the network."
 
 [[bin]]
 name = "eve"
