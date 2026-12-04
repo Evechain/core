@@ -1,9 +1,9 @@
 use std::fs;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{canonical_join_signing_bytes, JoinNetworkRequest};
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_storage::{EventWal, StorageDatabase, LEGACY_UNCERTIFIED_SNAPSHOT_FILE};
-use vnetwork_types::*;
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{canonical_join_signing_bytes, JoinNetworkRequest};
+use evechain_core::state::GenesisConfig;
+use evechain_storage::{EventWal, StorageDatabase, LEGACY_UNCERTIFIED_SNAPSHOT_FILE};
+use evechain_types::*;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
@@ -68,7 +68,7 @@ fn single_val_qc(
 #[test]
 fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
     let dir = std::env::temp_dir().join(format!(
-        "vnetwork_strict_storage_{}_{}",
+        "evechain_strict_storage_{}_{}",
         std::process::id(),
         now_ms()
     ));
@@ -162,7 +162,7 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
 
     // 3. Remove legacy snapshot and save valid checkpoint, then corrupt historical QC in consensus_commits.wal
     fs::remove_file(dir.join(LEGACY_UNCERTIFIED_SNAPSHOT_FILE)).unwrap();
-    let ckpt = vnetwork_core::snapshot::CertifiedCheckpoint::build(
+    let ckpt = evechain_core::snapshot::CertifiedCheckpoint::build(
         &engine.state,
         &qc,
         &prop.proposal_digest,
@@ -170,12 +170,12 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
         102,
     )
     .unwrap();
-    vnetwork_storage::save_certified_checkpoint(&dir, &ckpt).unwrap();
-    let mut commits = vnetwork_storage::ConsensusWal::new(&dir)
+    evechain_storage::save_certified_checkpoint(&dir, &ckpt).unwrap();
+    let mut commits = evechain_storage::ConsensusWal::new(&dir)
         .read_all()
         .unwrap();
     commits[0].certificate.supports[0].signature = "00".repeat(64);
-    vnetwork_storage::ConsensusWal::new(&dir)
+    evechain_storage::ConsensusWal::new(&dir)
         .rewrite_all(&commits)
         .unwrap();
     assert!(
@@ -185,12 +185,12 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
 
     // 4. Restore valid WAL, then tamper checkpoint consensus_parameters -> must fail closed
     commits[0].certificate = qc.clone();
-    vnetwork_storage::ConsensusWal::new(&dir)
+    evechain_storage::ConsensusWal::new(&dir)
         .rewrite_all(&commits)
         .unwrap();
     let mut bad_ckpt = ckpt.clone();
     bad_ckpt.consensus_parameters.quorum_threshold_bps = 5000;
-    vnetwork_storage::save_certified_checkpoint(&dir, &bad_ckpt).unwrap();
+    evechain_storage::save_certified_checkpoint(&dir, &bad_ckpt).unwrap();
     assert!(
         StorageDatabase::open_and_recover(&dir, &genesis).is_err(),
         "tampered consensus_parameters in certified checkpoint must fail recovery"
