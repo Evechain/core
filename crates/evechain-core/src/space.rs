@@ -1,7 +1,7 @@
 use crate::identity::require_network_governance_at;
 use crate::state::NetworkLedgerState;
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn apply_create_space(
     state: &mut NetworkLedgerState,
@@ -16,7 +16,7 @@ pub fn apply_create_space(
 
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "space name cannot be empty".to_string(),
         ));
     }
@@ -25,7 +25,7 @@ pub fn apply_create_space(
         .values()
         .any(|s| s.name.eq_ignore_ascii_case(clean_name))
     {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "space `{clean_name}` already exists"
         )));
     }
@@ -46,10 +46,10 @@ pub fn apply_create_space(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&space)?);
     let event = LedgerEvent::build(
@@ -66,7 +66,7 @@ pub fn apply_create_space(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&space).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&space).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
