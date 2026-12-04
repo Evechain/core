@@ -11,7 +11,7 @@ replace each `UNCONFIGURED` scope with an approved `CONFIGURED_BPS` value, then
 generate node identities and genesis:
 
 ```bash
-cargo build --release -p vnetwork-node
+cargo build --release -p evechain-node
 scripts/prepare-network-deployment.sh \
   --profile BETA \
   --network-id vector-beta-1 \
