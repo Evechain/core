@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectedPeerInfo {
@@ -84,7 +84,7 @@ impl PeerRegistry {
 
     pub fn parse_agent_header(network_id: &str, node_id: &str, height: u64) -> String {
         format!(
-            "vnetwork|{}|{}|{}|{}",
+            "evechain|{}|{}|{}|{}",
             network_id, PROTOCOL_VERSION, node_id, height
         )
     }
@@ -94,7 +94,7 @@ impl PeerRegistry {
         agent: &str,
     ) -> Result<(String, u64), String> {
         let parts: Vec<&str> = agent.split('|').collect();
-        if parts.len() < 5 || parts[0] != "vnetwork" {
+        if parts.len() < 5 || parts[0] != "evechain" {
             return Err("unrecognized peer agent string".to_string());
         }
         if parts[1] != expected_network {
