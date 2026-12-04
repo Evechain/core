@@ -28,7 +28,7 @@ pub struct SupplyConservationBreakdown {
 pub fn compute_token_supply_breakdown(
     state: &NetworkLedgerState,
     token_id: &str,
-) -> VResult<SupplyConservationBreakdown> {
+) -> EResult<SupplyConservationBreakdown> {
     let token = state
         .tokens
         .get(token_id)
@@ -229,6 +229,6 @@ pub fn compute_token_supply_breakdown(
 pub fn verify_token_supply_conservation(
     state: &NetworkLedgerState,
     token_id: &str,
-) -> VResult<bool> {
+) -> EResult<bool> {
     Ok(compute_token_supply_breakdown(state, token_id)?.conserved)
 }
