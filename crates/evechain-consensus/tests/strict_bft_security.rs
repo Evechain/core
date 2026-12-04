@@ -1,20 +1,20 @@
-use vnetwork_consensus::{
+use evechain_consensus::{
     sign_consensus_support, validate_proposal_against_state, SignerMembership,
 };
-use vnetwork_core::authorization::{
+use evechain_core::authorization::{
     commit_request_nonce_event, commit_signed_operation_intent_event,
 };
-use vnetwork_core::consensus_gate::{
+use evechain_core::consensus_gate::{
     replay_signer_epoch_history, verify_membership_chain_from_genesis,
     verify_quorum_certificate_strict,
 };
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{
     canonical_join_signing_bytes, issue_participant_challenge, verify_and_register_participant,
     JoinNetworkRequest,
 };
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition};
-use vnetwork_types::*;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition};
+use evechain_types::*;
 
 fn make_signers(count: usize, joined_epoch: u64) -> (Vec<KeypairMaterial>, Vec<ConsensusSigner>) {
     let keys: Vec<KeypairMaterial> = (0..count)
@@ -656,7 +656,7 @@ fn unbound_proposal_cannot_inject_participant_scope() {
     .unwrap();
 
     let mut forged_post_state = state.clone();
-    vnetwork_core::replay::apply_event_to_state(&mut forged_post_state, &forged_event).unwrap();
+    evechain_core::replay::apply_event_to_state(&mut forged_post_state, &forged_event).unwrap();
     forged_post_state.height = 1;
     let post_state_root = forged_post_state.compute_state_root().unwrap();
 
