@@ -1,3 +1,7 @@
+use evebook_language::compiler::{
+    compile_source_with_imports, CompiledProgram, FilesystemModuleResolver,
+};
+use evechain_types::*;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,8 +16,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
-use evebook_language::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
-use evechain_types::*;
 
 /// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
 pub fn canonical_agent_key_enrollment_bytes(
