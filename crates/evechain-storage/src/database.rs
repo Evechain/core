@@ -13,8 +13,8 @@ use crate::transactions::{
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct StorageDatabase {
@@ -28,7 +28,7 @@ impl StorageDatabase {
     ) -> VResult<(Self, NetworkLedgerState, RecoveryReport)> {
         let dir = data_dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir)
-            .map_err(|e| VNetworkError::Storage(format!("create storage dir failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("create storage dir failed: {e}")))?;
 
         let now = now_ms();
         run_migrations(&dir, now)?;
@@ -55,17 +55,17 @@ impl StorageDatabase {
     /// append-only ledger on every Kubernetes probe or API status request.
     pub fn check_health(&self) -> VResult<()> {
         let dir = fs::metadata(&self.data_dir)
-            .map_err(|e| VNetworkError::Storage(format!("storage directory unavailable: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("storage directory unavailable: {e}")))?;
         if !dir.is_dir() {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "storage path is not a directory".to_string(),
             ));
         }
         let genesis_path = self.data_dir.join("genesis.json");
         let genesis = fs::metadata(&genesis_path)
-            .map_err(|e| VNetworkError::Storage(format!("genesis.json unavailable: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("genesis.json unavailable: {e}")))?;
         if !genesis.is_file() {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "genesis.json is not a regular file".to_string(),
             ));
         }
@@ -77,22 +77,22 @@ impl StorageDatabase {
     pub fn verify_integrity(&self) -> VResult<()> {
         let genesis_path = self.data_dir.join("genesis.json");
         let raw_genesis = fs::read_to_string(&genesis_path)
-            .map_err(|e| VNetworkError::Storage(format!("read genesis.json failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("read genesis.json failed: {e}")))?;
         let genesis: GenesisConfig = serde_json::from_str(&raw_genesis)
-            .map_err(|e| VNetworkError::Storage(format!("parse genesis.json failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("parse genesis.json failed: {e}")))?;
         genesis.validate()?;
 
         let probe = self.data_dir.join(".integrity_probe");
         {
             let mut f = File::create(&probe)
-                .map_err(|e| VNetworkError::Storage(format!("storage not writable: {e}")))?;
+                .map_err(|e| EvechainError::Storage(format!("storage not writable: {e}")))?;
             f.write_all(b"ok")
-                .map_err(|e| VNetworkError::Storage(format!("storage write probe failed: {e}")))?;
+                .map_err(|e| EvechainError::Storage(format!("storage write probe failed: {e}")))?;
             f.sync_all()
-                .map_err(|e| VNetworkError::Storage(format!("storage sync probe failed: {e}")))?;
+                .map_err(|e| EvechainError::Storage(format!("storage sync probe failed: {e}")))?;
         }
         fs::remove_file(&probe)
-            .map_err(|e| VNetworkError::Storage(format!("storage cleanup probe failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("storage cleanup probe failed: {e}")))?;
 
         let commits = ConsensusWal::new(&self.data_dir).read_all()?;
         let wal_events = EventWal::new(&self.data_dir).read_all()?;
@@ -120,7 +120,7 @@ impl StorageDatabase {
         proposal.verify_digest_and_metadata()?;
         let computed_root = state.compute_state_root()?;
         if state.height != proposal.height || computed_root != proposal.post_state_root {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "persist_commit mismatch: state height/root ({}, {computed_root}) != proposal ({}, {})",
                 state.height, proposal.height, proposal.post_state_root
             )));
@@ -133,7 +133,7 @@ impl StorageDatabase {
             .len()
             .checked_sub(proposal.events.len())
             .ok_or_else(|| {
-                VNetworkError::Storage(
+                EvechainError::Storage(
                     "persist_commit invariant violated: state event count < proposal event count"
                         .to_string(),
                 )
@@ -149,21 +149,21 @@ impl StorageDatabase {
         };
         atomic_write_json(&p_path, &pending)?;
         if failpoint == PersistFailpoint::AfterPendingRecord {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterPendingRecord".to_string(),
             ));
         }
 
         EventWal::new(&self.data_dir).append_events(&proposal.events)?;
         if failpoint == PersistFailpoint::AfterEventWal {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterEventWal".to_string(),
             ));
         }
 
         ConsensusWal::new(&self.data_dir).append(proposal, qc)?;
         if failpoint == PersistFailpoint::AfterConsensusWal {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterConsensusWal".to_string(),
             ));
         }
@@ -178,7 +178,7 @@ impl StorageDatabase {
         };
         atomic_write_json(&c_path, &marker)?;
         if failpoint == PersistFailpoint::AfterCommittedMarker {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterCommittedMarker".to_string(),
             ));
         }
@@ -194,33 +194,33 @@ impl StorageDatabase {
             )?;
         }
         if failpoint == PersistFailpoint::AfterSnapshot {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterSnapshot".to_string(),
             ));
         }
 
         save_transactions_and_programs(&self.data_dir, &state.programs, &state.transactions)?;
         if failpoint == PersistFailpoint::AfterTransactions {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterTransactions".to_string(),
             ));
         }
 
         let idx = persist_entity_index(&self.data_dir, state)?;
         if failpoint == PersistFailpoint::AfterEntityIndex {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "simulated crash AfterEntityIndex".to_string(),
             ));
         }
 
         if p_path.exists() {
             fs::remove_file(&p_path).map_err(|e| {
-                VNetworkError::Storage(format!("remove pending WAL marker {:?}: {e}", p_path))
+                EvechainError::Storage(format!("remove pending WAL marker {:?}: {e}", p_path))
             })?;
         }
         if c_path.exists() {
             fs::remove_file(&c_path).map_err(|e| {
-                VNetworkError::Storage(format!("remove committed WAL marker {:?}: {e}", c_path))
+                EvechainError::Storage(format!("remove committed WAL marker {:?}: {e}", c_path))
             })?;
         }
         Ok(idx)
@@ -245,7 +245,7 @@ impl StorageDatabase {
         ConsensusWal::new(&self.data_dir).rewrite_all(commits)?;
         if state.height > 0 {
             let last = commits.last().ok_or_else(|| {
-                VNetworkError::Storage(
+                EvechainError::Storage(
                     "rewrite_full_state with non-zero height requires certified commit record"
                         .to_string(),
                 )
