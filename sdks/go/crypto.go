@@ -1,4 +1,4 @@
-package vnetworksdk
+package evechainsdk
 
 import (
 	"crypto/ed25519"
