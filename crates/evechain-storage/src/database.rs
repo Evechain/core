@@ -10,11 +10,11 @@ use crate::transactions::{
     atomic_write_json, save_transactions_and_programs, CommittedCommitMarker,
     CommittedProposalRecord, ConsensusWal, PendingCommitRecord, PersistFailpoint,
 };
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use evechain_core::state::{GenesisConfig, NetworkLedgerState};
-use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct StorageDatabase {
