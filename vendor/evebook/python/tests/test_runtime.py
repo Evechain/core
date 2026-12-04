@@ -1,5 +1,5 @@
 import unittest
-from vectorspace.runtime import Runtime
+from evebook.runtime import Runtime
 
 class RuntimeTests(unittest.TestCase):
     def test_execute(self):
