@@ -3947,7 +3947,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vnetwork-api"
+name = "evechain-api"
 version = "0.2.0"
 dependencies = [
  "async-trait",
@@ -3960,12 +3960,12 @@ dependencies = [
  "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
- "vnetwork-core",
- "vnetwork-types",
+ "evechain-core",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-cli"
+name = "evechain-cli"
 version = "0.2.0"
 dependencies = [
  "clap",
@@ -3974,23 +3974,23 @@ dependencies = [
  "serde_json",
  "tokio",
  "v-langx",
- "vnetwork-sdk",
- "vnetwork-types",
+ "evechain-sdk",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-consensus"
+name = "evechain-consensus"
 version = "0.2.0"
 dependencies = [
  "blake3",
  "serde",
  "serde_json",
- "vnetwork-core",
- "vnetwork-types",
+ "evechain-core",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-core"
+name = "evechain-core"
 version = "0.2.0"
 dependencies = [
  "blake3",
@@ -3999,11 +3999,11 @@ dependencies = [
  "serde_json",
  "uuid",
  "v-langx",
- "vnetwork-types",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-node"
+name = "evechain-node"
 version = "0.2.0"
 dependencies = [
  "async-trait",
@@ -4018,15 +4018,15 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
- "vnetwork-api",
- "vnetwork-consensus",
- "vnetwork-core",
- "vnetwork-storage",
- "vnetwork-types",
+ "evechain-api",
+ "evechain-consensus",
+ "evechain-core",
+ "evechain-storage",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-sdk"
+name = "evechain-sdk"
 version = "0.2.0"
 dependencies = [
  "blake3",
@@ -4040,22 +4040,22 @@ dependencies = [
  "tokio-tungstenite",
  "uuid",
  "v-langx",
- "vnetwork-types",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-storage"
+name = "evechain-storage"
 version = "0.2.0"
 dependencies = [
  "blake3",
  "serde",
  "serde_json",
- "vnetwork-core",
- "vnetwork-types",
+ "evechain-core",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-types"
+name = "evechain-types"
 version = "0.2.0"
 dependencies = [
  "blake3",
@@ -4068,7 +4068,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vnetworkx"
+name = "evechain"
 version = "0.2.0"
 dependencies = [
  "blake3",
