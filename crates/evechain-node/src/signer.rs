@@ -1,6 +1,6 @@
-use vnetwork_consensus::{validate_proposal_against_state, EquivocationStore, SignerMembership};
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_consensus::{validate_proposal_against_state, EquivocationStore, SignerMembership};
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 pub struct ProposalValidationContext<'a> {
     pub state: &'a NetworkLedgerState,
@@ -18,7 +18,7 @@ pub fn evaluate_and_sign_proposal(
 ) -> VResult<ConsensusSupport> {
     validate_proposal_against_state(context.state, context.genesis, context.membership, proposal)?;
     let consensus_signer = context.membership.get(signer_id).ok_or_else(|| {
-        VNetworkError::Consensus(format!("local signer `{signer_id}` not in set"))
+        EvechainError::Consensus(format!("local signer `{signer_id}` not in set"))
     })?;
     equivocation_store.sign_support_safely(
         consensus_signer,
