@@ -1,6 +1,6 @@
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectedPeerInfo {
