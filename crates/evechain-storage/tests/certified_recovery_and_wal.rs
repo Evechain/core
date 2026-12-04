@@ -1,9 +1,9 @@
-use std::fs;
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::identity::{canonical_join_signing_bytes, JoinNetworkRequest};
 use evechain_core::state::GenesisConfig;
 use evechain_storage::{EventWal, StorageDatabase, LEGACY_UNCERTIFIED_SNAPSHOT_FILE};
 use evechain_types::*;
+use std::fs;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
