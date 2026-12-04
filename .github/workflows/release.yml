@@ -125,7 +125,7 @@ jobs:
 
           Copy-Item target\x86_64-pc-windows-gnu\release\evechain_core.dll native\
           Copy-Item target\x86_64-pc-windows-gnu\release\libevechain_core.dll.a native\
-          Copy-Item include\v_kernelx.h native\include\
+          Copy-Item include\evechain_core.h native\include\
 
           Set-Content -Path native\ABI_VERSION -Value "1"
 
@@ -140,7 +140,7 @@ jobs:
           mkdir -p native/include
 
           cp target/release/libevechain_core.so native/
-          cp include/v_kernelx.h native/include/
+          cp include/evechain_core.h native/include/
           echo "1" > native/ABI_VERSION
 
           tar -czf evechain-core-linux-x86_64.tar.gz -C native .
@@ -152,7 +152,7 @@ jobs:
           mkdir -p native/include
 
           cp target/release/libevechain_core.dylib native/
-          cp include/v_kernelx.h native/include/
+          cp include/evechain_core.h native/include/
           echo "1" > native/ABI_VERSION
 
           tar -czf evechain-core-macos-x86_64.tar.gz -C native .
