@@ -23,7 +23,7 @@ use crate::web4::{
     apply_update_entity_metadata, Web4ActorContext,
 };
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct TransitionOutcome {
@@ -37,7 +37,7 @@ pub fn apply_network_operation(
     op: &NetworkOperation,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<TransitionOutcome> {
+) -> EResult<TransitionOutcome> {
     apply_network_operation_with_policy(
         state,
         state.profile.allows_dev_atlas_fixture(),
@@ -53,7 +53,7 @@ pub fn apply_network_operation_with_genesis(
     op: &NetworkOperation,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<TransitionOutcome> {
+) -> EResult<TransitionOutcome> {
     apply_network_operation_with_policy(
         state,
         genesis.allow_bootstrap_atlas,
@@ -69,7 +69,7 @@ pub fn apply_network_operation_with_policy(
     op: &NetworkOperation,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<TransitionOutcome> {
+) -> EResult<TransitionOutcome> {
     // Operations may touch multiple ledgers (balances, entities, escrow, and
     // event history). Commit the working state only after every step succeeds.
     let mut staged = state.clone();
@@ -90,7 +90,7 @@ fn apply_network_operation_inner(
     op: &NetworkOperation,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<TransitionOutcome> {
+) -> EResult<TransitionOutcome> {
     validate_operation_preconditions_with_policy(state, allow_bootstrap_atlas, op)?;
     let mut events = Vec::new();
     let mut created_entities = Vec::new();
@@ -106,7 +106,7 @@ fn apply_network_operation_inner(
                 crate::ghost::validate_ghost_permissions(state, actor_pubkey, timestamp_ms)?;
             }
             let vis = Visibility::parse(visibility).ok_or_else(|| {
-                VNetworkError::Validation(format!("invalid visibility `{visibility}`"))
+                EvechainError::Validation(format!("invalid visibility `{visibility}`"))
             })?;
             let (space, ev) = apply_create_space(
                 state,
@@ -141,7 +141,7 @@ fn apply_network_operation_inner(
                 crate::ghost::validate_ghost_permissions(state, actor_pubkey, timestamp_ms)?;
             }
             let vis = Visibility::parse(visibility).ok_or_else(|| {
-                VNetworkError::Validation(format!("invalid visibility `{visibility}`"))
+                EvechainError::Validation(format!("invalid visibility `{visibility}`"))
             })?;
             let (region, ev) = apply_create_region(
                 state,
