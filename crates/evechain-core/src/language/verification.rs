@@ -53,8 +53,8 @@ pub fn signer_verify_program_bundle(
             "program proposal identity/scope does not match the signed submission".to_string(),
         ));
     }
-    if bundle.language_version != v_langx::compiler::LANGUAGE_VERSION
-        || bundle.compiler_version != v_langx::compiler::COMPILER_VERSION
+    if bundle.language_version != evebook_language::compiler::LANGUAGE_VERSION
+        || bundle.compiler_version != evebook_language::compiler::COMPILER_VERSION
     {
         return Err(EvechainError::Consensus(format!(
             "program bundle language/compiler version mismatch: got {}/{}",
