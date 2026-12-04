@@ -1,5 +1,5 @@
 use crate::membership::SignerMembership;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn sign_consensus_support_with_provider(
     proposal: &ConsensusProposal,
@@ -10,7 +10,7 @@ pub fn sign_consensus_support_with_provider(
     timestamp_ms: u64,
 ) -> VResult<ConsensusSupport> {
     if !consensus_signer.active || consensus_signer.weight == 0 {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "signer `{}` is inactive or zero-weight",
             consensus_signer.signer_id
         )));
@@ -18,7 +18,7 @@ pub fn sign_consensus_support_with_provider(
     let val_pk = consensus_signer.canonical_pubkey_bytes()?;
     let signer_pk = canonical_ed25519_pubkey_bytes(signer.public_key_hex())?;
     if val_pk != signer_pk {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "signing key does not match signer public key".to_string(),
         ));
     }
@@ -74,7 +74,7 @@ pub fn verify_consensus_support(
     support: &ConsensusSupport,
 ) -> VResult<ConsensusSigner> {
     let val = membership.get(&support.signer_id).ok_or_else(|| {
-        VNetworkError::Consensus(format!("unknown signer `{}`", support.signer_id))
+        EvechainError::Consensus(format!("unknown signer `{}`", support.signer_id))
     })?;
     support.verify(val)?;
     Ok(val.clone())
