@@ -4,9 +4,9 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use vnetwork_core::identity::JoinNetworkRequest;
-use vnetwork_core::state::TransactionReceipt;
-use vnetwork_types::{NetworkOperation, ParticipantChallenge};
+use evechain_core::identity::JoinNetworkRequest;
+use evechain_core::state::TransactionReceipt;
+use evechain_types::{NetworkOperation, ParticipantChallenge};
 
 pub async fn challenge(State(app): State<ApiAppState>) -> ApiResult<Json<ParticipantChallenge>> {
     let ch = app.backend.issue_challenge().await?;
