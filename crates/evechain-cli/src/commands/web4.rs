@@ -1,12 +1,12 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
 use std::path::PathBuf;
-use vnetwork_sdk::{ClientIdentity, VectorNetworkClient};
-use vnetwork_types::NetworkOperation;
+use evechain_sdk::{ClientIdentity, EvechainClient};
+use evechain_types::NetworkOperation;
 
 pub async fn run_web4_summary() -> Result<(), Box<dyn std::error::Error>> {
     let state = load_cli_state()?;
     let client =
-        VectorNetworkClient::new(&state.endpoint, ClientIdentity::generate("vn-web4-summary"));
+        EvechainClient::new(&state.endpoint, ClientIdentity::generate("vn-web4-summary"));
     let result = client.get_web4_summary().await?;
     println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())
@@ -21,7 +21,7 @@ pub async fn run_web4_operation(
     let identity = load_cli_identity(&state, passphrase, allow_plaintext_fallback)?;
     let payload = std::fs::read(&file)?;
     let operation: NetworkOperation = serde_json::from_slice(&payload)?;
-    let mut client = VectorNetworkClient::new(&state.endpoint, identity);
+    let mut client = EvechainClient::new(&state.endpoint, identity);
     client.set_nonce(state.nonce);
     if let Some(network_id) = &state.network_id {
         client = client.with_expected_network(network_id);
