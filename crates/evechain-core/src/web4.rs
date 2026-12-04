@@ -1,6 +1,6 @@
 use crate::state::NetworkLedgerState;
-use std::collections::{BTreeMap, BTreeSet};
 use evechain_types::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Request metadata shared by a Web4 state transition.
 #[derive(Debug, Clone, Copy)]
