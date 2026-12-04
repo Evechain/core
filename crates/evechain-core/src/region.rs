@@ -2,7 +2,7 @@ use crate::hierarchy::verify_space_exists;
 use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[allow(clippy::too_many_arguments)]
 pub fn apply_create_region(
@@ -50,7 +50,7 @@ pub fn apply_create_region(
         if parent_space.visibility == Visibility::Private
             && parent_space.owner_pubkey != actor_pubkey
         {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "cannot create region in private space `{}` owned by another key",
                 parent_space.name
             )));
@@ -60,12 +60,12 @@ pub fn apply_create_region(
 
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "region name cannot be empty".to_string(),
         ));
     }
     if clean_name.eq_ignore_ascii_case("ATLAS") && !state.profile.allows_dev_atlas_fixture() {
-        return Err(VNetworkError::ProfileMismatch(
+        return Err(EvechainError::ProfileMismatch(
             "sandbox ATLAS fixture cannot be created in LIVE profile".to_string(),
         ));
     }
@@ -80,7 +80,7 @@ pub fn apply_create_region(
             && r.name.eq_ignore_ascii_case(clean_name)
             && r.prefix == norm_prefix
     }) {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "region `{clean_name}` already exists in `{parent_space_name}`",
         )));
     }
@@ -106,10 +106,10 @@ pub fn apply_create_region(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&region)?);
     let event = LedgerEvent::build(
@@ -126,7 +126,7 @@ pub fn apply_create_region(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&region).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&region).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
