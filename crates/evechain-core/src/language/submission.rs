@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use v_langx::compiler::CompiledProgram;
+use evebook_language::compiler::CompiledProgram;
 use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,11 +35,11 @@ impl SubmitProgramRequest {
         }
         let obj = serde_json::json!({
             "actor_pubkey": self.actor_pubkey,
-            "compiler_version": v_langx::compiler::COMPILER_VERSION,
+            "compiler_version": evebook_language::compiler::COMPILER_VERSION,
             "execution_params": self.execution_params,
             "file_kind": self.file_kind(),
             "file_name": self.file_name,
-            "language_version": v_langx::compiler::LANGUAGE_VERSION,
+            "language_version": evebook_language::compiler::LANGUAGE_VERSION,
             "module_hashes": module_hashes,
             "network_id": self.network_id,
             "nonce": self.nonce,
@@ -81,8 +81,8 @@ pub fn build_program_submission(
             c.program_hash.clone(),
         ),
         None => (
-            v_langx::compiler::LANGUAGE_VERSION.to_string(),
-            v_langx::compiler::COMPILER_VERSION.to_string(),
+            evebook_language::compiler::LANGUAGE_VERSION.to_string(),
+            evebook_language::compiler::COMPILER_VERSION.to_string(),
             Vec::new(),
             String::new(),
         ),
