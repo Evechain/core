@@ -1,17 +1,17 @@
 [package]
-name = "v-langx"
+name = "evebook-language"
 version = "1.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Vector Language (v-langx): deterministic front-end compiler for Vector Network kernel operations."
+description = "Evebook deterministic language frontend for Evechain Web4 operations."
 readme = "README.md"
 
 [lib]
-name = "v_langx"
+name = "evebook_language"
 path = "src/lib.rs"
 
 [[bin]]
-name = "v-langx"
+name = "evebook"
 path = "src/main.rs"
 
 [dependencies]
