@@ -1,9 +1,9 @@
+use evechain_core::state::GenesisConfig;
+use evechain_types::*;
 use libp2p::{multiaddr::Protocol, Multiaddr};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use evechain_core::state::GenesisConfig;
-use evechain_types::*;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -209,8 +209,8 @@ impl NodeConfig {
         {
             self.advertised_addresses = split_csv(&v);
         }
-        if let Ok(v) =
-            std::env::var("EVECHAIN_PUBLIC_API").or_else(|_| std::env::var("EVECHAIN_PUBLIC_API_URL"))
+        if let Ok(v) = std::env::var("EVECHAIN_PUBLIC_API")
+            .or_else(|_| std::env::var("EVECHAIN_PUBLIC_API_URL"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
@@ -275,8 +275,8 @@ impl NodeConfig {
             validate_discovery_mode(trimmed)?;
             self.discovery_mode = trimmed.to_string();
         }
-        if let Ok(v) =
-            std::env::var("EVECHAIN_GENESIS_FILE").or_else(|_| std::env::var("EVECHAIN_GENESIS_PATH"))
+        if let Ok(v) = std::env::var("EVECHAIN_GENESIS_FILE")
+            .or_else(|_| std::env::var("EVECHAIN_GENESIS_PATH"))
         {
             let trimmed = v.trim();
             if trimmed.is_empty() {
