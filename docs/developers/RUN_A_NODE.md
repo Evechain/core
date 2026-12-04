@@ -22,7 +22,7 @@ Do not accept genesis from an untrusted URL or generate a private per-node genes
 ```bash
 git clone https://github.com/Evechain/core.git
 cd core
-cargo build --release -p vnetwork-node
+cargo build --release -p evechain-node
 ```
 
 Keep the passphrase outside Git and protect it with strict filesystem permissions:
@@ -32,8 +32,8 @@ umask 077
 printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/vnetwork/node-passphrase
 chmod 600 /secure/vnetwork/node-passphrase
 
-NETWORK_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
-  target/release/vnetwork-node init-key \
+EVECHAIN_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
+  target/release/evechain-node init-key \
   --node-key /secure/vnetwork/node-identity.json \
   --profile live
 ```
@@ -43,8 +43,8 @@ NETWORK_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
 Use the node configuration supplied by the operator. Check that network ID/profile match the shared genesis, persistent storage is mounted, advertised P2P addresses are reachable, bootstrap peers are correct and public APIs are protected.
 
 ```bash
-NETWORK_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
-  target/release/vnetwork-node \
+EVECHAIN_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
+  target/release/evechain-node \
   --config /secure/vnetwork/node.toml \
   --genesis-file /secure/vnetwork/genesis.json \
   run
