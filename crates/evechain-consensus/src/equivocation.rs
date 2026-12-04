@@ -1,12 +1,12 @@
 use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use evechain_types::*;
 
 type VerifiedEquivocationDiskState = (
     BTreeMap<String, PersistedSupportRecord>,
