@@ -11,12 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && groupadd --gid "$EVECHAIN_RUNTIME_GID" evechain \
     && useradd --uid "$EVECHAIN_RUNTIME_UID" --gid evechain --home-dir /var/lib/evechain --no-create-home --shell /usr/sbin/nologin evechain
 COPY --from=builder /app/target/release/evechain-node /usr/local/bin/evechain-node
-COPY --from=builder /app/target/release/vn /usr/local/bin/vn
-COPY config /etc/vnetwork/config
-RUN mkdir -p /var/lib/evechain /etc/vnetwork/keys /run/evechain \
+COPY --from=builder /app/target/release/eve /usr/local/bin/vn
+COPY config /etc/evechain/config
+RUN mkdir -p /var/lib/evechain /etc/evechain/keys /run/evechain \
     && chown -R "$EVECHAIN_RUNTIME_UID:$EVECHAIN_RUNTIME_GID" /var/lib/evechain /run/evechain
-ENV NETWORK_STORAGE_PATH=/var/lib/vnetwork/data \
-    NETWORK_IDENTITY_PATH=/var/lib/vnetwork/node-identity.json \
+ENV NETWORK_STORAGE_PATH=/var/lib/evechain/data \
+    NETWORK_IDENTITY_PATH=/var/lib/evechain/node-identity.json \
     NETWORK_API_LISTEN_ADDR=0.0.0.0:8080 \
     RUST_LOG=info
 WORKDIR /var/lib/evechain
