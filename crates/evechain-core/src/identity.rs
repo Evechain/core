@@ -1,7 +1,7 @@
 use crate::state::NetworkLedgerState;
+use evechain_types::*;
 use rand_core::{OsRng, RngCore};
 use std::collections::BTreeSet;
-use evechain_types::*;
 
 pub fn issue_participant_challenge(
     state: &mut NetworkLedgerState,
@@ -901,8 +901,8 @@ mod onboarding_regressions {
         verify_and_register_participant, JoinNetworkRequest, SignedScopeAuthorization,
     };
     use crate::state::{GenesisConfig, NetworkLedgerState};
-    use std::collections::BTreeSet;
     use evechain_types::*;
+    use std::collections::BTreeSet;
 
     fn test_state() -> (NetworkLedgerState, KeypairMaterial) {
         let signer = KeypairMaterial::generate("onboarding-signer");
