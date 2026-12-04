@@ -12,7 +12,7 @@ if [[ ! -d "$STORAGE_DIR" ]]; then
   exit 1
 fi
 
-ARCHIVE="${OUT_DIR}/vnetwork-backup-${STAMP}.tar.gz"
+ARCHIVE="${OUT_DIR}/evechain-backup-${STAMP}.tar.gz"
 INCLUDE_FILES=()
 for f in genesis.json events.wal consensus_commits.wal certified.checkpoint.json equivocation_supports.wal equivocation_evidence.wal programs.json transactions.json indexes.json migrations.json; do
   if [[ -f "${STORAGE_DIR}/${f}" ]]; then
@@ -21,7 +21,7 @@ for f in genesis.json events.wal consensus_commits.wal certified.checkpoint.json
 done
 
 if [[ "${#INCLUDE_FILES[@]}" -eq 0 ]]; then
-  echo "No durable Vector Network ledger artifacts found in '${STORAGE_DIR}'." >&2
+  echo "No durable Evechain ledger artifacts found in '${STORAGE_DIR}'." >&2
   exit 1
 fi
 
