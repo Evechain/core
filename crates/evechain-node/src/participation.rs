@@ -1,5 +1,5 @@
-use vnetwork_core::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_core::state::NetworkLedgerState;
+use evechain_types::*;
 
 pub fn verify_participant_scope_query(
     state: &NetworkLedgerState,
@@ -15,7 +15,7 @@ pub fn verify_participant_scope_query(
                 .find(|p| p.public_key_hex == participant_id)
         })
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("participant `{participant_id}` not found")))
+        .ok_or_else(|| EvechainError::NotFound(format!("participant `{participant_id}` not found")))
 }
 
 pub fn list_active_nodes(state: &NetworkLedgerState) -> Vec<NodeRecord> {
