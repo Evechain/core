@@ -1,8 +1,8 @@
 use crate::state::ApiAppState;
 use axum::extract::State;
 use axum::Json;
-use std::collections::BTreeMap;
 use evechain_core::supply::compute_token_supply_breakdown;
+use std::collections::BTreeMap;
 
 pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
