@@ -2,7 +2,8 @@ use crate::contracts::{apply_create_contract, apply_execute_contract};
 use crate::deeco::{
     apply_create_deeco_economy, apply_deeco_market_shock, apply_deeco_open_market,
     apply_deeco_trade, apply_record_deeco_price_observation, apply_record_deeco_production,
-    apply_update_deeco_policy,
+    apply_update_deeco_policy, CreateDeEcoEconomyParams, DeEcoTradeParams,
+    RecordDeEcoPriceObservationParams, RecordDeEcoProductionParams,
 };
 use crate::identity::{
     apply_grant_participant_scope, apply_reinstate_participant, apply_revoke_participant_scope,
@@ -817,18 +818,20 @@ fn apply_network_operation_inner(
         } => {
             let (economy, event) = apply_create_deeco_economy(
                 state,
-                economy_id,
-                name,
-                space_id,
-                region_id.as_deref(),
-                base_token_id,
-                treasury_wallet_id,
-                reserve_wallet_id,
-                policy.clone(),
-                cpi_basket.clone(),
-                ppi_basket.clone(),
-                actor_pubkey,
-                timestamp_ms,
+                CreateDeEcoEconomyParams {
+                    economy_id,
+                    name,
+                    space_id,
+                    region_id: region_id.as_deref(),
+                    base_token_id,
+                    treasury_wallet_id,
+                    reserve_wallet_id,
+                    policy: policy.clone(),
+                    cpi_basket: cpi_basket.clone(),
+                    ppi_basket: ppi_basket.clone(),
+                    actor_pubkey,
+                    timestamp_ms,
+                },
             )?;
             created_entities.push(CreatedEntitySummary {
                 kind: "deeco_economy".to_string(),
@@ -850,13 +853,15 @@ fn apply_network_operation_inner(
         } => {
             let (_, event) = apply_record_deeco_price_observation(
                 state,
-                economy_id,
-                token_id,
-                *consumer_price,
-                *producer_price,
-                observer_wallet_id,
-                actor_pubkey,
-                timestamp_ms,
+                RecordDeEcoPriceObservationParams {
+                    economy_id,
+                    token_id,
+                    consumer_price: *consumer_price,
+                    producer_price: *producer_price,
+                    observer_wallet_id,
+                    actor_pubkey,
+                    timestamp_ms,
+                },
             )?;
             outputs.push(format!("DeEco price observation recorded for {token_id}"));
             events.push(event);
@@ -873,16 +878,18 @@ fn apply_network_operation_inner(
         } => {
             let (record, event) = apply_record_deeco_production(
                 state,
-                economy_id,
-                activity_id,
-                sector,
-                output_token_id,
-                *output_quantity,
-                *gross_output_value,
-                *intermediate_input_value,
-                producer_wallet_id,
-                actor_pubkey,
-                timestamp_ms,
+                RecordDeEcoProductionParams {
+                    economy_id,
+                    activity_id,
+                    sector,
+                    output_token_id,
+                    output_quantity: *output_quantity,
+                    gross_output_value: *gross_output_value,
+                    intermediate_input_value: *intermediate_input_value,
+                    producer_wallet_id,
+                    actor_pubkey,
+                    timestamp_ms,
+                },
             )?;
             outputs.push(format!(
                 "DeEco production recorded: {} value-added",
@@ -903,17 +910,19 @@ fn apply_network_operation_inner(
         } => {
             let (trade, mut trade_events) = apply_deeco_trade(
                 state,
-                economy_id,
-                trade_id,
-                commodity_token_id,
-                seller_wallet_id,
-                buyer_wallet_id,
-                *quantity,
-                *unit_price,
-                counterparty_economy_id.as_deref(),
-                cosignatures,
-                actor_pubkey,
-                timestamp_ms,
+                DeEcoTradeParams {
+                    economy_id,
+                    trade_id,
+                    commodity_token_id,
+                    seller_wallet_id,
+                    buyer_wallet_id,
+                    quantity: *quantity,
+                    unit_price: *unit_price,
+                    counterparty_economy_id: counterparty_economy_id.as_deref(),
+                    cosignatures,
+                    actor_pubkey,
+                    timestamp_ms,
+                },
             )?;
             outputs.push(format!(
                 "DeEco {:?} trade settled: {} (value {})",
