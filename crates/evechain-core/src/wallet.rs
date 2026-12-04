@@ -1,8 +1,8 @@
 use crate::hierarchy::{verify_region_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
-use std::collections::BTreeMap;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 // The explicit parameters mirror the canonical signed payload fields.
 #[allow(clippy::too_many_arguments)]
