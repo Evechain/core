@@ -51,7 +51,7 @@ pub fn derive_wallet_id(public_key_hex: &str) -> Result<String, KernelXError> {
         return Err(KernelXError::Signature);
     }
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"v-kernelx/wallet-id-v1:");
+    hasher.update(b"evechain-core/wallet-id-v1:");
     hasher.update(&pk_bytes);
     let digest = hasher.finalize().to_hex().to_string();
     Ok(format!("wlt_{}", &digest[..24]))
