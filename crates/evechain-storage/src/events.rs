@@ -1,9 +1,9 @@
 use crate::transactions::{atomic_write_bytes, quarantine_bytes};
+use evechain_core::events::verify_event_chain;
+use evechain_types::*;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use evechain_core::events::verify_event_chain;
-use evechain_types::*;
 
 pub struct EventWal {
     path: PathBuf,
