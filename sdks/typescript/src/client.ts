@@ -636,6 +636,14 @@ export class EvechainClient {
     return this.submitOperation({ op: "MigrateLegacyParticipant", payload: { participant_id: participantId } });
   }
 
+  listDeEcoEconomies(): Promise<unknown[]> { return this.getJson("/v1/deeco"); }
+  getDeEcoEconomy(economyId: string): Promise<Record<string, unknown>> {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId));
+  }
+  getDeEcoMacroReport(economyId: string): Promise<Record<string, unknown>> {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId) + "/report");
+  }
+
   getWeb4Summary(): Promise<Record<string, unknown>> {
     return this.getJson("/v1/web4/summary");
   }
