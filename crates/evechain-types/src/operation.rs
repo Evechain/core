@@ -1,4 +1,5 @@
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
+use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
