@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct SignerMembership {
@@ -8,7 +8,7 @@ pub struct SignerMembership {
 }
 
 impl SignerMembership {
-    pub fn try_new(signers: Vec<ConsensusSigner>, quorum_threshold_bps: u16) -> VResult<Self> {
+    pub fn try_new(signers: Vec<ConsensusSigner>, quorum_threshold_bps: u16) -> EResult<Self> {
         let params = NetworkConsensusParameters::with_quorum_threshold_bps(quorum_threshold_bps)?;
         Self::try_new_with_parameters(signers, params)
     }
@@ -16,7 +16,7 @@ impl SignerMembership {
     pub fn try_new_with_parameters(
         signers: Vec<ConsensusSigner>,
         consensus_parameters: NetworkConsensusParameters,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         validate_signer_set(&signers)?;
         consensus_parameters.validate()?;
         let mut map = BTreeMap::new();
@@ -29,7 +29,7 @@ impl SignerMembership {
         })
     }
 
-    pub fn signer_set_hash(&self) -> VResult<String> {
+    pub fn signer_set_hash(&self) -> EResult<String> {
         validate_signer_set(&self.all_signers())
     }
 
@@ -37,7 +37,7 @@ impl SignerMembership {
         &self.consensus_parameters
     }
 
-    pub fn consensus_parameters_hash(&self) -> VResult<String> {
+    pub fn consensus_parameters_hash(&self) -> EResult<String> {
         self.consensus_parameters.parameters_hash()
     }
 
@@ -66,19 +66,19 @@ impl SignerMembership {
         })
     }
 
-    pub fn total_active_weight(&self) -> VResult<u64> {
+    pub fn total_active_weight(&self) -> EResult<u64> {
         self.signers
             .values()
             .filter(|v| v.active)
             .try_fold(0u64, |acc, v| acc.checked_add(v.weight))
-            .ok_or_else(|| VNetworkError::Consensus("active signer weight overflow".to_string()))
+            .ok_or_else(|| EvechainError::Consensus("active signer weight overflow".to_string()))
     }
 
     pub fn quorum_threshold_bps(&self) -> u16 {
         self.consensus_parameters.quorum_threshold_bps
     }
 
-    pub fn required_weight(&self) -> VResult<u64> {
+    pub fn required_weight(&self) -> EResult<u64> {
         let total = self.total_active_weight()? as u128;
         let bps = self.consensus_parameters.quorum_threshold_bps as u128;
         let weighted = total
@@ -86,13 +86,13 @@ impl SignerMembership {
             .and_then(|v| v.checked_add(9_999))
             .map(|v| v / 10_000)
             .ok_or_else(|| {
-                VNetworkError::Consensus("required quorum weight overflow".to_string())
+                EvechainError::Consensus("required quorum weight overflow".to_string())
             })?;
         u64::try_from(weighted)
-            .map_err(|_| VNetworkError::Consensus("required quorum weight exceeds u64".to_string()))
+            .map_err(|_| EvechainError::Consensus("required quorum weight exceeds u64".to_string()))
     }
 
-    pub fn upsert_signer(&mut self, signer: ConsensusSigner) -> VResult<()> {
+    pub fn upsert_signer(&mut self, signer: ConsensusSigner) -> EResult<()> {
         let mut next = self.signers.clone();
         next.insert(signer.signer_id.clone(), signer);
         let list: Vec<ConsensusSigner> = next.values().cloned().collect();
@@ -101,11 +101,11 @@ impl SignerMembership {
         Ok(())
     }
 
-    pub fn deactivate_signer(&mut self, signer_id: &str) -> VResult<()> {
+    pub fn deactivate_signer(&mut self, signer_id: &str) -> EResult<()> {
         let mut next = self.signers.clone();
         let v = next
             .get_mut(signer_id)
-            .ok_or_else(|| VNetworkError::NotFound(format!("signer `{signer_id}`")))?;
+            .ok_or_else(|| EvechainError::NotFound(format!("signer `{signer_id}`")))?;
         v.active = false;
         let list: Vec<ConsensusSigner> = next.values().cloned().collect();
         validate_signer_set(&list)?;
