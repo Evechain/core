@@ -130,7 +130,7 @@ pub fn load_cli_identity(
             &legacy.node_key,
         )?);
     }
-    Err("no local identity found; run `vn identity create` first".into())
+    Err("no local identity found; run `eve identity create` first".into())
 }
 
 pub fn load_cli_state() -> Result<CliState, Box<dyn std::error::Error>> {
@@ -142,7 +142,7 @@ pub fn load_cli_state() -> Result<CliState, Box<dyn std::error::Error>> {
         let val: serde_json::Value = serde_json::from_str(&raw)?;
         if val.get("identity").is_some() && val.get("encrypted_identity").is_none() {
             return Err(
-                "legacy plaintext `identity` field detected in cli.json; remove it or recreate identity with `vn identity create`"
+                "legacy plaintext `identity` field detected in cli.json; remove it or recreate identity with `eve identity create`"
                     .into(),
             );
         }
