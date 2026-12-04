@@ -17,7 +17,7 @@ use crate::snapshot::create_snapshot;
 use crate::state::{GenesisConfig, NetworkLedgerState, StateSnapshot, TransactionReceipt};
 use crate::transition::apply_network_operation_with_genesis;
 use std::path::Path;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct StagedProposalBundle {
@@ -36,7 +36,7 @@ pub struct ProtocolEngine {
 }
 
 impl ProtocolEngine {
-    pub fn try_new(genesis: GenesisConfig) -> VResult<Self> {
+    pub fn try_new(genesis: GenesisConfig) -> EResult<Self> {
         let signers = genesis.initial_signers.clone();
         let state = NetworkLedgerState::try_new(&genesis)?;
         Ok(Self {
@@ -63,7 +63,7 @@ impl ProtocolEngine {
         }
     }
 
-    pub fn signer_set_hash(&self) -> VResult<String> {
+    pub fn signer_set_hash(&self) -> EResult<String> {
         validate_signer_set(&self.signers)
     }
 
@@ -75,9 +75,9 @@ impl ProtocolEngine {
         &mut self,
         req: &JoinNetworkRequest,
         proposer_signer_id: &str,
-        proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
+        proposer_signing_fn: impl FnOnce(&[u8]) -> EResult<String>,
         timestamp_ms: u64,
-    ) -> VResult<(
+    ) -> EResult<(
         ParticipantRecord,
         NodeRecord,
         ConsensusProposal,
@@ -90,14 +90,14 @@ impl ProtocolEngine {
             .state
             .height
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
         let vset_hash = self.signer_set_hash()?;
         let challenge = staged
             .challenges
             .get(&req.challenge_id)
             .cloned()
             .ok_or_else(|| {
-                VNetworkError::Authorization("unknown or already used challenge_id".to_string())
+                EvechainError::Authorization("unknown or already used challenge_id".to_string())
             })?;
         let intent_event =
             commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
@@ -164,9 +164,9 @@ impl ProtocolEngine {
         req: &SubmitProgramRequest,
         fs_base_dir: Option<&Path>,
         proposer_signer_id: &str,
-        proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
+        proposer_signing_fn: impl FnOnce(&[u8]) -> EResult<String>,
         timestamp_ms: u64,
-    ) -> VResult<Result<StagedProposalBundle, ProgramSubmission>> {
+    ) -> EResult<Result<StagedProposalBundle, ProgramSubmission>> {
         // 1. Authenticate submitter signature and replay guard
         req.verify_signature()?;
         verify_non_replay(
@@ -243,7 +243,7 @@ impl ProtocolEngine {
             .state
             .height
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
         let parent_commitment = self.state.expected_parent_commitment();
         let tx_id = sub.program_id.clone();
         let vset_hash = self.signer_set_hash()?;
@@ -322,13 +322,13 @@ impl ProtocolEngine {
         envelope: &SignedRequestEnvelope,
         op: &NetworkOperation,
         proposer_signer_id: &str,
-        proposer_signing_fn: impl FnOnce(&[u8]) -> VResult<String>,
+        proposer_signing_fn: impl FnOnce(&[u8]) -> EResult<String>,
         timestamp_ms: u64,
-    ) -> VResult<StagedProposalBundle> {
+    ) -> EResult<StagedProposalBundle> {
         validate_signed_envelope(&self.state, envelope)?;
         let actual_hash = blake3_hex(&canonical_json_bytes(op)?);
         if actual_hash != envelope.payload_hash {
-            return Err(VNetworkError::Signature(format!(
+            return Err(EvechainError::Signature(format!(
                 "envelope payload_hash `{}` does not match canonical operation hash `{actual_hash}`",
                 envelope.payload_hash
             )));
@@ -341,7 +341,7 @@ impl ProtocolEngine {
             .state
             .height
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("height overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
         let vset_hash = self.signer_set_hash()?;
         let intent_event =
             commit_signed_operation_intent_event(&mut staged, envelope, op, timestamp_ms)?;
@@ -368,10 +368,10 @@ impl ProtocolEngine {
             &blake3_hex(format!("{}:{}", envelope.request_id, post_root).as_bytes())[..20]
         );
         let op_scope = serde_json::to_value(op)
-            .map_err(|e| VNetworkError::Serialization(e.to_string()))?
+            .map_err(|e| EvechainError::Serialization(e.to_string()))?
             .get("op")
             .and_then(|s| s.as_str())
-            .ok_or_else(|| VNetworkError::Serialization("missing op discriminator".to_string()))?
+            .ok_or_else(|| EvechainError::Serialization("missing op discriminator".to_string()))?
             .to_string();
 
         let mut proposal = ConsensusProposal {
@@ -437,7 +437,7 @@ impl ProtocolEngine {
         proposal: &ConsensusProposal,
         qc: &QuorumCertificate,
         timestamp_ms: u64,
-    ) -> VResult<String> {
+    ) -> EResult<String> {
         let post_root = commit_verified_proposal(&mut self.state, proposal, qc, &self.signers)?;
 
         if let Some(pid) = &proposal.program_id {
@@ -449,7 +449,7 @@ impl ProtocolEngine {
             } else if let Some(bundle) = &proposal.program_source_bundle {
                 let (actor_pubkey, request_id, nonce) =
                     proposal.nonce_binding.clone().ok_or_else(|| {
-                        VNetworkError::Consensus(
+                        EvechainError::Consensus(
                             "committed program proposal missing nonce_binding".to_string(),
                         )
                     })?;
@@ -547,19 +547,19 @@ impl ProtocolEngine {
         &self,
         entity_kind: &str,
         entity_id_or_name: &str,
-    ) -> VResult<ReconstructionReport> {
+    ) -> EResult<ReconstructionReport> {
         reconstruct_entity(&self.state, &self.genesis, entity_kind, entity_id_or_name)
     }
 
-    pub fn verify_replay(&self) -> VResult<ReplayVerificationReport> {
+    pub fn verify_replay(&self) -> EResult<ReplayVerificationReport> {
         verify_replay_equivalence(&self.state, &self.genesis)
     }
 
-    pub fn proof_report(&self) -> VResult<LedgerProofReport> {
+    pub fn proof_report(&self) -> EResult<LedgerProofReport> {
         build_verified_ledger_proof_report(&self.state, Some(&self.genesis))
     }
 
-    pub fn snapshot(&mut self, timestamp_ms: u64) -> VResult<StateSnapshot> {
+    pub fn snapshot(&mut self, timestamp_ms: u64) -> EResult<StateSnapshot> {
         create_snapshot(&mut self.state, timestamp_ms)
     }
 }
