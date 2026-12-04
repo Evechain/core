@@ -1,7 +1,7 @@
 use crate::state::NetworkLedgerState;
 use crate::token::apply_transfer_token;
 use evechain_types::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const PRICE_OBSERVATION_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
 const MAX_PRICE_REPORTERS_PER_TOKEN: usize = 128;
@@ -690,9 +690,9 @@ pub fn apply_deeco_open_market(
                     economy.policy.minimum_reserve_ratio_bps
                 )));
             }
-            (&economy.reserve_wallet_id, wallet_id)
+            (economy.reserve_wallet_id.as_str(), wallet_id)
         }
-        "ABSORB" | "SELL" => (wallet_id, &economy.reserve_wallet_id),
+        "ABSORB" | "SELL" => (wallet_id, economy.reserve_wallet_id.as_str()),
         _ => {
             return Err(EvechainError::Validation(
                 "open-market action must be INJECT or ABSORB".to_string(),
@@ -1065,7 +1065,7 @@ mod tests {
             policy: DeEcoPolicy { minimum_price_reporters: 1, ..DeEcoPolicy::default() },
             cpi_basket: vec![DeEcoBasketItem { token_id: "food".into(), weight_bps: 10_000, base_price: 100 }],
             ppi_basket: vec![],
-            price_observations: BTreeMap::from([("food".into(), vec![
+            price_observations: std::collections::BTreeMap::from([("food".into(), vec![
                 DeEcoPriceObservation { token_id: "food".into(), consumer_price: 125, producer_price: 110, reporter_pubkey: "a".into(), observer_wallet_id: "w1".into(), observed_at_ms: 10 },
             ])]),
             production: vec![],
