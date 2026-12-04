@@ -1,7 +1,7 @@
-# Python prototype
+# Evebook Python prototype
 
 This package contains a lightweight parser/compiler/runtime prototype for the
-Vector Language.
+Evebook language.
 
 It is intended for:
 
@@ -12,5 +12,5 @@ It is intended for:
 Run a sample:
 
 ```bash
-python -m vlangx.prototype ../examples/treasury.vx
+python -m evebook.prototype ../examples/treasury.vx
 ```
