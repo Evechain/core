@@ -16,8 +16,8 @@ use crate::replay::{verify_replay_equivalence, ReplayVerificationReport};
 use crate::snapshot::create_snapshot;
 use crate::state::{GenesisConfig, NetworkLedgerState, StateSnapshot, TransactionReceipt};
 use crate::transition::apply_network_operation_with_genesis;
-use std::path::Path;
 use evechain_types::*;
+use std::path::Path;
 
 #[derive(Debug, Clone)]
 pub struct StagedProposalBundle {
