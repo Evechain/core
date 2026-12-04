@@ -152,8 +152,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      NETWORK_ID: vector-ci-${{ github.run_id }}-${{ github.run_attempt }}
-      NETWORK_CONSENSUS_TIMEOUT_MS: "30000"
+      EVECHAIN_ID: vector-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
       RUST_BACKTRACE: "1"
       CARGO_TERM_COLOR: always
     steps:
@@ -263,33 +263,33 @@ jobs:
           }
           for i in 1 2 3 4; do
             run_node_identity "signer-$i" \
-              NETWORK_PROFILE=LIVE \
-              NETWORK_ID=vector-ci-live-${{ github.run_id }} \
-              NETWORK_NAME="Evechain Live" \
-              NETWORK_ENABLE_P2P=false \
-              NETWORK_ENABLE_PUBLIC_API=false \
-              NETWORK_NODE_KIND=SIGNER_NODE \
-              NETWORK_ENABLE_SIGNER=true \
-              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
-              NETWORK_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
-              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/evechain-signer-$i" \
-              NETWORK_QUORUM_THRESHOLD_BPS=6667
+              EVECHAIN_PROFILE=LIVE \
+              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
+              EVECHAIN_NAME="Evechain Live" \
+              EVECHAIN_ENABLE_P2P=false \
+              EVECHAIN_ENABLE_PUBLIC_API=false \
+              EVECHAIN_NODE_KIND=SIGNER_NODE \
+              EVECHAIN_ENABLE_SIGNER=true \
+              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
+              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
+              EVECHAIN_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
+              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
+              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-signer-$i" \
+              EVECHAIN_QUORUM_THRESHOLD_BPS=6667
           done
           for i in 1 2; do
             run_node_identity "bootstrap-$i" \
-              NETWORK_PROFILE=LIVE \
-              NETWORK_ID=vector-ci-live-${{ github.run_id }} \
-              NETWORK_NAME="Evechain Live" \
-              NETWORK_ENABLE_P2P=false \
-              NETWORK_ENABLE_PUBLIC_API=false \
-              NETWORK_NODE_KIND=BOOTSTRAP_SEED \
-              NETWORK_ENABLE_SIGNER=false \
-              NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
-              NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/evechain-bootstrap-$i"
+              EVECHAIN_PROFILE=LIVE \
+              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
+              EVECHAIN_NAME="Evechain Live" \
+              EVECHAIN_ENABLE_P2P=false \
+              EVECHAIN_ENABLE_PUBLIC_API=false \
+              EVECHAIN_NODE_KIND=BOOTSTRAP_SEED \
+              EVECHAIN_ENABLE_SIGNER=false \
+              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
+              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
+              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
+              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-bootstrap-$i"
           done
       - name: Render both Docker Compose deployments
         run: |
