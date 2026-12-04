@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
 use evechain_core::apply_create_space;
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_core::transition::apply_network_operation_with_policy;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 fn state_with_participant(basis: &str) -> (NetworkLedgerState, KeypairMaterial) {
     let signer = KeypairMaterial::generate("space-test-signer");
