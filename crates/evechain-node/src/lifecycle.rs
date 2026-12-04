@@ -11,16 +11,6 @@ use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use crate::synchronization::reconcile_sync_commits;
 use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
 use async_trait::async_trait;
-use futures::StreamExt;
-use libp2p::{
-    gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
-    PeerId,
-};
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
 };
@@ -40,6 +30,16 @@ use evechain_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt
 use evechain_core::supply::SupplyConservationBreakdown;
 use evechain_storage::{CommittedProposalRecord, StorageDatabase};
 use evechain_types::*;
+use futures::StreamExt;
+use libp2p::{
+    gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
+    PeerId,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 fn consensus_timeout_ms() -> u64 {
     std::env::var("NETWORK_CONSENSUS_TIMEOUT_MS")
