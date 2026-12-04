@@ -1,13 +1,13 @@
 use crate::replay::apply_event_to_state;
 use crate::state::{NetworkLedgerState, SignerEpochTransition};
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn verify_quorum_certificate(
     qc: &QuorumCertificate,
     signers: &[ConsensusSigner],
     ctx: &ConsensusVerificationContext,
-) -> VResult<()> {
+) -> EResult<()> {
     verify_quorum_certificate_strict(qc, signers, ctx)
 }
 
@@ -15,10 +15,10 @@ pub fn verify_quorum_certificate_strict(
     qc: &QuorumCertificate,
     signers: &[ConsensusSigner],
     ctx: &ConsensusVerificationContext,
-) -> VResult<()> {
+) -> EResult<()> {
     // Round-change supports advance proposer selection but never certify ledger finality.
     if qc.support_phase == SupportPhase::RoundChange {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "round-change supports cannot form a ledger finality certificate".to_string(),
         ));
     }
@@ -27,7 +27,7 @@ pub fn verify_quorum_certificate_strict(
     ctx.consensus_parameters.validate()?;
     let expected_params_hash = ctx.consensus_parameters.parameters_hash()?;
     if ctx.consensus_parameters_hash != expected_params_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "verification context consensus_parameters_hash `{}` != computed `{expected_params_hash}`",
             ctx.consensus_parameters_hash
         )));
@@ -38,62 +38,62 @@ pub fn verify_quorum_certificate_strict(
 
     // 2. Mandatory QC metadata, domain fields & canonical certificate_id derivation
     if qc.protocol_version != ctx.protocol_version || qc.protocol_version != PROTOCOL_VERSION {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "QC protocol_version `{}` != expected `{}`",
             qc.protocol_version, ctx.protocol_version
         )));
     }
     if qc.network_id.trim().is_empty() || qc.network_id != ctx.network_id {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "QC network_id `{}` != expected `{}`",
             qc.network_id, ctx.network_id
         )));
     }
     if qc.genesis_commitment.trim().is_empty() || qc.genesis_commitment != ctx.genesis_commitment {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "QC genesis_commitment `{}` != expected `{}`",
             qc.genesis_commitment, ctx.genesis_commitment
         )));
     }
     if qc.epoch == 0 {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "QC epoch must be >= 1".to_string(),
         ));
     }
     if let Some(exp_ep) = ctx.expected_epoch {
         if qc.epoch != exp_ep {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "QC epoch {} != expected {exp_ep}",
                 qc.epoch
             )));
         }
     }
     if qc.signer_set_hash.trim().is_empty() || qc.signer_set_hash != expected_vset_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC signer_set_hash mismatch: expected {expected_vset_hash}, got {}",
             qc.signer_set_hash
         )));
     }
     if qc.consensus_parameters_hash != ctx.consensus_parameters_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC consensus_parameters_hash `{}` != expected `{}`",
             qc.consensus_parameters_hash, ctx.consensus_parameters_hash
         )));
     }
     if qc.quorum_threshold_bps != ctx.consensus_parameters.quorum_threshold_bps {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC quorum_threshold_bps `{}` != network policy `{}`",
             qc.quorum_threshold_bps, ctx.consensus_parameters.quorum_threshold_bps
         )));
     }
     if qc.proposal_digest.len() != 64 {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "QC missing full 64-hex proposal_digest".to_string(),
         ));
     }
     let expected_prop_id = format!("prop_{}_{}", qc.height, qc.proposal_digest);
     if qc.proposal_id != expected_prop_id {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC proposal_id `{}` != expected `{expected_prop_id}`",
             qc.proposal_id
         )));
@@ -103,13 +103,13 @@ pub fn verify_quorum_certificate_strict(
         || qc.post_state_root.trim().is_empty()
         || qc.operation_scope.trim().is_empty()
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "QC missing required parent_commitment, pre_state_root, post_state_root, or operation_scope"
                 .to_string(),
         ));
     }
     if qc.ordered_event_ids.len() != qc.event_hashes.len() {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "QC ordered_event_ids length does not match event_hashes length".to_string(),
         ));
     }
@@ -119,9 +119,9 @@ pub fn verify_quorum_certificate_strict(
     let expected_total_weight: u64 = active_signers
         .iter()
         .try_fold(0u64, |acc, v| acc.checked_add(v.weight))
-        .ok_or_else(|| VNetworkError::Consensus("signer total weight overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Consensus("signer total weight overflow".to_string()))?;
     if qc.total_weight != expected_total_weight {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC total_weight {} != expected active weight {expected_total_weight}",
             qc.total_weight
         )));
@@ -133,7 +133,7 @@ pub fn verify_quorum_certificate_strict(
 
     for support in &qc.supports {
         if !support.approve {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "quorum certificate contains non-approving support from `{}`",
                 support.signer_id
             )));
@@ -154,7 +154,7 @@ pub fn verify_quorum_certificate_strict(
             || support.operation_scope != qc.operation_scope
             || support.support_phase != qc.support_phase
         {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "quorum certificate support does not match proposal/QC commitments".to_string(),
             ));
         }
@@ -163,32 +163,32 @@ pub fn verify_quorum_certificate_strict(
             .copied()
             .find(|v| v.signer_id == support.signer_id)
             .ok_or_else(|| {
-                VNetworkError::Consensus(format!(
+                EvechainError::Consensus(format!(
                     "support from non-signer or inactive `{}`",
                     support.signer_id
                 ))
             })?;
         if !seen_signers.insert(val.signer_id.clone()) {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "duplicate support in QC from `{}`",
                 val.signer_id
             )));
         }
         let canonical_pk = canonical_ed25519_pubkey_bytes(&support.signer_pubkey_hex)?;
         if !seen_pubkeys.insert(canonical_pk) {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "duplicate Ed25519 public key across supports in QC for `{}`",
                 val.signer_id
             )));
         }
         support.verify(val)?;
         verified_weight = verified_weight.checked_add(val.weight).ok_or_else(|| {
-            VNetworkError::Consensus("verified quorum weight overflow".to_string())
+            EvechainError::Consensus("verified quorum weight overflow".to_string())
         })?;
     }
 
     if qc.approving_weight != verified_weight {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "QC approving_weight {} != verified weight {verified_weight}",
             qc.approving_weight
         )));
@@ -196,7 +196,7 @@ pub fn verify_quorum_certificate_strict(
 
     let threshold = ctx.consensus_parameters.quorum_threshold_bps as u128;
     if (verified_weight as u128) * 10_000 < (expected_total_weight as u128) * threshold {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "insufficient quorum weight: {verified_weight}/{expected_total_weight} (need >= {} bps)",
             threshold
         )));
@@ -212,14 +212,14 @@ pub fn verify_membership_chain_from_genesis(
     target_epoch: u64,
     target_vset_hash: &str,
     target_signers: &[ConsensusSigner],
-) -> VResult<Vec<ConsensusSigner>> {
+) -> EResult<Vec<ConsensusSigner>> {
     if genesis_epoch == 0 {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "genesis_epoch must be >= 1".to_string(),
         ));
     }
     if target_epoch < genesis_epoch {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "target_epoch {target_epoch} < genesis_epoch {genesis_epoch}"
         )));
     }
@@ -232,40 +232,40 @@ pub fn verify_membership_chain_from_genesis(
     for tr in transitions {
         let next_epoch = current_epoch
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Consensus("signer epoch overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Consensus("signer epoch overflow".to_string()))?;
         if tr.prev_epoch != current_epoch {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition prev_epoch {} != current epoch {current_epoch}",
                 tr.prev_epoch
             )));
         }
         if tr.epoch != next_epoch {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer epoch transition gap: expected epoch {next_epoch}, got {}",
                 tr.epoch
             )));
         }
         if tr.height <= last_height {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition height {} did not advance past {}",
                 tr.height, last_height
             )));
         }
         if tr.prev_signer_set_hash != current_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition prev_signer_set_hash mismatch at epoch {}",
                 tr.epoch
             )));
         }
         if tr.consensus_parameters_hash != ctx.consensus_parameters_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition consensus_parameters_hash mismatch at epoch {}",
                 tr.epoch
             )));
         }
         let next_hash = validate_signer_set(&tr.new_signers)?;
         if tr.new_signer_set_hash != next_hash {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition new_signer_set_hash mismatch at epoch {}",
                 tr.epoch
             )));
@@ -274,7 +274,7 @@ pub fn verify_membership_chain_from_genesis(
         if tr.transition_payload_digest.len() != 64
             || tr.transition_payload_digest != expected_tr_digest
         {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition payload digest mismatch at epoch {}",
                 tr.epoch
             )));
@@ -292,7 +292,7 @@ pub fn verify_membership_chain_from_genesis(
             || qc.consensus_parameters_hash != tr.consensus_parameters_hash
             || !bound_to_transition
         {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "signer transition certificate at epoch {} does not certify transition payload digest",
                 tr.epoch
             )));
@@ -305,13 +305,13 @@ pub fn verify_membership_chain_from_genesis(
     }
 
     if current_epoch != target_epoch {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proven signer epoch {current_epoch} != target epoch {target_epoch}"
         )));
     }
     let expected_target_hash = validate_signer_set(target_signers)?;
     if current_hash != target_vset_hash || current_hash != expected_target_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proven signer set hash `{current_hash}` != target `{target_vset_hash}`"
         )));
     }
@@ -323,10 +323,10 @@ pub fn commit_verified_proposal(
     proposal: &ConsensusProposal,
     qc: &QuorumCertificate,
     signers: &[ConsensusSigner],
-) -> VResult<String> {
+) -> EResult<String> {
     let ctx = state.consensus_context()?;
     if proposal.network_id != ctx.network_id {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "proposal network_id `{}` != local `{}`",
             proposal.network_id, ctx.network_id
         )));
@@ -334,25 +334,25 @@ pub fn commit_verified_proposal(
     if ctx.genesis_commitment.trim().is_empty()
         || proposal.genesis_commitment != ctx.genesis_commitment
     {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "proposal genesis_commitment `{}` != local `{}`",
             proposal.genesis_commitment, ctx.genesis_commitment
         )));
     }
     if proposal.protocol_version != ctx.protocol_version {
-        return Err(VNetworkError::ProfileMismatch(format!(
+        return Err(EvechainError::ProfileMismatch(format!(
             "proposal protocol_version `{}` != local `{}`",
             proposal.protocol_version, ctx.protocol_version
         )));
     }
     if proposal.epoch != state.signer_epoch {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal epoch {} != active signer_epoch {}",
             proposal.epoch, state.signer_epoch
         )));
     }
     if proposal.consensus_parameters_hash != ctx.consensus_parameters_hash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal consensus_parameters_hash `{}` != local `{}`",
             proposal.consensus_parameters_hash, ctx.consensus_parameters_hash
         )));
@@ -360,7 +360,7 @@ pub fn commit_verified_proposal(
 
     let expected_vhash = validate_signer_set(signers)?;
     if proposal.signer_set_hash != expected_vhash {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal signer_set_hash mismatch: expected {expected_vhash}, got {}",
             proposal.signer_set_hash
         )));
@@ -370,7 +370,7 @@ pub fn commit_verified_proposal(
         .iter()
         .find(|v| v.active && v.signer_id == proposal.proposer_signer_id)
         .ok_or_else(|| {
-            VNetworkError::Consensus(format!(
+            EvechainError::Consensus(format!(
                 "unknown or inactive proposal proposer `{}`",
                 proposal.proposer_signer_id
             ))
@@ -379,7 +379,7 @@ pub fn commit_verified_proposal(
 
     let expected_parent = state.expected_parent_commitment();
     if proposal.parent_commitment != expected_parent {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal parent_commitment `{}` != expected `{expected_parent}`",
             proposal.parent_commitment
         )));
@@ -387,7 +387,7 @@ pub fn commit_verified_proposal(
 
     let current_root = state.compute_state_root()?;
     if proposal.pre_state_root != current_root {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal pre_state_root `{}` does not match local `{current_root}`",
             proposal.pre_state_root
         )));
@@ -395,9 +395,9 @@ pub fn commit_verified_proposal(
     let next_height = state
         .height
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Consensus("ledger height overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Consensus("ledger height overflow".to_string()))?;
     if proposal.height != next_height {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "proposal height {} != expected {next_height}",
             proposal.height
         )));
@@ -421,7 +421,7 @@ pub fn commit_verified_proposal(
         || qc.ordered_event_ids != proposal.ordered_event_ids()
         || qc.event_hashes != proposal.ordered_event_hashes()
     {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "quorum certificate does not strictly match proposal commitments".to_string(),
         ));
     }
@@ -430,7 +430,7 @@ pub fn commit_verified_proposal(
     let mut executed_event_ids = Vec::with_capacity(proposal.events.len());
     for ev in &proposal.events {
         if !ev.verify_hashes()? {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "proposal event {} failed hash verification",
                 ev.event_id
             )));
@@ -439,7 +439,7 @@ pub fn commit_verified_proposal(
         executed_event_ids.push(ev.event_id.clone());
     }
     if executed_event_ids != qc.ordered_event_ids {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "executed proposal event IDs diverge from certified QC".to_string(),
         ));
     }
@@ -451,7 +451,7 @@ pub fn commit_verified_proposal(
                 .filter(|event| event.operation == "REQUEST_NONCE_COMMIT")
                 .collect();
             if nonce_events.len() != 1 {
-                return Err(VNetworkError::Consensus(
+                return Err(EvechainError::Consensus(
                     "signed request proposal must contain exactly one REQUEST_NONCE_COMMIT event"
                         .to_string(),
                 ));
@@ -466,7 +466,7 @@ pub fn commit_verified_proposal(
                 || staged.actor_nonces.get(actor_pubkey) != Some(nonce)
                 || !staged.seen_request_ids.contains(request_id)
             {
-                return Err(VNetworkError::Consensus(
+                return Err(EvechainError::Consensus(
                     "proposal nonce binding is not proven by its committed event".to_string(),
                 ));
             }
@@ -477,7 +477,7 @@ pub fn commit_verified_proposal(
                 .iter()
                 .any(|event| event.operation == "REQUEST_NONCE_COMMIT")
             {
-                return Err(VNetworkError::Consensus(
+                return Err(EvechainError::Consensus(
                     "proposal contains a request nonce event without a nonce binding".to_string(),
                 ));
             }
@@ -486,7 +486,7 @@ pub fn commit_verified_proposal(
     staged.height = proposal.height;
     let computed_post = staged.compute_state_root()?;
     if computed_post != proposal.post_state_root {
-        return Err(VNetworkError::Consensus(format!(
+        return Err(EvechainError::Consensus(format!(
             "re-executed post_state_root `{computed_post}` != proposal `{}`",
             proposal.post_state_root
         )));
@@ -512,9 +512,9 @@ pub fn replay_signer_epoch_history(
     genesis_epoch: u64,
     ctx: &ConsensusVerificationContext,
     transitions: &[SignerEpochTransition],
-) -> VResult<SignerEpochReplay> {
+) -> EResult<SignerEpochReplay> {
     if genesis_epoch == 0 {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "genesis_epoch must be >= 1".to_string(),
         ));
     }
