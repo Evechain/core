@@ -2,13 +2,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: vnetwork-signer
-  namespace: vnetwork
+  name: evechain-signer
+  namespace: evechain
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app: vnetwork-signer
+    app: evechain-signer
   ports:
     - name: p2p
       port: 9000
@@ -17,13 +17,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: vnetwork-bootstrap
-  namespace: vnetwork
+  name: evechain-bootstrap
+  namespace: evechain
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app: vnetwork-bootstrap
+    app: evechain-bootstrap
   ports:
     - name: p2p
       port: 9000
@@ -33,11 +33,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: vnetwork-api
-  namespace: vnetwork
+  name: evechain-api
+  namespace: evechain
 spec:
   selector:
-    app: vnetwork-signer
+    app: evechain-signer
   ports:
     - name: http
       port: 8080
@@ -47,12 +47,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: vnetwork-p2p
-  namespace: vnetwork
+  name: evechain-p2p
+  namespace: evechain
 spec:
   type: LoadBalancer
   selector:
-    app: vnetwork-bootstrap
+    app: evechain-bootstrap
   ports:
     - name: p2p
       port: 9000
