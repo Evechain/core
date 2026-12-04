@@ -56,7 +56,9 @@ impl DeEcoPolicy {
             return Err("minimum_price_reporters must be at least one".to_string());
         }
         if self.maximum_credit_to_gdp_bps > 1_000_000 {
-            return Err("maximum_credit_to_gdp_bps exceeds the protocol safety ceiling".to_string());
+            return Err(
+                "maximum_credit_to_gdp_bps exceeds the protocol safety ceiling".to_string(),
+            );
         }
         if self.maximum_trade_value == Some(0) {
             return Err("maximum_trade_value must be positive when configured".to_string());
