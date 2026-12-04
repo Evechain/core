@@ -4,7 +4,7 @@ use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::loans::{loan_escrow_wallet_id, move_loan_escrow_balance};
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use serde::{Deserialize, Serialize};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayVerificationReport {
@@ -19,7 +19,7 @@ pub struct ReplayVerificationReport {
 pub fn replay_from_events(
     genesis: &GenesisConfig,
     events: &[LedgerEvent],
-) -> VResult<NetworkLedgerState> {
+) -> EResult<NetworkLedgerState> {
     verify_event_chain(events)?;
     let mut state = NetworkLedgerState::try_new(genesis)?;
 
@@ -39,33 +39,33 @@ fn web4_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -
     }
 }
 
-pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) -> VResult<()> {
+pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) -> EResult<()> {
     match ev.operation.as_str() {
         "PARTICIPANT_JOIN_INTENT" => {
             if ev.network_id != state.network_id || ev.entity_kind != "request" {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "participant join intent belongs to a different network or entity kind"
                         .to_string(),
                 ));
             }
             let challenge: ParticipantChallenge =
                 serde_json::from_value(ev.payload.get("challenge").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing challenge in PARTICIPANT_JOIN_INTENT".to_string(),
                     )
                 })?)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let request: JoinNetworkRequest =
                 serde_json::from_value(ev.payload.get("request").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing request in PARTICIPANT_JOIN_INTENT".to_string(),
                     )
                 })?)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             if challenge.challenge_id != ev.entity_id
                 || request.participant_pubkey != ev.actor_pubkey
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "participant join intent does not match its ledger event envelope".to_string(),
                 ));
             }
@@ -73,25 +73,25 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "SIGNED_OPERATION_INTENT" => {
             if ev.network_id != state.network_id || ev.entity_kind != "request" {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "signed operation intent belongs to a different network or entity kind"
                         .to_string(),
                 ));
             }
             let envelope: SignedRequestEnvelope =
                 serde_json::from_value(ev.payload.get("envelope").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing envelope in SIGNED_OPERATION_INTENT".to_string(),
                     )
                 })?)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let operation: NetworkOperation =
                 serde_json::from_value(ev.payload.get("operation").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing operation in SIGNED_OPERATION_INTENT".to_string(),
                     )
                 })?)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             envelope.verify()?;
             let operation_hash = blake3_hex(&canonical_json_bytes(&operation)?);
             if envelope.network_id != ev.network_id
@@ -99,7 +99,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 || envelope.actor_pubkey != ev.actor_pubkey
                 || envelope.payload_hash != operation_hash
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "signed operation intent does not match its authenticated event envelope"
                         .to_string(),
                 ));
@@ -107,7 +107,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "REQUEST_NONCE_COMMIT" => {
             if ev.network_id != state.network_id || ev.entity_kind != "request" {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "request nonce event belongs to a different network or entity kind".to_string(),
                 ));
             }
@@ -116,7 +116,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("actor_pubkey")
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing actor_pubkey in REQUEST_NONCE_COMMIT".to_string(),
                     )
                 })?;
@@ -125,7 +125,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("request_id")
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing request_id in REQUEST_NONCE_COMMIT".to_string(),
                     )
                 })?;
@@ -134,7 +134,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("nonce")
                 .and_then(|value| value.as_u64())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing or invalid nonce in REQUEST_NONCE_COMMIT".to_string(),
                     )
                 })?;
@@ -142,7 +142,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 || request_id != ev.entity_id
                 || request_id.trim().is_empty()
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "request nonce event payload does not match its event envelope".to_string(),
                 ));
             }
@@ -154,24 +154,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "WEB4_ENTITY_OWNERSHIP_TRANSFER"
         | "WEB4_ENTITY_ACTION_EXECUTE" => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 entity event is not valid on a network with Web4 disabled".to_string(),
                 ));
             }
             let entity: EntityRecord =
                 serde_json::from_value(ev.payload.get("entity").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization("missing entity in Web4 entity event".to_string())
+                    EvechainError::Serialization("missing entity in Web4 entity event".to_string())
                 })?)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             entity.validate()?;
             if entity.entity_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "Web4 entity event id does not match its payload".to_string(),
                 ));
             }
             if ev.operation == "WEB4_ENTITY_CREATE" {
                 if state.entities.contains_key(&entity.entity_id) || entity.version != 1 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "duplicate or invalid Web4 entity creation during replay".to_string(),
                     ));
                 }
@@ -190,14 +190,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     || !web4_principal_exists(state, &entity.controller)
                     || entity.controller.kind == PrincipalKind::Agent
                 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "Web4 entity creation references an invalid creator, owner or controller"
                             .to_string(),
                     ));
                 }
                 if let Some(parent_id) = &entity.parent_entity_id {
                     if !state.entities.contains_key(parent_id) {
-                        return Err(VNetworkError::NotFound(
+                        return Err(EvechainError::NotFound(
                             "Web4 entity parent is missing during replay".to_string(),
                         ));
                     }
@@ -208,13 +208,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .get(&entity.entity_id)
                     .cloned()
                     .ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "Web4 entity update references an unknown entity".to_string(),
                         )
                     })?;
                 if entity.version
                     != previous.version.checked_add(1).ok_or_else(|| {
-                        VNetworkError::Validation(
+                        EvechainError::Validation(
                             "Web4 entity version overflow during replay".to_string(),
                         )
                     })?
@@ -226,7 +226,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     || entity.parent_entity_id != previous.parent_entity_id
                     || entity.status != previous.status
                 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "Web4 entity update changed immutable fields or has an invalid version"
                             .to_string(),
                     ));
@@ -236,7 +236,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         if entity.owner != previous.owner
                             || entity.controller != previous.controller
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "metadata update cannot change entity ownership or controller"
                                     .to_string(),
                             ));
@@ -253,7 +253,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                     .get(&entity.controller.id)
                                     .is_some_and(|agent| agent.is_active_at(ev.timestamp_ms)))
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "invalid Web4 entity ownership transfer during replay".to_string(),
                             ));
                         }
@@ -262,7 +262,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         if entity.owner != previous.owner
                             || entity.controller != previous.controller
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "entity action cannot change entity ownership or controller"
                                     .to_string(),
                             ));
@@ -272,31 +272,31 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             .get("action")
                             .and_then(|value| value.as_str())
                             .ok_or_else(|| {
-                                VNetworkError::Serialization(
+                                EvechainError::Serialization(
                                     "missing action in Web4 entity action event".to_string(),
                                 )
                             })?;
                         let args: std::collections::BTreeMap<String, String> =
                             serde_json::from_value(ev.payload.get("args").cloned().ok_or_else(
                                 || {
-                                    VNetworkError::Serialization(
+                                    EvechainError::Serialization(
                                         "missing args in Web4 entity action event".to_string(),
                                     )
                                 },
                             )?)
-                            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                         let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
                         let amount = if action == "increment_counter" {
                             Some(
                                 args.get("delta")
                                     .ok_or_else(|| {
-                                        VNetworkError::Serialization(
+                                        EvechainError::Serialization(
                                             "increment_counter event is missing delta".to_string(),
                                         )
                                     })?
                                     .parse::<u128>()
                                     .map_err(|_| {
-                                        VNetworkError::Serialization(
+                                        EvechainError::Serialization(
                                             "increment_counter delta is invalid".to_string(),
                                         )
                                     })?,
@@ -317,7 +317,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             },
                         )?;
                         if !permitted {
-                            return Err(VNetworkError::Authorization(
+                            return Err(EvechainError::Authorization(
                                 "Web4 action event is not authorized by the replay state"
                                     .to_string(),
                             ));
@@ -329,7 +329,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             ev.timestamp_ms,
                         )?;
                         if expected != entity {
-                            return Err(VNetworkError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
+                            return Err(EvechainError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
                         }
                     }
                     _ => {}
@@ -342,18 +342,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "WEB4_AGENT_KEY_ROTATE"
         | "WEB4_AGENT_REVOKE" => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 agent event is not valid on a network with Web4 disabled".to_string(),
                 ));
             }
             let agent: AgentIdentity =
                 serde_json::from_value(ev.payload.get("agent").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization("missing agent in Web4 agent event".to_string())
+                    EvechainError::Serialization("missing agent in Web4 agent event".to_string())
                 })?)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             agent.validate()?;
             if agent.agent_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "Web4 agent event id does not match its payload".to_string(),
                 ));
             }
@@ -365,14 +365,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || agent.public_key_hex.is_some()
                         || !web4_principal_exists(state, &agent.controller)
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "duplicate or invalid Web4 agent registration".to_string(),
                         ));
                     }
                 }
                 "WEB4_AGENT_KEY_ENROLL" => {
                     let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "agent key enrollment references an unknown agent".to_string(),
                         )
                     })?;
@@ -387,12 +387,12 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                 && existing.public_key_hex == agent.public_key_hex
                         })
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "invalid or duplicate Web4 agent key enrollment transition".to_string(),
                         ));
                     }
                     let proof = ev.payload.get("proof_of_possession").ok_or_else(|| {
-                        VNetworkError::Serialization(
+                        EvechainError::Serialization(
                             "missing proof_of_possession in agent key enrollment event".to_string(),
                         )
                     })?;
@@ -400,7 +400,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("public_key_hex")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing agent enrollment public key".to_string(),
                             )
                         })?;
@@ -408,13 +408,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("pop_nonce")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization("missing agent proof nonce".to_string())
+                            EvechainError::Serialization("missing agent proof nonce".to_string())
                         })?;
                     let signature = proof
                         .get("pop_signature")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing agent proof signature".to_string(),
                             )
                         })?;
@@ -423,14 +423,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .and_then(|value| value.as_u64())
                         .and_then(|value| u32::try_from(value).ok())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "invalid agent proof key version".to_string(),
                             )
                         })?;
                     if agent.public_key_hex.as_deref() != Some(public_key)
                         || key_version != agent.key_version
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "agent key enrollment proof does not match committed agent record"
                                 .to_string(),
                         ));
@@ -446,7 +446,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 }
                 "WEB4_AGENT_KEY_ROTATE" => {
                     let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "agent key rotation references an unknown agent".to_string(),
                         )
                     })?;
@@ -454,7 +454,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || agent.status != AgentStatus::Active
                         || agent.key_version
                             != previous.key_version.checked_add(1).ok_or_else(|| {
-                                VNetworkError::Validation(
+                                EvechainError::Validation(
                                     "agent key version overflow during replay".to_string(),
                                 )
                             })?
@@ -463,17 +463,17 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || agent.key_rotation_history[..previous.key_rotation_history.len()]
                             != previous.key_rotation_history
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "invalid Web4 agent key rotation transition".to_string(),
                         ));
                     }
                     let old_key = previous.public_key_hex.as_deref().ok_or_else(|| {
-                        VNetworkError::Validation(
+                        EvechainError::Validation(
                             "previous active agent has no public key".to_string(),
                         )
                     })?;
                     let next_public_key = agent.public_key_hex.as_deref().ok_or_else(|| {
-                        VNetworkError::Validation(
+                        EvechainError::Validation(
                             "rotated active agent has no public key".to_string(),
                         )
                     })?;
@@ -490,18 +490,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                     }))
                         })
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "agent key rotation reuses a key owned by another principal"
                                 .to_string(),
                         ));
                     }
                     let latest = agent.key_rotation_history.last().ok_or_else(|| {
-                        VNetworkError::Validation(
+                        EvechainError::Validation(
                             "agent key rotation history is missing the new record".to_string(),
                         )
                     })?;
                     let proof = ev.payload.get("proof_of_possession").ok_or_else(|| {
-                        VNetworkError::Serialization(
+                        EvechainError::Serialization(
                             "missing proof_of_possession in agent key rotation event".to_string(),
                         )
                     })?;
@@ -509,7 +509,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("public_key_hex")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing rotated agent public key".to_string(),
                             )
                         })?;
@@ -517,7 +517,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("pop_nonce")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing agent rotation proof nonce".to_string(),
                             )
                         })?;
@@ -525,7 +525,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("pop_signature")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing agent rotation proof signature".to_string(),
                             )
                         })?;
@@ -534,7 +534,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .and_then(|value| value.as_u64())
                         .and_then(|value| u32::try_from(value).ok())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "invalid rotated agent proof key version".to_string(),
                             )
                         })?;
@@ -545,7 +545,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || key_version != agent.key_version
                         || latest.rotated_at_ms != ev.timestamp_ms
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "agent key rotation proof does not match committed key history"
                                 .to_string(),
                         ));
@@ -561,14 +561,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 }
                 "WEB4_AGENT_REVOKE" => {
                     let previous = state.agents.get(&agent.agent_id).ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "agent revocation references an unknown agent".to_string(),
                         )
                     })?;
                     if previous.status == AgentStatus::Revoked
                         || agent.status != AgentStatus::Revoked
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "invalid Web4 agent revocation transition".to_string(),
                         ));
                     }
@@ -585,12 +585,12 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     for assignment_value in assignments {
                         let assignment: AgentAssignment =
                             serde_json::from_value(assignment_value.clone())
-                                .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                         assignment.validate()?;
                         if assignment.agent_id != ev.entity_id
                             || assignment.status != AssignmentStatus::Revoked
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "agent revocation event contains an unrelated or active assignment"
                                     .to_string(),
                             ));
@@ -604,21 +604,21 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "WEB4_AGENT_ASSIGN" | "WEB4_AGENT_ASSIGNMENT_UPDATE" | "WEB4_AGENT_ASSIGNMENT_REVOKE" => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 assignment event is not valid on a network with Web4 disabled"
                         .to_string(),
                 ));
             }
             let assignment: AgentAssignment =
                 serde_json::from_value(ev.payload.get("assignment").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing assignment in Web4 assignment event".to_string(),
                     )
                 })?)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             assignment.validate()?;
             if assignment.assignment_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "Web4 assignment event id does not match its payload".to_string(),
                 ));
             }
@@ -628,25 +628,25 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .agent_assignments
                         .contains_key(&assignment.assignment_id)
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "duplicate Web4 agent assignment during replay".to_string(),
                         ));
                     }
                     let agent = state.agents.get(&assignment.agent_id).ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "Web4 assignment references an unknown agent".to_string(),
                         )
                     })?;
                     if !state.entities.contains_key(&assignment.entity_id)
                         || matches!(agent.status, AgentStatus::Revoked | AgentStatus::Suspended)
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "Web4 assignment references an inactive entity or agent".to_string(),
                         ));
                     }
                     for grant_id in &assignment.capability_grant_ids {
                         let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
-                            VNetworkError::NotFound(
+                            EvechainError::NotFound(
                                 "Web4 assignment references an unknown capability".to_string(),
                             )
                         })?;
@@ -659,7 +659,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                 ev.timestamp_ms,
                             )
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "Web4 assignment references a capability for another agent or entity".to_string(),
                             ));
                         }
@@ -670,7 +670,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .agent_assignments
                         .get(&assignment.assignment_id)
                         .ok_or_else(|| {
-                            VNetworkError::NotFound(
+                            EvechainError::NotFound(
                                 "Web4 assignment update references an unknown assignment"
                                     .to_string(),
                             )
@@ -681,13 +681,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || previous.agent_id != assignment.agent_id
                         || assignment.version != previous.version.saturating_add(1)
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "invalid Web4 assignment update transition".to_string(),
                         ));
                     }
                     for grant_id in &assignment.capability_grant_ids {
                         let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
-                            VNetworkError::NotFound(
+                            EvechainError::NotFound(
                                 "updated assignment references an unknown capability".to_string(),
                             )
                         })?;
@@ -700,7 +700,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                 ev.timestamp_ms,
                             )
                         {
-                            return Err(VNetworkError::Validation(
+                            return Err(EvechainError::Validation(
                                 "updated assignment references an invalid capability".to_string(),
                             ));
                         }
@@ -711,7 +711,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .agent_assignments
                         .get(&assignment.assignment_id)
                         .ok_or_else(|| {
-                            VNetworkError::NotFound(
+                            EvechainError::NotFound(
                                 "Web4 assignment revocation references an unknown assignment"
                                     .to_string(),
                             )
@@ -721,7 +721,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || assignment.revoked_at_ms != Some(ev.timestamp_ms)
                         || assignment.version
                             != previous.version.checked_add(1).ok_or_else(|| {
-                                VNetworkError::Validation(
+                                EvechainError::Validation(
                                     "Web4 assignment version overflow during replay".to_string(),
                                 )
                             })?
@@ -729,7 +729,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || assignment.agent_id != previous.agent_id
                         || assignment.capability_grant_ids != previous.capability_grant_ids
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "invalid Web4 agent assignment revocation during replay".to_string(),
                         ));
                     }
@@ -742,7 +742,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "WEB4_PARTICIPANT_MIGRATE" => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 migration event is not valid on a network with Web4 disabled".to_string(),
                 ));
             }
@@ -751,7 +751,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("participant_id")
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing participant_id in Web4 migration event".to_string(),
                     )
                 })?;
@@ -761,26 +761,26 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     && signer.signer_pubkey_hex == ev.actor_pubkey
             });
             if !signer_authorized || participant_id != ev.entity_id {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "Web4 migration event is not authorized by an active signer".to_string(),
                 ));
             }
             let participant = state.participants.get(participant_id).ok_or_else(|| {
-                VNetworkError::NotFound("Web4 migration participant does not exist".to_string())
+                EvechainError::NotFound("Web4 migration participant does not exist".to_string())
             })?;
             if participant.status != ParticipationStatus::Active {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "Web4 migration participant is not active".to_string(),
                 ));
             }
             let bootstrap: PersonalWeb4Bootstrap = serde_json::from_value(
                 ev.payload.get("web4_bootstrap").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing personal bootstrap in Web4 migration event".to_string(),
                     )
                 })?,
             )
-            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             bootstrap.validate()?;
             if bootstrap.person.participant_id != participant_id
                 || bootstrap.person.public_key_hex != participant.public_key_hex
@@ -791,7 +791,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .agent_assignments
                     .contains_key(&bootstrap.assignment.assignment_id)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "invalid or duplicate Web4 participant migration records".to_string(),
                 ));
             }
@@ -811,21 +811,21 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "WEB4_CAPABILITY_GRANT" | "WEB4_CAPABILITY_REVOKE" => {
             if !state.web4_enabled {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "Web4 capability event is not valid on a network with Web4 disabled"
                         .to_string(),
                 ));
             }
             let grant: CapabilityGrant =
                 serde_json::from_value(ev.payload.get("grant").cloned().ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing capability grant in Web4 event".to_string(),
                     )
                 })?)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             grant.validate()?;
             if grant.grant_id != ev.entity_id {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "Web4 capability event id does not match its payload".to_string(),
                 ));
             }
@@ -836,7 +836,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     || !web4_principal_exists(state, &grant.subject)
                     || !web4_principal_exists(state, &grant.issuer)
                 {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "duplicate or invalid Web4 capability grant during replay".to_string(),
                     ));
                 }
@@ -845,20 +845,20 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .entities
                         .get(&grant.scope.resource_id)
                         .ok_or_else(|| {
-                            VNetworkError::NotFound(
+                            EvechainError::NotFound(
                                 "capability grant references an unknown entity during replay"
                                     .to_string(),
                             )
                         })?;
                 if grant.scope.resource_kind != "ENTITY" {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "unsupported Web4 capability resource scope during replay".to_string(),
                     ));
                 }
                 let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
                 if let Some(parent_id) = &grant.parent_grant_id {
                     let parent = state.capability_grants.get(parent_id).ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "delegated Web4 capability parent is missing during replay".to_string(),
                         )
                     })?;
@@ -870,7 +870,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             ev.timestamp_ms,
                         )
                     {
-                        return Err(VNetworkError::Authorization(
+                        return Err(EvechainError::Authorization(
                             "delegated Web4 capability issuer or parent chain is invalid during replay".to_string(),
                         ));
                     }
@@ -882,7 +882,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || grant.issuer
                             == PrincipalRef::new(PrincipalKind::Entity, &grant.scope.resource_id);
                     if !direct_controller || !valid_issuer {
-                        return Err(VNetworkError::Authorization(
+                        return Err(EvechainError::Authorization(
                             "root Web4 capability grant was not issued by a direct entity controller".to_string(),
                         ));
                     }
@@ -892,7 +892,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .capability_grants
                     .get(&grant.grant_id)
                     .ok_or_else(|| {
-                        VNetworkError::NotFound(
+                        EvechainError::NotFound(
                             "Web4 capability revocation references an unknown grant".to_string(),
                         )
                     })?;
@@ -906,7 +906,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             entity.owner == actor || entity.controller == actor
                         }));
                 if !issuer_can_revoke || grant != expected {
-                    return Err(VNetworkError::Authorization(
+                    return Err(EvechainError::Authorization(
                         "invalid or unauthorized Web4 capability revocation during replay"
                             .to_string(),
                     ));
@@ -922,19 +922,19 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "PARTICIPANT_REINSTATE" => {
             if let Some(p_val) = ev.payload.get("participant") {
                 let participant: ParticipantRecord = serde_json::from_value(p_val.clone())
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                 state
                     .participants
                     .insert(participant.participant_id.clone(), participant.clone());
                 if let Some(web4_value) = ev.payload.get("web4_bootstrap") {
                     let bootstrap: PersonalWeb4Bootstrap =
                         serde_json::from_value(web4_value.clone())
-                            .map_err(|error| VNetworkError::Serialization(error.to_string()))?;
+                            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                     bootstrap.validate()?;
                     if bootstrap.person.participant_id != participant.participant_id
                         || bootstrap.person.public_key_hex != participant.public_key_hex
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "personal Web4 bootstrap does not match participant join event"
                                 .to_string(),
                         ));
@@ -948,7 +948,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         || state.agents.contains_key(&agent_id)
                         || state.agent_assignments.contains_key(&assignment_id)
                     {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "duplicate personal Web4 identity in event replay".to_string(),
                         ));
                     }
@@ -963,19 +963,19 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             if let Some(n_val) = ev.payload.get("node") {
                 if !n_val.is_null() {
                     let node: NodeRecord = serde_json::from_value(n_val.clone())
-                        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                     state.nodes.insert(node.node_id.clone(), node);
                 }
             }
         }
         "SPACE_CREATE" | "GHOST_SPACE_CREATE" => {
             let space: SpaceEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             state.spaces.insert(space.space_id.clone(), space);
         }
         "REGION_CREATE" | "GHOST_REGION_CREATE" => {
             let region: RegionEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             state.regions.insert(region.region_id.clone(), region);
         }
         "WALLET_CREATE"
@@ -985,7 +985,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "WALLET_KEY_ROTATE"
         | "WALLET_RECEIVE_POLICY_UPDATE" => {
             let wallet: WalletEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             for binding in wallet.authorized_keys.values() {
                 if let Some(nonce) = &binding.pop_nonce {
                     state.used_wallet_pop_nonces.insert(format!(
@@ -998,7 +998,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "TOKEN_CREATE" | "GHOST_TOKEN_CREATE" => {
             let token: TokenEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let bal_wallet_id = if token.ghost && token.wallet_id.is_empty() {
                 format!("ghost_custody::{}", token.token_id)
             } else {
@@ -1020,46 +1020,46 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .payload
                 .get("token_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Serialization("missing token_id".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing token_id".to_string()))?;
             let from_wallet_id = ev
                 .payload
                 .get("from_wallet_id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization("missing from_wallet_id".to_string())
+                    EvechainError::Serialization("missing from_wallet_id".to_string())
                 })?;
             let to_wallet_id = ev
                 .payload
                 .get("to_wallet_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Serialization("missing to_wallet_id".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing to_wallet_id".to_string()))?;
             let amount: u128 = ev
                 .payload
                 .get("amount")
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.parse().ok())
-                .ok_or_else(|| VNetworkError::Serialization("missing amount".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing amount".to_string()))?;
             let drain_fee: u128 = match ev.payload.get("drain_fee") {
                 None | Some(serde_json::Value::Null) => 0,
                 Some(v) => v
                     .as_str()
                     .ok_or_else(|| {
-                        VNetworkError::Serialization("invalid drain_fee type".to_string())
+                        EvechainError::Serialization("invalid drain_fee type".to_string())
                     })?
                     .parse()
                     .map_err(|_| {
-                        VNetworkError::Serialization("invalid drain_fee u128".to_string())
+                        EvechainError::Serialization("invalid drain_fee u128".to_string())
                     })?,
             };
             let net_received = amount.checked_sub(drain_fee).ok_or_else(|| {
-                VNetworkError::Validation("drain_fee exceeds transfer amount in event".to_string())
+                EvechainError::Validation("drain_fee exceeds transfer amount in event".to_string())
             })?;
 
             let from_key = NetworkLedgerState::balance_key(token_id, from_wallet_id);
             let to_key = NetworkLedgerState::balance_key(token_id, to_wallet_id);
 
             let mut from_bal = state.balances.get(&from_key).cloned().ok_or_else(|| {
-                VNetworkError::InsufficientBalance("missing from balance".to_string())
+                EvechainError::InsufficientBalance("missing from balance".to_string())
             })?;
 
             if from_wallet_id == to_wallet_id {
@@ -1069,7 +1069,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .checked_add_token(net_received)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("balance version overflow".to_string())
+                    EvechainError::Validation("balance version overflow".to_string())
                 })?;
                 state.balances.insert(from_key, from_bal);
             } else {
@@ -1089,13 +1089,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 from_bal.vector = from_bal.vector.checked_sub_token(amount)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("balance version overflow".to_string())
+                    EvechainError::Validation("balance version overflow".to_string())
                 })?;
 
                 to_bal.vector = to_bal.vector.checked_add_token(net_received)?;
                 to_bal.updated_at_ms = ev.timestamp_ms;
                 to_bal.version = to_bal.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("balance version overflow".to_string())
+                    EvechainError::Validation("balance version overflow".to_string())
                 })?;
 
                 state.balances.insert(from_key, from_bal);
@@ -1103,15 +1103,15 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
             if drain_fee > 0 {
                 let t = state.tokens.get_mut(token_id).ok_or_else(|| {
-                    VNetworkError::NotFound(format!(
+                    EvechainError::NotFound(format!(
                         "token `{token_id}` missing during transfer replay"
                     ))
                 })?;
                 t.total_supply = t.total_supply.checked_sub(drain_fee).ok_or_else(|| {
-                    VNetworkError::Validation("total_supply underflow on replay".to_string())
+                    EvechainError::Validation("total_supply underflow on replay".to_string())
                 })?;
                 t.version = t.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("token version overflow".to_string())
+                    EvechainError::Validation("token version overflow".to_string())
                 })?;
             }
         }
@@ -1120,53 +1120,53 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .payload
                 .get("token_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Serialization("missing token_id".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing token_id".to_string()))?;
             let wallet_id = ev
                 .payload
                 .get("wallet_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Serialization("missing wallet_id".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing wallet_id".to_string()))?;
             let amount: u128 = ev
                 .payload
                 .get("amount")
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.parse().ok())
-                .ok_or_else(|| VNetworkError::Serialization("missing amount".to_string()))?;
+                .ok_or_else(|| EvechainError::Serialization("missing amount".to_string()))?;
             let key = NetworkLedgerState::balance_key(token_id, wallet_id);
             let bal = state.balances.get_mut(&key).ok_or_else(|| {
-                VNetworkError::InsufficientBalance("missing drain balance".to_string())
+                EvechainError::InsufficientBalance("missing drain balance".to_string())
             })?;
             bal.vector = bal.vector.checked_sub_token(amount)?;
             bal.updated_at_ms = ev.timestamp_ms;
             bal.version = bal
                 .version
                 .checked_add(1)
-                .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
             let t = state.tokens.get_mut(token_id).ok_or_else(|| {
-                VNetworkError::NotFound(format!("token `{token_id}` missing during drain replay"))
+                EvechainError::NotFound(format!("token `{token_id}` missing during drain replay"))
             })?;
             t.total_supply = t.total_supply.checked_sub(amount).ok_or_else(|| {
-                VNetworkError::Validation("total_supply underflow on drain replay".to_string())
+                EvechainError::Validation("total_supply underflow on drain replay".to_string())
             })?;
             t.version = t
                 .version
                 .checked_add(1)
-                .ok_or_else(|| VNetworkError::Validation("token version overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
         }
         "TOKEN_DIMENSIONS_ADJUST" => {
             let bal_val = ev.payload.get("balance").ok_or_else(|| {
-                VNetworkError::Serialization(
+                EvechainError::Serialization(
                     "missing balance in TOKEN_DIMENSIONS_ADJUST".to_string(),
                 )
             })?;
             let bal: TokenBalanceRecord = serde_json::from_value(bal_val.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let key = NetworkLedgerState::balance_key(&bal.token_id, &bal.wallet_id);
             state.balances.insert(key, bal);
         }
         "CONTRACT_CREATE" => {
             let contract: VContractEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             state
                 .contracts
                 .insert(contract.contract_id.clone(), contract);
@@ -1175,7 +1175,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             if let Some(moves) = ev.payload.get("escrow_moves").and_then(|v| v.as_array()) {
                 for m in moves {
                     let token_id = m.get("token_id").and_then(|v| v.as_str()).ok_or_else(|| {
-                        VNetworkError::Serialization(
+                        EvechainError::Serialization(
                             "missing token_id in contract escrow move".to_string(),
                         )
                     })?;
@@ -1183,7 +1183,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .get("from_wallet_id")
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing from_wallet_id in contract escrow move".to_string(),
                             )
                         })?;
@@ -1191,7 +1191,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         m.get("to_wallet_id")
                             .and_then(|v| v.as_str())
                             .ok_or_else(|| {
-                                VNetworkError::Serialization(
+                                EvechainError::Serialization(
                                     "missing to_wallet_id in contract escrow move".to_string(),
                                 )
                             })?;
@@ -1200,7 +1200,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .and_then(|v| v.as_str())
                         .and_then(|s| s.parse().ok())
                         .ok_or_else(|| {
-                            VNetworkError::Serialization(
+                            EvechainError::Serialization(
                                 "missing or invalid amount in contract escrow move".to_string(),
                             )
                         })?;
@@ -1216,7 +1216,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
             if let Some(c_val) = ev.payload.get("contract") {
                 let contract: VContractEntity = serde_json::from_value(c_val.clone())
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                 state
                     .contracts
                     .insert(contract.contract_id.clone(), contract);
@@ -1224,24 +1224,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 c.execution_count = match ev.payload.get("execution_count") {
                     None | Some(serde_json::Value::Null) => {
                         c.execution_count.checked_add(1).ok_or_else(|| {
-                            VNetworkError::Validation(
+                            EvechainError::Validation(
                                 "contract execution_count overflow".to_string(),
                             )
                         })?
                     }
                     Some(v) => v.as_u64().ok_or_else(|| {
-                        VNetworkError::Serialization("invalid contract execution_count".to_string())
+                        EvechainError::Serialization("invalid contract execution_count".to_string())
                     })?,
                 };
                 c.version = c.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("contract version overflow".to_string())
+                    EvechainError::Validation("contract version overflow".to_string())
                 })?;
             }
         }
         "LOAN_CREATE" | "LOAN_FUND" | "LOAN_DRAW" | "LOAN_REPAY" | "LOAN_DEFAULT"
         | "LOAN_LIQUIDATE" | "LOAN_CANCEL" => {
             let loan: VLoanEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let c_token = if loan.collateral_token_id.is_empty() {
                 loan.token_id.as_str()
             } else {
@@ -1310,31 +1310,31 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("entity_kind")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Serialization(
+                    EvechainError::Serialization(
                         "missing entity_kind in ENTITY_CERTIFY".to_string(),
                     )
                 })?;
             let ent_val = ev.payload.get("entity").ok_or_else(|| {
-                VNetworkError::Serialization("missing entity in ENTITY_CERTIFY".to_string())
+                EvechainError::Serialization("missing entity in ENTITY_CERTIFY".to_string())
             })?;
             match kind {
                 "space" => {
                     let space: SpaceEntity = serde_json::from_value(ent_val.clone())
-                        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                     state.spaces.insert(space.space_id.clone(), space);
                 }
                 "region" => {
                     let region: RegionEntity = serde_json::from_value(ent_val.clone())
-                        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                     state.regions.insert(region.region_id.clone(), region);
                 }
                 "wallet" => {
                     let wallet: WalletEntity = serde_json::from_value(ent_val.clone())
-                        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
                     state.wallets.insert(wallet.wallet_id.clone(), wallet);
                 }
                 other => {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "unsupported entity_kind `{other}` in ENTITY_CERTIFY replay"
                     )));
                 }
@@ -1347,7 +1347,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         "VX_RECORD" => {}
         other => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unknown ledger event operation `{other}` during replay"
             )));
         }
@@ -1361,7 +1361,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
 pub fn verify_replay_equivalence(
     live_state: &NetworkLedgerState,
     genesis: &GenesisConfig,
-) -> VResult<ReplayVerificationReport> {
+) -> EResult<ReplayVerificationReport> {
     let mut replayed = replay_from_events(genesis, &live_state.events)?;
     replayed.height = live_state.height;
     if !live_state.signer_membership_history.is_empty()
