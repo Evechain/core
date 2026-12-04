@@ -2,7 +2,7 @@ use crate::hierarchy::{verify_region_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
 use std::collections::BTreeMap;
-use vnetwork_types::*;
+use evechain_types::*;
 
 // The explicit parameters mirror the canonical signed payload fields.
 #[allow(clippy::too_many_arguments)]
@@ -15,7 +15,7 @@ pub fn canonical_wallet_pop_bytes(
     nonce: &str,
     expires_at_ms: Option<u64>,
     protocol_version: &str,
-) -> VResult<Vec<u8>> {
+) -> EResult<Vec<u8>> {
     let obj = serde_json::json!({
         "authorized_pubkey": authorized_pubkey,
         "expires_at_ms": expires_at_ms,
@@ -38,7 +38,7 @@ pub fn apply_create_wallet(
     approval_threshold: Option<u16>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(WalletEntity, LedgerEvent)> {
+) -> EResult<(WalletEntity, LedgerEvent)> {
     let (parent_region_id, parent_space_id, parent_label, id_seed) =
         if ghost && region_ref.trim().is_empty() {
             require_participant_scope_at(
@@ -78,7 +78,7 @@ pub fn apply_create_wallet(
             if parent_region.visibility == Visibility::Private
                 && parent_region.creator_pubkey != actor_pubkey
             {
-                return Err(VNetworkError::Authorization(format!(
+                return Err(EvechainError::Authorization(format!(
                     "cannot create wallet in private region `{}`",
                     parent_region.name
                 )));
@@ -94,14 +94,14 @@ pub fn apply_create_wallet(
 
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "wallet name cannot be empty".to_string(),
         ));
     }
 
     let threshold = approval_threshold.unwrap_or(1);
     if threshold == 0 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "wallet approval_threshold must be >= 1".to_string(),
         ));
     }
@@ -113,7 +113,7 @@ pub fn apply_create_wallet(
             .values()
             .any(|w| w.region_id == parent_region_id && w.name.eq_ignore_ascii_case(clean_name))
     {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "wallet `{clean_name}` already exists in `{parent_label}`",
         )));
     }
@@ -154,10 +154,10 @@ pub fn apply_create_wallet(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&wallet)?);
     let event = LedgerEvent::build(
@@ -174,7 +174,7 @@ pub fn apply_create_wallet(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&wallet).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&wallet).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
@@ -197,7 +197,7 @@ pub fn apply_authorize_wallet_key(
     participant_identity: Option<&str>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(WalletEntity, LedgerEvent)> {
+) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
     wallet.verify_permission(
         actor_pubkey,
@@ -209,17 +209,17 @@ pub fn apply_authorize_wallet_key(
 
     let clean_pk = new_pubkey.trim();
     let pk_bytes = hex::decode(clean_pk).map_err(|_| {
-        VNetworkError::Validation("authorized key must be 32-byte hex Ed25519 pubkey".to_string())
+        EvechainError::Validation("authorized key must be 32-byte hex Ed25519 pubkey".to_string())
     })?;
     if pk_bytes.len() != 32 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "authorized key must be 32 bytes".to_string(),
         ));
     }
 
     if let Some(exp) = expires_at_ms {
         if timestamp_ms >= exp {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "authorized key expires_at_ms must be in the future".to_string(),
             ));
         }
@@ -230,7 +230,7 @@ pub fn apply_authorize_wallet_key(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "wallet key authorization requires a non-empty pop_nonce".to_string(),
             )
         })?;
@@ -238,7 +238,7 @@ pub fn apply_authorize_wallet_key(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "wallet key authorization requires a proof-of-possession signature (pop_signature)"
                     .to_string(),
             )
@@ -246,7 +246,7 @@ pub fn apply_authorize_wallet_key(
 
     let nonce_key = format!("{}::{clean_pk}::{nonce}", wallet.wallet_id);
     if state.used_wallet_pop_nonces.contains(&nonce_key) {
-        return Err(VNetworkError::ReplayRejected(format!(
+        return Err(EvechainError::ReplayRejected(format!(
             "wallet PoP nonce `{nonce}` has already been consumed"
         )));
     }
@@ -278,7 +278,7 @@ pub fn apply_authorize_wallet_key(
         let mut parsed = Vec::with_capacity(permissions.len());
         for p in permissions {
             let perm = WalletPermission::parse(p).ok_or_else(|| {
-                VNetworkError::Validation(format!("unknown wallet permission `{p}`"))
+                EvechainError::Validation(format!("unknown wallet permission `{p}`"))
             })?;
             parsed.push(perm);
         }
@@ -286,7 +286,7 @@ pub fn apply_authorize_wallet_key(
     } else {
         let by_role = WalletPermission::for_role(clean_role);
         if by_role.is_empty() {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unknown wallet role `{clean_role}` with no explicit permissions"
             )));
         }
@@ -314,7 +314,7 @@ pub fn apply_authorize_wallet_key(
     wallet.version = wallet
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("wallet version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("wallet version overflow".to_string()))?;
     state
         .wallets
         .insert(wallet.wallet_id.clone(), wallet.clone());
@@ -322,10 +322,10 @@ pub fn apply_authorize_wallet_key(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&wallet)?);
     let event = LedgerEvent::build(
@@ -338,7 +338,7 @@ pub fn apply_authorize_wallet_key(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&wallet).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&wallet).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         before_hash,
         after_hash,
     )?;
@@ -352,7 +352,7 @@ pub fn apply_revoke_wallet_key(
     target_pubkey: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(WalletEntity, LedgerEvent)> {
+) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
     wallet.verify_permission(
         actor_pubkey,
@@ -364,7 +364,7 @@ pub fn apply_revoke_wallet_key(
 
     let clean_target = target_pubkey.trim();
     if clean_target == wallet.owner_pubkey {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "cannot revoke owner key directly; use key rotation".to_string(),
         ));
     }
@@ -372,13 +372,13 @@ pub fn apply_revoke_wallet_key(
         .authorized_keys
         .get_mut(clean_target)
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!(
+            EvechainError::NotFound(format!(
                 "key `{clean_target}` is not bound on wallet `{}`",
                 wallet.wallet_id
             ))
         })?;
     if binding.revoked {
-        return Err(VNetworkError::Validation(format!(
+        return Err(EvechainError::Validation(format!(
             "key `{clean_target}` is already revoked"
         )));
     }
@@ -391,7 +391,7 @@ pub fn apply_revoke_wallet_key(
     wallet.version = wallet
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("wallet version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("wallet version overflow".to_string()))?;
     state
         .wallets
         .insert(wallet.wallet_id.clone(), wallet.clone());
@@ -399,10 +399,10 @@ pub fn apply_revoke_wallet_key(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&wallet)?);
     let event = LedgerEvent::build(
@@ -415,7 +415,7 @@ pub fn apply_revoke_wallet_key(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&wallet).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&wallet).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         before_hash,
         after_hash,
     )?;
@@ -435,7 +435,7 @@ pub fn apply_rotate_wallet_key(
     participant_identity: Option<&str>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(WalletEntity, LedgerEvent)> {
+) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
     wallet.verify_permission(
         actor_pubkey,
@@ -448,21 +448,21 @@ pub fn apply_rotate_wallet_key(
     let clean_old = old_pubkey.trim();
     let clean_new = new_pubkey.trim();
     if clean_old == clean_new {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "old_pubkey and new_pubkey must differ".to_string(),
         ));
     }
     let pk_bytes = hex::decode(clean_new).map_err(|_| {
-        VNetworkError::Validation("new_pubkey must be 32-byte hex Ed25519 pubkey".to_string())
+        EvechainError::Validation("new_pubkey must be 32-byte hex Ed25519 pubkey".to_string())
     })?;
     if pk_bytes.len() != 32 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "new_pubkey must be 32 bytes".to_string(),
         ));
     }
 
     if clean_old == wallet.owner_pubkey && actor_pubkey != wallet.owner_pubkey {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "only current wallet owner can rotate the owner key".to_string(),
         ));
     }
@@ -472,10 +472,10 @@ pub fn apply_rotate_wallet_key(
         .get(clean_old)
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("old key `{clean_old}` not found on wallet"))
+            EvechainError::NotFound(format!("old key `{clean_old}` not found on wallet"))
         })?;
     if old_binding.revoked {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "cannot rotate already revoked key `{clean_old}`"
         )));
     }
@@ -484,7 +484,7 @@ pub fn apply_rotate_wallet_key(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "wallet key rotation requires a non-empty pop_nonce".to_string(),
             )
         })?;
@@ -492,13 +492,13 @@ pub fn apply_rotate_wallet_key(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            VNetworkError::Authorization(
+            EvechainError::Authorization(
                 "wallet key rotation requires pop_signature by new_pubkey".to_string(),
             )
         })?;
     let nonce_key = format!("{}::{clean_new}::{nonce}", wallet.wallet_id);
     if state.used_wallet_pop_nonces.contains(&nonce_key) {
-        return Err(VNetworkError::ReplayRejected(format!(
+        return Err(EvechainError::ReplayRejected(format!(
             "wallet PoP nonce `{nonce}` has already been consumed"
         )));
     }
@@ -568,7 +568,7 @@ pub fn apply_rotate_wallet_key(
     wallet.version = wallet
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("wallet version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("wallet version overflow".to_string()))?;
     state
         .wallets
         .insert(wallet.wallet_id.clone(), wallet.clone());
@@ -576,10 +576,10 @@ pub fn apply_rotate_wallet_key(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&wallet)?);
     let event = LedgerEvent::build(
@@ -592,7 +592,7 @@ pub fn apply_rotate_wallet_key(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&wallet).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&wallet).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         before_hash,
         after_hash,
     )?;
@@ -607,7 +607,7 @@ pub fn apply_update_wallet_receive_policy(
     allowed_senders: &[String],
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(WalletEntity, LedgerEvent)> {
+) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
     wallet.verify_permission(
         actor_pubkey,
@@ -630,7 +630,7 @@ pub fn apply_update_wallet_receive_policy(
                 }
             }
             if set.is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "RESTRICTED wallet receive policy requires at least one allowed sender"
                         .to_string(),
                 ));
@@ -640,7 +640,7 @@ pub fn apply_update_wallet_receive_policy(
             }
         }
         other => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unsupported wallet receive policy mode `{other}` (expected OPEN, RESTRICTED, or FROZEN)"
             )));
         }
@@ -651,7 +651,7 @@ pub fn apply_update_wallet_receive_policy(
     wallet.version = wallet
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("wallet version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("wallet version overflow".to_string()))?;
     state
         .wallets
         .insert(wallet.wallet_id.clone(), wallet.clone());
@@ -659,10 +659,10 @@ pub fn apply_update_wallet_receive_policy(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&wallet)?);
     let event = LedgerEvent::build(
@@ -675,7 +675,7 @@ pub fn apply_update_wallet_receive_policy(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&wallet).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&wallet).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         before_hash,
         after_hash,
     )?;
