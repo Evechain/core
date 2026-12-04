@@ -24,12 +24,12 @@ Stop the development network with `./scripts/sandbox-down.sh`. This is a disposa
 ## Connect and join
 
 ```ts
-import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index.js";
+import { ClientIdentity, EvechainClient } from "./sdks/typescript/src/index.js";
 
-const client = new VectorNetworkClient(
-  process.env.VNETWORK_ENDPOINT ?? "http://127.0.0.1:18081",
+const client = new EvechainClient(
+  process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081",
   ClientIdentity.generate("developer-example"),
-  process.env.VNETWORK_NETWORK_ID ?? "vector-sandbox-1",
+  process.env.EVECHAIN_NETWORK_ID ?? "vector-sandbox-1",
 );
 await client.connect();
 const membership = await client.join(["NETWORK"]);
@@ -98,7 +98,7 @@ Production Live requires independent signer operators/failure domains, reachable
 ## Validate changes
 
 ```bash
-cargo fmt --check --package vnetworkx
+cargo fmt --check --package evechain
 cargo check --workspace --all-targets --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
