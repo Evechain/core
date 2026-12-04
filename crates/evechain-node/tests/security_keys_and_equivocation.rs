@@ -1,17 +1,17 @@
 use std::fs;
 use std::sync::Arc;
-use vnetwork_consensus::{EquivocationDetector, EquivocationStore, SignerMembership};
-use vnetwork_core::consensus_gate::verify_quorum_certificate_strict;
-use vnetwork_node::{
+use evechain_consensus::{EquivocationDetector, EquivocationStore, SignerMembership};
+use evechain_core::consensus_gate::verify_quorum_certificate_strict;
+use evechain_node::{
     load_or_generate_encrypted_key, migrate_plaintext_key_to_encrypted, rotate_encrypted_key,
     NodeConfig, NodeIdentity, NodeIdentityLoadOptions,
 };
-use vnetwork_types::*;
+use evechain_types::*;
 use zeroize::Zeroizing;
 
 fn test_temp_dir(label: &str) -> std::path::PathBuf {
     let p = std::env::temp_dir().join(format!(
-        "vnetwork_sec_{}_{}_{}",
+        "evechain_sec_{}_{}_{}",
         label,
         std::process::id(),
         now_ms()
