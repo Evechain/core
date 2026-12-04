@@ -20,7 +20,9 @@ fn temp_test_dir(label: &str) -> PathBuf {
 }
 
 fn with_env_vars(pairs: &[(&str, &str)], f: impl FnOnce()) {
-    let _guard = ENV_LOCK.lock().unwrap();
+    let _guard = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let prev: Vec<(&str, Option<String>)> = pairs
         .iter()
         .map(|(k, _)| (*k, std::env::var(k).ok()))
@@ -36,6 +38,7 @@ fn with_env_vars(pairs: &[(&str, &str)], f: impl FnOnce()) {
         }
     }
     if let Err(payload) = result {
+        drop(_guard);
         std::panic::resume_unwind(payload);
     }
 }
@@ -107,7 +110,9 @@ fn test_toml_rejects_unknown_fields_and_loads_examples() {
 
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root_dir = manifest_dir.parent().unwrap().parent().unwrap();
-    let _guard = ENV_LOCK.lock().unwrap();
+    let _guard = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let bootstrap_cfg =
         NodeConfig::from_toml_file(&root_dir.join("config/bootstrap.example.toml")).unwrap();
     bootstrap_cfg.validate().unwrap();
