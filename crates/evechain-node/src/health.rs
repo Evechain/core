@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeHealthReport {
