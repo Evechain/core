@@ -2,8 +2,8 @@ use crate::transactions::atomic_write_json;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
-use vnetwork_core::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_core::state::NetworkLedgerState;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityCounts {
