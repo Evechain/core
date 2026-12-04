@@ -3,9 +3,9 @@ use crate::ledger::build_ledger_proof_report;
 use crate::reconstruction::reconstruct_entity;
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use crate::transition::apply_network_operation_with_genesis;
-use std::collections::BTreeMap;
 use evebook_language::compiler::{CompiledOp, CompiledProgram};
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct StagedProgramExecution {
