@@ -7,7 +7,7 @@ pub fn verify_non_replay(
     actor_pubkey: &str,
     nonce: u64,
     network_id: &str,
-) -> VResult<()> {
+) -> EResult<()> {
     if network_id != state.network_id {
         return Err(EvechainError::ProfileMismatch(format!(
             "request network_id `{network_id}` does not match node network `{}`",
@@ -51,7 +51,7 @@ pub fn record_nonce_and_request(
 pub fn validate_signed_envelope(
     state: &NetworkLedgerState,
     envelope: &SignedRequestEnvelope,
-) -> VResult<()> {
+) -> EResult<()> {
     envelope.verify()?;
     verify_non_replay(
         state,
@@ -70,7 +70,7 @@ pub fn commit_signed_operation_intent_event(
     envelope: &SignedRequestEnvelope,
     operation: &NetworkOperation,
     timestamp_ms: u64,
-) -> VResult<LedgerEvent> {
+) -> EResult<LedgerEvent> {
     validate_signed_envelope(state, envelope)?;
     let actual_payload_hash = blake3_hex(&canonical_json_bytes(operation)?);
     if actual_payload_hash != envelope.payload_hash {
@@ -119,7 +119,7 @@ pub fn commit_request_nonce_event(
     actor_pubkey: &str,
     nonce: u64,
     timestamp_ms: u64,
-) -> VResult<LedgerEvent> {
+) -> EResult<LedgerEvent> {
     verify_non_replay(state, request_id, actor_pubkey, nonce, &state.network_id)?;
 
     let before = serde_json::json!({
