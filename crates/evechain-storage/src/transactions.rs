@@ -1,10 +1,10 @@
+use evechain_core::state::TransactionReceipt;
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use evechain_core::state::TransactionReceipt;
-use evechain_types::*;
 
 static STORAGE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
