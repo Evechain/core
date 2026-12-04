@@ -86,9 +86,9 @@ import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index
 
 const identity = ClientIdentity.generate("my-app");
 const client = new VectorNetworkClient(
-  process.env.VNETWORK_ENDPOINT!,
+  process.env.EVECHAIN_ENDPOINT!,
   identity,
-  process.env.VNETWORK_NETWORK_ID!,
+  process.env.EVECHAIN_NETWORK_ID!,
 );
 
 const network = await client.connect();
