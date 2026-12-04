@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct SignerMembership {
