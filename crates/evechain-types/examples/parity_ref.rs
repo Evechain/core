@@ -1,4 +1,4 @@
-use vnetwork_types::*;
+use evechain_types::*;
 
 fn main() {
     let seed = "1111111111111111111111111111111111111111111111111111111111111111";
