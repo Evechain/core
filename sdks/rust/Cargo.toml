@@ -1,12 +1,12 @@
 [package]
-name = "vnetwork-sdk"
+name = "evechain-sdk"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Official Rust SDK for Evechain (async + blocking clients, Ed25519 auth, .vx/.vdx submission, WebSocket streaming)."
 
 [dependencies]
-vnetwork-types = { path = "../../crates/vnetwork-types" }
+evechain-types = { path = "../../crates/evechain-types" }
 v-langx = { path = "../../vendor/vectorspace" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["full"] }
