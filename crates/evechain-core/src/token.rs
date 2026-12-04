@@ -4,7 +4,7 @@ use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
 use std::collections::BTreeSet;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn canonical_transfer_approval_bytes(
     network_id: &str,
@@ -13,7 +13,7 @@ pub fn canonical_transfer_approval_bytes(
     from_wallet_id: &str,
     to_wallet_id: &str,
     amount: u128,
-) -> VResult<Vec<u8>> {
+) -> EResult<Vec<u8>> {
     let obj = serde_json::json!({
         "amount": amount.to_string(),
         "domain": DOM_TRANSFER_APPROVAL_V1,
@@ -42,14 +42,14 @@ pub fn apply_create_token(
     ghost: bool,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(TokenEntity, LedgerEvent)> {
+) -> EResult<(TokenEntity, LedgerEvent)> {
     if dimensions != TOKEN_VECTOR_DIMENSIONS {
-        return Err(VNetworkError::DimensionInvariant(format!(
+        return Err(EvechainError::DimensionInvariant(format!(
             "token dimensions must be exactly 3 [token, authratio(au), energy], got {dimensions}"
         )));
     }
     if drain_bps > 10_000 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "drain_bps must be <= 10000".to_string(),
         ));
     }
@@ -57,19 +57,19 @@ pub fn apply_create_token(
     let clean_name = name.trim();
     let clean_symbol = symbol.trim().to_ascii_uppercase();
     if clean_name.is_empty() || clean_symbol.is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "token name and symbol are required".to_string(),
         ));
     }
 
     if !unlimited_supply {
         if max_supply == 0 {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "max_supply must be > 0 unless unlimited_supply is explicitly true".to_string(),
             ));
         }
         if initial_vector.token > max_supply {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "initial token supply {} exceeds max_supply {}",
                 initial_vector.token, max_supply
             )));
@@ -130,7 +130,7 @@ pub fn apply_create_token(
                         )
                         .is_ok()));
             if !has_token_scope && !is_authorized_wallet_owner {
-                return Err(VNetworkError::Authorization(format!(
+                return Err(EvechainError::Authorization(format!(
                 "actor `{actor_pubkey}` lacks TOKEN scope or authorized ownership of wallet `{}`",
                 wallet.name
             )));
@@ -151,7 +151,7 @@ pub fn apply_create_token(
             .values()
             .any(|t| t.symbol.eq_ignore_ascii_case(&clean_symbol))
     {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "token symbol `{clean_symbol}` already exists"
         )));
     }
@@ -193,10 +193,10 @@ pub fn apply_create_token(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&token)?);
     let event = LedgerEvent::build(
@@ -213,7 +213,7 @@ pub fn apply_create_token(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&token).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&token).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
@@ -231,7 +231,7 @@ pub fn apply_transfer_token(
     cosignatures: &[(String, String)],
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     execute_transfer_internal(
         state,
         token_ref,
@@ -254,7 +254,7 @@ pub(crate) fn apply_protocol_settlement_transfer(
     amount: u128,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     execute_transfer_internal(
         state,
         token_ref,
@@ -279,9 +279,9 @@ fn execute_transfer_internal(
     actor_pubkey: &str,
     timestamp_ms: u64,
     is_protocol_settlement: bool,
-) -> VResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     if amount == 0 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "transfer amount must be positive".to_string(),
         ));
     }
@@ -347,7 +347,7 @@ fn execute_transfer_internal(
             }
         }
         if approvers.len() < from_wallet.approval_threshold as usize {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "insufficient wallet multisignature approvals: got {}, required {}",
                 approvers.len(),
                 from_wallet.approval_threshold
@@ -371,11 +371,11 @@ fn execute_transfer_internal(
     let to_key = NetworkLedgerState::balance_key(&token.token_id, &to_wallet.wallet_id);
 
     let before_from = state.balances.get(&from_key).cloned().ok_or_else(|| {
-        VNetworkError::InsufficientBalance("source wallet holds 0 balance".to_string())
+        EvechainError::InsufficientBalance("source wallet holds 0 balance".to_string())
     })?;
 
     if before_from.vector.token < amount {
-        return Err(VNetworkError::InsufficientBalance(format!(
+        return Err(EvechainError::InsufficientBalance(format!(
             "wallet `{}` has {} {}, requested {}",
             from_wallet.name, before_from.vector.token, token.symbol, amount
         )));
@@ -393,7 +393,7 @@ fn execute_transfer_internal(
         after_single.version = after_single
             .version
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
         TokenVector::verify_transfer_invariant(
             &before_from.vector,
             &after_single.vector,
@@ -428,7 +428,7 @@ fn execute_transfer_internal(
         after_from.version = after_from
             .version
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
         let mut after_to = before_to.clone();
         after_to.vector = before_to.vector.checked_add_token(net_received)?;
@@ -436,7 +436,7 @@ fn execute_transfer_internal(
         after_to.version = after_to
             .version
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
         TokenVector::verify_transfer_invariant(
             &before_from.vector,
@@ -455,22 +455,22 @@ fn execute_transfer_internal(
     if drain_fee > 0 {
         let mut t = token.clone();
         t.total_supply = t.total_supply.checked_sub(drain_fee).ok_or_else(|| {
-            VNetworkError::Validation("token total_supply underflow on drain fee".to_string())
+            EvechainError::Validation("token total_supply underflow on drain fee".to_string())
         })?;
         t.version = t
             .version
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Validation("token version overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
         state.tokens.insert(t.token_id.clone(), t);
     }
 
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let event = LedgerEvent::build(
         sequence,
@@ -504,7 +504,7 @@ fn execute_transfer_internal(
     // appended to the staged state, otherwise the reduction appears unmatched.
     state.events.push(event.clone());
     if !verify_token_supply_conservation(state, &token.token_id)? {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "token supply conservation check failed".to_string(),
         ));
     }
@@ -518,9 +518,9 @@ pub fn apply_drain_token(
     amount: u128,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(TokenBalanceRecord, LedgerEvent)> {
+) -> EResult<(TokenBalanceRecord, LedgerEvent)> {
     if amount == 0 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "drain amount must be positive".to_string(),
         ));
     }
@@ -544,7 +544,7 @@ pub fn apply_drain_token(
             timestamp_ms,
         )?;
         if actor_pubkey != token.authority_pubkey {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "only token authority may drain parentless ghost token custody".to_string(),
             ));
         }
@@ -563,7 +563,7 @@ pub fn apply_drain_token(
 
     let key = NetworkLedgerState::balance_key(&token.token_id, &drain_wallet_id);
     let before = staged.balances.get(&key).cloned().ok_or_else(|| {
-        VNetworkError::InsufficientBalance("wallet balance not found".to_string())
+        EvechainError::InsufficientBalance("wallet balance not found".to_string())
     })?;
     let before_hash = blake3_hex(&canonical_json_bytes(&before)?);
 
@@ -573,7 +573,7 @@ pub fn apply_drain_token(
     after.version = after
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
     staged.balances.insert(key, after.clone());
 
     let mut updated_token = token;
@@ -582,12 +582,12 @@ pub fn apply_drain_token(
             .total_supply
             .checked_sub(amount)
             .ok_or_else(|| {
-                VNetworkError::Validation("token total_supply underflow on drain".to_string())
+                EvechainError::Validation("token total_supply underflow on drain".to_string())
             })?;
     updated_token.version = updated_token
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("token version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
     staged
         .tokens
         .insert(updated_token.token_id.clone(), updated_token.clone());
@@ -595,10 +595,10 @@ pub fn apply_drain_token(
     staged.logical_clock = staged
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (staged.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = staged.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&after)?);
     let event = LedgerEvent::build(
@@ -623,7 +623,7 @@ pub fn apply_drain_token(
     staged.events.push(event.clone());
 
     if !verify_token_supply_conservation(&staged, &updated_token.token_id)? {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "token supply conservation check failed after drain".to_string(),
         ));
     }
@@ -642,14 +642,14 @@ pub fn apply_adjust_non_transferable_dimensions(
     reason: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(TokenBalanceRecord, LedgerEvent)> {
+) -> EResult<(TokenBalanceRecord, LedgerEvent)> {
     if new_auth_ratio_au.is_none() && new_energy.is_none() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "must specify new_auth_ratio_au or new_energy".to_string(),
         ));
     }
     if reason.trim().is_empty() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "dimension adjustment reason is required".to_string(),
         ));
     }
@@ -666,7 +666,7 @@ pub fn apply_adjust_non_transferable_dimensions(
     };
 
     if actor_pubkey != token.authority_pubkey {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "only token authority may adjust non-transferable dimensions".to_string(),
         ));
     }
@@ -696,16 +696,16 @@ pub fn apply_adjust_non_transferable_dimensions(
     after.version = after
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
     state.balances.insert(key, after.clone());
 
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&after)?);
     let event = LedgerEvent::build(
