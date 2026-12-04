@@ -3,8 +3,8 @@ use crate::identity::require_participant_scope_at;
 use crate::loans::move_loan_escrow_balance;
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
-use std::collections::{BTreeMap, BTreeSet};
 use evechain_types::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn contract_escrow_wallet_id(contract_id: &str) -> String {
     format!("escrow::contract::{contract_id}")
