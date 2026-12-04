@@ -1,8 +1,8 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Serialize;
 use evechain_types::EvechainError;
+use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct ApiErrorBody {
