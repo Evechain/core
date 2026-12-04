@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && useradd --uid "$EVECHAIN_RUNTIME_UID" --gid evechain --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin evechain
 COPY --from=builder /app/target/release/evechain-api /usr/local/bin/evechain-api
 ENV RUST_LOG=info \
-    NETWORK_API_LISTEN_ADDR=0.0.0.0:8080
+    EVECHAIN_API_LISTEN_ADDR=0.0.0.0:8080
 USER ${EVECHAIN_RUNTIME_UID}:${EVECHAIN_RUNTIME_GID}
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/evechain-api"]
