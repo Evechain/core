@@ -275,7 +275,9 @@ pub struct NetworkLedgerState {
     /// Keyed by "{token_id}::{wallet_id}"
     pub balances: BTreeMap<String, TokenBalanceRecord>,
     pub contracts: BTreeMap<String, VContractEntity>,
-    pub loans: BTreeMap<String, VLoanEntity>,\n    #[serde(default)]\n    pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
+    pub loans: BTreeMap<String, VLoanEntity>,
+    #[serde(default)]
+    pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
     pub participants: BTreeMap<String, ParticipantRecord>,
     pub nodes: BTreeMap<String, NodeRecord>,
     #[serde(default)]
@@ -344,7 +346,8 @@ impl NetworkLedgerState {
             tokens: BTreeMap::new(),
             balances: BTreeMap::new(),
             contracts: BTreeMap::new(),
-            loans: BTreeMap::new(),\n            deeco_economies: BTreeMap::new(),
+            loans: BTreeMap::new(),
+            deeco_economies: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
             persons: BTreeMap::new(),
