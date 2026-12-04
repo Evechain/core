@@ -3,9 +3,9 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
-use vnetwork_core::identity::SignedScopeAuthorization;
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_types::{
+use evechain_core::identity::SignedScopeAuthorization;
+use evechain_core::state::GenesisConfig;
+use evechain_types::{
     EncryptedKeyEnvelope, NetworkProfile, ParticipationLevel, ProtectedSigningKey,
 };
 
