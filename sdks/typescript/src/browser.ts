@@ -250,7 +250,7 @@ export async function verifyBrowserEd25519(
   }
 }
 
-export class BrowserVectorNetworkClient {
+export class BrowserEvechainClient {
   connectedNetworkId: string | null = null;
   private nonce = 1;
 
@@ -280,8 +280,8 @@ export class BrowserVectorNetworkClient {
     if (!lockManager || typeof lockManager.request !== "function") {
       throw new Error("Browser Web Locks API is unavailable; refusing to risk duplicate request nonces across tabs");
     }
-    const storageKey = `vnetwork:request-nonce:v1:${key}`;
-    return lockManager.request(`vnetwork-request-nonce-${key}`, async () => {
+    const storageKey = `evechain:request-nonce:v1:${key}`;
+    return lockManager.request(`evechain-request-nonce-${key}`, async () => {
       let current = this.nonce;
       const raw = storage!.getItem(storageKey);
       if (raw !== null) {
