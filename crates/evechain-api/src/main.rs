@@ -4,23 +4,23 @@ use clap::Parser;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing_subscriber::EnvFilter;
-use vnetwork_api::{
+use evechain_api::{
     serve_api, ApiError, ApiServerConfig, NetworkNodeBackend, NetworkWsEvent,
     SignedOperationHttpRequest,
 };
-use vnetwork_core::identity::JoinNetworkRequest;
-use vnetwork_core::language::SubmitProgramRequest;
-use vnetwork_core::ledger::LedgerProofReport;
-use vnetwork_core::reconstruction::ReconstructionReport;
-use vnetwork_core::replay::ReplayVerificationReport;
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
-use vnetwork_core::supply::SupplyConservationBreakdown;
-use vnetwork_types::*;
+use evechain_core::identity::JoinNetworkRequest;
+use evechain_core::language::SubmitProgramRequest;
+use evechain_core::ledger::LedgerProofReport;
+use evechain_core::reconstruction::ReconstructionReport;
+use evechain_core::replay::ReplayVerificationReport;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
+use evechain_core::supply::SupplyConservationBreakdown;
+use evechain_types::*;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "vnetwork-api",
-    about = "Vector Network standalone Language & Health API service (attach vnetwork-node for full ledger consensus)"
+    name = "evechain-api",
+    about = "Evechain standalone Language & Health API service (attach evechain-node for full ledger consensus)"
 )]
 struct Args {
     #[arg(long, env = "NETWORK_API_LISTEN_ADDR", default_value = "0.0.0.0:8080")]
@@ -45,7 +45,7 @@ impl DetachedApiBackend {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "NODE_UNATTACHED",
-            "vnetwork-api standalone binary has no attached consensus node; run vnetwork-node for full ledger execution",
+            "evechain-api standalone binary has no attached consensus node; run evechain-node for full ledger execution",
         )
     }
 }
@@ -64,7 +64,7 @@ impl NetworkNodeBackend for DetachedApiBackend {
             "network_id": self.network_id,
             "profile": self.profile,
             "protocol_version": PROTOCOL_VERSION,
-            "kernel_version": format!("vnetwork-api/{}", env!("CARGO_PKG_VERSION")),
+            "kernel_version": format!("evechain-api/{}", env!("CARGO_PKG_VERSION")),
         })
     }
 
@@ -81,9 +81,9 @@ impl NetworkNodeBackend for DetachedApiBackend {
 
     async fn metrics_prometheus(&self) -> String {
         format!(
-            "# HELP vnetwork_api_standalone Standalone API mode (1 = no consensus node attached)\n\
-             # TYPE vnetwork_api_standalone gauge\n\
-             vnetwork_api_standalone{{network_id=\"{}\"}} 1\n",
+            "# HELP evechain_api_standalone Standalone API mode (1 = no consensus node attached)\n\
+             # TYPE evechain_api_standalone gauge\n\
+             evechain_api_standalone{{network_id=\"{}\"}} 1\n",
             self.network_id
         )
     }
@@ -115,14 +115,14 @@ impl NetworkNodeBackend for DetachedApiBackend {
         &self,
         limit: usize,
         offset: usize,
-    ) -> Result<vnetwork_api::state::LedgerEventPage, ApiError> {
+    ) -> Result<evechain_api::state::LedgerEventPage, ApiError> {
         let state = NetworkLedgerState::new(&self.genesis);
         let total = state.events.len();
         let page = state.events.get(offset..).unwrap_or(&[]);
         let events: Vec<_> = page.iter().take(limit).cloned().collect();
         let next_offset = offset.saturating_add(events.len());
         let has_more = next_offset < total;
-        Ok(vnetwork_api::state::LedgerEventPage {
+        Ok(evechain_api::state::LedgerEventPage {
             network_id: state.network_id,
             height: state.height,
             count: events.len(),
@@ -223,18 +223,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let args = Args::parse();
     let profile = NetworkProfile::parse(&args.profile).ok_or_else(|| {
-        VNetworkError::Validation(format!(
+        EvechainError::Validation(format!(
             "invalid NETWORK_PROFILE `{}`; expected SANDBOX, BETA, or LIVE",
             args.profile
         ))
     })?;
     if profile == NetworkProfile::Live && args.network_id.to_ascii_lowercase().contains("sandbox") {
-        return Err(Box::new(VNetworkError::ProfileMismatch(
+        return Err(Box::new(EvechainError::ProfileMismatch(
             "LIVE profile cannot use a sandbox network_id".to_string(),
         )) as Box<dyn std::error::Error + Send + Sync>);
     }
     let genesis =
-        GenesisConfig::for_profile(profile, &args.network_id, "Vector Network", Vec::new());
+        GenesisConfig::for_profile(profile, &args.network_id, "Evechain", Vec::new());
     let (ws_tx, _) = broadcast::channel(64);
     let backend: Arc<dyn NetworkNodeBackend> = Arc::new(DetachedApiBackend {
         network_id: args.network_id,
@@ -245,7 +245,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     tracing::warn!(
         bind = %args.bind,
-        "starting vnetwork-api in standalone language/health mode; run vnetwork-node for full P2P and consensus endpoints"
+        "starting evechain-api in standalone language/health mode; run evechain-node for full P2P and consensus endpoints"
     );
 
     serve_api(
