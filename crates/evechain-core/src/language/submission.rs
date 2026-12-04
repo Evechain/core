@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use v_langx::compiler::CompiledProgram;
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmitProgramRequest {
