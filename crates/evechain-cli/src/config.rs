@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use vnetwork_sdk::{ClientIdentity, ClientIdentityMetadata, EncryptedClientIdentity};
-use vnetwork_types::{KeyKdfParams, KeypairMaterial};
+use evechain_sdk::{ClientIdentity, ClientIdentityMetadata, EncryptedClientIdentity};
+use evechain_types::{KeyKdfParams, KeypairMaterial};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LegacyPlaintextCliIdentity {
@@ -30,7 +30,7 @@ pub struct CliState {
 impl Default for CliState {
     fn default() -> Self {
         Self {
-            endpoint: std::env::var("VNETWORK_ENDPOINT")
+            endpoint: std::env::var("EVECHAIN_ENDPOINT")
                 .ok()
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| "http://127.0.0.1:8080".to_string()),
@@ -44,12 +44,12 @@ impl Default for CliState {
 }
 
 pub fn cli_state_path() -> PathBuf {
-    let dir = std::env::var("VNETWORK_CLI_HOME")
+    let dir = std::env::var("EVECHAIN_CLI_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
             std::env::var("HOME")
-                .map(|h| PathBuf::from(h).join(".vnetwork"))
-                .unwrap_or_else(|_| PathBuf::from(".vnetwork"))
+                .map(|h| PathBuf::from(h).join(".evechain"))
+                .unwrap_or_else(|_| PathBuf::from(".evechain"))
         });
     dir.join("cli.json")
 }
@@ -70,7 +70,7 @@ pub fn resolve_cli_passphrase(
             return Ok(Some(trimmed));
         }
     }
-    for env_name in ["VNETWORK_CLI_PASSPHRASE", "NETWORK_KEY_PASSPHRASE"] {
+    for env_name in ["EVECHAIN_CLI_PASSPHRASE", "NETWORK_KEY_PASSPHRASE"] {
         if let Ok(val) = std::env::var(env_name) {
             if !val.is_empty() {
                 return Ok(Some(val));
@@ -106,7 +106,7 @@ pub fn store_cli_identity(
         });
         return Ok(());
     }
-    Err("refusing to persist CLI identity without encryption passphrase; set VNETWORK_CLI_PASSPHRASE / NETWORK_KEY_PASSPHRASE or pass --passphrase / --passphrase-file (or explicit --allow-plaintext-key-fallback for dev)".into())
+    Err("refusing to persist CLI identity without encryption passphrase; set EVECHAIN_CLI_PASSPHRASE / NETWORK_KEY_PASSPHRASE or pass --passphrase / --passphrase-file (or explicit --allow-plaintext-key-fallback for dev)".into())
 }
 
 pub fn load_cli_identity(
@@ -116,7 +116,7 @@ pub fn load_cli_identity(
 ) -> Result<ClientIdentity, Box<dyn std::error::Error>> {
     if let Some(enc) = &state.encrypted_identity {
         let pass = passphrase.ok_or(
-            "encrypted CLI identity requires passphrase via --passphrase, --passphrase-file, VNETWORK_CLI_PASSPHRASE, or NETWORK_KEY_PASSPHRASE",
+            "encrypted CLI identity requires passphrase via --passphrase, --passphrase-file, EVECHAIN_CLI_PASSPHRASE, or NETWORK_KEY_PASSPHRASE",
         )?;
         return Ok(ClientIdentity::from_envelopes(enc, pass)?);
     }
@@ -152,14 +152,14 @@ pub fn load_cli_state() -> Result<CliState, Box<dyn std::error::Error>> {
     // An explicit process environment override must take precedence over the
     // persisted endpoint. This lets automation and operators safely target a
     // different signer without mutating the saved CLI profile first.
-    if let Ok(endpoint) = std::env::var("VNETWORK_ENDPOINT") {
+    if let Ok(endpoint) = std::env::var("EVECHAIN_ENDPOINT") {
         let endpoint = endpoint.trim();
         if !endpoint.is_empty() {
             if !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
                 || endpoint.chars().any(char::is_whitespace)
             {
                 return Err(
-                    "VNETWORK_ENDPOINT must be an absolute HTTP(S) URL without whitespace".into(),
+                    "EVECHAIN_ENDPOINT must be an absolute HTTP(S) URL without whitespace".into(),
                 );
             }
             state.endpoint = endpoint.trim_end_matches('/').to_string();
