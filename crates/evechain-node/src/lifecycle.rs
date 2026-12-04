@@ -4,7 +4,7 @@ use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
 use crate::metrics::NodeMetrics;
-use crate::networking::{build_behaviour, EvechainBehaviour, EvechainBehaviourEvent};
+use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
@@ -1499,7 +1499,7 @@ async fn run_node_loop(
                         connected_peer_ids.remove(&peer_id);
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
-                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
                         match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
                             Ok((peer_node_id, peer_height)) => {
                                 let addrs: Vec<String> = info.listen_addrs.iter().map(|a| a.to_string()).collect();
@@ -1529,7 +1529,7 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
                         if let Ok(msg) = serde_json::from_slice::<P2pGossipMessage>(&message.data) {
                             handle_gossip_or_relay_message(
                                 msg,
@@ -1560,7 +1560,7 @@ async fn run_node_loop(
                             ).await;
                         }
                     }
-                    SwarmEvent::Behaviour(EvechainBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
                         match message {
                             request_response::Message::Request { request, channel, .. } => {
                                 match request {
@@ -1796,7 +1796,7 @@ async fn process_new_proposal(
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     quorum_tracker: &mut QuorumTracker,
@@ -1911,7 +1911,7 @@ async fn handle_gossip_or_relay_message(
     shared_equivocations: &Arc<RwLock<Vec<EquivocationEvidence>>>,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     quorum_tracker: &mut QuorumTracker,
@@ -2195,7 +2195,7 @@ async fn finalize_proposal_everywhere(
     membership: &SignerMembership,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
-    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
@@ -2365,7 +2365,7 @@ async fn finalize_proposal_everywhere(
 
 fn broadcast_gossip_and_direct(
     cfg: &NodeConfig,
-    swarm: &mut libp2p::Swarm<EvechainBehaviour>,
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
     connected_peers: &BTreeSet<PeerId>,
     gossip_msg: P2pGossipMessage,
