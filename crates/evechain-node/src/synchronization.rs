@@ -1,7 +1,7 @@
-use vnetwork_consensus::{apply_verified_sync_batch, SignerMembership};
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_storage::{CommittedProposalRecord, StorageDatabase};
-use vnetwork_types::*;
+use evechain_consensus::{apply_verified_sync_batch, SignerMembership};
+use evechain_core::engine::ProtocolEngine;
+use evechain_storage::{CommittedProposalRecord, StorageDatabase};
+use evechain_types::*;
 
 /// Reconciles verified commits received from peers one height at a time,
 /// persisting each commit to durable storage BEFORE advancing live engine state.
@@ -21,7 +21,7 @@ pub fn reconcile_sync_commits(
             continue;
         }
         if rec.proposal.height != engine.state.height + 1 {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "non-contiguous sync commit height {} (expected {})",
                 rec.proposal.height,
                 engine.state.height + 1
