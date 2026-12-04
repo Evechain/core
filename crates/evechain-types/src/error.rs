@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, Clone, Error)]
-pub enum VNetworkError {
+pub enum EvechainError {
     #[error("validation error: {0}")]
     Validation(String),
 
@@ -45,4 +45,4 @@ pub enum VNetworkError {
     Serialization(String),
 }
 
-pub type VResult<T> = Result<T, VNetworkError>;
+pub type EResult<T> = Result<T, EvechainError>;
