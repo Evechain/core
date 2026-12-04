@@ -1,12 +1,12 @@
-use vnetwork_core::drain::compute_scope_drain;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{
+use evechain_core::drain::compute_scope_drain;
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{
     canonical_join_signing_bytes, JoinNetworkRequest, SignedScopeAuthorization,
 };
-use vnetwork_core::loans::apply_execute_loan;
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_core::supply::verify_token_supply_conservation;
-use vnetwork_types::*;
+use evechain_core::loans::apply_execute_loan;
+use evechain_core::state::GenesisConfig;
+use evechain_core::supply::verify_token_supply_conservation;
+use evechain_types::*;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
