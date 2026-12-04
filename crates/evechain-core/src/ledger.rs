@@ -3,9 +3,9 @@ use crate::events::verify_event_chain;
 use crate::ghost::inspect_ghost_entities;
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use crate::supply::{compute_token_supply_breakdown, SupplyConservationBreakdown};
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CertificateVerificationSummary {
@@ -433,8 +433,8 @@ pub fn build_ledger_proof_report(state: &NetworkLedgerState) -> EResult<LedgerPr
 mod hierarchy_commitment_regressions {
     use super::compute_hierarchy_commitments;
     use crate::state::{GenesisConfig, NetworkLedgerState};
-    use std::collections::BTreeMap;
     use evechain_types::*;
+    use std::collections::BTreeMap;
 
     fn empty_state() -> NetworkLedgerState {
         let signer = KeypairMaterial::generate("hierarchy-commitment-test");
