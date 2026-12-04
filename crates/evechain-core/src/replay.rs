@@ -3,8 +3,8 @@ use crate::events::verify_event_chain;
 use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::loans::{loan_escrow_wallet_id, move_loan_escrow_balance};
 use crate::state::{GenesisConfig, NetworkLedgerState};
-use serde::{Deserialize, Serialize};
 use evechain_types::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayVerificationReport {
