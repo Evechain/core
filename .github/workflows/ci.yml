@@ -79,7 +79,7 @@ jobs:
 
       # VectorSpace is pinned vendored source and intentionally excluded from
       # workspace formatting; validate its own targets/tests explicitly.
-      - name: Check and test pinned VectorSpace
+      - name: Check and test pinned Evebook
         run: |
           cargo check --manifest-path vendor/vectorspace/Cargo.toml --all-targets
           cargo test --manifest-path vendor/vectorspace/Cargo.toml
@@ -135,9 +135,9 @@ jobs:
           ./node_modules/.bin/tsc --noEmit
           npm run lint
           npm run build
-      - name: Validate VectorSpace parity, shell scripts syntax & safety
+      - name: Validate Evebook parity, shell scripts syntax & safety
         run: |
-          bash scripts/sync-vectorspace.sh --check
+          bash scripts/sync-evebook.sh --check
           for s in scripts/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh; do
             bash -n "$s"
           done
