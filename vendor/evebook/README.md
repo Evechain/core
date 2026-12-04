@@ -1,8 +1,8 @@
-# Vector Space / v-langx
+# Evebook / Evebook
 
-Native Vector Language implementation for the Vector Network.
+Native Evebook language implementation for the Evechain.
 
-Vector Space is the user-facing language layer for a deterministic, replayable, vector-native protocol system. It is built to compile directly into kernel operations and to preserve every successful state transition as immutable event history.
+Evebook is the user-facing language layer for a deterministic, replayable, vector-native protocol system. It is built to compile directly into kernel operations and to preserve every successful state transition as immutable event history.
 
 This repository includes:
 
@@ -16,9 +16,9 @@ This repository includes:
 
 ---
 
-## What Vector Language is
+## What Evebook language is
 
-Vector Language is the control language for the Vector Network.
+Evebook language is the control language for the Evechain.
 
 It is designed for developers, contracts, explorers, wallets, tooling, and higher-level network applications that need to express vector state changes in a human-readable form while still compiling into deterministic kernel operations.
 
@@ -30,9 +30,9 @@ The kernel remains authoritative, and all live state is derived from immutable e
 
 ## File extensions
 
-Vector Space uses two source extensions:
+Evebook uses two source extensions:
 
-- `.vx` — executable Vector Language program
+- `.vx` — executable Evebook language program
 - `.vdx` — Vector Data / declaration module
 
 Both extensions use the same language core. The difference is semantic:
@@ -44,7 +44,7 @@ Both extensions use the same language core. The difference is semantic:
 
 ## Design goals
 
-Vector Language is intended to be:
+Evebook language is intended to be:
 
 - deterministic
 - replayable
@@ -100,14 +100,14 @@ The language follows a few non-negotiable rules:
 * contract actions compile to explicit kernel operations
 * every valid operation must be deterministic and replayable
 
-These rules are aligned with the Vector Network protocol design, where the event graph is the source of truth and snapshots or caches are only acceleration structures.
+These rules are aligned with the Evechain protocol design, where the event graph is the source of truth and snapshots or caches are only acceleration structures.
 
 ---
 
 ## Repository layout
 
 ```text
-vectorspace/
+evebook/
 ├── Cargo.toml
 ├── README.md
 ├── grammar/
@@ -450,7 +450,7 @@ Edit this file when:
 
 ### `src/main.rs`
 
-Command-line entry point for running Vector Language source files.
+Command-line entry point for running Evebook language source files.
 
 Edit this file when:
 
@@ -757,7 +757,7 @@ A fuller next phase could include:
 
 ## Summary
 
-Vector Space is the language and tooling layer for the Vector Network.
+Evebook is the language and tooling layer for the Evechain.
 
 It gives developers a human-readable way to express deterministic vector state changes while preserving the protocol’s core invariants:
 
