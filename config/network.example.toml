@@ -1,8 +1,8 @@
-# Vector Network Definition Example (Public / Beta / Sandbox)
+# Evechain Definition Example (Public / Beta / Sandbox)
 # Never put private keys in shared network manifests.
 
 network_id = "vector-main"
-network_name = "Vector Network Live"
+network_name = "Evechain Live"
 profile = "LIVE"
 protocol_version = "vector-network/2.0.0"
 quorum_threshold_bps = 6667
@@ -11,13 +11,13 @@ allow_bootstrap_atlas = false
 # Publicly reachable bootstrap seeds. These DNS/TCP multiaddrs are parseable as-is;
 # append /p2p/<PeerId> after each seed identity has been provisioned.
 bootstrap_peers = [
-  "/dns4/seed-us-east.vectornetwork.example/tcp/7001",
-  "/dns4/seed-eu-west.vectornetwork.example/tcp/7001",
-  "/dns4/seed-ap-south.vectornetwork.example/tcp/7001"
+  "/dns4/seed-us-east.evechain.example/tcp/7001",
+  "/dns4/seed-eu-west.evechain.example/tcp/7001",
+  "/dns4/seed-ap-south.evechain.example/tcp/7001"
 ]
 
 public_api_endpoints = [
-  "https://rpc.vectornetwork.example"
+  "https://rpc.evechain.example"
 ]
 
 # Initial signers configured via public keys ONLY (matching GenesisConfig.initial_signers / NodeConfig.genesis_signers)
