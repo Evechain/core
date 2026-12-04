@@ -2,11 +2,64 @@ use crate::state::NetworkLedgerState;
 use crate::token::apply_transfer_token;
 use evechain_types::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU128;
 
 const PRICE_OBSERVATION_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
 const MAX_PRICE_REPORTERS_PER_TOKEN: usize = 128;
 const MAX_PRODUCTION_RECORDS: usize = 100_000;
 const MAX_TRADE_RECORDS: usize = 100_000;
+
+pub struct CreateDeEcoEconomyParams<'a> {
+    pub economy_id: &'a str,
+    pub name: &'a str,
+    pub space_id: &'a str,
+    pub region_id: Option<&'a str>,
+    pub base_token_id: &'a str,
+    pub treasury_wallet_id: &'a str,
+    pub reserve_wallet_id: &'a str,
+    pub policy: DeEcoPolicy,
+    pub cpi_basket: Vec<DeEcoBasketItem>,
+    pub ppi_basket: Vec<DeEcoBasketItem>,
+    pub actor_pubkey: &'a str,
+    pub timestamp_ms: u64,
+}
+
+pub struct RecordDeEcoPriceObservationParams<'a> {
+    pub economy_id: &'a str,
+    pub token_id: &'a str,
+    pub consumer_price: u128,
+    pub producer_price: u128,
+    pub observer_wallet_id: &'a str,
+    pub actor_pubkey: &'a str,
+    pub timestamp_ms: u64,
+}
+
+pub struct RecordDeEcoProductionParams<'a> {
+    pub economy_id: &'a str,
+    pub activity_id: &'a str,
+    pub sector: &'a str,
+    pub output_token_id: &'a str,
+    pub output_quantity: u128,
+    pub gross_output_value: u128,
+    pub intermediate_input_value: u128,
+    pub producer_wallet_id: &'a str,
+    pub actor_pubkey: &'a str,
+    pub timestamp_ms: u64,
+}
+
+pub struct DeEcoTradeParams<'a> {
+    pub economy_id: &'a str,
+    pub trade_id: &'a str,
+    pub commodity_token_id: &'a str,
+    pub seller_wallet_id: &'a str,
+    pub buyer_wallet_id: &'a str,
+    pub quantity: u128,
+    pub unit_price: u128,
+    pub counterparty_economy_id: Option<&'a str>,
+    pub cosignatures: &'a [(String, String)],
+    pub actor_pubkey: &'a str,
+    pub timestamp_ms: u64,
+}
 
 fn checked_add(a: u128, b: u128, label: &str) -> EResult<u128> {
     a.checked_add(b)
@@ -151,19 +204,22 @@ fn verify_wallet_economic_permission(
 
 pub fn apply_create_deeco_economy(
     state: &mut NetworkLedgerState,
-    economy_id: &str,
-    name: &str,
-    space_id: &str,
-    region_id: Option<&str>,
-    base_token_id: &str,
-    treasury_wallet_id: &str,
-    reserve_wallet_id: &str,
-    policy: DeEcoPolicy,
-    cpi_basket: Vec<DeEcoBasketItem>,
-    ppi_basket: Vec<DeEcoBasketItem>,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    params: CreateDeEcoEconomyParams<'_>,
 ) -> EResult<(DeEcoEconomy, LedgerEvent)> {
+    let CreateDeEcoEconomyParams {
+        economy_id,
+        name,
+        space_id,
+        region_id,
+        base_token_id,
+        treasury_wallet_id,
+        reserve_wallet_id,
+        policy,
+        cpi_basket,
+        ppi_basket,
+        actor_pubkey,
+        timestamp_ms,
+    } = params;
     let economy_id = economy_id.trim();
     let name = name.trim();
     if economy_id.is_empty() || name.is_empty() {
@@ -261,14 +317,17 @@ pub fn apply_create_deeco_economy(
 
 pub fn apply_record_deeco_price_observation(
     state: &mut NetworkLedgerState,
-    economy_id: &str,
-    token_id: &str,
-    consumer_price: u128,
-    producer_price: u128,
-    observer_wallet_id: &str,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    params: RecordDeEcoPriceObservationParams<'_>,
 ) -> EResult<(DeEcoPriceObservation, LedgerEvent)> {
+    let RecordDeEcoPriceObservationParams {
+        economy_id,
+        token_id,
+        consumer_price,
+        producer_price,
+        observer_wallet_id,
+        actor_pubkey,
+        timestamp_ms,
+    } = params;
     if consumer_price == 0 || producer_price == 0 {
         return Err(EvechainError::Validation(
             "consumer and producer prices must be positive".to_string(),
@@ -358,17 +417,20 @@ pub fn apply_record_deeco_price_observation(
 
 pub fn apply_record_deeco_production(
     state: &mut NetworkLedgerState,
-    economy_id: &str,
-    activity_id: &str,
-    sector: &str,
-    output_token_id: &str,
-    output_quantity: u128,
-    gross_output_value: u128,
-    intermediate_input_value: u128,
-    producer_wallet_id: &str,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    params: RecordDeEcoProductionParams<'_>,
 ) -> EResult<(DeEcoProductionRecord, LedgerEvent)> {
+    let RecordDeEcoProductionParams {
+        economy_id,
+        activity_id,
+        sector,
+        output_token_id,
+        output_quantity,
+        gross_output_value,
+        intermediate_input_value,
+        producer_wallet_id,
+        actor_pubkey,
+        timestamp_ms,
+    } = params;
     if activity_id.trim().is_empty() || sector.trim().is_empty() {
         return Err(EvechainError::Validation(
             "production activity_id and sector are required".to_string(),
@@ -453,18 +515,21 @@ pub fn apply_record_deeco_production(
 
 pub fn apply_deeco_trade(
     state: &mut NetworkLedgerState,
-    economy_id: &str,
-    trade_id: &str,
-    commodity_token_id: &str,
-    seller_wallet_id: &str,
-    buyer_wallet_id: &str,
-    quantity: u128,
-    unit_price: u128,
-    counterparty_economy_id: Option<&str>,
-    cosignatures: &[(String, String)],
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    params: DeEcoTradeParams<'_>,
 ) -> EResult<(DeEcoTradeRecord, Vec<LedgerEvent>)> {
+    let DeEcoTradeParams {
+        economy_id,
+        trade_id,
+        commodity_token_id,
+        seller_wallet_id,
+        buyer_wallet_id,
+        quantity,
+        unit_price,
+        counterparty_economy_id,
+        cosignatures,
+        actor_pubkey,
+        timestamp_ms,
+    } = params;
     if trade_id.trim().is_empty() || quantity == 0 || unit_price == 0 {
         return Err(EvechainError::Validation(
             "trade_id, quantity and unit_price must be positive".to_string(),
@@ -588,15 +653,15 @@ pub fn apply_deeco_trade(
         DeEcoTradeDirection::Domestic => 0,
     };
     let tariff = ceil_bps(gross_value, tariff_bps)?;
-    if tariff > 0 {
-        if direction == DeEcoTradeDirection::Import && buyer_wallet_id == economy.treasury_wallet_id
+    if tariff > 0
+        && (direction == DeEcoTradeDirection::Import
+            && buyer_wallet_id == economy.treasury_wallet_id
             || direction == DeEcoTradeDirection::Export
-                && seller_wallet_id == economy.treasury_wallet_id
-        {
-            return Err(EvechainError::Validation(
-                "trade tariff payer cannot be the economy treasury".to_string(),
-            ));
-        }
+                && seller_wallet_id == economy.treasury_wallet_id)
+    {
+        return Err(EvechainError::Validation(
+            "trade tariff payer cannot be the economy treasury".to_string(),
+        ));
     }
     let mut events = Vec::new();
     let (_, _, _, goods_event) = apply_transfer_token(
@@ -1048,11 +1113,15 @@ pub fn compute_deeco_macro_report(
         reserve_balance,
         "local money supply",
     )?;
-    let reserve_ratio_bps = if local_total > 0 {
-        Some(checked_mul(reserve_balance, DEECO_INDEX_SCALE, "reserve ratio")? / local_total)
-    } else {
-        None
-    };
+    let reserve_ratio_bps = NonZeroU128::new(local_total)
+        .map(|denominator| {
+            checked_mul(reserve_balance, DEECO_INDEX_SCALE, "reserve ratio")?
+                .checked_div(denominator.get())
+                .ok_or_else(|| {
+                    EvechainError::Validation("reserve ratio division failed".to_string())
+                })
+        })
+        .transpose()?;
 
     let mut outstanding_credit = 0u128;
     let mut overdue_credit = 0u128;
@@ -1085,15 +1154,20 @@ pub fn compute_deeco_macro_report(
             overdue_credit = checked_add(overdue_credit, debt, "overdue credit")?;
         }
     }
-    let credit_to_gdp_bps = if nominal_gdp > 0 {
-        Some(
+    let credit_to_gdp_bps = match NonZeroU128::new(nominal_gdp) {
+        Some(denominator) => Some(
             checked_mul(outstanding_credit, DEECO_INDEX_SCALE, "credit-to-GDP ratio")?
-                / nominal_gdp,
-        )
-    } else {
-        data_quality
-            .push("credit-to-GDP ratio is unavailable until production is recorded".to_string());
-        None
+                .checked_div(denominator.get())
+                .ok_or_else(|| {
+                    EvechainError::Validation("credit-to-GDP ratio division failed".to_string())
+                })?,
+        ),
+        None => {
+            data_quality.push(
+                "credit-to-GDP ratio is unavailable until production is recorded".to_string(),
+            );
+            None
+        }
     };
 
     Ok(DeEcoMacroReport {
