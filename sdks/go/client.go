@@ -905,6 +905,24 @@ func (c *Client) ExecuteLoan(loanID, action string, amount uint64) (map[string]a
 	})
 }
 
+func (c *Client) ListDeEcoEconomies() ([]map[string]any, error) {
+	var out []map[string]any
+	err := c.GetJSON("/v1/deeco", &out)
+	return out, err
+}
+
+func (c *Client) GetDeEcoEconomy(economyID string) (map[string]any, error) {
+	var out map[string]any
+	err := c.GetJSON("/v1/deeco/"+url.PathEscape(economyID), &out)
+	return out, err
+}
+
+func (c *Client) GetDeEcoMacroReport(economyID string) (map[string]any, error) {
+	var out map[string]any
+	err := c.GetJSON("/v1/deeco/"+url.PathEscape(economyID)+"/report", &out)
+	return out, err
+}
+
 func (c *Client) GetLedgerEvents() (map[string]any, error) {
 	var out map[string]any
 	err := c.GetJSON("/v1/ledger/events", &out)
