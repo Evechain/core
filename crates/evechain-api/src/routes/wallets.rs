@@ -4,8 +4,8 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use vnetwork_core::state::TransactionReceipt;
-use vnetwork_types::NetworkOperation;
+use evechain_core::state::TransactionReceipt;
+use evechain_types::NetworkOperation;
 
 pub async fn list_wallets(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
