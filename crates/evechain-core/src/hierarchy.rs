@@ -1,5 +1,5 @@
 use crate::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn verify_space_exists<'a>(
     state: &'a NetworkLedgerState,
@@ -15,7 +15,7 @@ pub fn verify_space_exists<'a>(
                 .find(|s| s.name.eq_ignore_ascii_case(space_id_or_name))
         })
         .ok_or_else(|| {
-            VNetworkError::Hierarchy(format!("parent Space `{space_id_or_name}` does not exist"))
+            EvechainError::Hierarchy(format!("parent Space `{space_id_or_name}` does not exist"))
         })
 }
 
@@ -35,7 +35,7 @@ pub fn verify_region_exists<'a>(
             })
         })
         .ok_or_else(|| {
-            VNetworkError::Hierarchy(format!(
+            EvechainError::Hierarchy(format!(
                 "parent Region `{region_id_or_name}` does not exist"
             ))
         })
@@ -55,7 +55,7 @@ pub fn verify_wallet_exists<'a>(
                 .find(|w| w.name.eq_ignore_ascii_case(wallet_id_or_name))
         })
         .ok_or_else(|| {
-            VNetworkError::Hierarchy(format!(
+            EvechainError::Hierarchy(format!(
                 "parent Wallet `{wallet_id_or_name}` does not exist"
             ))
         })
@@ -75,6 +75,6 @@ pub fn verify_token_exists<'a>(
             })
         })
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("Token `{token_id_or_symbol}` does not exist"))
+            EvechainError::NotFound(format!("Token `{token_id_or_symbol}` does not exist"))
         })
 }
