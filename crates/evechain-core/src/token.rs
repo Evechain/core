@@ -3,8 +3,8 @@ use crate::hierarchy::{verify_token_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
-use std::collections::BTreeSet;
 use evechain_types::*;
+use std::collections::BTreeSet;
 
 pub fn canonical_transfer_approval_bytes(
     network_id: &str,
