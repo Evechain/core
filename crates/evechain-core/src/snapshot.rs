@@ -5,7 +5,7 @@ use crate::events::verify_event_chain;
 use crate::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition, StateSnapshot};
 use crate::supply::verify_token_supply_conservation;
 use serde::{Deserialize, Serialize};
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn create_snapshot(
     state: &mut NetworkLedgerState,
@@ -100,7 +100,7 @@ impl CertifiedCheckpoint {
         timestamp_ms: u64,
     ) -> VResult<Self> {
         if state.height == 0 {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "cannot create certified checkpoint at genesis height 0 without finalized QC"
                     .to_string(),
             ));
@@ -109,7 +109,7 @@ impl CertifiedCheckpoint {
         if !state.consensus_parameters_hash.is_empty()
             && state.consensus_parameters_hash != consensus_parameters_hash
         {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "state consensus_parameters_hash diverges from consensus_parameters".to_string(),
             ));
         }
@@ -154,7 +154,7 @@ impl CertifiedCheckpoint {
 
     pub fn verify(&self, genesis: &GenesisConfig) -> VResult<()> {
         if self.checkpoint_version != CHECKPOINT_VERSION {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "unsupported checkpoint_version {}; expected {CHECKPOINT_VERSION}",
                 self.checkpoint_version
             )));
@@ -163,7 +163,7 @@ impl CertifiedCheckpoint {
         let expected_genesis_commitment = genesis.commitment_hash()?;
         let expected_params_hash = genesis.consensus_parameters.parameters_hash()?;
         if self.genesis_commitment != expected_genesis_commitment {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "checkpoint genesis_commitment `{}` != expected `{expected_genesis_commitment}`",
                 self.genesis_commitment
             )));
@@ -171,14 +171,14 @@ impl CertifiedCheckpoint {
         if self.network_id != genesis.network_id
             || self.protocol_version != genesis.protocol_version
         {
-            return Err(VNetworkError::ProfileMismatch(
+            return Err(EvechainError::ProfileMismatch(
                 "checkpoint network_id or protocol_version does not match genesis".to_string(),
             ));
         }
         if self.consensus_parameters != genesis.consensus_parameters
             || self.consensus_parameters_hash != expected_params_hash
         {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "checkpoint consensus parameters do not match genesis policy".to_string(),
             ));
         }
@@ -189,18 +189,18 @@ impl CertifiedCheckpoint {
             || self.state.consensus_parameters != genesis.consensus_parameters
             || self.state.consensus_parameters_hash != expected_params_hash
         {
-            return Err(VNetworkError::ProfileMismatch(
+            return Err(EvechainError::ProfileMismatch(
                 "checkpoint embedded ledger state metadata does not match genesis".to_string(),
             ));
         }
         if self.height == 0 || self.state.height != self.height {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "checkpoint height mismatch: header {}, state {}",
                 self.height, self.state.height
             )));
         }
         if self.proposal_digest.len() != 64 || self.parent_commitment.trim().is_empty() {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "checkpoint missing full proposal_digest or parent_commitment".to_string(),
             ));
         }
@@ -220,7 +220,7 @@ impl CertifiedCheckpoint {
             &self.quorum_certificate.certificate_id,
         )?;
         if self.checkpoint_id != expected_ckpt_id {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "checkpoint_id `{}` != expected `{expected_ckpt_id}`",
                 self.checkpoint_id
             )));
@@ -228,7 +228,7 @@ impl CertifiedCheckpoint {
 
         let ctx = genesis.consensus_context_for_epoch(self.signer_set_epoch)?;
         if self.signer_epoch_chain != self.state.signer_membership_history {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "checkpoint signer_epoch_chain diverges from embedded ledger membership history"
                     .to_string(),
             ));
@@ -257,7 +257,7 @@ impl CertifiedCheckpoint {
             || qc.consensus_parameters_hash != self.consensus_parameters_hash
             || qc.epoch != self.signer_set_epoch
         {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "checkpoint quorum certificate does not match checkpoint commitments".to_string(),
             ));
         }
@@ -265,14 +265,14 @@ impl CertifiedCheckpoint {
         // Verify deterministic state root, event history root, event hash chain, and supply invariants
         let computed_state_root = self.state.compute_state_root()?;
         if computed_state_root != self.state_root {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "checkpoint state_root mismatch: expected {}, computed {computed_state_root}",
                 self.state_root
             )));
         }
         let computed_event_root = self.state.compute_event_history_root();
         if computed_event_root != self.event_history_root {
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "checkpoint event_history_root mismatch: expected {}, computed {computed_event_root}",
                 self.event_history_root
             )));
@@ -280,7 +280,7 @@ impl CertifiedCheckpoint {
         verify_event_chain(&self.state.events)?;
         for token_id in self.state.tokens.keys() {
             if !verify_token_supply_conservation(&self.state, token_id)? {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "checkpoint token `{token_id}` failed supply conservation check"
                 )));
             }
