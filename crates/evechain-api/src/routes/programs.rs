@@ -4,8 +4,8 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use vnetwork_core::language::SubmitProgramRequest;
-use vnetwork_types::ProgramSubmission;
+use evechain_core::language::SubmitProgramRequest;
+use evechain_types::ProgramSubmission;
 
 pub async fn submit_program(
     State(app): State<ApiAppState>,
