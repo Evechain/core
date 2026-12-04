@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use vnetwork_core::language::{compile_vx_source, parse_vx_source};
+use evechain_core::language::{compile_vx_source, parse_vx_source};
 
 #[derive(Debug, Deserialize)]
 pub struct LanguageSourceRequest {
