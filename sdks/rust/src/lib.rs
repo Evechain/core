@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
-use v_langx::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
+use evebook_language::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
 use evechain_types::*;
 
 /// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
@@ -693,11 +693,11 @@ impl EvechainClient {
 
         let sign_obj = serde_json::json!({
             "actor_pubkey": self.identity.participant_key.public_key_hex,
-            "compiler_version": v_langx::compiler::COMPILER_VERSION,
+            "compiler_version": evebook_language::compiler::COMPILER_VERSION,
             "execution_params": execution_params,
             "file_kind": file_kind,
             "file_name": file_name,
-            "language_version": v_langx::compiler::LANGUAGE_VERSION,
+            "language_version": evebook_language::compiler::LANGUAGE_VERSION,
             "module_hashes": module_hashes,
             "network_id": network_id,
             "nonce": nonce,
