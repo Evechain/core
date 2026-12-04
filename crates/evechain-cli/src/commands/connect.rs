@@ -1,5 +1,5 @@
 use crate::config::{load_cli_state, save_cli_state};
-use vnetwork_sdk::{ClientIdentity, VectorNetworkClient};
+use evechain_sdk::{ClientIdentity, EvechainClient};
 
 pub async fn run_connect(
     network: Option<String>,
@@ -10,7 +10,7 @@ pub async fn run_connect(
         state.endpoint = ep;
     }
     let id = ClientIdentity::generate("vn-cli-read");
-    let mut client = VectorNetworkClient::new(&state.endpoint, id);
+    let mut client = EvechainClient::new(&state.endpoint, id);
     if let Some(n) = &network {
         client = client.with_expected_network(n);
     }
