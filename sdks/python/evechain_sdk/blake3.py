@@ -148,9 +148,9 @@ def blake3_bytes(data: Union[bytes, bytearray, str]) -> bytes:
 
 def blake3_hex(data: Union[bytes, bytearray, str]) -> str:
     try:
-        import vnetwork_native  # type: ignore
+        import evechain_native  # type: ignore
 
         raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
-        return vnetwork_native.blake3_digest_hex(raw)
+        return evechain_native.blake3_digest_hex(raw)
     except Exception:
         return blake3_bytes(data).hex()
