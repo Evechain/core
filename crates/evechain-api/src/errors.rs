@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
-use vnetwork_types::VNetworkError;
+use evechain_types::EvechainError;
 
 #[derive(Debug, Serialize)]
 pub struct ApiErrorBody {
@@ -37,29 +37,29 @@ impl ApiError {
     }
 }
 
-impl From<VNetworkError> for ApiError {
-    fn from(err: VNetworkError) -> Self {
+impl From<EvechainError> for ApiError {
+    fn from(err: EvechainError) -> Self {
         let (status, code) = match &err {
-            VNetworkError::Validation(_) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
-            VNetworkError::Authorization(_) => (StatusCode::FORBIDDEN, "AUTHORIZATION_ERROR"),
-            VNetworkError::Signature(_) => (StatusCode::UNAUTHORIZED, "SIGNATURE_INVALID"),
-            VNetworkError::Hierarchy(_) => {
+            EvechainError::Validation(_) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
+            EvechainError::Authorization(_) => (StatusCode::FORBIDDEN, "AUTHORIZATION_ERROR"),
+            EvechainError::Signature(_) => (StatusCode::UNAUTHORIZED, "SIGNATURE_INVALID"),
+            EvechainError::Hierarchy(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "HIERARCHY_VIOLATION")
             }
-            VNetworkError::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
-            VNetworkError::AlreadyExists(_) => (StatusCode::CONFLICT, "ALREADY_EXISTS"),
-            VNetworkError::InsufficientBalance(_) => {
+            EvechainError::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            EvechainError::AlreadyExists(_) => (StatusCode::CONFLICT, "ALREADY_EXISTS"),
+            EvechainError::InsufficientBalance(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "INSUFFICIENT_BALANCE")
             }
-            VNetworkError::DimensionInvariant(_) => {
+            EvechainError::DimensionInvariant(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "DIMENSION_INVARIANT")
             }
-            VNetworkError::ReplayRejected(_) => (StatusCode::CONFLICT, "REPLAY_REJECTED"),
-            VNetworkError::Consensus(_) => (StatusCode::SERVICE_UNAVAILABLE, "CONSENSUS_ERROR"),
-            VNetworkError::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR"),
-            VNetworkError::Language(_) => (StatusCode::UNPROCESSABLE_ENTITY, "LANGUAGE_ERROR"),
-            VNetworkError::ProfileMismatch(_) => (StatusCode::CONFLICT, "PROFILE_MISMATCH"),
-            VNetworkError::Serialization(_) => (StatusCode::BAD_REQUEST, "SERIALIZATION_ERROR"),
+            EvechainError::ReplayRejected(_) => (StatusCode::CONFLICT, "REPLAY_REJECTED"),
+            EvechainError::Consensus(_) => (StatusCode::SERVICE_UNAVAILABLE, "CONSENSUS_ERROR"),
+            EvechainError::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR"),
+            EvechainError::Language(_) => (StatusCode::UNPROCESSABLE_ENTITY, "LANGUAGE_ERROR"),
+            EvechainError::ProfileMismatch(_) => (StatusCode::CONFLICT, "PROFILE_MISMATCH"),
+            EvechainError::Serialization(_) => (StatusCode::BAD_REQUEST, "SERIALIZATION_ERROR"),
         };
         Self::new(status, code, err.to_string())
     }
