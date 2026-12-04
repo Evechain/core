@@ -5,7 +5,7 @@ use crate::state::{GenesisConfig, NetworkLedgerState};
 use crate::supply::{compute_token_supply_breakdown, SupplyConservationBreakdown};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CertificateVerificationSummary {
@@ -146,7 +146,7 @@ pub fn compute_hierarchy_commitments(
         let parent_commitment = if region.space_id.is_empty() && region.ghost {
             network_commitment.as_str()
         } else if region.space_id.is_empty() {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "non-Ghost Region `{rid}` is missing its parent Space"
             )));
         } else {
@@ -154,7 +154,7 @@ pub fn compute_hierarchy_commitments(
                 .get(&region.space_id)
                 .map(String::as_str)
                 .ok_or_else(|| {
-                    VNetworkError::Validation(format!(
+                    EvechainError::Validation(format!(
                         "Region `{rid}` references missing parent Space `{}`",
                         region.space_id
                     ))
@@ -178,7 +178,7 @@ pub fn compute_hierarchy_commitments(
         let parent_commitment = if wallet.region_id.is_empty() && wallet.ghost {
             network_commitment.as_str()
         } else if wallet.region_id.is_empty() {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "non-Ghost Wallet `{wid}` is missing its parent Region"
             )));
         } else {
@@ -186,7 +186,7 @@ pub fn compute_hierarchy_commitments(
                 .get(&wallet.region_id)
                 .map(String::as_str)
                 .ok_or_else(|| {
-                    VNetworkError::Validation(format!(
+                    EvechainError::Validation(format!(
                         "Wallet `{wid}` references missing parent Region `{}`",
                         wallet.region_id
                     ))
@@ -210,7 +210,7 @@ pub fn compute_hierarchy_commitments(
         let parent_commitment = if token.wallet_id.is_empty() && token.ghost {
             network_commitment.as_str()
         } else if token.wallet_id.is_empty() {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "non-Ghost Token `{tid}` is missing its parent Wallet"
             )));
         } else {
@@ -218,7 +218,7 @@ pub fn compute_hierarchy_commitments(
                 .get(&token.wallet_id)
                 .map(String::as_str)
                 .ok_or_else(|| {
-                    VNetworkError::Validation(format!(
+                    EvechainError::Validation(format!(
                         "Token `{tid}` references missing parent Wallet `{}`",
                         token.wallet_id
                     ))
@@ -272,7 +272,7 @@ pub fn build_verified_ledger_proof_report(
                 || g.protocol_version != state.protocol_version
                 || g.consensus_parameters != state.consensus_parameters
             {
-                return Err(VNetworkError::ProfileMismatch(
+                return Err(EvechainError::ProfileMismatch(
                     "ledger state genesis or consensus policy diverges from local GenesisConfig"
                         .to_string(),
                 ));
@@ -434,7 +434,7 @@ mod hierarchy_commitment_regressions {
     use super::compute_hierarchy_commitments;
     use crate::state::{GenesisConfig, NetworkLedgerState};
     use std::collections::BTreeMap;
-    use vnetwork_types::*;
+    use evechain_types::*;
 
     fn empty_state() -> NetworkLedgerState {
         let signer = KeypairMaterial::generate("hierarchy-commitment-test");
