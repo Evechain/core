@@ -6,7 +6,7 @@ pub fn verify_certificate(
     membership: &SignerMembership,
     qc: &QuorumCertificate,
     ctx: &ConsensusVerificationContext,
-) -> VResult<()> {
+) -> EResult<()> {
     verify_certificate_strict(membership, qc, ctx)
 }
 
@@ -14,7 +14,7 @@ pub fn verify_certificate_strict(
     membership: &SignerMembership,
     qc: &QuorumCertificate,
     ctx: &ConsensusVerificationContext,
-) -> VResult<()> {
+) -> EResult<()> {
     if membership.consensus_parameters() != &ctx.consensus_parameters {
         return Err(EvechainError::Consensus(
             "signer membership consensus parameters diverge from verification context".to_string(),
