@@ -11,6 +11,6 @@ Evechain (`Evechain Core` v0.2.0) is a multi-node, Byzantine Fault Tolerant (BFT
 5. **`crates/evechain-storage`**: Append-only hash-verified Event WAL (`events.wal`), Consensus WAL (`consensus_commits.wal`), atomic JSON snapshots, indexed entities, and strict network/profile genesis locks on startup recovery.
 6. **`crates/evechain-api`**: Versioned HTTP (`/v1/*`, `/healthz`, `/readyz`, `/metrics`) and real-time WebSocket (`/v1/ws`) server with body limits, CORS, rate limiting, and TLS support.
 7. **`crates/evechain-node` (`evechain-node`)**: Full multi-node runtime combining `libp2p` (TCP + Noise + Yamux + Kademlia + Identify + Gossipsub + Request-Response sync + Relay), consensus orchestration, WAL persistence, and the API server.
-8. **`crates/evechain-cli` (`vn`)**: Developer and operator CLI (`vn identity`, `vn connect`, `vn join`, `vn language`, `vn program submit`, `vn ledger verify`, `vn reconstruct`).
+8. **`crates/evechain-cli` (`vn`)**: Developer and operator CLI (`eve identity`, `eve connect`, `eve join`, `eve language`, `eve program submit`, `eve ledger verify`, `eve reconstruct`).
 9. **5 Language SDKs (`sdks/{rust,javascript,typescript,python,go}`) + Bindings (`bindings/{node,python}`)**: Lightweight protocol-conformant client libraries with zero re-implemented ledger logic.
 10. **Next.js Explorer (`app/`, `components/`, `lib/`)**: Preserved workspace explorer + live read-only network proxy (`/api/explorer`).
