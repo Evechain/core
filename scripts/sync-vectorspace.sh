@@ -63,7 +63,7 @@ sdk_checks = [
     root / "sdks" / "javascript" / "browser.js",
     root / "sdks" / "typescript" / "src" / "crypto.ts",
     root / "sdks" / "typescript" / "src" / "browser.ts",
-    root / "sdks" / "python" / "vnetwork_sdk" / "crypto.py",
+    root / "sdks" / "python" / "evechain_sdk" / "crypto.py",
     root / "sdks" / "go" / "crypto.go",
 ]
 for path in sdk_checks:
@@ -98,9 +98,9 @@ for rel, expected_sha in expected.items():
     if actual_sha != expected_sha:
         raise SystemExit(f"ERROR: vendored source drift at {rel}: expected {expected_sha}, got {actual_sha}")
 
-adapter_txt = (root / "crates" / "vnetwork-core" / "src" / "language" / "adapter.rs").read_text(encoding="utf-8")
+adapter_txt = (root / "crates" / "evechain-core" / "src" / "language" / "adapter.rs").read_text(encoding="utf-8")
 if "v_langx" not in adapter_txt:
-    raise SystemExit("ERROR: vnetwork-core language adapter does not reference v_langx")
+    raise SystemExit("ERROR: evechain-core language adapter does not reference v_langx")
 
 print(f"Offline VectorSpace parity verified (version={vendor_version}, lang={expected_lang_version}).")
 PY
