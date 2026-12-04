@@ -1,10 +1,10 @@
 use std::fs;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{canonical_join_signing_bytes, JoinNetworkRequest};
-use vnetwork_core::snapshot::CertifiedCheckpoint;
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_storage::{save_certified_checkpoint, PersistFailpoint, StorageDatabase};
-use vnetwork_types::*;
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{canonical_join_signing_bytes, JoinNetworkRequest};
+use evechain_core::snapshot::CertifiedCheckpoint;
+use evechain_core::state::GenesisConfig;
+use evechain_storage::{save_certified_checkpoint, PersistFailpoint, StorageDatabase};
+use evechain_types::*;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
@@ -69,7 +69,7 @@ fn single_val_qc(
 #[test]
 fn test_wal_persistence_crash_recovery_and_profile_guard() {
     let dir = std::env::temp_dir().join(format!(
-        "vnetwork_wal_test_{}_{}",
+        "evechain_wal_test_{}_{}",
         std::process::id(),
         now_ms()
     ));
