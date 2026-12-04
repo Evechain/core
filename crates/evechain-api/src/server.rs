@@ -221,7 +221,7 @@ pub async fn serve_api(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let router = build_router(backend, cfg.rate_limit_per_min, cfg.max_body_bytes);
     let addr: SocketAddr = cfg.bind_addr.parse()?;
-    tracing::info!(%addr, tls = cfg.tls_enabled, "Vector Network API listening");
+    tracing::info!(%addr, tls = cfg.tls_enabled, "Evechain API listening");
 
     if cfg.tls_enabled {
         let cert = cfg
