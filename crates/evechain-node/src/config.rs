@@ -213,8 +213,11 @@ impl NodeConfig {
             }
             self.p2p_listen_addresses = list;
         }
-        if let Ok(v) = env_var_any(&["EVECHAIN_ADVERTISED_ADDRESSES", "NETWORK_ADVERTISED_ADDRESSES"])
-            .or_else(|_| env_var_any(&["EVECHAIN_ADVERTISED_ADDRS", "NETWORK_ADVERTISED_ADDRS"]))
+        if let Ok(v) = env_var_any(&[
+            "EVECHAIN_ADVERTISED_ADDRESSES",
+            "NETWORK_ADVERTISED_ADDRESSES",
+        ])
+        .or_else(|_| env_var_any(&["EVECHAIN_ADVERTISED_ADDRS", "NETWORK_ADVERTISED_ADDRS"]))
         {
             self.advertised_addresses = split_csv(&v);
         }
@@ -295,7 +298,10 @@ impl NodeConfig {
             }
             self.genesis_file = Some(PathBuf::from(trimmed));
         }
-        if let Ok(v) = env_var_any(&["EVECHAIN_QUORUM_THRESHOLD_BPS", "NETWORK_QUORUM_THRESHOLD_BPS"]) {
+        if let Ok(v) = env_var_any(&[
+            "EVECHAIN_QUORUM_THRESHOLD_BPS",
+            "NETWORK_QUORUM_THRESHOLD_BPS",
+        ]) {
             let bps = v.trim().parse::<u16>().map_err(|_| {
                 EvechainError::Validation(format!(
                     "invalid EVECHAIN_QUORUM_THRESHOLD_BPS `{}`: expected integer between {DEFAULT_BFT_QUORUM_BPS} and 10000",
@@ -361,14 +367,20 @@ impl NodeConfig {
             }
             self.enable_signer = enabled;
         }
-        if let Ok(v) = env_var_any(&["EVECHAIN_ALLOW_BOOTSTRAP_ATLAS", "NETWORK_ALLOW_BOOTSTRAP_ATLAS"]) {
+        if let Ok(v) = env_var_any(&[
+            "EVECHAIN_ALLOW_BOOTSTRAP_ATLAS",
+            "NETWORK_ALLOW_BOOTSTRAP_ATLAS",
+        ]) {
             self.allow_bootstrap_atlas =
                 Some(parse_strict_bool(&v, "EVECHAIN_ALLOW_BOOTSTRAP_ATLAS")?);
         }
         if let Ok(v) = env_var_any(&["EVECHAIN_WEB4_ENABLED", "NETWORK_WEB4_ENABLED"]) {
             self.web4_enabled = Some(parse_strict_bool(&v, "EVECHAIN_WEB4_ENABLED")?);
         }
-        if let Ok(v) = env_var_any(&["EVECHAIN_KEY_PASSPHRASE_FILE", "NETWORK_KEY_PASSPHRASE_FILE"]) {
+        if let Ok(v) = env_var_any(&[
+            "EVECHAIN_KEY_PASSPHRASE_FILE",
+            "NETWORK_KEY_PASSPHRASE_FILE",
+        ]) {
             let trimmed = v.trim();
             if trimmed.is_empty() {
                 return Err(EvechainError::Validation(
