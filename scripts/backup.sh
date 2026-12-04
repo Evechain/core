@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-STORAGE_DIR="${NETWORK_STORAGE_PATH:-$ROOT/data/node1}"
+STORAGE_DIR="${EVECHAIN_STORAGE_PATH:-$ROOT/data/node1}"
 OUT_DIR="${BACKUP_OUT_DIR:-$STORAGE_DIR/backups}"
 mkdir -p "${OUT_DIR}"
 
