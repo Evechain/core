@@ -15,7 +15,7 @@ pub fn derive_transfer_scope(
     }
 }
 
-pub fn calculate_drain_fee(amount: u128, drain_bps: u16) -> VResult<(u128, u128)> {
+pub fn calculate_drain_fee(amount: u128, drain_bps: u16) -> EResult<(u128, u128)> {
     if drain_bps > 10_000 {
         return Err(EvechainError::Validation(
             "drain_bps cannot exceed 10000".to_string(),
@@ -41,7 +41,7 @@ pub fn compute_scope_drain(
     from_wallet: &WalletEntity,
     to_wallet: &WalletEntity,
     amount: u128,
-) -> VResult<(TransferScope, u16, u128, u128)> {
+) -> EResult<(TransferScope, u16, u128, u128)> {
     let scope = derive_transfer_scope(from_wallet, to_wallet);
     let (bps, fee, net) = policy.compute_drain(scope, amount)?;
     Ok((scope, bps, fee, net))
