@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-pub use v_langx::compiler::{
+pub use evebook_language::compiler::{
     compile_source_with_imports, CompiledOp, CompiledProgram, FilesystemModuleResolver,
     ImportedModuleRef, InMemoryModuleResolver, ModuleResolver, COMPILER_VERSION, LANGUAGE_VERSION,
 };
-pub use v_langx::error::{Diagnostic, RuntimeError, RuntimeErrorKind};
-pub use v_langx::parser::parse;
+pub use evebook_language::error::{Diagnostic, RuntimeError, RuntimeErrorKind};
+pub use evebook_language::parser::parse;
 use evechain_types::*;
 
 pub fn compile_vx_source(
