@@ -1,7 +1,7 @@
 use crate::replay::apply_event_to_state;
 use crate::state::{NetworkLedgerState, SignerEpochTransition};
-use std::collections::{BTreeMap, BTreeSet};
 use evechain_types::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn verify_quorum_certificate(
     qc: &QuorumCertificate,
