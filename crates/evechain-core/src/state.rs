@@ -275,7 +275,7 @@ pub struct NetworkLedgerState {
     /// Keyed by "{token_id}::{wallet_id}"
     pub balances: BTreeMap<String, TokenBalanceRecord>,
     pub contracts: BTreeMap<String, VContractEntity>,
-    pub loans: BTreeMap<String, VLoanEntity>,
+    pub loans: BTreeMap<String, VLoanEntity>,\n    #[serde(default)]\n    pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
     pub participants: BTreeMap<String, ParticipantRecord>,
     pub nodes: BTreeMap<String, NodeRecord>,
     #[serde(default)]
@@ -344,7 +344,7 @@ impl NetworkLedgerState {
             tokens: BTreeMap::new(),
             balances: BTreeMap::new(),
             contracts: BTreeMap::new(),
-            loans: BTreeMap::new(),
+            loans: BTreeMap::new(),\n            deeco_economies: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
             persons: BTreeMap::new(),
@@ -451,6 +451,16 @@ impl NetworkLedgerState {
             "signers": sorted_signers,
             "wallets": self.wallets,
         });
+        if !self.deeco_economies.is_empty() {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                EvechainError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert(
+                "deeco_economies".to_string(),
+                serde_json::to_value(&self.deeco_economies)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+        }
         // Preserve historical v2 state roots when the optional Web4 registry is
         // empty. Once Web4 records exist, all registry maps become consensus state.
         if self.web4_enabled
