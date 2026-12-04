@@ -1,8 +1,8 @@
 # Web4 Protocol Foundation
 
-Status: **Web4 is the canonical Vector Network protocol; legacy-genesis compatibility is retained**
+Status: **Web4 is the canonical Evechain protocol; legacy-genesis compatibility is retained**
 
-Web4 is the whole Vector Network protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
+Web4 is the whole Evechain protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
 
 ## 1. Protocol model
 
@@ -59,7 +59,7 @@ The authoritative state stores Persons, Entities, Agents, Agent assignments and 
 
 Every newly created network is Web4. `GenesisConfig::for_profile`, node genesis construction, the local four-node sandbox and the Beta/Live deployment provisioner default to Web4-enabled genesis. The generated shared genesis commits the Web4 protocol state; all nodes must load the exact same genesis and reject contradictory local configuration.
 
-The historical `web4_enabled` field is retained to decode and replay ledgers created before Web4 became the canonical network protocol. A missing field in an old genesis decodes as `false`; that value is part of the old network identity and must not be changed by editing an environment variable or replacing its genesis file. `NETWORK_WEB4_ENABLED` is a consistency check against the supplied genesis, not a runtime switch.
+The historical `web4_enabled` field is retained to decode and replay ledgers created before Web4 became the canonical network protocol. A missing field in an old genesis decodes as `false`; that value is part of the old network identity and must not be changed by editing an environment variable or replacing its genesis file. `EVECHAIN_WEB4_ENABLED` is a consistency check against the supplied genesis, not a runtime switch.
 
 This repository does not claim a certified in-place migration of an already-running pre-Web4 Sandbox, Beta or Live network. Existing operators must continue to honor the original genesis until a separately reviewed, quorum-authorized upgrade has a protocol migration, signer rollout, snapshot and event replay compatibility, state-root reconciliation, rollback plan and operator approval. `MigrateLegacyParticipant` migrates a participant only after the network has already been activated; it is not itself a network activation procedure.
 

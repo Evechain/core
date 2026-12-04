@@ -1,4 +1,4 @@
-# Final Acceptance Results — Vector Network
+# Final Acceptance Results — Evechain
 
 **Status Classification Discipline**:
 - `PASS`: Executed directly in this container and observed exit code `0`.
@@ -30,7 +30,7 @@
 | `python3` TOML manifest parser (`Cargo.toml`, `config/*.toml`) | `PASS` | Valid TOML syntax across workspace and example manifests |
 | `cargo fmt --all --check` / `cargo clippy` / `cargo test --workspace` | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | `cargo` / `rustc` / `clippy` / `rustfmt` not installed in container |
 | `go test ./...` / `go build ./...` (`sdks/go`, `examples/go`) | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | `go` toolchain not installed in container |
-| `./scripts/test-network.sh` (4-node BFT cluster, `.vx` live execution) | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | Requires compiled `vnetwork-node` and `vnetwork-cli` Rust binaries |
+| `./scripts/test-network.sh` (4-node BFT cluster, `.vx` live execution) | `BLOCKED` (`IMPLEMENTED — NOT RUNTIME VERIFIED`) | Requires compiled `evechain-node` and `evechain-cli` Rust binaries |
 
 ---
 
@@ -40,7 +40,7 @@
 - **SDKs**:
   - JavaScript & TypeScript (Node + Browser) & Python: `PASS` (`27/27` unified Node suite + `6/6` Python suite + `tsc --noEmit`).
   - Rust (`sdks/rust`) & Go (`sdks/go`, `sdks/go/client_test.go`): `IMPLEMENTED — NOT RUNTIME VERIFIED` (`BLOCKED` in container due to absent `cargo`/`go`).
-- **Next.js Explorer & Proxy (`app/`, `components/`, `lib/`)**: `PASS` (`next build`, `next lint`, `tsc --noEmit`, `21/21` mapper/crypto/route unit tests). Live HTTP roundtrips against `vnetwork-node` remain unverified in container until Rust node binary is running.
+- **Next.js Explorer & Proxy (`app/`, `components/`, `lib/`)**: `PASS` (`next build`, `next lint`, `tsc --noEmit`, `21/21` mapper/crypto/route unit tests). Live HTTP roundtrips against `evechain-node` remain unverified in container until Rust node binary is running.
 - **CI Workflows, Scripts, & Configs**: `PASS` for static syntax, action SHA pinning, zero `|| true` audit, `sync-vectorspace.sh --check`, TOML validation, and shell safety harness; `BLOCKED` for live multi-node cluster orchestration.
 
 ---

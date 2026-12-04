@@ -1,6 +1,6 @@
-# Storage & Recovery Invariants — Vector Network
+# Storage & Recovery Invariants — Evechain
 
-Tracks 1 and 5 establish fail-closed persistence, encrypted identity management, and certified crash recovery across `vnetwork-types`, `vnetwork-storage`, and `vnetwork-node`.
+Tracks 1 and 5 establish fail-closed persistence, encrypted identity management, and certified crash recovery across `evechain-types`, `evechain-storage`, and `evechain-node`.
 
 ---
 

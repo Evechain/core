@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Vector Network Explorer",
+  title: "Evechain Explorer",
   description:
-    "Vector Network Explorer connecting to the authoritative Rust node runtime, BFT consensus ledger, and Vector Language verifier.",
+    "Evechain Explorer connecting to the authoritative Rust node runtime, Web4 network, and Vector Language verifier.",
   openGraph: {
-    title: "Vector Network Explorer",
+    title: "Evechain Explorer",
     description:
-      "Vector Network Explorer connecting to the authoritative Rust node runtime, BFT consensus ledger, and Vector Language verifier.",
+      "Evechain Explorer for the authoritative Rust protocol core, BFT consensus network, and Vector Language.",
   },
 };
 

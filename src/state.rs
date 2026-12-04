@@ -314,7 +314,7 @@ pub fn compute_state_root(states: &[VectorStateV1], logical_clock: u64) -> State
     });
 
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"v-kernelx/state-root-v1");
+    bytes.extend_from_slice(b"evechain-core/state-root-v1");
     write_u64(&mut bytes, ordered.len() as u64);
     write_u64(&mut bytes, logical_clock);
 
@@ -340,7 +340,7 @@ pub fn compute_state_root_from_canonical_bytes(
     logical_clock: u64,
 ) -> StateRoot {
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"v-kernelx/state-root-v1");
+    bytes.extend_from_slice(b"evechain-core/state-root-v1");
     write_u64(&mut bytes, event_count);
     write_u64(&mut bytes, logical_clock);
     write_u64(&mut bytes, canonical_state_bytes.len() as u64);

@@ -1,4 +1,4 @@
-# Vector Network Go SDK (`github.com/vnetworkx/vnetwork-sdk-go`)
+# Evechain Go SDK (`github.com/evechain/core/sdks/go`)
 
 ## Overview
 
@@ -7,13 +7,13 @@ The Go SDK (`sdks/go`) uses pure Go standard library (`crypto/ed25519`, `net/htt
 ## Live Workflow (`examples/go/main.go`)
 
 ```bash
-VNETWORK_ENDPOINT=http://127.0.0.1:18082 \
-VNETWORK_NETWORK_ID=vector-devnet-1 \
+EVECHAIN_ENDPOINT=http://127.0.0.1:18082 \
+EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
 go -C examples/go run .
 ```
 
 ## Core Methods
-- `vnetwork.GenerateIdentity(label)` — creates separate Ed25519 `ParticipantKey` and `NodeKey`.
+- `evechain.GenerateIdentity(label)` — creates separate Ed25519 `ParticipantKey` and `NodeKey`.
 - `client.Connect()` — checks `/v1/network/info` compatibility.
 - `client.Join(scopes)` — dual-signed challenge-response network participation join.
 - `client.SubmitProgram(fileName, source, modules)` / `client.SubmitVxFile(path)` — resolves `.vdx` imports, computes BLAKE3 hashes, signs, and submits `.vx` program to BFT consensus.
@@ -21,4 +21,4 @@ go -C examples/go run .
 
 ## Durable request nonces
 
-Use `client.ReserveNonce()` when managing request envelopes directly; it returns an error if it cannot persist the reservation. `SubmitProgram` uses this path automatically. The default counter is stored per network and participant under `~/.vnetwork/nonces`. Set `client.NonceStorePath` to use a custom file. `NextNonce()` remains as a compatibility wrapper and panics on persistence failure; new code should use `ReserveNonce()`.
+Use `client.ReserveNonce()` when managing request envelopes directly; it returns an error if it cannot persist the reservation. `SubmitProgram` uses this path automatically. The default counter is stored per network and participant under `~/.evechain/nonces`. Set `client.NonceStorePath` to use a custom file. `NextNonce()` remains as a compatibility wrapper and panics on persistence failure; new code should use `ReserveNonce()`.

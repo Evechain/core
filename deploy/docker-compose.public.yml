@@ -8,27 +8,27 @@
 #
 # The generated key/passphrase files are mounted read-only and must remain outside Git.
 x-signer-environment: &signer-environment
-  NETWORK_PROFILE: LIVE
-  NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
-  NETWORK_NAME: Vector Network Live
-  NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-  NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-  NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-  NETWORK_NODE_KIND: SIGNER_NODE
-  NETWORK_ENABLE_SIGNER: "true"
-  NETWORK_ENABLE_PUBLIC_API: "true"
-  NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-  NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
-  NETWORK_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
-  NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
-  NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-  NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-  NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
-  NETWORK_BOOTSTRAP_PEERS: /dns4/bootstrap-seed/tcp/9000
-  NETWORK_QUORUM_THRESHOLD_BPS: "6667"
-  NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
-  NETWORK_ALLOW_LOCAL_P2P: "false"
-  NETWORK_STORAGE_PATH: /var/lib/vnetwork/data
+  EVECHAIN_PROFILE: LIVE
+  EVECHAIN_ID: ${EVECHAIN_ID:?Provision deploy/live first}
+  EVECHAIN_NAME: Evechain Live
+  EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+  EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+  EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+  EVECHAIN_NODE_KIND: SIGNER_NODE
+  EVECHAIN_ENABLE_SIGNER: "true"
+  EVECHAIN_ENABLE_PUBLIC_API: "true"
+  EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+  EVECHAIN_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+  EVECHAIN_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+  EVECHAIN_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+  EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+  EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+  EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
+  EVECHAIN_BOOTSTRAP_PEERS: /dns4/bootstrap-seed/tcp/9000
+  EVECHAIN_QUORUM_THRESHOLD_BPS: "6667"
+  EVECHAIN_ALLOW_BOOTSTRAP_ATLAS: "false"
+  EVECHAIN_ALLOW_LOCAL_P2P: "false"
+  EVECHAIN_STORAGE_PATH: /var/lib/evechain/data
 
 services:
   bootstrap-seed:
@@ -36,9 +36,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
-    container_name: vnetwork-live-bootstrap
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-live-bootstrap
     restart: unless-stopped
     init: true
     read_only: true
@@ -49,33 +49,33 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      NETWORK_PROFILE: LIVE
-      NETWORK_ID: ${NETWORK_ID:?Provision deploy/live first}
-      NETWORK_NAME: Vector Network Live
-      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: BOOTSTRAP_SEED
-      NETWORK_ENABLE_SIGNER: "false"
-      NETWORK_ENABLE_PUBLIC_API: "true"
-      NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
-      NETWORK_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
-      NETWORK_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
-      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST in compose.env}/tcp/9000
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9000
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/data
-      NETWORK_ALLOW_BOOTSTRAP_ATLAS: "false"
-      NETWORK_ALLOW_LOCAL_P2P: "false"
+      EVECHAIN_PROFILE: LIVE
+      EVECHAIN_ID: ${EVECHAIN_ID:?Provision deploy/live first}
+      EVECHAIN_NAME: Evechain Live
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: BOOTSTRAP_SEED
+      EVECHAIN_ENABLE_SIGNER: "false"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_PUBLIC_API: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+      EVECHAIN_CORS_ALLOWED_ORIGINS: https://${RPC_DOMAIN:?Set RPC_DOMAIN in compose.env}
+      EVECHAIN_TLS_CONFIGURATION: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST in compose.env}/tcp/9000
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9000
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/data
+      EVECHAIN_ALLOW_BOOTSTRAP_ATLAS: "false"
+      EVECHAIN_ALLOW_LOCAL_P2P: "false"
     ports:
       - "9000:9000"
     volumes:
-      - bootstrap_data:/var/lib/vnetwork
-      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./live/bootstrap-seed-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./live/bootstrap-seed-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - bootstrap_data:/var/lib/evechain
+      - ./live/genesis.json:/etc/evechain/genesis.json:ro
+      - ./live/bootstrap-seed-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./live/bootstrap-seed-1/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -88,9 +88,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
-    container_name: vnetwork-live-signer-1
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-live-signer-1
     restart: unless-stopped
     init: true
     read_only: true
@@ -105,17 +105,17 @@ services:
         condition: service_healthy
     environment:
       <<: *signer-environment
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
-      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9001
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9001
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node1
     ports:
       - "9001:9001"
     volumes:
-      - signer1_data:/var/lib/vnetwork
-      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./live/signer-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./live/signer-1/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./live/signer-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer1_data:/var/lib/evechain
+      - ./live/genesis.json:/etc/evechain/genesis.json:ro
+      - ./live/signer-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./live/signer-1/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./live/signer-1/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -128,9 +128,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
-    container_name: vnetwork-live-signer-2
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-live-signer-2
     restart: unless-stopped
     init: true
     read_only: true
@@ -145,17 +145,17 @@ services:
         condition: service_healthy
     environment:
       <<: *signer-environment
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
-      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9002
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9002
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node2
     ports:
       - "9002:9002"
     volumes:
-      - signer2_data:/var/lib/vnetwork
-      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./live/signer-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./live/signer-2/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./live/signer-2/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer2_data:/var/lib/evechain
+      - ./live/genesis.json:/etc/evechain/genesis.json:ro
+      - ./live/signer-2/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./live/signer-2/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./live/signer-2/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -168,9 +168,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
-    container_name: vnetwork-live-signer-3
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-live-signer-3
     restart: unless-stopped
     init: true
     read_only: true
@@ -185,17 +185,17 @@ services:
         condition: service_healthy
     environment:
       <<: *signer-environment
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
-      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9003
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9003
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node3
     ports:
       - "9003:9003"
     volumes:
-      - signer3_data:/var/lib/vnetwork
-      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./live/signer-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./live/signer-3/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./live/signer-3/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer3_data:/var/lib/evechain
+      - ./live/genesis.json:/etc/evechain/genesis.json:ro
+      - ./live/signer-3/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./live/signer-3/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./live/signer-3/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
@@ -208,9 +208,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.node
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
-    container_name: vnetwork-live-signer-4
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-live-signer-4
     restart: unless-stopped
     init: true
     read_only: true
@@ -225,17 +225,17 @@ services:
         condition: service_healthy
     environment:
       <<: *signer-environment
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
-      NETWORK_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9004
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/${PUBLIC_HOST:?Set PUBLIC_HOST}/tcp/9004
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node4
     ports:
       - "9004:9004"
     volumes:
-      - signer4_data:/var/lib/vnetwork
-      - ./live/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./live/signer-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./live/signer-4/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./live/signer-4/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - signer4_data:/var/lib/evechain
+      - ./live/genesis.json:/etc/evechain/genesis.json:ro
+      - ./live/signer-4/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./live/signer-4/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./live/signer-4/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s

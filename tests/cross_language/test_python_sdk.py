@@ -7,11 +7,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sdks" / "python"))
 
-from vnetwork_sdk import (  # noqa: E402
+from evechain_sdk import (  # noqa: E402
     ClientIdentity,
     KeypairMaterial,
-    VectorNetworkClient,
-    VectorNetworkError,
+    EvechainClient,
+    EvechainError,
     blake3_hex,
     canonical_json_bytes,
     canonical_transfer_approval_object,
@@ -19,7 +19,7 @@ from vnetwork_sdk import (  # noqa: E402
     derive_participant_id,
     verify_ed25519,
 )
-from vnetwork_sdk.ed25519 import verify as ed25519_verify  # noqa: E402
+from evechain_sdk.ed25519 import verify as ed25519_verify  # noqa: E402
 
 
 class PythonSdkSecurityTests(unittest.TestCase):
@@ -76,7 +76,7 @@ class PythonSdkSecurityTests(unittest.TestCase):
 
     def test_module_loader_rejects_traversal_and_symlink_escape(self):
         ident = ClientIdentity.generate("mod-test")
-        client = VectorNetworkClient("http://127.0.0.1:8080", ident)
+        client = EvechainClient("http://127.0.0.1:8080", ident)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             proj = root / "proj"
@@ -89,11 +89,11 @@ class PythonSdkSecurityTests(unittest.TestCase):
             mods = client.load_modules_for_source('import "ok.vdx";\nquery network;\n', proj)
             self.assertIn("ok.vdx", mods)
 
-            with self.assertRaises(VectorNetworkError):
+            with self.assertRaises(EvechainError):
                 client.load_modules_for_source('import "../secret.vdx";\n', proj)
-            with self.assertRaises(VectorNetworkError):
+            with self.assertRaises(EvechainError):
                 client.load_modules_for_source(f'import "{outside}";\n', proj)
-            with self.assertRaises(VectorNetworkError):
+            with self.assertRaises(EvechainError):
                 client.load_modules_for_source('import "escape.vdx";\n', proj)
 
     def test_durable_nonce_reservations_survive_restart_and_serialize_clients(self):
@@ -101,7 +101,7 @@ class PythonSdkSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store_path = Path(tmp) / "request-nonce.json"
             clients = [
-                VectorNetworkClient(
+                EvechainClient(
                     "http://127.0.0.1:8080",
                     ident,
                     "nonce-network",
@@ -115,7 +115,7 @@ class PythonSdkSecurityTests(unittest.TestCase):
                 reserved = sorted(pool.map(lambda client: client.next_nonce(), clients))
             self.assertEqual(reserved, [1, 2])
 
-            restarted = VectorNetworkClient(
+            restarted = EvechainClient(
                 "http://127.0.0.1:8080",
                 ident,
                 "nonce-network",
@@ -130,7 +130,7 @@ class PythonSdkSecurityTests(unittest.TestCase):
 
     def test_contracts_loans_and_explorer_methods_exposed(self):
         ident = ClientIdentity.from_keys("py-parity", "11" * 32, "22" * 32)
-        client = VectorNetworkClient("http://127.0.0.1:8080", ident, "vector-devnet-1")
+        client = EvechainClient("http://127.0.0.1:8080", ident, "vector-devnet-1")
         for method in (
             "list_spaces",
             "list_nodes",

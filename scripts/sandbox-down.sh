@@ -15,7 +15,7 @@ if [[ ! -d "$RAW_SANDBOX_DIR" ]]; then
 fi
 
 SANDBOX_DIR="$(cd "$RAW_SANDBOX_DIR" && pwd -P)"
-if [[ ! -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
+if [[ ! -f "$SANDBOX_DIR/.evechain-sandbox-owner" && ! -f "$SANDBOX_DIR/.evechain-sandbox-marker" ]]; then
   echo "Refusing to inspect '$SANDBOX_DIR' because sandbox ownership marker is missing." >&2
   exit 1
 fi
@@ -29,7 +29,7 @@ verify_pid_identity() {
   else
     cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
   fi
-  [[ "$cmdline" == *"vnetwork-node"* && "$cmdline" == *"$expected_cfg"* ]]
+  [[ "$cmdline" == *"evechain-node"* && "$cmdline" == *"$expected_cfg"* ]]
 }
 
 for pidfile in "$SANDBOX_DIR"/node*/node.pid; do
@@ -45,7 +45,7 @@ for pidfile in "$SANDBOX_DIR"/node*/node.pid; do
 
   if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
     if ! verify_pid_identity "$pid" "$expected_cfg"; then
-      echo "WARNING: PID $pid in $pidfile does not match expected vnetwork-node ($expected_cfg); skipping signal." >&2
+      echo "WARNING: PID $pid in $pidfile does not match expected evechain-node ($expected_cfg); skipping signal." >&2
       rm -f "$pidfile" "$metafile"
       continue
     fi

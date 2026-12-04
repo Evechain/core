@@ -5,7 +5,7 @@ export PATH="/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 echo "[1/5] Generating Rust canonical parity reference..."
-RUST_JSON="$(cargo run -q -p vnetwork-types --example parity_ref --manifest-path "$ROOT/Cargo.toml")"
+RUST_JSON="$(cargo run -q -p evechain-types --example parity_ref --manifest-path "$ROOT/Cargo.toml")"
 
 echo "[2/5] Running JavaScript parity check..."
 JS_JSON="$(node "$ROOT/tests/cross_language/verify_parity.mjs")"

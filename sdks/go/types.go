@@ -1,4 +1,4 @@
-package vnetworksdk
+package evechainsdk
 
 type NetworkInfo struct {
 	NetworkID            string   `json:"network_id"`

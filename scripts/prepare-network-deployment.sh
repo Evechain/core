@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="BETA"
-NETWORK_ID="vector-beta-1"
+EVECHAIN_ID="vector-beta-1"
 OUTPUT_DIR=""
 SIGNERS=4
 BOOTSTRAP_SEEDS=""
@@ -11,7 +11,7 @@ RPC_DOMAIN=""
 PUBLIC_HOST=""
 DRAIN_POLICY_FILE=""
 WEB4_ENABLED="true"
-NODE_BIN="${VNETWORK_NODE_BIN:-$ROOT/target/release/vnetwork-node}"
+NODE_BIN="${EVECHAIN_NODE_BIN:-$ROOT/target/release/evechain-node}"
 
 usage() {
   cat <<'EOF'
@@ -30,7 +30,7 @@ Options:
   --public-host HOST                 Required for LIVE (P2P DNS name)
   --drain-policy-file PATH           Explicit operator-approved policy JSON; required for BETA and LIVE
   Web4 is included in every new network genesis; new networks have no Web4 opt-out.
-  --node-bin PATH                    Existing vnetwork-node binary
+  --node-bin PATH                    Existing evechain-node binary
   -h, --help                         Show this help
 
 The output contains encrypted private-key envelopes and passphrase files. Keep the
@@ -41,7 +41,7 @@ EOF
 while (($#)); do
   case "$1" in
     --profile) PROFILE="${2:?missing profile}"; shift 2 ;;
-    --network-id) NETWORK_ID="${2:?missing network id}"; shift 2 ;;
+    --network-id) EVECHAIN_ID="${2:?missing network id}"; shift 2 ;;
     --output-dir) OUTPUT_DIR="${2:?missing output dir}"; shift 2 ;;
     --signers) SIGNERS="${2:?missing signer count}"; shift 2 ;;
     --bootstrap-seeds) BOOTSTRAP_SEEDS="${2:?missing bootstrap count}"; shift 2 ;;
@@ -60,8 +60,8 @@ case "$PROFILE" in
   *) echo "Only BETA and LIVE may be provisioned by this script." >&2; exit 2 ;;
 esac
 
-if ! [[ "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
-  echo "Invalid NETWORK_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
+if ! [[ "$EVECHAIN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
+  echo "Invalid EVECHAIN_ID; use 3-128 letters, digits, dots, underscores or hyphens." >&2
   exit 2
 fi
 if ! [[ "$SIGNERS" =~ ^[0-9]+$ ]] || ((SIGNERS != 4)); then
@@ -155,11 +155,11 @@ if [[ -e "$OUTPUT_DIR" && ( ! -d "$OUTPUT_DIR" || -n "$(ls -A "$OUTPUT_DIR" 2>/d
 fi
 
 if [[ ! -x "$NODE_BIN" ]]; then
-  echo "Building vnetwork-node release binary..."
-  cargo build --manifest-path "$ROOT/Cargo.toml" --release -p vnetwork-node
+  echo "Building evechain-node release binary..."
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release -p evechain-node
 fi
 if [[ ! -x "$NODE_BIN" ]]; then
-  echo "vnetwork-node binary not found or not executable: $NODE_BIN" >&2
+  echo "evechain-node binary not found or not executable: $NODE_BIN" >&2
   exit 1
 fi
 
@@ -186,7 +186,7 @@ for i in $(seq 1 "$SIGNERS"); do
   pass_file="$dir/key-passphrase"
   make_passphrase "$pass_file"
   passphrase="$(cat "$pass_file")"
-  NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
+  EVECHAIN_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
     --signer-key "$dir/signer-key.json" \
     --signer \
@@ -203,7 +203,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   pass_file="$dir/key-passphrase"
   make_passphrase "$pass_file"
   passphrase="$(cat "$pass_file")"
-  NETWORK_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
+  EVECHAIN_KEY_PASSPHRASE="$passphrase" "$NODE_BIN" init-key \
     --node-key "$dir/node-identity.json" \
     --profile "$(printf '%s' "$PROFILE" | tr '[:upper:]' '[:lower:]')" \
     > "$dir/init.json"
@@ -211,7 +211,7 @@ for i in $(seq 1 "$BOOTSTRAP_SEEDS"); do
   unset passphrase
 done
 
-python3 - "$OUTPUT_DIR" "$NETWORK_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
+python3 - "$OUTPUT_DIR" "$EVECHAIN_ID" "$PROFILE" "$SIGNERS" "$BOOTSTRAP_SEEDS" "$RPC_DOMAIN" "$PUBLIC_HOST" "$DRAIN_POLICY_FILE" <<'PY'
 import json, os, pathlib, sys, time
 out = pathlib.Path(sys.argv[1])
 network_id, profile = sys.argv[2:4]
@@ -240,7 +240,7 @@ if len({v["signer_pubkey_hex"] for v in signers}) != len(signers):
 
 genesis = {
     "network_id": network_id,
-    "network_name": "Vector Network " + ("Live" if profile == "LIVE" else "Beta"),
+    "network_name": "Evechain " + ("Live" if profile == "LIVE" else "Beta"),
     "profile": profile,
     "protocol_version": "vector-network/2.0.0",
     "web4_enabled": True,
@@ -260,24 +260,24 @@ if drain_policy_path:
 (out / "genesis.json").write_text(json.dumps(genesis, indent=2) + "\n", encoding="utf-8")
 (out / "genesis.json").chmod(0o644)
 
-runtime_uid = int(os.environ.get("VNETWORK_RUNTIME_UID", os.getuid()))
-runtime_gid = int(os.environ.get("VNETWORK_RUNTIME_GID", os.getgid()))
+runtime_uid = int(os.environ.get("EVECHAIN_RUNTIME_UID", os.getuid()))
+runtime_gid = int(os.environ.get("EVECHAIN_RUNTIME_GID", os.getgid()))
 if runtime_uid == 0 or runtime_gid == 0:
     raise SystemExit(
         "Docker Compose runtime identity must be non-root; run provisioning as an unprivileged operator "
-        "or set VNETWORK_RUNTIME_UID/GID to a dedicated non-root account."
+        "or set EVECHAIN_RUNTIME_UID/GID to a dedicated non-root account."
     )
 
 env = [
-    f"NETWORK_ID={network_id}",
-    f"NETWORK_PROFILE={profile}",
-    f"NETWORK_NAME={genesis['network_name']}",
-    f"NETWORK_WEB4_ENABLED={str(web4_enabled).lower()}",
+    f"EVECHAIN_ID={network_id}",
+    f"EVECHAIN_PROFILE={profile}",
+    f"EVECHAIN_NAME={genesis['network_name']}",
+    f"EVECHAIN_WEB4_ENABLED={str(web4_enabled).lower()}",
     # Compose builds the non-root node image with the operator's UID/GID so
     # mode-0600 bind-mounted passphrase files and the named data volumes work
     # without running the node process as root. Kubernetes uses the default 10001.
-    f"VNETWORK_RUNTIME_UID={runtime_uid}",
-    f"VNETWORK_RUNTIME_GID={runtime_gid}",
+    f"EVECHAIN_RUNTIME_UID={runtime_uid}",
+    f"EVECHAIN_RUNTIME_GID={runtime_gid}",
 ]
 if rpc_domain:
     env.append(f"RPC_DOMAIN={rpc_domain}")

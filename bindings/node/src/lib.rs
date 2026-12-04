@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use vnetwork_core::language::compile_vx_source;
-use vnetwork_types::{blake3_hex, canonical_json_string, KeypairMaterial};
+use evechain_core::language::compile_vx_source;
+use evechain_types::{blake3_hex, canonical_json_string, KeypairMaterial};
 
 #[no_mangle]
-pub extern "C" fn vnetwork_blake3_hex(input: *const c_char) -> *mut c_char {
+pub extern "C" fn evechain_blake3_hex(input: *const c_char) -> *mut c_char {
     if input.is_null() {
         return std::ptr::null_mut();
     }
@@ -18,7 +18,7 @@ pub extern "C" fn vnetwork_blake3_hex(input: *const c_char) -> *mut c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn vnetwork_compile_vx_json(
+pub extern "C" fn evechain_compile_vx_json(
     source: *const c_char,
     file_name: *const c_char,
     modules_json: *const c_char,
@@ -49,7 +49,7 @@ pub extern "C" fn vnetwork_compile_vx_json(
 }
 
 #[no_mangle]
-pub extern "C" fn vnetwork_generate_keypair_json(role: *const c_char) -> *mut c_char {
+pub extern "C" fn evechain_generate_keypair_json(role: *const c_char) -> *mut c_char {
     let role_str = if role.is_null() {
         "participant"
     } else {
@@ -61,7 +61,7 @@ pub extern "C" fn vnetwork_generate_keypair_json(role: *const c_char) -> *mut c_
 }
 
 #[no_mangle]
-pub extern "C" fn vnetwork_free_string(ptr: *mut c_char) {
+pub extern "C" fn evechain_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {
             let _ = CString::from_raw(ptr);

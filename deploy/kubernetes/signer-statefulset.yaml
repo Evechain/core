@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: vnetwork-signer
-  namespace: vnetwork
+  name: evechain-signer
+  namespace: evechain
 spec:
-  serviceName: vnetwork-signer
+  serviceName: evechain-signer
   replicas: 4
   podManagementPolicy: Parallel
   selector:
     matchLabels:
-      app: vnetwork-signer
+      app: evechain-signer
   template:
     metadata:
       labels:
-        app: vnetwork-signer
+        app: evechain-signer
     spec:
       securityContext:
         runAsNonRoot: true
@@ -29,13 +29,13 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              app: vnetwork-signer
+              app: evechain-signer
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              app: vnetwork-signer
+              app: evechain-signer
       imagePullSecrets:
         - name: ghcr-pull
       initContainers:
@@ -72,8 +72,8 @@ spec:
             - name: key-material
               mountPath: /key-material
       containers:
-        - name: vnetwork-node
-          image: ghcr.io/vnetworkx/vnetwork-node:0.2.0
+        - name: evechain-node
+          image: ghcr.io/evechain/evechain-node:0.2.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -87,45 +87,45 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            - name: NETWORK_PROFILE
+            - name: EVECHAIN_PROFILE
               value: BETA
-            - name: NETWORK_NAME
-              value: Vector Network Beta
-            - name: NETWORK_ID
+            - name: EVECHAIN_NAME
+              value: Evechain Beta
+            - name: EVECHAIN_ID
               value: vector-beta-1
-            - name: NETWORK_PROTOCOL_VERSION
+            - name: EVECHAIN_PROTOCOL_VERSION
               value: vector-network/2.0.0
-            - name: NETWORK_GENESIS_FILE
-              value: /etc/vnetwork/genesis/genesis.json
-            - name: NETWORK_NODE_KIND
+            - name: EVECHAIN_GENESIS_FILE
+              value: /etc/evechain/genesis/genesis.json
+            - name: EVECHAIN_NODE_KIND
               value: SIGNER_NODE
-            - name: NETWORK_ENABLE_SIGNER
+            - name: EVECHAIN_ENABLE_SIGNER
               value: "true"
-            - name: NETWORK_ENABLE_PUBLIC_API
+            - name: EVECHAIN_ENABLE_PUBLIC_API
               value: "true"
-            - name: NETWORK_PUBLIC_API_BIND
+            - name: EVECHAIN_PUBLIC_API_BIND
               value: 0.0.0.0:8080
-            - name: NETWORK_PUBLIC_API
+            - name: EVECHAIN_PUBLIC_API
               value: http://127.0.0.1:8080
-            - name: NETWORK_BOOTSTRAP_PEERS
-              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
-            - name: NETWORK_P2P_LISTEN_ADDRS
+            - name: EVECHAIN_BOOTSTRAP_PEERS
+              value: /dns4/evechain-bootstrap-0.evechain-bootstrap.evechain.svc.cluster.local/tcp/9000,/dns4/evechain-bootstrap-1.evechain-bootstrap.evechain.svc.cluster.local/tcp/9000
+            - name: EVECHAIN_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
-            - name: NETWORK_ADVERTISED_ADDRS
-              value: /dns4/$(POD_NAME).vnetwork-signer.vnetwork.svc.cluster.local/tcp/9000
-            - name: NETWORK_NODE_IDENTITY
-              value: /etc/vnetwork/keys/node-identity.json
-            - name: NETWORK_SIGNER_KEY_PATH
-              value: /etc/vnetwork/keys/signer-key.json
-            - name: NETWORK_KEY_PASSPHRASE_FILE
-              value: /etc/vnetwork/keys/key-passphrase
-            - name: NETWORK_STORAGE_PATH
-              value: /var/lib/vnetwork/data
-            - name: NETWORK_QUORUM_THRESHOLD_BPS
+            - name: EVECHAIN_ADVERTISED_ADDRS
+              value: /dns4/$(POD_NAME).evechain-signer.evechain.svc.cluster.local/tcp/9000
+            - name: EVECHAIN_NODE_IDENTITY
+              value: /etc/evechain/keys/node-identity.json
+            - name: EVECHAIN_SIGNER_KEY_PATH
+              value: /etc/evechain/keys/signer-key.json
+            - name: EVECHAIN_KEY_PASSPHRASE_FILE
+              value: /etc/evechain/keys/key-passphrase
+            - name: EVECHAIN_STORAGE_PATH
+              value: /var/lib/evechain/data
+            - name: EVECHAIN_QUORUM_THRESHOLD_BPS
               value: "6667"
-            - name: NETWORK_ALLOW_BOOTSTRAP_ATLAS
+            - name: EVECHAIN_ALLOW_BOOTSTRAP_ATLAS
               value: "false"
-            - name: NETWORK_ALLOW_LOCAL_P2P
+            - name: EVECHAIN_ALLOW_LOCAL_P2P
               value: "false"
           ports:
             - containerPort: 9000
@@ -159,14 +159,14 @@ spec:
               memory: 4Gi
           volumeMounts:
             - name: data
-              mountPath: /var/lib/vnetwork
+              mountPath: /var/lib/evechain
             - name: tmp
               mountPath: /tmp
             - name: genesis
-              mountPath: /etc/vnetwork/genesis
+              mountPath: /etc/evechain/genesis
               readOnly: true
             - name: key-material
-              mountPath: /etc/vnetwork/keys
+              mountPath: /etc/evechain/keys
               readOnly: true
       volumes:
         - name: key-material
@@ -179,10 +179,10 @@ spec:
             sizeLimit: 64Mi
         - name: genesis
           configMap:
-            name: vnetwork-genesis
+            name: evechain-genesis
         - name: signer-secrets
           secret:
-            secretName: vnetwork-signer-identities
+            secretName: evechain-signer-identities
             defaultMode: 0440
   volumeClaimTemplates:
     - metadata:

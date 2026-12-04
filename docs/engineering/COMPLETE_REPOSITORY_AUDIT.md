@@ -1,6 +1,6 @@
-# Complete Repository Audit — Vector Network (`v-kernelx` & `v-langx`)
+# Complete Repository Audit — Evechain (`evechain-core` & `v-langx`)
 
-**Target Runtime**: Vector Network (`vector-network/2.0.0`, Vector Language `v-langx/1.2.0`)
+**Target Runtime**: Evechain (`vector-network/2.0.0`, Vector Language `v-langx/1.2.0`)
 **Status Classification**:
 - `PASS`: Verified directly in this container with observed passing command output.
 - `IMPLEMENTED — NOT RUNTIME VERIFIED`: Source modifications and test suites written cleanly in repository; runtime execution requires toolchains absent in this container (`cargo`, `rustc`, `go`).
@@ -13,13 +13,13 @@
 
 | Subsystem | Location | Status | Notes |
 |---|---|---|---|
-| Shared Types & Commitments | `crates/vnetwork-types/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Canonical recursive `sort_json_value`, BLAKE3 hierarchy commitments, 3D token `[token, auth_ratio_au, energy]`, `VerificationStatus` (`VERIFIED \| UNVERIFIED \| INVALID \| UNAVAILABLE`), `NetworkOperation`, `DrainPolicy` |
-| Core Protocol Engine | `crates/vnetwork-core/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Parentless Ghost entity hierarchy (`required_scope: "NETWORK"`), `ghost_custody::{token_id}` custody buckets & supply conservation checks, stateful `vContract` execution & `vLoan` escrow/disbursement/repayment/liquidation, fail-closed deterministic replay, `CERTIFY` support, `HierarchyCommitmentSummary` |
-| BFT Consensus & Equivocation | `crates/vnetwork-consensus/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `>= 6667` bps supermajority quorum, canonical 32-byte pubkey uniqueness, 22-check `QuorumCertificate`, genesis-rooted membership chain, persistent `EquivocationStore` |
-| Durable Storage & Recovery | `crates/vnetwork-storage/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `CertifiedCheckpoint`, WAL journal alignment, quarantine of uncertified tails |
-| Node Runtime & P2P | `crates/vnetwork-node/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `allow_local_p2p` toggle + `validate_peer_dial_multiaddr` SSRF/private-IP guard, encrypted keystore lifecycle, anti-equivocation gating |
-| HTTP / WebSocket API | `crates/vnetwork-api/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Constant-time `require_admin_token` (`NETWORK_ADMIN_TOKEN`/`ATLAS_ADMIN_TOKEN`), strict `build_cors_layer()`, SSRF protections on `/v1/nodes/connect`, `/v1/explorer/network` exposing `participants`, `nodes`, `ghost_entities`, `ghost_assessment`, `hierarchy_commitments` |
-| Operator CLI | `crates/vnetwork-cli/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Encrypted CLI keystore default, invalid `--scope` fail-closed rejection, `VNETWORK_ENDPOINT` sanitization |
+| Shared Types & Commitments | `crates/evechain-types/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Canonical recursive `sort_json_value`, BLAKE3 hierarchy commitments, 3D token `[token, auth_ratio_au, energy]`, `VerificationStatus` (`VERIFIED \| UNVERIFIED \| INVALID \| UNAVAILABLE`), `NetworkOperation`, `DrainPolicy` |
+| Core Protocol Engine | `crates/evechain-core/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Parentless Ghost entity hierarchy (`required_scope: "NETWORK"`), `ghost_custody::{token_id}` custody buckets & supply conservation checks, stateful `vContract` execution & `vLoan` escrow/disbursement/repayment/liquidation, fail-closed deterministic replay, `CERTIFY` support, `HierarchyCommitmentSummary` |
+| BFT Consensus & Equivocation | `crates/evechain-consensus/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `>= 6667` bps supermajority quorum, canonical 32-byte pubkey uniqueness, 22-check `QuorumCertificate`, genesis-rooted membership chain, persistent `EquivocationStore` |
+| Durable Storage & Recovery | `crates/evechain-storage/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `CertifiedCheckpoint`, WAL journal alignment, quarantine of uncertified tails |
+| Node Runtime & P2P | `crates/evechain-node/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | `allow_local_p2p` toggle + `validate_peer_dial_multiaddr` SSRF/private-IP guard, encrypted keystore lifecycle, anti-equivocation gating |
+| HTTP / WebSocket API | `crates/evechain-api/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Constant-time `require_admin_token` (`NETWORK_ADMIN_TOKEN`/`ATLAS_ADMIN_TOKEN`), strict `build_cors_layer()`, SSRF protections on `/v1/nodes/connect`, `/v1/explorer/network` exposing `participants`, `nodes`, `ghost_entities`, `ghost_assessment`, `hierarchy_commitments` |
+| Operator CLI | `crates/evechain-cli/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Encrypted CLI keystore default, invalid `--scope` fail-closed rejection, `EVECHAIN_ENDPOINT` sanitization |
 | Vector Language Compiler | `vendor/vectorspace/` | `IMPLEMENTED — NOT RUNTIME VERIFIED` | Parentless Ghost semantic/compiler lowering (`ghost = true`), `vContract`/`vLoan`/`CERTIFY`, canonical path containment |
 | Next.js Explorer & Proxy Routes | `app/`, `components/`, `lib/` | `PASS` | Standardized `VerificationStatus` (`UNAVAILABLE`), `ghost_custody::` accounting, `region_id` event fix, recursive `sortJsonValueClient`, `requireAdminToken` on `/api/admin/status` & `/api/backup`, `.vx` workbench (`SandboxPanel`), contracts/loans console (`VectorsPanel`), `next build`, `next lint`, `tsc --noEmit`, `21/21` Explorer tests |
 | SDKs (JS, TS, Python) | `sdks/{javascript,typescript,python}/` | `PASS` (Node/Browser JS/TS & Python) | Bit-identical BLAKE3, canonical JSON, `"vnetwork/transfer-approval/v1"`, full `contracts`/`loans`/`nodes`/`explorer` methods, `normalizeVerificationStatus` |

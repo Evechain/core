@@ -153,7 +153,7 @@ export async function loadModulesForSource(sourceBytes, baseDir) {
   return modules;
 }
 
-export class VectorNetworkClient {
+export class EvechainClient {
   constructor(baseUrl, identity, expectedNetworkId = null, nonceStorePath = null) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.identity = identity;
@@ -168,7 +168,7 @@ export class VectorNetworkClient {
     const actorPubkey = this.identity.participant_key.public_key_hex;
     const key = crypto.createHash("sha256").update(`${networkId}::${actorPubkey}`).digest("hex");
     const useDefaultStore = !this.nonceStorePath;
-    const storePath = this.nonceStorePath || path.join(os.homedir(), ".vnetwork", "nonces", `${key}.json`);
+    const storePath = this.nonceStorePath || path.join(os.homedir(), ".evechain", "nonces", `${key}.json`);
     const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, this.nonce, useDefaultStore);
     this.nonce = reserved + 1;
     return reserved;
@@ -522,6 +522,14 @@ export class VectorNetworkClient {
       op: "MigrateLegacyParticipant",
       payload: { participant_id: participantId },
     });
+  }
+
+  listDeEcoEconomies() { return this.getJson("/v1/deeco"); }
+  getDeEcoEconomy(economyId) {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId));
+  }
+  getDeEcoMacroReport(economyId) {
+    return this.getJson("/v1/deeco/" + encodeURIComponent(economyId) + "/report");
   }
 
   getWeb4Summary() {

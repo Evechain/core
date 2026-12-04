@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-script-safety-XXXXXX")"
+TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/evechain-script-safety-XXXXXX")"
 SLEEPER_PID=""
 
 cleanup() {
@@ -42,11 +42,11 @@ sleep 30 &
 SLEEPER_PID=$!
 OWNED="$TMP_BASE/owned_sandbox"
 mkdir -p "$OWNED/node1"
-echo "owner=vnetwork-sandbox" > "$OWNED/.vnetwork-sandbox-owner"
+echo "owner=evechain-sandbox" > "$OWNED/.evechain-sandbox-owner"
 echo "$SLEEPER_PID" > "$OWNED/node1/node.pid"
 cat > "$OWNED/node1/node.meta" <<EOF
 pid=${SLEEPER_PID}
-binary=/nonexistent/vnetwork-node
+binary=/nonexistent/evechain-node
 config=${OWNED}/node1/node.toml
 EOF
 
@@ -76,16 +76,15 @@ if SANDBOX_DIR="$UNOWNED" bash "$ROOT/scripts/sandbox-up.sh" 2>/dev/null; then
 fi
 [[ -f "$UNOWNED/important-user-file.txt" ]]
 
-echo "[5/6] Verifying vendored vectorspace compiler drift check..."
-bash "$ROOT/scripts/sync-vectorspace.sh" --check
+echo "[5/6] Verifying vendored Evebook language compiler drift check..."
+bash "$ROOT/scripts/sync-evebook.sh" --check
 
 echo "[6/6] Verifying CI workflows have zero '|| true' bypasses and .env.example declares auth vars..."
 if grep -rnE '\|\|\s*true' "$ROOT/.github/workflows"; then
   echo "ERROR: found '|| true' bypass in GitHub Actions workflows" >&2
   exit 1
 fi
-grep -q "ATLAS_ADMIN_TOKEN" "$ROOT/.env.example"
-grep -q "NETWORK_ADMIN_TOKEN" "$ROOT/.env.example"
+grep -q "^EVECHAIN_ADMIN_TOKEN=" "$ROOT/.env.example"
 
 echo "Shell script safety verification PASSED."
 

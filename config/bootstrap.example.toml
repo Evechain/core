@@ -2,11 +2,11 @@
 # Seed nodes assist peer discovery and relay but hold zero unilateral ledger authority.
 
 network_id = "vector-main"
-network_name = "Vector Network Live"
+network_name = "Evechain Live"
 profile = "LIVE"
 protocol_version = "vector-network/2.0.0"
 
-node_name = "vn-bootstrap-seed-1"
+node_name = "eve-bootstrap-seed-1"
 node_kind = "BOOTSTRAP_SEED"
 enable_p2p = true
 enable_public_api = true
@@ -14,11 +14,11 @@ enable_signer = false
 enable_relay_server = true
 
 p2p_listen_addresses = ["/ip4/0.0.0.0/tcp/7001"]
-advertised_addresses = ["/dns4/seed1.vectornetwork.example/tcp/7001"]
+advertised_addresses = ["/dns4/seed1.evechain.example/tcp/7001"]
 public_api_bind = "0.0.0.0:8080"
-public_api_url = "https://rpc.vectornetwork.example"
-storage_path = "/var/lib/vnetwork/bootstrap-seed"
-node_identity_path = "/var/lib/vnetwork/bootstrap-seed/node.key.json"
+public_api_url = "https://rpc.evechain.example"
+storage_path = "/var/lib/evechain/bootstrap-seed"
+node_identity_path = "/var/lib/evechain/bootstrap-seed/node.key.json"
 discovery_mode = "hybrid"
 
 # Direct TLS termination or explicit audited reverse-proxy TLS termination is required in LIVE

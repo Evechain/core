@@ -48,9 +48,9 @@ network_id = genesis.get("network_id", "")
 require(genesis.get("profile") == "LIVE", "genesis profile must be LIVE")
 require(network_id and "sandbox" not in network_id.lower() and "beta" not in network_id.lower(),
         "live network_id must not contain sandbox or beta")
-require(env.get("NETWORK_ID") == network_id, "compose.env NETWORK_ID does not match genesis")
-require(env.get("NETWORK_PROFILE") == "LIVE", "compose.env NETWORK_PROFILE must be LIVE")
-require(env.get("NETWORK_NAME") == genesis.get("network_name"), "compose.env NETWORK_NAME does not match genesis")
+require(env.get("EVECHAIN_ID") == network_id, "compose.env EVECHAIN_ID does not match genesis")
+require(env.get("EVECHAIN_PROFILE") == "LIVE", "compose.env EVECHAIN_PROFILE must be LIVE")
+require(env.get("EVECHAIN_NAME") == genesis.get("network_name"), "compose.env EVECHAIN_NAME does not match genesis")
 require(genesis.get("allow_bootstrap_atlas") is False, "allow_bootstrap_atlas must be false")
 params = genesis.get("consensus_parameters") or {}
 quorum = params.get("quorum_threshold_bps", 0)

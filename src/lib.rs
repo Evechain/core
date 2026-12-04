@@ -70,7 +70,7 @@ use pyo3::types::PyModule;
 #[cfg(feature = "python")]
 #[pyfunction]
 fn kernel_name() -> &'static str {
-    "v-kernelx"
+    "evechain-core"
 }
 
 #[cfg(feature = "python")]
@@ -116,7 +116,7 @@ fn exposed_modules() -> Vec<&'static str> {
 
 #[cfg(feature = "python")]
 #[pymodule]
-fn v_kernelx(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn evechain_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kernel_name, m)?)?;
     m.add_function(wrap_pyfunction!(kernel_version, m)?)?;
     m.add_function(wrap_pyfunction!(exposed_modules, m)?)?;

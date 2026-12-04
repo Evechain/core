@@ -1,25 +1,25 @@
 [package]
-name = "vnetworkx"
+name = "evechain"
 version = "0.2.0"
 edition = "2021"
 
 [workspace]
 members = [
     ".",
-    "crates/vnetwork-types",
-    "crates/vnetwork-core",
-    "crates/vnetwork-storage",
-    "crates/vnetwork-consensus",
-    "crates/vnetwork-api",
-    "crates/vnetwork-node",
-    "crates/vnetwork-cli",
+    "crates/evechain-types",
+    "crates/evechain-core",
+    "crates/evechain-storage",
+    "crates/evechain-consensus",
+    "crates/evechain-api",
+    "crates/evechain-node",
+    "crates/evechain-cli",
     "sdks/rust",
 ]
-exclude = ["vendor/vectorspace"]
+exclude = ["vendor/evebook"]
 resolver = "2"
 
 [lib]
-name = "v_kernelx"
+name = "evechain_core"
 path = "src/lib.rs"
 crate-type = ["staticlib", "cdylib", "rlib"]
 

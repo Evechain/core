@@ -1,18 +1,18 @@
 FROM rust:1.100.0-bookworm AS builder
 WORKDIR /app
 COPY . .
-RUN cargo build --locked --release -p vnetwork-api
+RUN cargo build --locked --release -p evechain-api
 
 FROM debian:bookworm-slim
-ARG VNETWORK_RUNTIME_UID=10001
-ARG VNETWORK_RUNTIME_GID=10001
+ARG EVECHAIN_RUNTIME_UID=10001
+ARG EVECHAIN_RUNTIME_GID=10001
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid "$VNETWORK_RUNTIME_GID" vnetwork \
-    && useradd --uid "$VNETWORK_RUNTIME_UID" --gid vnetwork --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin vnetwork
-COPY --from=builder /app/target/release/vnetwork-api /usr/local/bin/vnetwork-api
+    && groupadd --gid "$EVECHAIN_RUNTIME_GID" evechain \
+    && useradd --uid "$EVECHAIN_RUNTIME_UID" --gid evechain --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin evechain
+COPY --from=builder /app/target/release/evechain-api /usr/local/bin/evechain-api
 ENV RUST_LOG=info \
-    NETWORK_API_LISTEN_ADDR=0.0.0.0:8080
-USER ${VNETWORK_RUNTIME_UID}:${VNETWORK_RUNTIME_GID}
+    EVECHAIN_API_LISTEN_ADDR=0.0.0.0:8080
+USER ${EVECHAIN_RUNTIME_UID}:${EVECHAIN_RUNTIME_GID}
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/vnetwork-api"]
+ENTRYPOINT ["/usr/local/bin/evechain-api"]

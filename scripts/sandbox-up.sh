@@ -4,8 +4,8 @@ set -euo pipefail
 export PATH="/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RAW_SANDBOX_DIR="${SANDBOX_DIR:-$ROOT/.sandbox}"
-NETWORK_ID="${NETWORK_ID:-vector-sandbox-1}"
-CONSENSUS_TIMEOUT_MS="${NETWORK_CONSENSUS_TIMEOUT_MS:-5000}"
+EVECHAIN_ID="${EVECHAIN_ID:-vector-sandbox-1}"
+CONSENSUS_TIMEOUT_MS="${EVECHAIN_CONSENSUS_TIMEOUT_MS:-5000}"
 
 resolve_safe_sandbox_dir() {
   local raw="$1"
@@ -39,7 +39,7 @@ SANDBOX_DIR="$(resolve_safe_sandbox_dir "$RAW_SANDBOX_DIR")"
 
 has_valid_owner_marker() {
   local dir="$1"
-  [[ -f "$dir/.vnetwork-sandbox-owner" ]] && grep -q '^owner=vnetwork-sandbox$' "$dir/.vnetwork-sandbox-owner"
+  [[ -f "$dir/.evechain-sandbox-owner" ]] && grep -q '^owner=evechain-sandbox$' "$dir/.evechain-sandbox-owner"
 }
 
 safe_clean_sandbox_dir() {
@@ -51,17 +51,17 @@ safe_clean_sandbox_dir() {
   if [[ ! -d "$target" ]]; then
     return 0
   fi
-  if ! has_valid_owner_marker "$target" && [[ ! -f "$target/.vnetwork-sandbox-marker" ]]; then
-    echo "Refusing to delete '$target' because .vnetwork-sandbox-owner marker is missing (user data preserved)." >&2
+  if ! has_valid_owner_marker "$target" && [[ ! -f "$target/.evechain-sandbox-marker" ]]; then
+    echo "Refusing to delete '$target' because .evechain-sandbox-owner marker is missing (user data preserved)." >&2
     exit 1
   fi
   rm -rf -- "$target"
 }
 
 if [[ -d "$SANDBOX_DIR" ]]; then
-  if ! has_valid_owner_marker "$SANDBOX_DIR" && [[ ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
+  if ! has_valid_owner_marker "$SANDBOX_DIR" && [[ ! -f "$SANDBOX_DIR/.evechain-sandbox-marker" ]]; then
     if [[ -n "$(ls -A "$SANDBOX_DIR" 2>/dev/null || true)" ]]; then
-      echo "Refusing to use non-empty unmanaged directory '$SANDBOX_DIR' without .vnetwork-sandbox-owner marker." >&2
+      echo "Refusing to use non-empty unmanaged directory '$SANDBOX_DIR' without .evechain-sandbox-owner marker." >&2
       exit 1
     fi
   fi
@@ -72,16 +72,16 @@ if [[ "${SANDBOX_CLEAN:-0}" == "1" ]]; then
 fi
 
 mkdir -p "$SANDBOX_DIR"
-cat > "$SANDBOX_DIR/.vnetwork-sandbox-owner" <<EOF
-owner=vnetwork-sandbox
-network_id=${NETWORK_ID}
+cat > "$SANDBOX_DIR/.evechain-sandbox-owner" <<EOF
+owner=evechain-sandbox
+network_id=${EVECHAIN_ID}
 canonical_dir=${SANDBOX_DIR}
 EOF
-chmod 0600 "$SANDBOX_DIR/.vnetwork-sandbox-owner"
-echo "vnetwork-sandbox" > "$SANDBOX_DIR/.vnetwork-sandbox-marker"
+chmod 0600 "$SANDBOX_DIR/.evechain-sandbox-owner"
+echo "evechain-sandbox" > "$SANDBOX_DIR/.evechain-sandbox-marker"
 
 PASSPHRASE_FILE="$SANDBOX_DIR/.sandbox_passphrase"
-if [[ -z "${NETWORK_KEY_PASSPHRASE:-}" ]]; then
+if [[ -z "${EVECHAIN_KEY_PASSPHRASE:-}" ]]; then
   if [[ ! -f "$PASSPHRASE_FILE" ]]; then
     (
       umask 077
@@ -93,13 +93,13 @@ p.chmod(0o600)
 PY
     )
   fi
-  NETWORK_KEY_PASSPHRASE="$(cat "$PASSPHRASE_FILE")"
+  EVECHAIN_KEY_PASSPHRASE="$(cat "$PASSPHRASE_FILE")"
 fi
-export NETWORK_KEY_PASSPHRASE
+export EVECHAIN_KEY_PASSPHRASE
 
-echo "Building vnetwork-node and vn binaries..."
-cargo build -q -p vnetwork-node -p vnetwork-cli --manifest-path "$ROOT/Cargo.toml"
-NODE_BIN="$ROOT/target/debug/vnetwork-node"
+echo "Building evechain-node and vn binaries..."
+cargo build -q -p evechain-node -p evechain-cli --manifest-path "$ROOT/Cargo.toml"
+NODE_BIN="$ROOT/target/debug/evechain-node"
 
 for i in 1 2 3 4; do
   mkdir -p "$SANDBOX_DIR/node$i/data"
@@ -113,7 +113,7 @@ for i in 1 2 3 4; do
   fi
 done
 
-python3 - "$SANDBOX_DIR" "$NETWORK_ID" <<'PY'
+python3 - "$SANDBOX_DIR" "$EVECHAIN_ID" <<'PY'
 import json, pathlib, sys
 
 sandbox_dir = pathlib.Path(sys.argv[1])
@@ -200,8 +200,8 @@ for i in 1 2 3 4; do
     echo "Node $i already running (pid $(cat "$SANDBOX_DIR/node$i/node.pid"))"
   else
     cfg_path="$SANDBOX_DIR/node$i/node.toml"
-    NETWORK_CONSENSUS_TIMEOUT_MS="$CONSENSUS_TIMEOUT_MS" \
-    NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+    EVECHAIN_CONSENSUS_TIMEOUT_MS="$CONSENSUS_TIMEOUT_MS" \
+    EVECHAIN_KEY_PASSPHRASE="$EVECHAIN_KEY_PASSPHRASE" \
       "$NODE_BIN" \
       --config "$cfg_path" \
       --genesis-file "$SANDBOX_DIR/genesis.json" \
@@ -243,7 +243,7 @@ for _ in $(seq 1 30); do
   sleep 0.25
 done
 
-echo "4-node Vector Network sandbox is UP (dir=$SANDBOX_DIR):"
+echo "4-node Evechain sandbox is UP (dir=$SANDBOX_DIR):"
 for i in 1 2 3 4; do
   api_port=$((18080 + i))
   summary="$(curl -fsS "http://127.0.0.1:$api_port/healthz" | python3 -c "import sys,json; d=json.load(sys.stdin); print('node_id=' + str(d['node_id']) + ' height=' + str(d['height']) + ' peers=' + str(d['connected_peers']))")"

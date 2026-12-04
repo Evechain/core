@@ -185,6 +185,29 @@ export interface SignedWeb4ReadRequest {
   signature: string;
 }
 
+export interface DeEcoBasketItem {
+  token_id: string;
+  weight_bps: number;
+  base_price: number;
+}
+
+export interface DeEcoPolicy {
+  allow_imports: boolean;
+  allow_exports: boolean;
+  import_tariff_bps: number;
+  export_levy_bps: number;
+  minimum_reserve_ratio_bps: number;
+  target_inflation_bps: number;
+  maximum_price_shock_bps: number;
+  maximum_credit_to_gdp_bps: number;
+  minimum_price_reporters: number;
+  maximum_trade_value?: number | null;
+  blocked_token_ids: string[];
+  blocked_counterparty_economies: string[];
+}
+
+export type DeEcoShockType = "DEMAND" | "SUPPLY";
+
 export type NetworkOperation =
   | { op: "CreateSpace"; payload: { name: string; visibility: string; ghost: boolean } }
   | {
@@ -399,4 +422,68 @@ export type NetworkOperation =
   | { op: "RevokeAgentAssignment"; payload: { assignment_id: string } }
   | { op: "MigrateLegacyParticipant"; payload: { participant_id: string } }
   | { op: "GrantCapability"; payload: { grant: Web4CapabilityGrant } }
-  | { op: "RevokeCapability"; payload: { grant_id: string } };
+  | { op: "RevokeCapability"; payload: { grant_id: string } }
+  | {
+      op: "CreateDeEcoEconomy";
+      payload: {
+        economy_id: string;
+        name: string;
+        space_id: string;
+        region_id?: string | null;
+        base_token_id: string;
+        treasury_wallet_id: string;
+        reserve_wallet_id: string;
+        policy: DeEcoPolicy;
+        cpi_basket: DeEcoBasketItem[];
+        ppi_basket: DeEcoBasketItem[];
+      };
+    }
+  | {
+      op: "RecordDeEcoPriceObservation";
+      payload: {
+        economy_id: string;
+        token_id: string;
+        consumer_price: number;
+        producer_price: number;
+        observer_wallet_id: string;
+      };
+    }
+  | {
+      op: "RecordDeEcoProduction";
+      payload: {
+        economy_id: string;
+        activity_id: string;
+        sector: string;
+        output_token_id: string;
+        output_quantity: number;
+        gross_output_value: number;
+        intermediate_input_value: number;
+        producer_wallet_id: string;
+      };
+    }
+  | {
+      op: "DeEcoTrade";
+      payload: {
+        economy_id: string;
+        trade_id: string;
+        commodity_token_id: string;
+        seller_wallet_id: string;
+        buyer_wallet_id: string;
+        quantity: number;
+        unit_price: number;
+        counterparty_economy_id?: string | null;
+        cosignatures?: Array<[string, string]>;
+      };
+    }
+  | {
+      op: "DeEcoOpenMarket";
+      payload: { economy_id: string; action: "INJECT" | "ABSORB"; wallet_id: string; amount: number };
+    }
+  | {
+      op: "DeEcoMarketShock";
+      payload: { economy_id: string; market_id: string; shock_type: DeEcoShockType; magnitude_bps: number };
+    }
+  | {
+      op: "UpdateDeEcoPolicy";
+      payload: { economy_id: string; policy: DeEcoPolicy };
+    };

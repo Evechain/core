@@ -1,6 +1,6 @@
 # Developer Quickstart
 
-**Vector Network is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
+**Evechain is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
 
 ## Start a local four-node network
 
@@ -24,12 +24,12 @@ Stop the development network with `./scripts/sandbox-down.sh`. This is a disposa
 ## Connect and join
 
 ```ts
-import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index.js";
+import { ClientIdentity, EvechainClient } from "./sdks/typescript/src/index.js";
 
-const client = new VectorNetworkClient(
-  process.env.VNETWORK_ENDPOINT ?? "http://127.0.0.1:18081",
+const client = new EvechainClient(
+  process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081",
   ClientIdentity.generate("developer-example"),
-  process.env.VNETWORK_NETWORK_ID ?? "vector-sandbox-1",
+  process.env.EVECHAIN_EVECHAIN_ID ?? "vector-sandbox-1",
 );
 await client.connect();
 const membership = await client.join(["NETWORK"]);
@@ -71,7 +71,7 @@ Space creation requires network-governance authority. Region creation requires a
 
 A Web4-enabled network provisions a Person, personal Entity and personal Agent as part of participant join. Additional Agents are first-class protocol principals: register the Agent, enroll its own Ed25519 public key with proof-of-possession, assign it to an Entity, and grant exact-scope capabilities.
 
-READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. See the V-SAA repository for the device-side agent runtime, unique personalities and encrypted local memory.
+READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. The device-side V-SAA runtime is maintained separately; verify its current repository location before integrating it. Its implementation is not part of this core repository.
 
 ## API overview
 
@@ -98,7 +98,7 @@ Production Live requires independent signer operators/failure domains, reachable
 ## Validate changes
 
 ```bash
-cargo fmt --check --package vnetworkx
+cargo fmt --check --package evechain
 cargo check --workspace --all-targets --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings

@@ -1,8 +1,8 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: vnetwork-api-ingress
-  namespace: vnetwork
+  name: evechain-api-ingress
+  namespace: evechain
   annotations:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
@@ -10,7 +10,7 @@ spec:
   tls:
     - hosts:
         - rpc.your-domain.tld
-      secretName: vnetwork-rpc-tls
+      secretName: evechain-rpc-tls
   rules:
     - host: rpc.your-domain.tld
       http:
@@ -19,6 +19,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: vnetwork-api
+                name: evechain-api
                 port:
                   number: 8080

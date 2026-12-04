@@ -1,0 +1,20 @@
+[Unit]
+Description=Evechain Node Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=evechain
+Group=evechain
+EnvironmentFile=/etc/evechain/node.env
+ExecStart=/usr/local/bin/evechain-node --config /etc/evechain/node.toml run
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/evechain
+
+[Install]
+WantedBy=multi-user.target
