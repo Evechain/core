@@ -67,7 +67,9 @@ fn validate_basket(
     label: &str,
 ) -> EResult<()> {
     if basket.is_empty() {
-        return Err(EvechainError::Validation(format!("{label} basket cannot be empty")));
+        return Err(EvechainError::Validation(format!(
+            "{label} basket cannot be empty"
+        )));
     }
     let mut total_weight = 0u32;
     let mut seen = BTreeSet::new();
@@ -106,9 +108,10 @@ fn economy_wallet<'a>(
     wallet_id: &str,
     economy: &DeEcoEconomy,
 ) -> EResult<&'a WalletEntity> {
-    let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("wallet {wallet_id} not found"))
-    })?;
+    let wallet = state
+        .wallets
+        .get(wallet_id)
+        .ok_or_else(|| EvechainError::NotFound(format!("wallet {wallet_id} not found")))?;
     if wallet.space_id != economy.space_id {
         return Err(EvechainError::Authorization(format!(
             "wallet {wallet_id} is outside Evechain economy {}",
@@ -133,9 +136,10 @@ fn verify_wallet_economic_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("wallet {wallet_id} not found"))
-    })?;
+    let wallet = state
+        .wallets
+        .get(wallet_id)
+        .ok_or_else(|| EvechainError::NotFound(format!("wallet {wallet_id} not found")))?;
     wallet.verify_permission(
         actor_pubkey,
         WalletPermission::ContractInteract,
@@ -172,21 +176,21 @@ pub fn apply_create_deeco_economy(
             "DeEco economy {economy_id} already exists"
         )));
     }
-    policy
-        .validate()
-        .map_err(EvechainError::Validation)?;
-    let space = state.spaces.get(space_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("Space {space_id} not found"))
-    })?;
+    policy.validate().map_err(EvechainError::Validation)?;
+    let space = state
+        .spaces
+        .get(space_id)
+        .ok_or_else(|| EvechainError::NotFound(format!("Space {space_id} not found")))?;
     if space.owner_pubkey != actor_pubkey {
         return Err(EvechainError::Authorization(
             "only the owning Space principal may create its DeEco economy".to_string(),
         ));
     }
     if let Some(rid) = region_id {
-        let region = state.regions.get(rid).ok_or_else(|| {
-            EvechainError::NotFound(format!("Region {rid} not found"))
-        })?;
+        let region = state
+            .regions
+            .get(rid)
+            .ok_or_else(|| EvechainError::NotFound(format!("Region {rid} not found")))?;
         if region.space_id != space_id {
             return Err(EvechainError::Hierarchy(
                 "DeEco Region must belong to the selected Space".to_string(),
@@ -275,8 +279,14 @@ pub fn apply_record_deeco_price_observation(
         .get(economy_id)
         .cloned()
         .ok_or_else(|| EvechainError::NotFound(format!("DeEco economy {economy_id}")))?;
-    if !economy.cpi_basket.iter().any(|item| item.token_id == token_id)
-        && !economy.ppi_basket.iter().any(|item| item.token_id == token_id)
+    if !economy
+        .cpi_basket
+        .iter()
+        .any(|item| item.token_id == token_id)
+        && !economy
+            .ppi_basket
+            .iter()
+            .any(|item| item.token_id == token_id)
     {
         return Err(EvechainError::Validation(format!(
             "token {token_id} is not included in this economy's CPI or PPI baskets"
@@ -385,7 +395,11 @@ pub fn apply_record_deeco_production(
         .get(economy_id)
         .cloned()
         .ok_or_else(|| EvechainError::NotFound(format!("DeEco economy {economy_id}")))?;
-    if economy.production.iter().any(|item| item.activity_id == activity_id) {
+    if economy
+        .production
+        .iter()
+        .any(|item| item.activity_id == activity_id)
+    {
         return Err(EvechainError::AlreadyExists(format!(
             "production activity {activity_id} already exists"
         )));
@@ -461,18 +475,30 @@ pub fn apply_deeco_trade(
         .get(economy_id)
         .cloned()
         .ok_or_else(|| EvechainError::NotFound(format!("DeEco economy {economy_id}")))?;
-    if economy.trades.iter().any(|trade| trade.trade_id == trade_id) {
-        return Err(EvechainError::AlreadyExists(format!("trade {trade_id} already settled")));
+    if economy
+        .trades
+        .iter()
+        .any(|trade| trade.trade_id == trade_id)
+    {
+        return Err(EvechainError::AlreadyExists(format!(
+            "trade {trade_id} already settled"
+        )));
     }
     if economy.trades.len() >= MAX_TRADE_RECORDS {
-        return Err(EvechainError::Validation("DeEco trade record limit reached".to_string()));
+        return Err(EvechainError::Validation(
+            "DeEco trade record limit reached".to_string(),
+        ));
     }
     if commodity_token_id == economy.base_token_id {
         return Err(EvechainError::Validation(
             "trade commodity token and base currency token must be different".to_string(),
         ));
     }
-    if economy.policy.blocked_token_ids.contains(commodity_token_id) {
+    if economy
+        .policy
+        .blocked_token_ids
+        .contains(commodity_token_id)
+    {
         return Err(EvechainError::Authorization(format!(
             "commodity token {commodity_token_id} is restricted by DeEco policy"
         )));
@@ -499,9 +525,15 @@ pub fn apply_deeco_trade(
         ));
     }
     let seller_inside = seller.space_id == economy.space_id
-        && economy.region_id.as_ref().is_none_or(|rid| seller.region_id == *rid);
+        && economy
+            .region_id
+            .as_ref()
+            .is_none_or(|rid| seller.region_id == *rid);
     let buyer_inside = buyer.space_id == economy.space_id
-        && economy.region_id.as_ref().is_none_or(|rid| buyer.region_id == *rid);
+        && economy
+            .region_id
+            .as_ref()
+            .is_none_or(|rid| buyer.region_id == *rid);
     if !seller_inside && !buyer_inside {
         return Err(EvechainError::Authorization(
             "at least one trade party must belong to the DeEco economy".to_string(),
@@ -515,15 +547,23 @@ pub fn apply_deeco_trade(
     };
     match direction {
         DeEcoTradeDirection::Import if !economy.policy.allow_imports => {
-            return Err(EvechainError::Authorization("imports are disabled by DeEco policy".to_string()));
+            return Err(EvechainError::Authorization(
+                "imports are disabled by DeEco policy".to_string(),
+            ));
         }
         DeEcoTradeDirection::Export if !economy.policy.allow_exports => {
-            return Err(EvechainError::Authorization("exports are disabled by DeEco policy".to_string()));
+            return Err(EvechainError::Authorization(
+                "exports are disabled by DeEco policy".to_string(),
+            ));
         }
         _ => {}
     }
     if let Some(partner_id) = counterparty_economy_id {
-        if economy.policy.blocked_counterparty_economies.contains(partner_id) {
+        if economy
+            .policy
+            .blocked_counterparty_economies
+            .contains(partner_id)
+        {
             return Err(EvechainError::Authorization(format!(
                 "counterparty economy {partner_id} is restricted by DeEco policy"
             )));
@@ -531,7 +571,11 @@ pub fn apply_deeco_trade(
         let partner = state.deeco_economies.get(partner_id).ok_or_else(|| {
             EvechainError::NotFound(format!("counterparty DeEco economy {partner_id} not found"))
         })?;
-        let external_space = if seller_inside { &buyer.space_id } else { &seller.space_id };
+        let external_space = if seller_inside {
+            &buyer.space_id
+        } else {
+            &seller.space_id
+        };
         if partner.space_id != *external_space || partner.economy_id == economy.economy_id {
             return Err(EvechainError::Hierarchy(
                 "counterparty economy does not match the external trade wallet's Space".to_string(),
@@ -546,7 +590,8 @@ pub fn apply_deeco_trade(
     let tariff = ceil_bps(gross_value, tariff_bps)?;
     if tariff > 0 {
         if direction == DeEcoTradeDirection::Import && buyer_wallet_id == economy.treasury_wallet_id
-            || direction == DeEcoTradeDirection::Export && seller_wallet_id == economy.treasury_wallet_id
+            || direction == DeEcoTradeDirection::Export
+                && seller_wallet_id == economy.treasury_wallet_id
         {
             return Err(EvechainError::Validation(
                 "trade tariff payer cannot be the economy treasury".to_string(),
@@ -638,7 +683,10 @@ fn economy_local_money_supply(
     for wallet in state.wallets.values().filter(|w| {
         w.space_id == economy.space_id
             && w.wallet_id != economy.reserve_wallet_id
-            && economy.region_id.as_ref().is_none_or(|rid| w.region_id == *rid)
+            && economy
+                .region_id
+                .as_ref()
+                .is_none_or(|rid| w.region_id == *rid)
     }) {
         if let Some(balance) = state.get_balance(&economy.base_token_id, &wallet.wallet_id) {
             circulating = checked_add(circulating, balance.vector.token, "local money supply")?;
@@ -661,7 +709,9 @@ pub fn apply_deeco_open_market(
     timestamp_ms: u64,
 ) -> EResult<Vec<LedgerEvent>> {
     if amount == 0 {
-        return Err(EvechainError::Validation("open-market amount must be positive".to_string()));
+        return Err(EvechainError::Validation(
+            "open-market amount must be positive".to_string(),
+        ));
     }
     let economy = state
         .deeco_economies
@@ -680,10 +730,15 @@ pub fn apply_deeco_open_market(
             let (circulating, reserve) = economy_local_money_supply(state, &economy)?;
             let total = checked_add(circulating, reserve, "local money supply")?;
             let reserve_after = reserve.checked_sub(amount).ok_or_else(|| {
-                EvechainError::InsufficientBalance("DeEco reserve has insufficient funds".to_string())
+                EvechainError::InsufficientBalance(
+                    "DeEco reserve has insufficient funds".to_string(),
+                )
             })?;
-            let floor = checked_mul(total, economy.policy.minimum_reserve_ratio_bps as u128, "reserve floor")?
-                / 10_000;
+            let floor = checked_mul(
+                total,
+                economy.policy.minimum_reserve_ratio_bps as u128,
+                "reserve floor",
+            )? / 10_000;
             if reserve_after < floor {
                 return Err(EvechainError::Authorization(format!(
                     "liquidity injection would breach the {} bps minimum reserve ratio",
@@ -786,7 +841,8 @@ pub fn apply_deeco_market_shock(
     )? / old_price.max(1);
     if movement_bps > economy.policy.maximum_price_shock_bps as u128 {
         return Err(EvechainError::Authorization(
-            "combined supply/demand shock exceeds the permitted indicative price movement".to_string(),
+            "combined supply/demand shock exceeds the permitted indicative price movement"
+                .to_string(),
         ));
     }
     market.indicative_price_index_bps = u32::try_from(next_price)
@@ -800,7 +856,9 @@ pub fn apply_deeco_market_shock(
         .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("DeEco version overflow".to_string()))?;
-    economy.markets.insert(market_id.to_string(), market.clone());
+    economy
+        .markets
+        .insert(market_id.to_string(), market.clone());
     state
         .deeco_economies
         .insert(economy_id.to_string(), economy);
@@ -883,7 +941,13 @@ fn calculate_basket_index(
             .into_iter()
             .flat_map(|items| items.iter())
             .filter(|obs| obs.observed_at_ms >= cutoff && obs.observed_at_ms <= as_of_ms)
-            .map(|obs| if consumer { obs.consumer_price } else { obs.producer_price })
+            .map(|obs| {
+                if consumer {
+                    obs.consumer_price
+                } else {
+                    obs.producer_price
+                }
+            })
             .collect::<Vec<_>>();
         if prices.len() < economy.policy.minimum_price_reporters as usize {
             quality.push(format!(
@@ -898,9 +962,13 @@ fn calculate_basket_index(
         let current_price = median(&mut prices).ok_or_else(|| {
             EvechainError::Validation("median price calculation unexpectedly empty".to_string())
         })?;
-        let relative_price_bps = checked_mul(current_price, DEECO_INDEX_SCALE, "price index")?
-            / item.base_price;
-        let weighted = checked_mul(relative_price_bps, item.weight_bps as u128, "weighted price index")?;
+        let relative_price_bps =
+            checked_mul(current_price, DEECO_INDEX_SCALE, "price index")? / item.base_price;
+        let weighted = checked_mul(
+            relative_price_bps,
+            item.weight_bps as u128,
+            "weighted price index",
+        )?;
         weighted_total = checked_add(weighted_total, weighted, "weighted basket price index")?;
     }
     Ok(Some(weighted_total / 10_000))
@@ -940,7 +1008,10 @@ pub fn compute_deeco_macro_report(
     let real_gdp = if let Some(deflator) = ppi.filter(|value| *value > 0) {
         checked_mul(nominal_gdp, DEECO_INDEX_SCALE, "real GDP")? / deflator
     } else {
-        data_quality.push("real GDP is provisional until PPI observations meet the reporter threshold".to_string());
+        data_quality.push(
+            "real GDP is provisional until PPI observations meet the reporter threshold"
+                .to_string(),
+        );
         nominal_gdp
     };
 
@@ -991,7 +1062,10 @@ pub fn compute_deeco_macro_report(
             continue;
         };
         let inside = borrower.space_id == economy.space_id
-            && economy.region_id.as_ref().is_none_or(|rid| borrower.region_id == *rid);
+            && economy
+                .region_id
+                .as_ref()
+                .is_none_or(|rid| borrower.region_id == *rid);
         if !inside {
             continue;
         }
@@ -1003,14 +1077,22 @@ pub fn compute_deeco_macro_report(
         if loan.defaulted {
             defaulted_loans = defaulted_loans.saturating_add(1);
         }
-        if debt > 0 && loan.maturity_at_ms.is_some_and(|maturity| maturity <= as_of_ms) {
+        if debt > 0
+            && loan
+                .maturity_at_ms
+                .is_some_and(|maturity| maturity <= as_of_ms)
+        {
             overdue_credit = checked_add(overdue_credit, debt, "overdue credit")?;
         }
     }
     let credit_to_gdp_bps = if nominal_gdp > 0 {
-        Some(checked_mul(outstanding_credit, DEECO_INDEX_SCALE, "credit-to-GDP ratio")? / nominal_gdp)
+        Some(
+            checked_mul(outstanding_credit, DEECO_INDEX_SCALE, "credit-to-GDP ratio")?
+                / nominal_gdp,
+        )
     } else {
-        data_quality.push("credit-to-GDP ratio is unavailable until production is recorded".to_string());
+        data_quality
+            .push("credit-to-GDP ratio is unavailable until production is recorded".to_string());
         None
     };
 
@@ -1062,12 +1144,27 @@ mod tests {
             treasury_wallet_id: "treasury".into(),
             reserve_wallet_id: "reserve".into(),
             owner_pubkey: "owner".into(),
-            policy: DeEcoPolicy { minimum_price_reporters: 1, ..DeEcoPolicy::default() },
-            cpi_basket: vec![DeEcoBasketItem { token_id: "food".into(), weight_bps: 10_000, base_price: 100 }],
+            policy: DeEcoPolicy {
+                minimum_price_reporters: 1,
+                ..DeEcoPolicy::default()
+            },
+            cpi_basket: vec![DeEcoBasketItem {
+                token_id: "food".into(),
+                weight_bps: 10_000,
+                base_price: 100,
+            }],
             ppi_basket: vec![],
-            price_observations: std::collections::BTreeMap::from([("food".into(), vec![
-                DeEcoPriceObservation { token_id: "food".into(), consumer_price: 125, producer_price: 110, reporter_pubkey: "a".into(), observer_wallet_id: "w1".into(), observed_at_ms: 10 },
-            ])]),
+            price_observations: std::collections::BTreeMap::from([(
+                "food".into(),
+                vec![DeEcoPriceObservation {
+                    token_id: "food".into(),
+                    consumer_price: 125,
+                    producer_price: 110,
+                    reporter_pubkey: "a".into(),
+                    observer_wallet_id: "w1".into(),
+                    observed_at_ms: 10,
+                }],
+            )]),
             production: vec![],
             trades: vec![],
             markets: BTreeMap::new(),
@@ -1076,7 +1173,8 @@ mod tests {
             version: 1,
         };
         let mut quality = vec![];
-        let index = calculate_basket_index(&economy, &economy.cpi_basket, true, 100, &mut quality).unwrap();
+        let index =
+            calculate_basket_index(&economy, &economy.cpi_basket, true, 100, &mut quality).unwrap();
         assert_eq!(index, Some(12_500));
         assert!(quality.is_empty());
     }
