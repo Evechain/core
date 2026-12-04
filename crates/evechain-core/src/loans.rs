@@ -15,7 +15,7 @@ pub fn move_loan_escrow_balance(
     to_id: &str,
     amount: u128,
     timestamp_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     if amount == 0 {
         return Ok(());
     }
@@ -70,7 +70,7 @@ pub fn apply_create_loan(
     maturity_at_ms: Option<u64>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(VLoanEntity, LedgerEvent)> {
+) -> EResult<(VLoanEntity, LedgerEvent)> {
     if principal == 0 {
         return Err(EvechainError::Validation(
             "loan principal must be > 0".to_string(),
@@ -211,7 +211,7 @@ pub fn apply_execute_loan(
     amount: u128,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(VLoanEntity, Vec<LedgerEvent>)> {
+) -> EResult<(VLoanEntity, Vec<LedgerEvent>)> {
     let mut loan = state
         .loans
         .get(loan_ref)
