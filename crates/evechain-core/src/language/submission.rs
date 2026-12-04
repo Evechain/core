@@ -27,7 +27,7 @@ impl SubmitProgramRequest {
         }
     }
 
-    pub fn canonical_signing_bytes(&self) -> VResult<Vec<u8>> {
+    pub fn canonical_signing_bytes(&self) -> EResult<Vec<u8>> {
         let source_hash = blake3_hex(self.source_bytes.as_bytes());
         let mut module_hashes = BTreeMap::new();
         for (path, src) in &self.modules {
@@ -50,7 +50,7 @@ impl SubmitProgramRequest {
         canonical_json_bytes(&obj)
     }
 
-    pub fn verify_signature(&self) -> VResult<()> {
+    pub fn verify_signature(&self) -> EResult<()> {
         let bytes = self.canonical_signing_bytes()?;
         verify_ed25519(&self.actor_pubkey, &bytes, &self.signature)
     }
