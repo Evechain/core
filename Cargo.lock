@@ -3926,7 +3926,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "v-langx"
+name = "evebook-language"
 version = "1.2.0"
 dependencies = [
  "blake3",
@@ -3973,7 +3973,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "v-langx",
+ "evebook-language",
  "evechain-sdk",
  "evechain-types",
 ]
@@ -3998,7 +3998,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
- "v-langx",
+ "evebook-language",
  "evechain-types",
 ]
 
@@ -4039,7 +4039,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
- "v-langx",
+ "evebook-language",
  "evechain-types",
 ]
 
