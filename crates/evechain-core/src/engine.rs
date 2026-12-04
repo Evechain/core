@@ -177,7 +177,7 @@ impl ProtocolEngine {
             &req.network_id,
         )?;
 
-        // 2. Compile via real VectorSpace Rust frontend
+        // 2. Compile via real Evebook Rust frontend
         let compiled =
             match compile_vx_source(&req.source_bytes, &req.file_name, &req.modules, fs_base_dir) {
                 Ok(c) => c,
