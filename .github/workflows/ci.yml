@@ -34,15 +34,15 @@ jobs:
           # vendor/vectorspace snapshot. Check each first-party workspace package
           # explicitly so vendored source remains byte-for-byte pinned.
           for package in \
-            vnetworkx \
-            vnetwork-types \
-            vnetwork-core \
-            vnetwork-storage \
-            vnetwork-consensus \
-            vnetwork-api \
-            vnetwork-node \
-            vnetwork-cli \
-            vnetwork-sdk; do
+            evechain \
+            evechain-types \
+            evechain-core \
+            evechain-storage \
+            evechain-consensus \
+            evechain-api \
+            evechain-node \
+            evechain-cli \
+            evechain-sdk; do
             cargo fmt --check --package "$package"
           done
 
@@ -203,7 +203,7 @@ jobs:
           go-version: "1.22"
           cache: false
       - name: Build node key-provisioning binary
-        run: cargo build --release -p vnetwork-node
+        run: cargo build --release -p evechain-node
       - name: Create disposable CI-only drain policy fixture
         run: |
           cat > "$RUNNER_TEMP/ci-drain-policy.json" <<'JSON'
@@ -223,7 +223,7 @@ jobs:
             --output-dir deploy/beta \
             --bootstrap-seeds 2 \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
-            --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
+            --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
           bash scripts/prepare-network-deployment.sh \
             --profile LIVE \
             --network-id vector-ci-live-${{ github.run_id }} \
@@ -232,12 +232,12 @@ jobs:
             --rpc-domain rpc.ci.vectornetwork.org \
             --public-host p2p.ci.vectornetwork.org \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
-            --node-bin "$GITHUB_WORKSPACE/target/release/vnetwork-node"
+            --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
       - name: Verify live genesis, key encryption and secret file modes
         run: bash scripts/live-preflight.sh deploy/live
       - name: Start and gracefully stop every generated live identity
         run: |
-          NODE_BIN="$GITHUB_WORKSPACE/target/release/vnetwork-node"
+          NODE_BIN="$GITHUB_WORKSPACE/target/release/evechain-node"
           run_node_identity() {
             local label="$1"
             shift
@@ -265,7 +265,7 @@ jobs:
             run_node_identity "signer-$i" \
               NETWORK_PROFILE=LIVE \
               NETWORK_ID=vector-ci-live-${{ github.run_id }} \
-              NETWORK_NAME="Vector Network Live" \
+              NETWORK_NAME="Evechain Live" \
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
               NETWORK_NODE_KIND=SIGNER_NODE \
@@ -274,14 +274,14 @@ jobs:
               NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
               NETWORK_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-signer-$i" \
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/evechain-signer-$i" \
               NETWORK_QUORUM_THRESHOLD_BPS=6667
           done
           for i in 1 2; do
             run_node_identity "bootstrap-$i" \
               NETWORK_PROFILE=LIVE \
               NETWORK_ID=vector-ci-live-${{ github.run_id }} \
-              NETWORK_NAME="Vector Network Live" \
+              NETWORK_NAME="Evechain Live" \
               NETWORK_ENABLE_P2P=false \
               NETWORK_ENABLE_PUBLIC_API=false \
               NETWORK_NODE_KIND=BOOTSTRAP_SEED \
@@ -289,7 +289,7 @@ jobs:
               NETWORK_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
               NETWORK_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
               NETWORK_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
-              NETWORK_STORAGE_PATH="$RUNNER_TEMP/vnetwork-bootstrap-$i"
+              NETWORK_STORAGE_PATH="$RUNNER_TEMP/evechain-bootstrap-$i"
           done
       - name: Render both Docker Compose deployments
         run: |
@@ -297,8 +297,8 @@ jobs:
           docker compose --env-file deploy/live/compose.env -f deploy/docker-compose.public.yml config --quiet
       - name: Build the deployable node and standalone API images
         run: |
-          docker build --pull -f deploy/Dockerfile.node -t vnetwork-node:ci .
-          docker build --pull -f deploy/Dockerfile.api -t vnetwork-api:ci .
+          docker build --pull -f deploy/Dockerfile.node -t evechain-node:ci .
+          docker build --pull -f deploy/Dockerfile.api -t evechain-api:ci .
       - name: Validate deployment manifest structure
         run: |
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
@@ -306,10 +306,10 @@ jobs:
       - name: Render Kubernetes beta and live overlays
         run: |
           go install sigs.k8s.io/kustomize/kustomize/v5@v5.4.2
-          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/vnetwork-beta.yaml"
-          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes/live > "$RUNNER_TEMP/vnetwork-live.yaml"
-          test -s "$RUNNER_TEMP/vnetwork-beta.yaml"
-          test -s "$RUNNER_TEMP/vnetwork-live.yaml"
+          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/evechain-beta.yaml"
+          "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes/live > "$RUNNER_TEMP/evechain-live.yaml"
+          test -s "$RUNNER_TEMP/evechain-beta.yaml"
+          test -s "$RUNNER_TEMP/evechain-live.yaml"
       - name: Remove generated keys and local genesis from the runner workspace
         if: always()
         run: |
