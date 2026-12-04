@@ -17,7 +17,7 @@ pub fn apply_create_region(
     actor_pubkey: &str,
     metadata: BTreeMap<String, String>,
     timestamp_ms: u64,
-) -> VResult<(RegionEntity, LedgerEvent)> {
+) -> EResult<(RegionEntity, LedgerEvent)> {
     let (parent_space_id, parent_space_name) = if ghost && space_ref.trim().is_empty() {
         require_participant_scope_at(
             state,
