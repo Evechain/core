@@ -5,7 +5,7 @@ use crate::state::{GenesisConfig, NetworkLedgerState};
 use crate::transition::apply_network_operation_with_genesis;
 use std::collections::BTreeMap;
 use v_langx::compiler::{CompiledOp, CompiledProgram};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone)]
 pub struct StagedProgramExecution {
@@ -21,7 +21,7 @@ pub struct StagedProgramExecution {
 #[derive(Debug, Clone)]
 pub struct ProgramFailure {
     pub failed_operation_index: usize,
-    pub error: VNetworkError,
+    pub error: EvechainError,
     pub lifecycle_status: ProgramLifecycleStatus,
 }
 
@@ -68,10 +68,10 @@ pub fn execute_compiled_program_staged(
             }
             Err(err) => {
                 let status = match &err {
-                    VNetworkError::Authorization(_) | VNetworkError::Signature(_) => {
+                    EvechainError::Authorization(_) | EvechainError::Signature(_) => {
                         ProgramLifecycleStatus::Rejected
                     }
-                    VNetworkError::DimensionInvariant(_) | VNetworkError::ProfileMismatch(_) => {
+                    EvechainError::DimensionInvariant(_) | EvechainError::ProfileMismatch(_) => {
                         ProgramLifecycleStatus::Rejected
                     }
                     _ => ProgramLifecycleStatus::Failed,
@@ -106,7 +106,7 @@ pub fn execute_compiled_program_staged(
         .checked_add(1)
         .ok_or_else(|| ProgramFailure {
             failed_operation_index: compiled.ops.len().saturating_sub(1),
-            error: VNetworkError::Validation("height overflow".to_string()),
+            error: EvechainError::Validation("height overflow".to_string()),
             lifecycle_status: ProgramLifecycleStatus::Failed,
         })?;
     let post_state_root = staged.compute_state_root().map_err(|e| ProgramFailure {
@@ -163,11 +163,11 @@ fn field_u128(fields: &serde_json::Value, key: &str) -> Option<u128> {
     }
 }
 
-fn parse_u128_str(s: &str) -> VResult<u128> {
+fn parse_u128_str(s: &str) -> EResult<u128> {
     s.trim()
         .replace('_', "")
         .parse::<u128>()
-        .map_err(|_| VNetworkError::Validation(format!("expected positive integer, got `{s}`")))
+        .map_err(|_| EvechainError::Validation(format!("expected positive integer, got `{s}`")))
 }
 
 fn execute_single_compiled_op(
@@ -178,7 +178,7 @@ fn execute_single_compiled_op(
     token_aliases: &mut BTreeMap<String, String>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(Vec<LedgerEvent>, Vec<CreatedEntitySummary>, Vec<String>)> {
+) -> EResult<(Vec<LedgerEvent>, Vec<CreatedEntitySummary>, Vec<String>)> {
     let mut events = Vec::new();
     let mut created = Vec::new();
     let mut outs = Vec::new();
@@ -191,7 +191,7 @@ fn execute_single_compiled_op(
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             if target_net != state.network_id {
-                return Err(VNetworkError::ProfileMismatch(format!(
+                return Err(EvechainError::ProfileMismatch(format!(
                     "program targets network `{target_net}`, connected node is `{}`",
                     state.network_id
                 )));
@@ -220,7 +220,7 @@ fn execute_single_compiled_op(
                 .or_else(|| op.params.get("participant"))
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "PARTICIPANT_REINSTATE requires participant_id".to_string(),
                     )
                 })?
@@ -244,7 +244,7 @@ fn execute_single_compiled_op(
                 .params
                 .get("space_name")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing space_name".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing space_name".to_string()))?;
             let ghost = op
                 .params
                 .get("ghost")
@@ -279,12 +279,12 @@ fn execute_single_compiled_op(
                 .params
                 .get("region_symbol")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing region_symbol".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing region_symbol".to_string()))?;
             let space_ref = op
                 .params
                 .get("space")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing parent space".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing parent space".to_string()))?;
             let space_id = resolve_alias(aliases, space_ref);
             let ghost = op
                 .params
@@ -327,12 +327,12 @@ fn execute_single_compiled_op(
                 .params
                 .get("wallet_symbol")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing wallet_symbol".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing wallet_symbol".to_string()))?;
             let region_ref = op
                 .params
                 .get("region")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing parent region".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing parent region".to_string()))?;
             let region_id = resolve_alias(aliases, region_ref);
             let ghost = op
                 .params
@@ -369,13 +369,13 @@ fn execute_single_compiled_op(
                 .get("wallet")
                 .or_else(|| op.params.get("name"))
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing wallet reference".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing wallet reference".to_string()))?;
             let wallet_id = resolve_alias(aliases, wallet_ref);
             let pubkey = op
                 .params
                 .get("public_key")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing public_key".to_string()))?
+                .ok_or_else(|| EvechainError::Validation("missing public_key".to_string()))?
                 .to_string();
             let role = op
                 .params
@@ -435,12 +435,12 @@ fn execute_single_compiled_op(
                 .params
                 .get("token_symbol")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing token_symbol".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing token_symbol".to_string()))?;
             let wallet_ref = op
                 .params
                 .get("wallet")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing parent wallet".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing parent wallet".to_string()))?;
             let wallet_id = resolve_alias(aliases, wallet_ref);
             let ghost = op
                 .params
@@ -455,7 +455,7 @@ fn execute_single_compiled_op(
             let token_symbol_alias = symbol.trim().to_ascii_uppercase();
             let dims = field_u128(&fields, "dimensions").unwrap_or(3) as usize;
             if dims != 3 {
-                return Err(VNetworkError::DimensionInvariant(format!(
+                return Err(EvechainError::DimensionInvariant(format!(
                     "token dimensions must be 3, got {dims}"
                 )));
             }
@@ -464,17 +464,17 @@ fn execute_single_compiled_op(
                 fields.get("vector").and_then(|v| v.as_array())
             {
                 if arr.len() != 3 {
-                    return Err(VNetworkError::DimensionInvariant(
+                    return Err(EvechainError::DimensionInvariant(
                         "token vector must have 3 elements [token, authratio(au), energy]"
                             .to_string(),
                     ));
                 }
-                let parse_elem = |val: &serde_json::Value, idx: usize| -> VResult<u128> {
+                let parse_elem = |val: &serde_json::Value, idx: usize| -> EResult<u128> {
                     val.as_str()
                         .and_then(|s| s.replace('_', "").parse::<u128>().ok())
                         .or_else(|| val.as_u64().map(|u| u as u128))
                         .ok_or_else(|| {
-                            VNetworkError::Validation(format!(
+                            EvechainError::Validation(format!(
                                 "invalid token vector integer at dimension {idx}"
                             ))
                         })
@@ -488,7 +488,7 @@ fn execute_single_compiled_op(
                 let s = field_u128(&fields, "supply")
                         .or_else(|| field_u128(&fields, "initial_supply"))
                         .ok_or_else(|| {
-                            VNetworkError::Validation(
+                            EvechainError::Validation(
                                 "token create requires explicit `vector = [token, authratio, energy]` or `initial_supply`"
                                     .to_string(),
                             )
@@ -557,7 +557,7 @@ fn execute_single_compiled_op(
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             if token_ref.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "transfer requires explicit non-empty token identifier".to_string(),
                 ));
             }
@@ -570,7 +570,7 @@ fn execute_single_compiled_op(
                 .unwrap_or("0");
             let amount = parse_u128_str(amt_str)?;
             if op.params.get("drain").is_some_and(|v| !v.is_null()) {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "sender-supplied `drain` override on `TOKEN_TRANSFER` is forbidden; drain is strictly protocol-determined from transfer scope"
                         .to_string(),
                 ));
@@ -695,7 +695,7 @@ fn execute_single_compiled_op(
                 .params
                 .get("name")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing contract name".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing contract name".to_string()))?;
             let fields = op.params.get("fields").cloned().unwrap_or_default();
             let region_id = field_str(&fields, "region").map(|r| resolve_alias(aliases, &r));
             let actions = op
@@ -757,16 +757,16 @@ fn execute_single_compiled_op(
                 .params
                 .get("name")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VNetworkError::Validation("missing loan name".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("missing loan name".to_string()))?;
             let fields = op.params.get("fields").cloned().unwrap_or_default();
             let token_ref = field_str(&fields, "token").ok_or_else(|| {
-                VNetworkError::Validation("loan requires `token` field".to_string())
+                EvechainError::Validation("loan requires `token` field".to_string())
             })?;
             let lender_ref = field_str(&fields, "lender").ok_or_else(|| {
-                VNetworkError::Validation("loan requires `lender` field".to_string())
+                EvechainError::Validation("loan requires `lender` field".to_string())
             })?;
             let borrower_ref = field_str(&fields, "borrower").ok_or_else(|| {
-                VNetworkError::Validation("loan requires `borrower` field".to_string())
+                EvechainError::Validation("loan requires `borrower` field".to_string())
             })?;
             let principal = field_u128(&fields, "principal").unwrap_or(0);
             let collateral = field_u128(&fields, "collateral").unwrap_or(0);
@@ -872,7 +872,7 @@ fn execute_single_compiled_op(
             } else if state.loans.contains_key(&resolved) {
                 "loan"
             } else {
-                return Err(VNetworkError::NotFound(format!(
+                return Err(EvechainError::NotFound(format!(
                     "reconstruct target `{resolved}` not found in spaces, regions, wallets, tokens, contracts, or loans"
                 )));
             };
@@ -889,7 +889,7 @@ fn execute_single_compiled_op(
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             if target.trim().is_empty() {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "certify requires a non-empty target entity".to_string(),
                 ));
             }
@@ -903,10 +903,10 @@ fn execute_single_compiled_op(
                 .get("auth_ratio_bps")
                 .and_then(|v| v.as_u64())
                 .ok_or_else(|| {
-                    VNetworkError::Validation("certify missing integer auth_ratio_bps".to_string())
+                    EvechainError::Validation("certify missing integer auth_ratio_bps".to_string())
                 })?;
             if bps > 10_000 {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "certify auth_ratio_bps `{bps}` exceeds 10000"
                 )));
             }
@@ -950,7 +950,7 @@ fn execute_single_compiled_op(
                         .is_ok()
                 };
                 if !authorized {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "actor `{actor_pubkey}` is not authorized to certify region `{}`",
                         reg_snapshot.name
                     )));
@@ -963,14 +963,14 @@ fn execute_single_compiled_op(
                 reg.metadata
                     .insert("certified".to_string(), certified_flag.to_string());
                 reg.version = reg.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("region version overflow".to_string())
+                    EvechainError::Validation("region version overflow".to_string())
                 })?;
                 state.regions.insert(reg.region_id.clone(), reg.clone());
                 state.logical_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("logical_clock overflow".to_string())
+                    EvechainError::Validation("logical_clock overflow".to_string())
                 })?;
                 let sequence = (state.events.len() as u64).checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("event sequence overflow".to_string())
+                    EvechainError::Validation("event sequence overflow".to_string())
                 })?;
                 let parents = state.latest_event_hash().into_iter().collect();
                 let after_hash = blake3_hex(&canonical_json_bytes(&reg)?);
@@ -1037,7 +1037,7 @@ fn execute_single_compiled_op(
                     )
                     .is_ok();
                 if !authorized {
-                    return Err(VNetworkError::Authorization(format!(
+                    return Err(EvechainError::Authorization(format!(
                         "actor `{actor_pubkey}` is not authorized to certify space `{}`",
                         space_snapshot.name
                     )));
@@ -1051,14 +1051,14 @@ fn execute_single_compiled_op(
                     .metadata
                     .insert("certified".to_string(), certified_flag.to_string());
                 space.version = space.version.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("space version overflow".to_string())
+                    EvechainError::Validation("space version overflow".to_string())
                 })?;
                 state.spaces.insert(space.space_id.clone(), space.clone());
                 state.logical_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("logical_clock overflow".to_string())
+                    EvechainError::Validation("logical_clock overflow".to_string())
                 })?;
                 let sequence = (state.events.len() as u64).checked_add(1).ok_or_else(|| {
-                    VNetworkError::Validation("event sequence overflow".to_string())
+                    EvechainError::Validation("event sequence overflow".to_string())
                 })?;
                 let parents = state.latest_event_hash().into_iter().collect();
                 let after_hash = blake3_hex(&canonical_json_bytes(&space)?);
@@ -1090,7 +1090,7 @@ fn execute_single_compiled_op(
                     space.name, space.space_id
                 ));
             } else {
-                return Err(VNetworkError::NotFound(format!(
+                return Err(EvechainError::NotFound(format!(
                     "certify target `{resolved}` not found"
                 )));
             }
@@ -1104,10 +1104,10 @@ fn execute_single_compiled_op(
             state.logical_clock = state
                 .logical_clock
                 .checked_add(1)
-                .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
             let sequence = (state.events.len() as u64)
                 .checked_add(1)
-                .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
             let parents = state.latest_event_hash().into_iter().collect();
             let ev = LedgerEvent::build(
                 sequence,
@@ -1128,7 +1128,7 @@ fn execute_single_compiled_op(
             outs.push(format!("event recorded: {expr}"));
         }
         other => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "compiled op `{other}` is not executable in authoritative kernel"
             )));
         }
