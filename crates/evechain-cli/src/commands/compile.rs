@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use v_langx::compiler::{compile_source_with_imports, FilesystemModuleResolver};
+use evebook_language::compiler::{compile_source_with_imports, FilesystemModuleResolver};
 
 pub fn run_language_check(file: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let src = std::fs::read_to_string(&file)?;
