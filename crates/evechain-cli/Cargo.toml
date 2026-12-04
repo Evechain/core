@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 evechain-types = { path = "../evechain-types" }
 evechain-sdk = { path = "../../sdks/rust" }
-v-langx = { path = "../../vendor/vectorspace" }
+evebook-language = { path = "../../vendor/evebook" }
 clap = { version = "4", features = ["derive", "env"] }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
