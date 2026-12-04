@@ -1,6 +1,6 @@
 use crate::state::NetworkLedgerState;
 use std::collections::{BTreeMap, BTreeSet};
-use vnetwork_types::*;
+use evechain_types::*;
 
 /// Request metadata shared by a Web4 state transition.
 #[derive(Debug, Clone, Copy)]
@@ -39,28 +39,28 @@ pub fn apply_create_entity(
     parent_entity_id: Option<&str>,
     metadata: &BTreeMap<String, String>,
     context: Web4ActorContext<'_>,
-) -> VResult<(EntityRecord, LedgerEvent)> {
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     validate_metadata(metadata)?;
     let actor = resolve_actor(state, context.actor_pubkey)?;
     if actor.kind == PrincipalKind::Agent {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agents cannot create or own entities".to_string(),
         ));
     }
     if !entity_id.starts_with("ent_") || state.entities.contains_key(entity_id) {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "entity id {entity_id} is invalid or already registered"
         )));
     }
     if let Some(parent_id) = parent_entity_id {
         let parent = state.entities.get(parent_id).ok_or_else(|| {
-            VNetworkError::NotFound(format!("parent entity {parent_id} not found"))
+            EvechainError::NotFound(format!("parent entity {parent_id} not found"))
         })?;
         if parent.status != EntityStatus::Active
             || !can_control_entity(state, &actor, parent_id, context.timestamp_ms)
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "creating a child entity requires OWN authority over its parent".to_string(),
             ));
         }
@@ -105,7 +105,7 @@ pub fn apply_update_entity_metadata(
     metadata: &BTreeMap<String, String>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(EntityRecord, LedgerEvent)> {
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     validate_metadata(metadata)?;
     let actor = resolve_actor(state, actor_pubkey)?;
@@ -113,7 +113,7 @@ pub fn apply_update_entity_metadata(
         .entities
         .get(entity_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
         || !authorize_actor(
             state,
@@ -128,7 +128,7 @@ pub fn apply_update_entity_metadata(
             },
         )?
     {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "WRITE authority is required to update entity metadata".to_string(),
         ));
     }
@@ -138,7 +138,7 @@ pub fn apply_update_entity_metadata(
     entity.version = entity
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
     let event = append_web4_event(
@@ -163,16 +163,16 @@ pub fn apply_execute_entity_action(
     args: &BTreeMap<String, String>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(EntityRecord, LedgerEvent)> {
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let entity = state
         .entities
         .get(entity_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "inactive entities cannot execute Web4 actions".to_string(),
         ));
     }
@@ -182,25 +182,25 @@ pub fn apply_execute_entity_action(
             let delta = args
                 .get("delta")
                 .ok_or_else(|| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "increment_counter requires a decimal delta argument".to_string(),
                     )
                 })?
                 .parse::<u128>()
                 .map_err(|_| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "increment_counter delta must be a valid u128 decimal string".to_string(),
                     )
                 })?;
             if delta == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "increment_counter delta must be greater than zero".to_string(),
                 ));
             }
             Some(delta)
         }
         _ => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unsupported deterministic Web4 entity action {action}"
             )));
         }
@@ -218,7 +218,7 @@ pub fn apply_execute_entity_action(
             now_ms: timestamp_ms,
         },
     )? {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "ACT capability does not permit {action} on entity {entity_id}"
         )));
     }
@@ -252,59 +252,59 @@ pub fn apply_entity_action_to_record(
     action: &str,
     args: &BTreeMap<String, String>,
     timestamp_ms: u64,
-) -> VResult<EntityRecord> {
+) -> EResult<EntityRecord> {
     match action {
         "set_metadata" => {
             if args.len() != 2 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "set_metadata requires exactly key and value arguments".to_string(),
                 ));
             }
             let key = args.get("key").ok_or_else(|| {
-                VNetworkError::Validation("set_metadata requires key".to_string())
+                EvechainError::Validation("set_metadata requires key".to_string())
             })?;
             let value = args.get("value").ok_or_else(|| {
-                VNetworkError::Validation("set_metadata requires value".to_string())
+                EvechainError::Validation("set_metadata requires value".to_string())
             })?;
             entity.metadata.insert(key.clone(), value.clone());
         }
         "remove_metadata" => {
             if args.len() != 1 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "remove_metadata requires exactly one key argument".to_string(),
                 ));
             }
             let key = args.get("key").ok_or_else(|| {
-                VNetworkError::Validation("remove_metadata requires key".to_string())
+                EvechainError::Validation("remove_metadata requires key".to_string())
             })?;
             if entity.metadata.remove(key).is_none() {
-                return Err(VNetworkError::NotFound(format!(
+                return Err(EvechainError::NotFound(format!(
                     "metadata key {key} does not exist"
                 )));
             }
         }
         "increment_counter" => {
             if args.len() != 2 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "increment_counter requires exactly key and delta arguments".to_string(),
                 ));
             }
             let key = args.get("key").ok_or_else(|| {
-                VNetworkError::Validation("increment_counter requires key".to_string())
+                EvechainError::Validation("increment_counter requires key".to_string())
             })?;
             let delta = args
                 .get("delta")
                 .ok_or_else(|| {
-                    VNetworkError::Validation("increment_counter requires delta".to_string())
+                    EvechainError::Validation("increment_counter requires delta".to_string())
                 })?
                 .parse::<u128>()
                 .map_err(|_| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "increment_counter delta must be a valid u128 decimal string".to_string(),
                     )
                 })?;
             if delta == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "increment_counter delta must be greater than zero".to_string(),
                 ));
             }
@@ -314,7 +314,7 @@ pub fn apply_entity_action_to_record(
                 .map(|value| value.parse::<u128>())
                 .transpose()
                 .map_err(|_| {
-                    VNetworkError::Validation(
+                    EvechainError::Validation(
                         "increment_counter target metadata must contain a u128 decimal string"
                             .to_string(),
                     )
@@ -322,11 +322,11 @@ pub fn apply_entity_action_to_record(
                 .unwrap_or(0);
             let next = current
                 .checked_add(delta)
-                .ok_or_else(|| VNetworkError::Validation("entity counter overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("entity counter overflow".to_string()))?;
             entity.metadata.insert(key.clone(), next.to_string());
         }
         _ => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unsupported deterministic Web4 entity action {action}"
             )));
         }
@@ -336,7 +336,7 @@ pub fn apply_entity_action_to_record(
     entity.version = entity
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("entity version overflow".to_string()))?;
     Ok(entity)
 }
 
@@ -347,34 +347,34 @@ pub fn apply_transfer_entity_ownership(
     new_controller: &PrincipalRef,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(EntityRecord, LedgerEvent)> {
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let mut entity = state
         .entities
         .get(entity_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
         || !can_control_entity(state, &actor, entity_id, timestamp_ms)
     {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "OWN authority is required to transfer entity ownership".to_string(),
         ));
     }
     ensure_principal_exists(state, new_owner)?;
     ensure_principal_exists(state, new_controller)?;
     if new_owner.kind == PrincipalKind::Agent {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "an agent cannot become an entity owner".to_string(),
         ));
     }
     if new_controller.kind == PrincipalKind::Agent {
         let controller_agent = state.agents.get(&new_controller.id).ok_or_else(|| {
-            VNetworkError::NotFound("new entity controller agent not found".to_string())
+            EvechainError::NotFound("new entity controller agent not found".to_string())
         })?;
         if !controller_agent.is_active_at(timestamp_ms) {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "a pending, suspended or revoked agent cannot control an entity".to_string(),
             ));
         }
@@ -386,7 +386,7 @@ pub fn apply_transfer_entity_ownership(
     entity.version = entity
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("entity version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("entity version overflow".to_string()))?;
     entity.validate()?;
     state.entities.insert(entity_id.to_string(), entity.clone());
     let event = append_web4_event(
@@ -411,32 +411,32 @@ pub fn apply_register_agent(
     metadata: &BTreeMap<String, String>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentIdentity, LedgerEvent)> {
+) -> EResult<(AgentIdentity, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     validate_metadata(metadata)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     if !agent_id.starts_with("agt_") || state.agents.contains_key(agent_id) {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "agent id {agent_id} is invalid or already registered"
         )));
     }
     ensure_principal_exists(state, controller)?;
     match controller.kind {
         PrincipalKind::Person if controller != &actor => {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "only a person may register an agent under their own control".to_string(),
             ));
         }
         PrincipalKind::Entity
             if !can_control_entity(state, &actor, &controller.id, timestamp_ms) =>
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "registering an entity-controlled agent requires OWN authority over that entity"
                     .to_string(),
             ));
         }
         PrincipalKind::Agent => {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "an agent cannot register another agent as its controller".to_string(),
             ));
         }
@@ -480,10 +480,10 @@ pub fn apply_enroll_agent_key(
     pop_signature: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentIdentity, LedgerEvent)> {
+) -> EResult<(AgentIdentity, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     if pop_nonce.trim().is_empty() || pop_signature.trim().is_empty() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agent key enrollment requires proof-of-possession nonce and signature".to_string(),
         ));
     }
@@ -493,9 +493,9 @@ pub fn apply_enroll_agent_key(
         .agents
         .get(agent_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("agent {agent_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("agent {agent_id} not found")))?;
     if agent.status != AgentStatus::PendingKey || agent.public_key_hex.is_some() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agent key can only be enrolled once while PENDING_KEY".to_string(),
         ));
     }
@@ -512,7 +512,7 @@ pub fn apply_enroll_agent_key(
         .values()
         .any(|person| person.public_key_hex == public_key_hex)
     {
-        return Err(VNetworkError::AlreadyExists(
+        return Err(EvechainError::AlreadyExists(
             "agent public key is already registered or historically bound to another principal"
                 .to_string(),
         ));
@@ -562,10 +562,10 @@ pub fn apply_rotate_agent_key(
     pop_signature: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentIdentity, LedgerEvent)> {
+) -> EResult<(AgentIdentity, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     if pop_nonce.trim().is_empty() || pop_signature.trim().is_empty() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agent key rotation requires proof-of-possession nonce and signature".to_string(),
         ));
     }
@@ -575,9 +575,9 @@ pub fn apply_rotate_agent_key(
         .agents
         .get(agent_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("agent {agent_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("agent {agent_id} not found")))?;
     if agent.status != AgentStatus::Active {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "only an active agent can rotate its enrolled key".to_string(),
         ));
     }
@@ -600,7 +600,7 @@ pub fn apply_rotate_agent_key(
                 || record.new_public_key_hex == new_public_key_hex
         })
     {
-        return Err(VNetworkError::AlreadyExists(
+        return Err(EvechainError::AlreadyExists(
             "agent rotation key has already been used by another principal or in this agent's history"
                 .to_string(),
         ));
@@ -608,7 +608,7 @@ pub fn apply_rotate_agent_key(
     let next_version = agent
         .key_version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("agent key version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("agent key version overflow".to_string()))?;
     let message = agent_key_enrollment_signing_bytes(
         &state.network_id,
         agent_id,
@@ -618,7 +618,7 @@ pub fn apply_rotate_agent_key(
     )?;
     verify_ed25519(new_public_key_hex, &message, pop_signature)?;
     let previous_key = agent.public_key_hex.clone().ok_or_else(|| {
-        VNetworkError::Authorization("active agent has no current public key".to_string())
+        EvechainError::Authorization("active agent has no current public key".to_string())
     })?;
     let before_hash = state.compute_state_root()?;
     agent.key_rotation_history.push(AgentKeyRotationRecord {
@@ -659,17 +659,17 @@ pub fn apply_revoke_agent(
     agent_id: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentIdentity, Vec<LedgerEvent>)> {
+) -> EResult<(AgentIdentity, Vec<LedgerEvent>)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let mut agent = state
         .agents
         .get(agent_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("agent {agent_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("agent {agent_id} not found")))?;
     ensure_controller_authority(state, &agent.controller, &actor, timestamp_ms)?;
     if agent.status == AgentStatus::Revoked {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agent is already revoked".to_string(),
         ));
     }
@@ -684,7 +684,7 @@ pub fn apply_revoke_agent(
             assignment.status = AssignmentStatus::Revoked;
             assignment.revoked_at_ms = Some(timestamp_ms);
             assignment.version = assignment.version.checked_add(1).ok_or_else(|| {
-                VNetworkError::Validation("agent assignment version overflow".to_string())
+                EvechainError::Validation("agent assignment version overflow".to_string())
             })?;
             assignment.validate()?;
             revoked_assignments.push(assignment.clone());
@@ -713,26 +713,26 @@ pub fn apply_assign_agent(
     capability_grant_ids: &BTreeSet<String>,
     expires_at_ms: Option<u64>,
     context: Web4ActorContext<'_>,
-) -> VResult<(AgentAssignment, LedgerEvent)> {
+) -> EResult<(AgentAssignment, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, context.actor_pubkey)?;
     let entity = state
         .entities
         .get(entity_id)
-        .ok_or_else(|| VNetworkError::NotFound(format!("entity {entity_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("entity {entity_id} not found")))?;
     if entity.status != EntityStatus::Active
         || !can_control_entity(state, &actor, entity_id, context.timestamp_ms)
     {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "OWN authority is required to assign agents to an entity".to_string(),
         ));
     }
     let agent = state
         .agents
         .get(agent_id)
-        .ok_or_else(|| VNetworkError::NotFound(format!("agent {agent_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("agent {agent_id} not found")))?;
     if matches!(agent.status, AgentStatus::Revoked | AgentStatus::Suspended) {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "revoked or suspended agents cannot be assigned".to_string(),
         ));
     }
@@ -741,19 +741,19 @@ pub fn apply_assign_agent(
             && assignment.agent_id == agent_id
             && assignment.is_active_at(context.timestamp_ms)
     }) {
-        return Err(VNetworkError::AlreadyExists(
+        return Err(EvechainError::AlreadyExists(
             "agent already has an active assignment to this entity".to_string(),
         ));
     }
     for grant_id in capability_grant_ids {
         let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
-            VNetworkError::NotFound(format!("capability grant {grant_id} not found"))
+            EvechainError::NotFound(format!("capability grant {grant_id} not found"))
         })?;
         if grant.subject != PrincipalRef::new(PrincipalKind::Agent, agent_id)
             || grant.scope != ResourceScope::exact("ENTITY", entity_id)
             || !capability_chain_is_active(state, grant, context.timestamp_ms, &mut BTreeSet::new())
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "assignment capability must be active, agent-bound and scoped to this entity"
                     .to_string(),
             ));
@@ -774,7 +774,7 @@ pub fn apply_assign_agent(
     };
     assignment.validate()?;
     if state.agent_assignments.contains_key(assignment_id) {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "assignment {assignment_id} already exists"
         )));
     }
@@ -801,21 +801,21 @@ pub fn apply_revoke_agent_assignment(
     assignment_id: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentAssignment, LedgerEvent)> {
+) -> EResult<(AgentAssignment, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let mut assignment = state
         .agent_assignments
         .get(assignment_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("assignment {assignment_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("assignment {assignment_id} not found")))?;
     if !can_control_entity(state, &actor, &assignment.entity_id, timestamp_ms) {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "OWN authority is required to revoke an agent assignment".to_string(),
         ));
     }
     if assignment.status == AssignmentStatus::Revoked {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "agent assignment is already revoked".to_string(),
         ));
     }
@@ -825,7 +825,7 @@ pub fn apply_revoke_agent_assignment(
     assignment.version = assignment
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("assignment version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("assignment version overflow".to_string()))?;
     assignment.validate()?;
     state
         .agent_assignments
@@ -852,38 +852,38 @@ pub fn apply_update_agent_assignment(
     expires_at_ms: Option<u64>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(AgentAssignment, LedgerEvent)> {
+) -> EResult<(AgentAssignment, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let mut assignment = state
         .agent_assignments
         .get(assignment_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("assignment {assignment_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("assignment {assignment_id} not found")))?;
     if !assignment.is_active_at(timestamp_ms)
         || !can_control_entity(state, &actor, &assignment.entity_id, timestamp_ms)
     {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "active OWN authority over the assigned entity is required to update an agent assignment".to_string(),
         ));
     }
     let agent = state.agents.get(&assignment.agent_id).ok_or_else(|| {
-        VNetworkError::NotFound(format!("agent {} not found", assignment.agent_id))
+        EvechainError::NotFound(format!("agent {} not found", assignment.agent_id))
     })?;
     if matches!(agent.status, AgentStatus::Revoked | AgentStatus::Suspended) {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "revoked or suspended agents cannot receive assignment updates".to_string(),
         ));
     }
     for grant_id in capability_grant_ids {
         let grant = state.capability_grants.get(grant_id).ok_or_else(|| {
-            VNetworkError::NotFound(format!("capability grant {grant_id} not found"))
+            EvechainError::NotFound(format!("capability grant {grant_id} not found"))
         })?;
         if grant.subject != PrincipalRef::new(PrincipalKind::Agent, &assignment.agent_id)
             || grant.scope != ResourceScope::exact("ENTITY", &assignment.entity_id)
             || !capability_chain_is_active(state, grant, timestamp_ms, &mut BTreeSet::new())
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "updated assignment may only reference active grants for this agent and entity"
                     .to_string(),
             ));
@@ -895,7 +895,7 @@ pub fn apply_update_agent_assignment(
                 .expires_at_ms
                 .is_some_and(|current| new_expiry > current)
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "assignment update cannot expire in the past or extend an existing expiry"
                     .to_string(),
             ));
@@ -909,7 +909,7 @@ pub fn apply_update_agent_assignment(
     assignment.version = assignment
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("assignment version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("assignment version overflow".to_string()))?;
     assignment.validate()?;
     state
         .agent_assignments
@@ -934,7 +934,7 @@ pub fn apply_migrate_legacy_participant(
     participant_id: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(PersonalWeb4Bootstrap, LedgerEvent)> {
+) -> EResult<(PersonalWeb4Bootstrap, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let signer_authorized = state.signers.iter().any(|signer| {
         signer.active
@@ -942,7 +942,7 @@ pub fn apply_migrate_legacy_participant(
             && signer.signer_pubkey_hex == actor_pubkey
     });
     if !signer_authorized {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "legacy Web4 identity migration requires an active consensus signer".to_string(),
         ));
     }
@@ -951,10 +951,10 @@ pub fn apply_migrate_legacy_participant(
         .get(participant_id)
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("participant {participant_id} not found"))
+            EvechainError::NotFound(format!("participant {participant_id} not found"))
         })?;
     if participant.status != ParticipationStatus::Active {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "only active legacy participants can be migrated to Web4 principals".to_string(),
         ));
     }
@@ -967,7 +967,7 @@ pub fn apply_migrate_legacy_participant(
             .agent_assignments
             .contains_key(&bootstrap.assignment.assignment_id)
     {
-        return Err(VNetworkError::AlreadyExists(
+        return Err(EvechainError::AlreadyExists(
             "legacy participant already has one or more Web4 identity records".to_string(),
         ));
     }
@@ -1008,11 +1008,11 @@ pub fn apply_grant_capability(
     grant: &CapabilityGrant,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(CapabilityGrant, LedgerEvent)> {
+) -> EResult<(CapabilityGrant, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     grant.validate()?;
     if grant.created_at_ms != timestamp_ms {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "capability created_at_ms must equal the signed operation timestamp".to_string(),
         ));
     }
@@ -1020,20 +1020,20 @@ pub fn apply_grant_capability(
     let resource_entity_id = require_entity_scope(state, &grant.scope)?;
     ensure_principal_exists(state, &grant.subject)?;
     if grant.revoked_at_ms.is_some() {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "new capability grant cannot already be revoked".to_string(),
         ));
     }
     if let Some(parent_id) = &grant.parent_grant_id {
         let parent = state.capability_grants.get(parent_id).ok_or_else(|| {
-            VNetworkError::NotFound(format!("parent capability {parent_id} not found"))
+            EvechainError::NotFound(format!("parent capability {parent_id} not found"))
         })?;
         if parent.subject != actor
             || grant.issuer != actor
             || !parent_grant_is_bound_to_actor(state, parent, &actor, timestamp_ms)
             || !capability_chain_is_active(state, parent, timestamp_ms, &mut BTreeSet::new())
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "delegated capability must be issued by an active parent-grant subject".to_string(),
             ));
         }
@@ -1043,19 +1043,19 @@ pub fn apply_grant_capability(
         let valid_issuer = grant.issuer == actor
             || grant.issuer == PrincipalRef::new(PrincipalKind::Entity, resource_entity_id);
         if !valid_issuer || !direct_controller {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "root capabilities may only be issued by a direct entity owner or controller; delegated authority requires a parent grant"
                     .to_string(),
             ));
         }
     }
     if grant.effect == CapabilityEffect::Deny && grant.delegation_depth > 0 {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "deny capabilities cannot be delegated".to_string(),
         ));
     }
     if state.capability_grants.contains_key(&grant.grant_id) {
-        return Err(VNetworkError::AlreadyExists(format!(
+        return Err(EvechainError::AlreadyExists(format!(
             "capability {} already exists",
             grant.grant_id
         )));
@@ -1084,27 +1084,27 @@ pub fn apply_revoke_capability(
     grant_id: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(CapabilityGrant, LedgerEvent)> {
+) -> EResult<(CapabilityGrant, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     let mut grant = state
         .capability_grants
         .get(grant_id)
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("capability {grant_id} not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("capability {grant_id} not found")))?;
     let resource_entity_id = require_entity_scope(state, &grant.scope)?;
     let can_revoke = grant.issuer == actor
         || (grant.issuer.kind == PrincipalKind::Entity
             && grant.issuer.id == resource_entity_id
             && directly_controls_entity(state, &actor, resource_entity_id));
     if !can_revoke {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "only the capability issuer or its authorized entity controller may revoke it"
                 .to_string(),
         ));
     }
     if grant.revoked_at_ms.is_some() {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "capability is already revoked".to_string(),
         ));
     }
@@ -1132,7 +1132,7 @@ pub fn apply_revoke_capability(
 pub fn authorize_actor(
     state: &NetworkLedgerState,
     request: AuthorizationRequest<'_>,
-) -> VResult<bool> {
+) -> EResult<bool> {
     let AuthorizationRequest {
         actor,
         actor_pubkey,
@@ -1154,7 +1154,7 @@ pub fn authorize_actor(
         let agent = state
             .agents
             .get(&actor.id)
-            .ok_or_else(|| VNetworkError::Authorization("unknown agent principal".to_string()))?;
+            .ok_or_else(|| EvechainError::Authorization("unknown agent principal".to_string()))?;
         if !agent.is_active_at(now_ms) || agent.public_key_hex.as_deref() != Some(actor_pubkey) {
             return Ok(false);
         }
@@ -1195,7 +1195,7 @@ pub fn authorize_actor(
     Ok(implicit_owner_allow || explicit_allow)
 }
 
-pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> VResult<PrincipalRef> {
+pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> EResult<PrincipalRef> {
     if let Some(person) = state
         .persons
         .values()
@@ -1205,10 +1205,10 @@ pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> VResult<
             .participants
             .get(&person.participant_id)
             .ok_or_else(|| {
-                VNetworkError::Authorization("person participant record is missing".to_string())
+                EvechainError::Authorization("person participant record is missing".to_string())
             })?;
         if participant.status != ParticipationStatus::Active {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "inactive participant cannot act as a person principal".to_string(),
             ));
         }
@@ -1225,7 +1225,7 @@ pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> VResult<
             agent.agent_id.clone(),
         ));
     }
-    Err(VNetworkError::Authorization(
+    Err(EvechainError::Authorization(
         "authenticated key is not bound to an active Web4 person or agent principal".to_string(),
     ))
 }
@@ -1235,7 +1235,7 @@ pub fn web4_read_signing_bytes(
     actor_pubkey: &str,
     scope: &ResourceScope,
     timestamp_ms: u64,
-) -> VResult<Vec<u8>> {
+) -> EResult<Vec<u8>> {
     scope.validate()?;
     canonical_json_bytes(&serde_json::json!({
         "actor_pubkey": actor_pubkey,
@@ -1252,7 +1252,7 @@ pub fn agent_key_enrollment_signing_bytes(
     public_key_hex: &str,
     key_version: u32,
     pop_nonce: &str,
-) -> VResult<Vec<u8>> {
+) -> EResult<Vec<u8>> {
     canonical_json_bytes(&serde_json::json!({
         "agent_id": agent_id,
         "domain": "vnetwork/agent-key-enrollment/v1",
@@ -1263,16 +1263,16 @@ pub fn agent_key_enrollment_signing_bytes(
     }))
 }
 
-fn ensure_web4_enabled(state: &NetworkLedgerState) -> VResult<()> {
+fn ensure_web4_enabled(state: &NetworkLedgerState) -> EResult<()> {
     if !state.web4_enabled {
-        return Err(VNetworkError::ProfileMismatch(
+        return Err(EvechainError::ProfileMismatch(
             "Web4 operations are disabled by the committed network genesis".to_string(),
         ));
     }
     Ok(())
 }
 
-fn ensure_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -> VResult<()> {
+fn ensure_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -> EResult<()> {
     principal.validate()?;
     let exists = match principal.kind {
         PrincipalKind::Person => state.persons.contains_key(&principal.id),
@@ -1280,7 +1280,7 @@ fn ensure_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef)
         PrincipalKind::Agent => state.agents.contains_key(&principal.id),
     };
     if !exists {
-        return Err(VNetworkError::NotFound(format!(
+        return Err(EvechainError::NotFound(format!(
             "principal {:?}:{} not found",
             principal.kind, principal.id
         )));
@@ -1293,7 +1293,7 @@ fn ensure_controller_authority(
     controller: &PrincipalRef,
     actor: &PrincipalRef,
     now_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     ensure_principal_exists(state, controller)?;
     let authorized = match controller.kind {
         PrincipalKind::Person => controller == actor,
@@ -1301,7 +1301,7 @@ fn ensure_controller_authority(
         PrincipalKind::Agent => false,
     };
     if !authorized {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "actor does not control the agent's declared controller".to_string(),
         ));
     }
@@ -1383,10 +1383,10 @@ fn can_control_entity(
 fn require_entity_scope<'a>(
     state: &'a NetworkLedgerState,
     scope: &ResourceScope,
-) -> VResult<&'a str> {
+) -> EResult<&'a str> {
     scope.validate()?;
     if scope.resource_kind != "ENTITY" {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "Web4 capability v1 supports exact ENTITY resource scopes only".to_string(),
         ));
     }
@@ -1395,7 +1395,7 @@ fn require_entity_scope<'a>(
         .get_key_value(&scope.resource_id)
         .map(|(entity_id, _)| entity_id.as_str())
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("scoped entity {} not found", scope.resource_id))
+            EvechainError::NotFound(format!("scoped entity {} not found", scope.resource_id))
         })
 }
 
@@ -1426,13 +1426,13 @@ pub fn capability_chain_is_active_for_replay(
     capability_chain_is_active(state, grant, now_ms, &mut BTreeSet::new())
 }
 
-fn validate_metadata(metadata: &BTreeMap<String, String>) -> VResult<()> {
+fn validate_metadata(metadata: &BTreeMap<String, String>) -> EResult<()> {
     if metadata.len() > 64
         || metadata
             .iter()
             .any(|(key, value)| key.trim().is_empty() || key.len() > 128 || value.len() > 4096)
     {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "Web4 metadata exceeds entry or key/value size limits".to_string(),
         ));
     }
@@ -1442,7 +1442,7 @@ fn validate_metadata(metadata: &BTreeMap<String, String>) -> VResult<()> {
 fn append_web4_event(
     state: &mut NetworkLedgerState,
     input: Web4EventInput<'_>,
-) -> VResult<LedgerEvent> {
+) -> EResult<LedgerEvent> {
     let Web4EventInput {
         entity_kind,
         entity_id,
@@ -1456,11 +1456,11 @@ fn append_web4_event(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical clock overflow".to_string()))?;
     let sequence = u64::try_from(state.events.len())
         .ok()
         .and_then(|count| count.checked_add(1))
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = state.compute_state_root()?;
     let event = LedgerEvent::build(
