@@ -1,20 +1,20 @@
 [Unit]
-Description=Vector Network Node Daemon
+Description=Evechain Node Daemon
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=vnetwork
-Group=vnetwork
-EnvironmentFile=/etc/vnetwork/node.env
-ExecStart=/usr/local/bin/vnetwork-node --config /etc/vnetwork/node.toml run
+User=evechain
+Group=evechain
+EnvironmentFile=/etc/evechain/node.env
+ExecStart=/usr/local/bin/evechain-node --config /etc/evechain/node.toml run
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/vnetwork
+ReadWritePaths=/var/lib/evechain
 
 [Install]
 WantedBy=multi-user.target
