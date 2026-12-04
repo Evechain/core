@@ -1,6 +1,6 @@
 use crate::state::NetworkLedgerState;
 use serde::{Deserialize, Serialize};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SupplyConservationBreakdown {
@@ -32,7 +32,7 @@ pub fn compute_token_supply_breakdown(
     let token = state
         .tokens
         .get(token_id)
-        .ok_or_else(|| VNetworkError::NotFound(format!("token `{token_id}`")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("token `{token_id}`")))?;
 
     let mut wallet_balances_total: u128 = 0;
     let mut escrow_balances_total: u128 = 0;
@@ -49,37 +49,37 @@ pub fn compute_token_supply_breakdown(
             locked_collateral_total = locked_collateral_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("locked collateral supply sum overflow".to_string())
+                    EvechainError::Validation("locked collateral supply sum overflow".to_string())
                 })?;
         } else if bal.wallet_id.starts_with("escrow::") {
             escrow_balances_total = escrow_balances_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("escrow supply sum overflow".to_string())
+                    EvechainError::Validation("escrow supply sum overflow".to_string())
                 })?;
         } else if bal.wallet_id.starts_with("reserve::") {
             reserve_balances_total = reserve_balances_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("reserve supply sum overflow".to_string())
+                    EvechainError::Validation("reserve supply sum overflow".to_string())
                 })?;
         } else if bal.wallet_id.starts_with("ghost_custody::") {
             ghost_custody_balances_total = ghost_custody_balances_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("ghost custody supply sum overflow".to_string())
+                    EvechainError::Validation("ghost custody supply sum overflow".to_string())
                 })?;
         } else if state.wallets.contains_key(&bal.wallet_id) {
             wallet_balances_total = wallet_balances_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("wallet supply sum overflow".to_string())
+                    EvechainError::Validation("wallet supply sum overflow".to_string())
                 })?;
         } else {
             unknown_account_balances_total = unknown_account_balances_total
                 .checked_add(bal.vector.token)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("unknown balance supply sum overflow".to_string())
+                    EvechainError::Validation("unknown balance supply sum overflow".to_string())
                 })?;
         }
     }
@@ -90,7 +90,7 @@ pub fn compute_token_supply_breakdown(
         .and_then(|v| v.checked_add(reserve_balances_total))
         .and_then(|v| v.checked_add(ghost_custody_balances_total))
         .and_then(|v| v.checked_add(unknown_account_balances_total))
-        .ok_or_else(|| VNetworkError::Validation("total supply sum overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("total supply sum overflow".to_string()))?;
 
     let mut burned_supply: u128 = 0;
     let mut drained_fees_total: u128 = 0;
@@ -102,13 +102,13 @@ pub fn compute_token_supply_breakdown(
             "TOKEN_TRANSFER" => {
                 if let Some(fee_str) = ev.payload.get("drain_fee").and_then(|v| v.as_str()) {
                     let fee: u128 = fee_str.parse().map_err(|e| {
-                        VNetworkError::Validation(format!(
+                        EvechainError::Validation(format!(
                             "invalid drain_fee `{fee_str}` in event `{}`: {e}",
                             ev.event_id
                         ))
                     })?;
                     drained_fees_total = drained_fees_total.checked_add(fee).ok_or_else(|| {
-                        VNetworkError::Validation("drained fees overflow".to_string())
+                        EvechainError::Validation("drained fees overflow".to_string())
                     })?;
                 }
             }
@@ -118,19 +118,19 @@ pub fn compute_token_supply_breakdown(
                     .get("amount")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| {
-                        VNetworkError::Validation(format!(
+                        EvechainError::Validation(format!(
                             "missing amount in TOKEN_DRAIN event `{}`",
                             ev.event_id
                         ))
                     })?;
                 let amt: u128 = amt_str.parse().map_err(|e| {
-                    VNetworkError::Validation(format!(
+                    EvechainError::Validation(format!(
                         "invalid amount `{amt_str}` in TOKEN_DRAIN event `{}`: {e}",
                         ev.event_id
                     ))
                 })?;
                 drained_fees_total = drained_fees_total.checked_add(amt).ok_or_else(|| {
-                    VNetworkError::Validation("drained fees overflow".to_string())
+                    EvechainError::Validation("drained fees overflow".to_string())
                 })?;
             }
             "TOKEN_BURN" => {
@@ -139,19 +139,19 @@ pub fn compute_token_supply_breakdown(
                     .get("amount")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| {
-                        VNetworkError::Validation(format!(
+                        EvechainError::Validation(format!(
                             "missing amount in TOKEN_BURN event `{}`",
                             ev.event_id
                         ))
                     })?;
                 let amt: u128 = amt_str.parse().map_err(|e| {
-                    VNetworkError::Validation(format!(
+                    EvechainError::Validation(format!(
                         "invalid amount `{amt_str}` in TOKEN_BURN event `{}`: {e}",
                         ev.event_id
                     ))
                 })?;
                 burned_supply = burned_supply.checked_add(amt).ok_or_else(|| {
-                    VNetworkError::Validation("burned supply overflow".to_string())
+                    EvechainError::Validation("burned supply overflow".to_string())
                 })?;
             }
             _ => {}
@@ -160,7 +160,7 @@ pub fn compute_token_supply_breakdown(
 
     let burned_or_drained_total = burned_supply
         .checked_add(drained_fees_total)
-        .ok_or_else(|| VNetworkError::Validation("burned_or_drained_total overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("burned_or_drained_total overflow".to_string()))?;
 
     let supply_reduction = token.initial_vector.token.checked_sub(token.total_supply);
     let cap_ok = token.unlimited_supply || token.total_supply <= token.max_supply;
