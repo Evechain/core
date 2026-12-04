@@ -1,7 +1,7 @@
-use vnetwork_core::authorization::commit_request_nonce_event;
-use vnetwork_core::replay::{apply_event_to_state, verify_replay_equivalence};
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_core::authorization::commit_request_nonce_event;
+use evechain_core::replay::{apply_event_to_state, verify_replay_equivalence};
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 fn genesis_and_state() -> (GenesisConfig, NetworkLedgerState) {
     let signer = KeypairMaterial::generate("request-replay-signer");
