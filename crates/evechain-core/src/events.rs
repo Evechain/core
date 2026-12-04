@@ -1,7 +1,7 @@
 use crate::state::NetworkLedgerState;
 use evechain_types::*;
 
-pub fn verify_event_chain(events: &[LedgerEvent]) -> VResult<bool> {
+pub fn verify_event_chain(events: &[LedgerEvent]) -> EResult<bool> {
     let mut prev_hash: Option<String> = None;
     for (idx, ev) in events.iter().enumerate() {
         let expected_seq = (idx as u64) + 1;
