@@ -5,9 +5,6 @@ use crate::transactions::{
     save_transactions_and_programs, CommittedCommitMarker, CommittedProposalRecord, ConsensusWal,
     PendingCommitRecord,
 };
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
 use evechain_core::consensus_gate::{
     commit_verified_proposal, replay_signer_epoch_history, verify_membership_chain_from_genesis,
     verify_quorum_certificate_strict,
@@ -15,6 +12,9 @@ use evechain_core::consensus_gate::{
 use evechain_core::events::verify_event_chain;
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct RecoveryReport {
