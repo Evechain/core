@@ -1,7 +1,7 @@
 use crate::replay::replay_from_events;
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use serde::{Deserialize, Serialize};
-use vnetwork_types::*;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReconstructionReport {
@@ -21,7 +21,7 @@ pub fn reconstruct_entity(
     genesis: &GenesisConfig,
     entity_kind: &str,
     entity_id_or_name: &str,
-) -> VResult<ReconstructionReport> {
+) -> EResult<ReconstructionReport> {
     let replayed = replay_from_events(genesis, &live_state.events)?;
     let norm_kind = entity_kind.trim().to_ascii_lowercase();
 
@@ -36,16 +36,16 @@ pub fn reconstruct_entity(
                         .values()
                         .find(|s| s.name.eq_ignore_ascii_case(entity_id_or_name))
                 })
-                .ok_or_else(|| VNetworkError::NotFound(format!("space `{entity_id_or_name}`")))?;
+                .ok_or_else(|| EvechainError::NotFound(format!("space `{entity_id_or_name}`")))?;
             let rec = replayed.spaces.get(&live.space_id).ok_or_else(|| {
-                VNetworkError::NotFound("reconstructed space missing".to_string())
+                EvechainError::NotFound("reconstructed space missing".to_string())
             })?;
             (
                 live.space_id.clone(),
                 serde_json::to_value(live)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
                 serde_json::to_value(rec)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
             )
         }
         "region" => {
@@ -58,16 +58,16 @@ pub fn reconstruct_entity(
                         .values()
                         .find(|r| r.name.eq_ignore_ascii_case(entity_id_or_name))
                 })
-                .ok_or_else(|| VNetworkError::NotFound(format!("region `{entity_id_or_name}`")))?;
+                .ok_or_else(|| EvechainError::NotFound(format!("region `{entity_id_or_name}`")))?;
             let rec = replayed.regions.get(&live.region_id).ok_or_else(|| {
-                VNetworkError::NotFound("reconstructed region missing".to_string())
+                EvechainError::NotFound("reconstructed region missing".to_string())
             })?;
             (
                 live.region_id.clone(),
                 serde_json::to_value(live)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
                 serde_json::to_value(rec)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
             )
         }
         "wallet" => {
@@ -80,16 +80,16 @@ pub fn reconstruct_entity(
                         .values()
                         .find(|w| w.name.eq_ignore_ascii_case(entity_id_or_name))
                 })
-                .ok_or_else(|| VNetworkError::NotFound(format!("wallet `{entity_id_or_name}`")))?;
+                .ok_or_else(|| EvechainError::NotFound(format!("wallet `{entity_id_or_name}`")))?;
             let rec = replayed.wallets.get(&live.wallet_id).ok_or_else(|| {
-                VNetworkError::NotFound("reconstructed wallet missing".to_string())
+                EvechainError::NotFound("reconstructed wallet missing".to_string())
             })?;
             (
                 live.wallet_id.clone(),
                 serde_json::to_value(live)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
                 serde_json::to_value(rec)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
             )
         }
         "token" => {
@@ -102,9 +102,9 @@ pub fn reconstruct_entity(
                             || t.name.eq_ignore_ascii_case(entity_id_or_name)
                     })
                 })
-                .ok_or_else(|| VNetworkError::NotFound(format!("token `{entity_id_or_name}`")))?;
+                .ok_or_else(|| EvechainError::NotFound(format!("token `{entity_id_or_name}`")))?;
             let rec = replayed.tokens.get(&live.token_id).ok_or_else(|| {
-                VNetworkError::NotFound("reconstructed token missing".to_string())
+                EvechainError::NotFound("reconstructed token missing".to_string())
             })?;
             let live_bals: Vec<_> = live_state
                 .balances
@@ -133,17 +133,17 @@ pub fn reconstruct_entity(
                         .find(|c| c.name.eq_ignore_ascii_case(entity_id_or_name))
                 })
                 .ok_or_else(|| {
-                    VNetworkError::NotFound(format!("contract `{entity_id_or_name}`"))
+                    EvechainError::NotFound(format!("contract `{entity_id_or_name}`"))
                 })?;
             let rec = replayed.contracts.get(&live.contract_id).ok_or_else(|| {
-                VNetworkError::NotFound("reconstructed contract missing".to_string())
+                EvechainError::NotFound("reconstructed contract missing".to_string())
             })?;
             (
                 live.contract_id.clone(),
                 serde_json::to_value(live)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
                 serde_json::to_value(rec)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
             )
         }
         "loan" => {
@@ -156,21 +156,21 @@ pub fn reconstruct_entity(
                         .values()
                         .find(|l| l.name.eq_ignore_ascii_case(entity_id_or_name))
                 })
-                .ok_or_else(|| VNetworkError::NotFound(format!("loan `{entity_id_or_name}`")))?;
+                .ok_or_else(|| EvechainError::NotFound(format!("loan `{entity_id_or_name}`")))?;
             let rec = replayed
                 .loans
                 .get(&live.loan_id)
-                .ok_or_else(|| VNetworkError::NotFound("reconstructed loan missing".to_string()))?;
+                .ok_or_else(|| EvechainError::NotFound("reconstructed loan missing".to_string()))?;
             (
                 live.loan_id.clone(),
                 serde_json::to_value(live)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
                 serde_json::to_value(rec)
-                    .map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+                    .map_err(|e| EvechainError::Serialization(e.to_string()))?,
             )
         }
         other => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unsupported reconstruction entity_kind `{other}`"
             )));
         }
