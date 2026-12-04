@@ -1,4 +1,4 @@
-"""Identity derivation and Ed25519 key management matching Vector Network Rust ids.rs."""
+"""Identity derivation and Ed25519 key management matching Evechain Rust ids.rs."""
 
 from dataclasses import dataclass
 import re
