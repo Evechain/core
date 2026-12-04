@@ -1,5 +1,9 @@
 use crate::contracts::{apply_create_contract, apply_execute_contract};
-use crate::deeco::{apply_create_deeco_economy, apply_deeco_market_shock, apply_deeco_open_market, apply_deeco_trade, apply_record_deeco_price_observation, apply_record_deeco_production, apply_update_deeco_policy};
+use crate::deeco::{
+    apply_create_deeco_economy, apply_deeco_market_shock, apply_deeco_open_market,
+    apply_deeco_trade, apply_record_deeco_price_observation, apply_record_deeco_production,
+    apply_update_deeco_policy,
+};
 use crate::identity::{
     apply_grant_participant_scope, apply_reinstate_participant, apply_revoke_participant_scope,
 };
@@ -23,8 +27,8 @@ use crate::web4::{
     apply_rotate_agent_key, apply_transfer_entity_ownership, apply_update_agent_assignment,
     apply_update_entity_metadata, Web4ActorContext,
 };
-use std::collections::BTreeMap;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct TransitionOutcome {
@@ -800,73 +804,169 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::CreateDeEcoEconomy {
-            economy_id, name, space_id, region_id, base_token_id, treasury_wallet_id,
-            reserve_wallet_id, policy, cpi_basket, ppi_basket,
+            economy_id,
+            name,
+            space_id,
+            region_id,
+            base_token_id,
+            treasury_wallet_id,
+            reserve_wallet_id,
+            policy,
+            cpi_basket,
+            ppi_basket,
         } => {
             let (economy, event) = apply_create_deeco_economy(
-                state, economy_id, name, space_id, region_id.as_deref(), base_token_id,
-                treasury_wallet_id, reserve_wallet_id, policy.clone(), cpi_basket.clone(),
-                ppi_basket.clone(), actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                name,
+                space_id,
+                region_id.as_deref(),
+                base_token_id,
+                treasury_wallet_id,
+                reserve_wallet_id,
+                policy.clone(),
+                cpi_basket.clone(),
+                ppi_basket.clone(),
+                actor_pubkey,
+                timestamp_ms,
             )?;
             created_entities.push(CreatedEntitySummary {
                 kind: "deeco_economy".to_string(),
                 id: economy.economy_id.clone(),
                 name: economy.name.clone(),
             });
-            outputs.push(format!("DeEco economy created: {} ({})", economy.name, economy.economy_id));
+            outputs.push(format!(
+                "DeEco economy created: {} ({})",
+                economy.name, economy.economy_id
+            ));
             events.push(event);
         }
         NetworkOperation::RecordDeEcoPriceObservation {
-            economy_id, token_id, consumer_price, producer_price, observer_wallet_id,
+            economy_id,
+            token_id,
+            consumer_price,
+            producer_price,
+            observer_wallet_id,
         } => {
             let (_, event) = apply_record_deeco_price_observation(
-                state, economy_id, token_id, *consumer_price, *producer_price,
-                observer_wallet_id, actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                token_id,
+                *consumer_price,
+                *producer_price,
+                observer_wallet_id,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!("DeEco price observation recorded for {token_id}"));
             events.push(event);
         }
         NetworkOperation::RecordDeEcoProduction {
-            economy_id, activity_id, sector, output_token_id, output_quantity,
-            gross_output_value, intermediate_input_value, producer_wallet_id,
+            economy_id,
+            activity_id,
+            sector,
+            output_token_id,
+            output_quantity,
+            gross_output_value,
+            intermediate_input_value,
+            producer_wallet_id,
         } => {
             let (record, event) = apply_record_deeco_production(
-                state, economy_id, activity_id, sector, output_token_id, *output_quantity,
-                *gross_output_value, *intermediate_input_value, producer_wallet_id,
-                actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                activity_id,
+                sector,
+                output_token_id,
+                *output_quantity,
+                *gross_output_value,
+                *intermediate_input_value,
+                producer_wallet_id,
+                actor_pubkey,
+                timestamp_ms,
             )?;
-            outputs.push(format!("DeEco production recorded: {} value-added", record.value_added));
+            outputs.push(format!(
+                "DeEco production recorded: {} value-added",
+                record.value_added
+            ));
             events.push(event);
         }
         NetworkOperation::DeEcoTrade {
-            economy_id, trade_id, commodity_token_id, seller_wallet_id, buyer_wallet_id,
-            quantity, unit_price, counterparty_economy_id, cosignatures,
+            economy_id,
+            trade_id,
+            commodity_token_id,
+            seller_wallet_id,
+            buyer_wallet_id,
+            quantity,
+            unit_price,
+            counterparty_economy_id,
+            cosignatures,
         } => {
             let (trade, mut trade_events) = apply_deeco_trade(
-                state, economy_id, trade_id, commodity_token_id, seller_wallet_id,
-                buyer_wallet_id, *quantity, *unit_price, counterparty_economy_id.as_deref(),
-                cosignatures, actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                trade_id,
+                commodity_token_id,
+                seller_wallet_id,
+                buyer_wallet_id,
+                *quantity,
+                *unit_price,
+                counterparty_economy_id.as_deref(),
+                cosignatures,
+                actor_pubkey,
+                timestamp_ms,
             )?;
-            outputs.push(format!("DeEco {:?} trade settled: {} (value {})", trade.direction, trade.trade_id, trade.gross_value));
+            outputs.push(format!(
+                "DeEco {:?} trade settled: {} (value {})",
+                trade.direction, trade.trade_id, trade.gross_value
+            ));
             events.append(&mut trade_events);
         }
-        NetworkOperation::DeEcoOpenMarket { economy_id, action, wallet_id, amount } => {
+        NetworkOperation::DeEcoOpenMarket {
+            economy_id,
+            action,
+            wallet_id,
+            amount,
+        } => {
             let mut market_events = apply_deeco_open_market(
-                state, economy_id, action, wallet_id, *amount, actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                action,
+                wallet_id,
+                *amount,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!("DeEco open-market {action} executed for {amount}"));
             events.append(&mut market_events);
         }
-        NetworkOperation::DeEcoMarketShock { economy_id, market_id, shock_type, magnitude_bps } => {
+        NetworkOperation::DeEcoMarketShock {
+            economy_id,
+            market_id,
+            shock_type,
+            magnitude_bps,
+        } => {
             let (market, event) = apply_deeco_market_shock(
-                state, economy_id, market_id, *shock_type, *magnitude_bps, actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                market_id,
+                *shock_type,
+                *magnitude_bps,
+                actor_pubkey,
+                timestamp_ms,
             )?;
-            outputs.push(format!("DeEco market {market_id} indicative price index is {}", market.indicative_price_index_bps));
+            outputs.push(format!(
+                "DeEco market {market_id} indicative price index is {}",
+                market.indicative_price_index_bps
+            ));
             events.push(event);
         }
         NetworkOperation::UpdateDeEcoPolicy { economy_id, policy } => {
             let (economy, event) = apply_update_deeco_policy(
-                state, economy_id, policy.clone(), actor_pubkey, timestamp_ms,
+                state,
+                economy_id,
+                policy.clone(),
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!("DeEco policy updated for {}", economy.economy_id));
             events.push(event);
