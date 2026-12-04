@@ -1,8 +1,8 @@
 use crate::equivocation::{EquivocationDetector, EquivocationStore};
 use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
-use std::collections::{BTreeMap, BTreeSet};
 use evechain_types::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
 pub struct ProposalSupportCollector {
