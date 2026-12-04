@@ -57,7 +57,7 @@ Build or obtain the release node binary, then provision four signer identities
 and at least one separate non-signer bootstrap identity:
 
 ```bash
-cargo build --release -p vnetwork-node
+cargo build --release -p evechain-node
 
 scripts/prepare-network-deployment.sh \
   --profile LIVE \
@@ -90,8 +90,8 @@ HSM/KMS custody, external backups or live consensus.
 
 ## 4. Docker Compose staging topology
 
-The Compose provisioner writes `VNETWORK_RUNTIME_UID` and
-`VNETWORK_RUNTIME_GID` into `compose.env`. By default they match the
+The Compose provisioner writes `EVECHAIN_RUNTIME_UID` and
+`EVECHAIN_RUNTIME_GID` into `compose.env`. By default they match the
 unprivileged account running the provisioner. When provisioning as root, set
 both variables to a dedicated non-root account before running the script; UID
 and GID zero are rejected. The node image is built with that non-root identity,
@@ -151,8 +151,8 @@ scripts/live-preflight.sh deploy/live
 Create the shared genesis ConfigMap:
 
 ```bash
-kubectl create namespace vnetwork
-kubectl create configmap vnetwork-genesis -n vnetwork \
+kubectl create namespace evechain
+kubectl create configmap evechain-genesis -n evechain \
   --from-file=genesis.json=deploy/live/genesis.json
 ```
 
@@ -163,7 +163,7 @@ fine-grained credential with package read access; do not use an account password
 ```bash
 read -rsp "GHCR read:packages token: " GHCR_READ_TOKEN
 echo
-kubectl create secret docker-registry ghcr-pull -n vnetwork \
+kubectl create secret docker-registry ghcr-pull -n evechain \
   --docker-server=ghcr.io \
   --docker-username="$GHCR_USERNAME" \
   --docker-password="$GHCR_READ_TOKEN"
@@ -174,43 +174,43 @@ Alternatively, make both GHCR packages public and remove the `imagePullSecrets`
 references from the StatefulSets.
 
 Create the signer secret. The StatefulSet selects one secret key per pod
-using its stable name (`vnetwork-signer-0` through `vnetwork-signer-3`):
+using its stable name (`evechain-signer-0` through `evechain-signer-3`):
 
 ```bash
-kubectl create secret generic vnetwork-signer-identities -n vnetwork \
-  --from-file=vnetwork-signer-0-node-identity.json=deploy/live/signer-1/node-identity.json \
-  --from-file=vnetwork-signer-0-signer-key.json=deploy/live/signer-1/signer-key.json \
-  --from-file=vnetwork-signer-0-passphrase=deploy/live/signer-1/key-passphrase \
-  --from-file=vnetwork-signer-1-node-identity.json=deploy/live/signer-2/node-identity.json \
-  --from-file=vnetwork-signer-1-signer-key.json=deploy/live/signer-2/signer-key.json \
-  --from-file=vnetwork-signer-1-passphrase=deploy/live/signer-2/key-passphrase \
-  --from-file=vnetwork-signer-2-node-identity.json=deploy/live/signer-3/node-identity.json \
-  --from-file=vnetwork-signer-2-signer-key.json=deploy/live/signer-3/signer-key.json \
-  --from-file=vnetwork-signer-2-passphrase=deploy/live/signer-3/key-passphrase \
-  --from-file=vnetwork-signer-3-node-identity.json=deploy/live/signer-4/node-identity.json \
-  --from-file=vnetwork-signer-3-signer-key.json=deploy/live/signer-4/signer-key.json \
-  --from-file=vnetwork-signer-3-passphrase=deploy/live/signer-4/key-passphrase
+kubectl create secret generic evechain-signer-identities -n evechain \
+  --from-file=evechain-signer-0-node-identity.json=deploy/live/signer-1/node-identity.json \
+  --from-file=evechain-signer-0-signer-key.json=deploy/live/signer-1/signer-key.json \
+  --from-file=evechain-signer-0-passphrase=deploy/live/signer-1/key-passphrase \
+  --from-file=evechain-signer-1-node-identity.json=deploy/live/signer-2/node-identity.json \
+  --from-file=evechain-signer-1-signer-key.json=deploy/live/signer-2/signer-key.json \
+  --from-file=evechain-signer-1-passphrase=deploy/live/signer-2/key-passphrase \
+  --from-file=evechain-signer-2-node-identity.json=deploy/live/signer-3/node-identity.json \
+  --from-file=evechain-signer-2-signer-key.json=deploy/live/signer-3/signer-key.json \
+  --from-file=evechain-signer-2-passphrase=deploy/live/signer-3/key-passphrase \
+  --from-file=evechain-signer-3-node-identity.json=deploy/live/signer-4/node-identity.json \
+  --from-file=evechain-signer-3-signer-key.json=deploy/live/signer-4/signer-key.json \
+  --from-file=evechain-signer-3-passphrase=deploy/live/signer-4/key-passphrase
 ```
 
 Create the two bootstrap pod secret entries from the two generated seed folders:
 
 ```bash
-kubectl create secret generic vnetwork-bootstrap-identities -n vnetwork \
-  --from-file=vnetwork-bootstrap-0-node-identity.json=deploy/live/bootstrap-seed-1/node-identity.json \
-  --from-file=vnetwork-bootstrap-0-passphrase=deploy/live/bootstrap-seed-1/key-passphrase \
-  --from-file=vnetwork-bootstrap-1-node-identity.json=deploy/live/bootstrap-seed-2/node-identity.json \
-  --from-file=vnetwork-bootstrap-1-passphrase=deploy/live/bootstrap-seed-2/key-passphrase
+kubectl create secret generic evechain-bootstrap-identities -n evechain \
+  --from-file=evechain-bootstrap-0-node-identity.json=deploy/live/bootstrap-seed-1/node-identity.json \
+  --from-file=evechain-bootstrap-0-passphrase=deploy/live/bootstrap-seed-1/key-passphrase \
+  --from-file=evechain-bootstrap-1-node-identity.json=deploy/live/bootstrap-seed-2/node-identity.json \
+  --from-file=evechain-bootstrap-1-passphrase=deploy/live/bootstrap-seed-2/key-passphrase
 ```
 
 Issue the TLS secret from your real certificate and private key, then render/apply:
 
 ```bash
-kubectl create secret tls vnetwork-rpc-tls -n vnetwork \
+kubectl create secret tls evechain-rpc-tls -n evechain \
   --cert=/secure/path/fullchain.pem --key=/secure/path/privkey.pem
 
 kubectl apply -k deploy/kubernetes/live
-kubectl rollout status statefulset/vnetwork-bootstrap -n vnetwork
-kubectl rollout status statefulset/vnetwork-signer -n vnetwork
+kubectl rollout status statefulset/evechain-bootstrap -n evechain
+kubectl rollout status statefulset/evechain-signer -n evechain
 ```
 
 Replace `rpc.your-domain.tld` in `deploy/kubernetes/live/ingress.yaml`,
@@ -260,16 +260,16 @@ passphrase into root-owned directories. Grant only the service account the
 minimum access needed to read its own key and write its own data:
 
 ```bash
-sudo useradd --system --home /var/lib/vnetwork --shell /usr/sbin/nologin vnetwork
-sudo install -d -o root -g vnetwork -m 0750 /etc/vnetwork
-sudo install -d -o vnetwork -g vnetwork -m 0700 /etc/vnetwork/keys
-sudo install -d -o vnetwork -g vnetwork -m 0700 /var/lib/vnetwork
-sudo install -o root -g vnetwork -m 0440 node.env /etc/vnetwork/node.env
-sudo install -o root -g vnetwork -m 0440 node.toml /etc/vnetwork/node.toml
-sudo install -o vnetwork -g vnetwork -m 0600 node-identity.json /etc/vnetwork/keys/node-identity.json
-sudo install -o vnetwork -g vnetwork -m 0600 signer-key.json /etc/vnetwork/keys/signer-key.json
-sudo install -o vnetwork -g vnetwork -m 0600 key-passphrase /etc/vnetwork/key-passphrase
-sudo systemctl enable --now vnetwork-node
+sudo useradd --system --home /var/lib/evechain --shell /usr/sbin/nologin evechain
+sudo install -d -o root -g evechain -m 0750 /etc/evechain
+sudo install -d -o evechain -g evechain -m 0700 /etc/vnetwork/keys
+sudo install -d -o evechain -g evechain -m 0700 /var/lib/evechain
+sudo install -o root -g evechain -m 0440 node.env /etc/vnetwork/node.env
+sudo install -o root -g evechain -m 0440 node.toml /etc/vnetwork/node.toml
+sudo install -o evechain -g evechain -m 0600 node-identity.json /etc/vnetwork/keys/node-identity.json
+sudo install -o evechain -g evechain -m 0600 signer-key.json /etc/vnetwork/keys/signer-key.json
+sudo install -o evechain -g evechain -m 0600 key-passphrase /etc/vnetwork/key-passphrase
+sudo systemctl enable --now evechain-node
 ```
 
 The `node.env` and `node.toml` files must reference the matching genesis,
