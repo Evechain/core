@@ -1,7 +1,7 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
 use std::path::PathBuf;
-use vnetwork_sdk::VectorNetworkClient;
-use vnetwork_types::ParticipationLevel;
+use evechain_sdk::EvechainClient;
+use evechain_types::ParticipationLevel;
 
 pub async fn run_join(
     scopes: Vec<String>,
@@ -35,7 +35,7 @@ pub async fn run_join(
     } else {
         Vec::new()
     };
-    let mut client = VectorNetworkClient::new(&state.endpoint, id);
+    let mut client = EvechainClient::new(&state.endpoint, id);
     if let Some(net) = &state.network_id {
         client = client.with_expected_network(net);
     }
