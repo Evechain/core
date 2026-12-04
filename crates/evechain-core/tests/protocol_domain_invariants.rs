@@ -1,20 +1,20 @@
 use std::collections::BTreeMap;
-use vnetwork_core::contracts::{apply_create_contract, apply_execute_contract};
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::ghost::inspect_ghost_entities;
-use vnetwork_core::identity::{
+use evechain_core::contracts::{apply_create_contract, apply_execute_contract};
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::ghost::inspect_ghost_entities;
+use evechain_core::identity::{
     canonical_join_signing_bytes, JoinNetworkRequest, SignedScopeAuthorization,
 };
-use vnetwork_core::ledger::build_ledger_proof_report;
-use vnetwork_core::loans::apply_execute_loan;
-use vnetwork_core::replay::apply_event_to_state;
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_core::supply::verify_token_supply_conservation;
-use vnetwork_core::token::{
+use evechain_core::ledger::build_ledger_proof_report;
+use evechain_core::loans::apply_execute_loan;
+use evechain_core::replay::apply_event_to_state;
+use evechain_core::state::GenesisConfig;
+use evechain_core::supply::verify_token_supply_conservation;
+use evechain_core::token::{
     apply_adjust_non_transferable_dimensions, canonical_transfer_approval_bytes,
 };
-use vnetwork_core::wallet::canonical_wallet_pop_bytes;
-use vnetwork_types::*;
+use evechain_core::wallet::canonical_wallet_pop_bytes;
+use evechain_types::*;
 
 fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> QuorumCertificate {
     let mut support = ConsensusSupport {
@@ -992,7 +992,7 @@ fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
         1_100,
     )
     .unwrap_err();
-    assert!(matches!(dim_err, VNetworkError::Authorization(_)));
+    assert!(matches!(dim_err, EvechainError::Authorization(_)));
 
     // Signer cannot create entities in owner's space without explicit participant Space scope
     let unauth_region = NetworkOperation::CreateRegion {
@@ -1292,7 +1292,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             &owner_kp.public_key_hex,
             2_065,
         ),
-        Err(VNetworkError::Validation(_))
+        Err(EvechainError::Validation(_))
     ));
     assert_eq!(overflow_contract_state, overflow_state_before);
 
