@@ -3,8 +3,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use vnetwork_core::state::TransactionReceipt;
-use vnetwork_types::*;
+use evechain_core::state::TransactionReceipt;
+use evechain_types::*;
 
 static STORAGE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -57,7 +57,7 @@ pub(crate) fn quarantine_bytes(
 ) -> VResult<String> {
     let qdir = data_dir.join("forensic_quarantine");
     fs::create_dir_all(&qdir)
-        .map_err(|e| VNetworkError::Storage(format!("create forensic_quarantine failed: {e}")))?;
+        .map_err(|e| EvechainError::Storage(format!("create forensic_quarantine failed: {e}")))?;
     let seq = STORAGE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let dest = qdir.join(format!(
         "{}_{}_{}_{}.partial",
@@ -95,15 +95,15 @@ impl ConsensusWal {
             .append(true)
             .open(&self.path)
             .map_err(|e| {
-                VNetworkError::Storage(format!("open consensus_commits.wal failed: {e}"))
+                EvechainError::Storage(format!("open consensus_commits.wal failed: {e}"))
             })?;
         let line =
-            serde_json::to_string(&rec).map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+            serde_json::to_string(&rec).map_err(|e| EvechainError::Serialization(e.to_string()))?;
         writeln!(file, "{line}").map_err(|e| {
-            VNetworkError::Storage(format!("write consensus_commits.wal failed: {e}"))
+            EvechainError::Storage(format!("write consensus_commits.wal failed: {e}"))
         })?;
         file.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("sync consensus_commits.wal failed: {e}"))
+            EvechainError::Storage(format!("sync consensus_commits.wal failed: {e}"))
         })?;
         Ok(())
     }
@@ -113,18 +113,18 @@ impl ConsensusWal {
             return Ok(Vec::new());
         }
         let file = File::open(&self.path).map_err(|e| {
-            VNetworkError::Storage(format!("read consensus_commits.wal failed: {e}"))
+            EvechainError::Storage(format!("read consensus_commits.wal failed: {e}"))
         })?;
         let reader = BufReader::new(file);
         let mut out = Vec::new();
         for (idx, line) in reader.lines().enumerate() {
-            let line = line.map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
             let rec: CommittedProposalRecord = serde_json::from_str(trimmed).map_err(|e| {
-                VNetworkError::Storage(format!(
+                EvechainError::Storage(format!(
                     "corrupt consensus_commits.wal line {}: {e}",
                     idx + 1
                 ))
@@ -145,7 +145,7 @@ impl ConsensusWal {
             return Ok((Vec::new(), Vec::new()));
         }
         let raw_bytes = fs::read(&self.path).map_err(|e| {
-            VNetworkError::Storage(format!("read consensus_commits.wal failed: {e}"))
+            EvechainError::Storage(format!("read consensus_commits.wal failed: {e}"))
         })?;
         if raw_bytes.is_empty() {
             return Ok((Vec::new(), Vec::new()));
@@ -159,7 +159,7 @@ impl ConsensusWal {
                 // Only salvage if corruption is strictly inside an unterminated trailing line after last '\n'
                 if let Some(pos) = last_nl_pos {
                     let prefix_str = std::str::from_utf8(&raw_bytes[..=pos]).map_err(|e| {
-                        VNetworkError::Storage(format!(
+                        EvechainError::Storage(format!(
                             "corrupt UTF-8 inside committed consensus_commits.wal prefix: {e}"
                         ))
                     })?;
@@ -171,7 +171,7 @@ impl ConsensusWal {
                         }
                         let rec: CommittedProposalRecord =
                             serde_json::from_str(trimmed).map_err(|e| {
-                                VNetworkError::Storage(format!(
+                                EvechainError::Storage(format!(
                                     "corrupt consensus_commits.wal line {}: {e}",
                                     idx + 1
                                 ))
@@ -187,7 +187,7 @@ impl ConsensusWal {
                     self.rewrite_all(&out)?;
                     return Ok((out, vec![q]));
                 }
-                return Err(VNetworkError::Storage(
+                return Err(EvechainError::Storage(
                     "corrupt UTF-8 in consensus_commits.wal with no complete newline delimiter"
                         .to_string(),
                 ));
@@ -219,7 +219,7 @@ impl ConsensusWal {
                         self.rewrite_all(&out)?;
                         return Ok((out, quarantined));
                     }
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "corrupt consensus_commits.wal line {}: {e}",
                         idx + 1
                     )));
@@ -233,8 +233,8 @@ impl ConsensusWal {
         let mut buf = Vec::new();
         for rec in recs {
             let line = serde_json::to_string(rec)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
-            writeln!(buf, "{line}").map_err(|e| VNetworkError::Storage(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
+            writeln!(buf, "{line}").map_err(|e| EvechainError::Storage(e.to_string()))?;
         }
         atomic_write_bytes(&self.path, &buf)
     }
@@ -244,7 +244,7 @@ pub(crate) fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> VResult<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| {
-                VNetworkError::Storage(format!("create parent dir {:?} failed: {e}", parent))
+                EvechainError::Storage(format!("create parent dir {:?} failed: {e}", parent))
             })?;
         }
     }
@@ -261,15 +261,15 @@ pub(crate) fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> VResult<()> {
             .write(true)
             .open(&tmp)
             .map_err(|e| {
-                VNetworkError::Storage(format!("create exclusive tmp {:?} failed: {e}", tmp))
+                EvechainError::Storage(format!("create exclusive tmp {:?} failed: {e}", tmp))
             })?;
         f.write_all(bytes)
-            .map_err(|e| VNetworkError::Storage(format!("write {:?} failed: {e}", tmp)))?;
+            .map_err(|e| EvechainError::Storage(format!("write {:?} failed: {e}", tmp)))?;
         f.sync_all()
-            .map_err(|e| VNetworkError::Storage(format!("sync {:?} failed: {e}", tmp)))?;
+            .map_err(|e| EvechainError::Storage(format!("sync {:?} failed: {e}", tmp)))?;
         drop(f);
         fs::rename(&tmp, path)
-            .map_err(|e| VNetworkError::Storage(format!("rename {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("rename {:?} failed: {e}", path)))?;
         Ok(())
     })();
 
@@ -285,13 +285,13 @@ pub(crate) fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> VResult<()> {
             _ => Path::new("."),
         };
         let dir = File::open(parent_dir).map_err(|e| {
-            VNetworkError::Storage(format!(
+            EvechainError::Storage(format!(
                 "open parent dir {:?} for fsync failed: {e}",
                 parent_dir
             ))
         })?;
         dir.sync_all().map_err(|e| {
-            VNetworkError::Storage(format!("fsync parent dir {:?} failed: {e}", parent_dir))
+            EvechainError::Storage(format!("fsync parent dir {:?} failed: {e}", parent_dir))
         })?;
     }
     Ok(())
@@ -299,7 +299,7 @@ pub(crate) fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> VResult<()> {
 
 pub fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> VResult<()> {
     let bytes = serde_json::to_vec_pretty(value)
-        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
     atomic_write_bytes(path, &bytes)
 }
 
