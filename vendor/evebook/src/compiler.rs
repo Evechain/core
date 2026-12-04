@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const LANGUAGE_VERSION: &str = "v-langx/1.2.0";
-pub const COMPILER_VERSION: &str = "vectorspace-compiler/1.2.0";
+pub const LANGUAGE_VERSION: &str = "evebook/1.2.0";
+pub const COMPILER_VERSION: &str = "evebook-compiler/1.2.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompilerConfig {
