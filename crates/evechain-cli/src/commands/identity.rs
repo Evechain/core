@@ -1,5 +1,5 @@
 use crate::config::{load_cli_state, save_cli_state, store_cli_identity};
-use vnetwork_sdk::ClientIdentity;
+use evechain_sdk::ClientIdentity;
 
 pub fn run_identity_create(
     name: Option<String>,
