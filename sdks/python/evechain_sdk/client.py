@@ -768,6 +768,15 @@ class EvechainClient:
             }
         )
 
+    def list_deeco_economies(self) -> Any:
+        return self.get_json("/v1/deeco")
+
+    def get_deeco_economy(self, economy_id: str) -> Dict[str, Any]:
+        return self.get_json("/v1/deeco/" + urllib.parse.quote(economy_id, safe=""))
+
+    def get_deeco_macro_report(self, economy_id: str) -> Dict[str, Any]:
+        return self.get_json("/v1/deeco/" + urllib.parse.quote(economy_id, safe="") + "/report")
+
     def get_ledger_events(self) -> Any:
         return self.get_json("/v1/ledger/events")
 
