@@ -1,8 +1,8 @@
 use crate::transactions::atomic_write_json;
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use evechain_types::*;
 
 pub const INITIAL_MIGRATION_SQL: &str = include_str!("../migrations/0001_initial.sql");
 
