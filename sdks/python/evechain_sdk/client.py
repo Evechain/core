@@ -1,4 +1,4 @@
-"""Official Python client for Vector Network HTTP & WebSocket API."""
+"""Official Python client for Evechain HTTP & WebSocket API."""
 
 import hashlib
 import json
@@ -31,7 +31,7 @@ _IMPORT_RE = re.compile(
 )
 
 
-class VectorNetworkError(RuntimeError):
+class EvechainError(RuntimeError):
     pass
 
 
@@ -90,7 +90,7 @@ def _reserve_durable_nonce(
             time.sleep(0.025)
 
     if lock_fd is None:
-        raise VectorNetworkError(
+        raise EvechainError(
             f"Timed out acquiring durable nonce lock {lock_path}; refusing to risk nonce reuse"
         )
 
@@ -109,11 +109,11 @@ def _reserve_durable_nonce(
                 or type(stored.get("next_nonce")) is not int
                 or stored["next_nonce"] < 1
             ):
-                raise VectorNetworkError(f"Invalid or mismatched durable nonce state at {file_path}")
+                raise EvechainError(f"Invalid or mismatched durable nonce state at {file_path}")
             current = max(current, stored["next_nonce"])
 
         if type(current) is not int or current < 1 or current >= (2**53 - 1):
-            raise VectorNetworkError("Request nonce exhausted safe integer range")
+            raise EvechainError("Request nonce exhausted safe integer range")
         temp_fd, temp_name = tempfile.mkstemp(prefix=file_path.name + ".tmp-", dir=str(directory))
         try:
             if hasattr(os, "fchmod"):
@@ -151,7 +151,7 @@ def _reserve_durable_nonce(
             pass
 
 
-class VectorNetworkClient:
+class EvechainClient:
     def __init__(
         self,
         base_url: str,
@@ -171,7 +171,7 @@ class VectorNetworkClient:
         actor_pubkey = self.identity.participant_key.public_key_hex
         key = hashlib.sha256(f"{network_id}::{actor_pubkey}".encode()).hexdigest()
         use_default_store = self._nonce_store_path is None
-        store_path = self._nonce_store_path or (Path.home() / ".vnetwork" / "nonces" / f"{key}.json")
+        store_path = self._nonce_store_path or (Path.home() / ".evechain" / "nonces" / f"{key}.json")
         reserved = _reserve_durable_nonce(
             store_path,
             network_id,
@@ -185,12 +185,12 @@ class VectorNetworkClient:
     def connect(self) -> Dict[str, Any]:
         info = self.get_json("/v1/network/info")
         if info.get("protocol_version") != PROTOCOL_VERSION:
-            raise VectorNetworkError(
+            raise EvechainError(
                 f"Protocol mismatch: remote {info.get('protocol_version')} != {PROTOCOL_VERSION}"
             )
         net_id = info.get("network_id")
         if self.expected_network_id and net_id != self.expected_network_id:
-            raise VectorNetworkError(
+            raise EvechainError(
                 f"Expected network {self.expected_network_id}, got {net_id}"
             )
         self.connected_network_id = net_id
@@ -199,7 +199,7 @@ class VectorNetworkClient:
     def _resolved_network_id(self) -> str:
         net = self.connected_network_id or self.expected_network_id
         if not net:
-            raise VectorNetworkError("Client must call connect() before write operations")
+            raise EvechainError("Client must call connect() before write operations")
         return net
 
     def join(
@@ -259,15 +259,15 @@ class VectorNetworkClient:
                     or imp_path.is_absolute()
                     or ".." in imp_path.parts
                 ):
-                    raise VectorNetworkError(f"Unsafe module import path: {imp}")
+                    raise EvechainError(f"Unsafe module import path: {imp}")
                 if imp not in modules:
                     if len(modules) >= max_modules:
-                        raise VectorNetworkError(
+                        raise EvechainError(
                             f"Imported module count exceeded limit ({max_modules})"
                         )
                     real_target = (real_base / imp_path).resolve(strict=True)
                     if not real_target.is_relative_to(real_base):
-                        raise VectorNetworkError(
+                        raise EvechainError(
                             f"Module import path escapes base directory: {imp}"
                         )
                     content = real_target.read_text(encoding="utf-8")
@@ -820,4 +820,4 @@ class VectorNetworkClient:
                 msg = body.get("error", body_txt)
             except Exception:
                 msg = body_txt
-            raise VectorNetworkError(f"HTTP {e.code}: {msg}") from e
+            raise EvechainError(f"HTTP {e.code}: {msg}") from e
