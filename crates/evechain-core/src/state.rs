@@ -63,17 +63,17 @@ impl GenesisConfig {
     pub fn with_consensus_parameters(
         mut self,
         consensus_parameters: NetworkConsensusParameters,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         consensus_parameters.validate()?;
         self.consensus_parameters = consensus_parameters;
         Ok(self)
     }
 
-    pub fn consensus_context(&self) -> VResult<ConsensusVerificationContext> {
+    pub fn consensus_context(&self) -> EResult<ConsensusVerificationContext> {
         self.consensus_context_for_epoch(self.genesis_epoch)
     }
 
-    pub fn consensus_context_for_epoch(&self, epoch: u64) -> VResult<ConsensusVerificationContext> {
+    pub fn consensus_context_for_epoch(&self, epoch: u64) -> EResult<ConsensusVerificationContext> {
         self.validate()?;
         let genesis_commitment = self.commitment_hash()?;
         ConsensusVerificationContext::new(
@@ -85,7 +85,7 @@ impl GenesisConfig {
         )
     }
 
-    pub fn validate(&self) -> VResult<()> {
+    pub fn validate(&self) -> EResult<()> {
         if self.network_id.trim().is_empty() {
             return Err(EvechainError::Validation(
                 "genesis network_id cannot be empty".to_string(),
@@ -112,7 +112,7 @@ impl GenesisConfig {
 
     /// Enforce the minimum independent supporting set needed for the declared
     /// one-third Byzantine fault assumption in live genesis.
-    pub fn validate_live_safety(&self) -> VResult<()> {
+    pub fn validate_live_safety(&self) -> EResult<()> {
         if self.profile != NetworkProfile::Live {
             return Ok(());
         }
@@ -166,7 +166,7 @@ impl GenesisConfig {
         Ok(())
     }
 
-    pub fn commitment_hash(&self) -> VResult<String> {
+    pub fn commitment_hash(&self) -> EResult<String> {
         let mut sorted_signers = self.initial_signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let mut obj = serde_json::json!({
@@ -208,7 +208,7 @@ pub struct SignerEpochTransition {
 }
 
 impl SignerEpochTransition {
-    pub fn compute_transition_payload_digest(&self) -> VResult<String> {
+    pub fn compute_transition_payload_digest(&self) -> EResult<String> {
         let mut sorted_signers = self.new_signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let obj = serde_json::json!({
@@ -224,7 +224,7 @@ impl SignerEpochTransition {
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
 
-    pub fn finalize_payload_digest(&mut self) -> VResult<()> {
+    pub fn finalize_payload_digest(&mut self) -> EResult<()> {
         self.transition_payload_digest = self.compute_transition_payload_digest()?;
         Ok(())
     }
@@ -317,7 +317,7 @@ pub struct TransactionReceipt {
 }
 
 impl NetworkLedgerState {
-    pub fn try_new(genesis: &GenesisConfig) -> VResult<Self> {
+    pub fn try_new(genesis: &GenesisConfig) -> EResult<Self> {
         genesis.validate()?;
         let genesis_commitment = genesis.commitment_hash()?;
         let consensus_parameters_hash = genesis.consensus_parameters.parameters_hash()?;
@@ -364,7 +364,7 @@ impl NetworkLedgerState {
         })
     }
 
-    pub fn consensus_context(&self) -> VResult<ConsensusVerificationContext> {
+    pub fn consensus_context(&self) -> EResult<ConsensusVerificationContext> {
         let ctx = ConsensusVerificationContext::new(
             self.network_id.clone(),
             self.genesis_commitment.clone(),
@@ -422,7 +422,7 @@ impl NetworkLedgerState {
         h.finalize().to_hex().to_string()
     }
 
-    pub fn compute_state_root(&self) -> VResult<String> {
+    pub fn compute_state_root(&self) -> EResult<String> {
         let mut sorted_signers = self.signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
         let mut root_obj = serde_json::json!({
@@ -513,7 +513,7 @@ mod web4_genesis_tests {
     use super::*;
 
     #[test]
-    fn new_network_genesis_enables_and_commits_web4() -> VResult<()> {
+    fn new_network_genesis_enables_and_commits_web4() -> EResult<()> {
         let web4 = GenesisConfig::for_profile(
             NetworkProfile::Sandbox,
             "vector-web4-genesis-test",
@@ -536,7 +536,7 @@ mod web4_genesis_tests {
     }
 
     #[test]
-    fn legacy_genesis_without_web4_field_deserializes_as_disabled() -> VResult<()> {
+    fn legacy_genesis_without_web4_field_deserializes_as_disabled() -> EResult<()> {
         let legacy = GenesisConfig::for_profile(
             NetworkProfile::Beta,
             "vector-web4-legacy-test",
