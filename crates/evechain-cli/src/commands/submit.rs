@@ -1,7 +1,7 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
 use std::path::PathBuf;
-use vnetwork_sdk::VectorNetworkClient;
-use vnetwork_types::ProgramLifecycleStatus;
+use evechain_sdk::EvechainClient;
+use evechain_types::ProgramLifecycleStatus;
 
 pub async fn run_program_submit(
     file: PathBuf,
@@ -23,7 +23,7 @@ pub async fn run_program_submit(
         state.endpoint = endpoint.trim_end_matches('/').to_string();
     }
     let id = load_cli_identity(&state, passphrase, allow_plaintext_fallback)?;
-    let mut client = VectorNetworkClient::new(&state.endpoint, id);
+    let mut client = EvechainClient::new(&state.endpoint, id);
     client.set_nonce(state.nonce);
     if let Some(net) = &state.network_id {
         client = client.with_expected_network(net);
