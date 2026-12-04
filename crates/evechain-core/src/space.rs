@@ -11,7 +11,7 @@ pub fn apply_create_space(
     actor_pubkey: &str,
     metadata: BTreeMap<String, String>,
     timestamp_ms: u64,
-) -> VResult<(SpaceEntity, LedgerEvent)> {
+) -> EResult<(SpaceEntity, LedgerEvent)> {
     require_network_governance_at(state, actor_pubkey, timestamp_ms)?;
 
     let clean_name = name.trim();
