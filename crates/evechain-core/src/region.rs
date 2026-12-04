@@ -1,8 +1,8 @@
 use crate::hierarchy::verify_space_exists;
 use crate::identity::require_participant_scope_at;
 use crate::state::NetworkLedgerState;
-use std::collections::BTreeMap;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 #[allow(clippy::too_many_arguments)]
 pub fn apply_create_region(
