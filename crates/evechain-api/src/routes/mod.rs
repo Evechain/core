@@ -1,4 +1,5 @@
 pub mod consensus;
+pub mod deeco;
 pub mod contracts;
 pub mod explorer;
 pub mod language;
