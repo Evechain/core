@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_core::identity::{
+use evechain_core::engine::ProtocolEngine;
+use evechain_core::identity::{
     canonical_join_signing_bytes, JoinNetworkRequest, SignedScopeAuthorization,
 };
-use vnetwork_core::language::{compile_vx_source, SubmitProgramRequest};
-use vnetwork_core::state::GenesisConfig;
-use vnetwork_core::token::canonical_transfer_approval_bytes;
-use vnetwork_core::wallet::canonical_wallet_pop_bytes;
-use vnetwork_types::*;
+use evechain_core::language::{compile_vx_source, SubmitProgramRequest};
+use evechain_core::state::GenesisConfig;
+use evechain_core::token::canonical_transfer_approval_bytes;
+use evechain_core::wallet::canonical_wallet_pop_bytes;
+use evechain_types::*;
 
 fn single_val_qc(
     prop: &ConsensusProposal,
@@ -406,7 +406,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         .unwrap()
         .unwrap();
     let qc = single_val_qc(&staged.proposal, &val_kp, "qc_ok", 2_101);
-    vnetwork_core::language::signer_verify_program_bundle(
+    evechain_core::language::signer_verify_program_bundle(
         &engine.state,
         &engine.genesis,
         staged.proposal.program_source_bundle.as_ref().unwrap(),
@@ -427,7 +427,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         staged.proposal.proposal_digest
     );
     assert!(
-        vnetwork_core::language::signer_verify_program_bundle(
+        evechain_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             &tampered_bundle,
@@ -441,7 +441,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
     let mut missing_signature_bundle = staged.proposal.program_source_bundle.clone().unwrap();
     missing_signature_bundle.submitter_signature = None;
     assert!(
-        vnetwork_core::language::signer_verify_program_bundle(
+        evechain_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             &missing_signature_bundle,
@@ -455,7 +455,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
     let mut wrong_program_id_proposal = staged.proposal.clone();
     wrong_program_id_proposal.program_id = Some("prg_forged".to_string());
     assert!(
-        vnetwork_core::language::signer_verify_program_bundle(
+        evechain_core::language::signer_verify_program_bundle(
             &engine.state,
             &engine.genesis,
             staged.proposal.program_source_bundle.as_ref().unwrap(),
@@ -485,7 +485,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
     let replay_err = engine
         .stage_program_submission(&replay_req, None, "val_1", |b| val_kp.sign(b), 2_200)
         .unwrap_err();
-    assert!(matches!(replay_err, VNetworkError::ReplayRejected(_)));
+    assert!(matches!(replay_err, EvechainError::ReplayRejected(_)));
 }
 
 #[test]
@@ -913,11 +913,11 @@ drain "GhostTokNet" by 250;
     assert!(tok.wallet_id.is_empty());
     assert_eq!(tok.total_supply, 4_750);
     assert!(
-        vnetwork_core::supply::verify_token_supply_conservation(&engine.state, &tok.token_id)
+        evechain_core::supply::verify_token_supply_conservation(&engine.state, &tok.token_id)
             .unwrap()
     );
 
-    let assessment = vnetwork_core::ghost::inspect_ghost_entities(&engine.state).unwrap();
+    let assessment = evechain_core::ghost::inspect_ghost_entities(&engine.state).unwrap();
     assert_eq!(assessment.total_ghost_entities, 3);
     assert_eq!(assessment.parentless_regions.len(), 1);
     assert_eq!(assessment.parentless_wallets.len(), 1);
