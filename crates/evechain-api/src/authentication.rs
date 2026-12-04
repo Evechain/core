@@ -57,7 +57,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn configured_admin_token() -> Option<String> {
-    for name in ["NETWORK_ADMIN_TOKEN", "ATLAS_ADMIN_TOKEN"] {
+    for name in ["EVECHAIN_ADMIN_TOKEN", "EVECHAIN_ADMIN_TOKEN"] {
         if let Ok(raw) = std::env::var(name) {
             let trimmed = raw.trim();
             if !trimmed.is_empty() && trimmed != "null" && trimmed != "undefined" {
@@ -98,7 +98,7 @@ pub fn require_admin_token(headers: &axum::http::HeaderMap) -> Result<(), ApiErr
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "ADMIN_TOKEN_UNCONFIGURED",
-            "administrative endpoint requires NETWORK_ADMIN_TOKEN or ATLAS_ADMIN_TOKEN to be configured",
+            "administrative endpoint requires EVECHAIN_ADMIN_TOKEN or EVECHAIN_ADMIN_TOKEN to be configured",
         )
     })?;
     let provided = extract_admin_token(headers).ok_or_else(|| {
