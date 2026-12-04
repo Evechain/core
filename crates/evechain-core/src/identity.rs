@@ -1,7 +1,7 @@
 use crate::state::NetworkLedgerState;
 use rand_core::{OsRng, RngCore};
 use std::collections::BTreeSet;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn issue_participant_challenge(
     state: &mut NetworkLedgerState,
@@ -32,7 +32,7 @@ pub fn verify_participant_join_intent(
     req: &JoinNetworkRequest,
     network_id: &str,
     timestamp_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     if challenge.challenge_id != req.challenge_id
         || challenge.network_id != network_id
         || challenge.nonce.len() != 64
@@ -42,13 +42,13 @@ pub fn verify_participant_join_intent(
         || timestamp_ms < challenge.issued_at_ms
         || timestamp_ms > challenge.expires_at_ms
     {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "participant join challenge metadata is invalid, expired, or for another network"
                 .to_string(),
         ));
     }
     if req.participant_pubkey == req.node_pubkey {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "participant key and node identity key must be distinct".to_string(),
         ));
     }
@@ -71,7 +71,7 @@ pub fn commit_participant_join_intent_event(
     challenge: &ParticipantChallenge,
     req: &JoinNetworkRequest,
     timestamp_ms: u64,
-) -> VResult<LedgerEvent> {
+) -> EResult<LedgerEvent> {
     verify_participant_join_intent(challenge, req, &state.network_id, timestamp_ms)?;
     let payload = serde_json::json!({
         "challenge": challenge,
@@ -82,10 +82,10 @@ pub fn commit_participant_join_intent_event(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let event = LedgerEvent::build(
         sequence,
@@ -110,7 +110,7 @@ pub fn canonical_join_signing_bytes(
     participant_pubkey: &str,
     node_pubkey: &str,
     requested_scopes: &[ParticipationLevel],
-) -> VResult<Vec<u8>> {
+) -> EResult<Vec<u8>> {
     let scopes_str: Vec<&str> = requested_scopes.iter().map(|s| s.as_str()).collect();
     let obj = serde_json::json!({
         "challenge_id": challenge.challenge_id,
@@ -137,7 +137,7 @@ pub struct SignedScopeAuthorization {
 }
 
 impl SignedScopeAuthorization {
-    pub fn canonical_signing_bytes(&self, network_id: &str) -> VResult<Vec<u8>> {
+    pub fn canonical_signing_bytes(&self, network_id: &str) -> EResult<Vec<u8>> {
         let scopes_str: Vec<&str> = self.scopes.iter().map(|s| s.as_str()).collect();
         let obj = serde_json::json!({
             "authorization_basis": self.authorization_basis,
@@ -152,7 +152,7 @@ impl SignedScopeAuthorization {
         canonical_json_bytes(&obj)
     }
 
-    pub fn verify_signature(&self, network_id: &str) -> VResult<()> {
+    pub fn verify_signature(&self, network_id: &str) -> EResult<()> {
         let bytes = self.canonical_signing_bytes(network_id)?;
         verify_ed25519(&self.grantor_pubkey, &bytes, &self.signature)
     }
@@ -200,11 +200,11 @@ pub fn require_network_governance_at(
     state: &NetworkLedgerState,
     actor_pubkey: &str,
     now_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     if has_network_governance_authority(state, actor_pubkey, now_ms) {
         Ok(())
     } else {
-        Err(VNetworkError::Authorization(format!(
+        Err(EvechainError::Authorization(format!(
             "actor `{actor_pubkey}` lacks active Network governance authority"
         )))
     }
@@ -335,13 +335,13 @@ pub fn verify_and_register_participant(
     state: &mut NetworkLedgerState,
     req: &JoinNetworkRequest,
     timestamp_ms: u64,
-) -> VResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
+) -> EResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
     let challenge = state.challenges.remove(&req.challenge_id).ok_or_else(|| {
-        VNetworkError::Authorization("unknown or already used challenge_id".to_string())
+        EvechainError::Authorization("unknown or already used challenge_id".to_string())
     })?;
 
     if timestamp_ms > challenge.expires_at_ms {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "participant challenge expired".to_string(),
         ));
     }
@@ -360,13 +360,13 @@ pub fn verify_and_register_participant(
     // Enrollment must never overwrite historical identity records. Reinstatement
     // and key rotation require their own authorized, auditable transitions.
     if state.participants.contains_key(&participant_id) {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "participant identity already exists; rejoining requires explicit governance reinstatement"
                 .to_string(),
         ));
     }
     if state.nodes.contains_key(&node_id) {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "node identity already exists; key reuse requires an authorized identity-rotation transition"
                 .to_string(),
         ));
@@ -385,13 +385,13 @@ pub fn verify_and_register_participant(
 
     for auth in &req.scope_authorizations {
         if auth.target_participant_pubkey != req.participant_pubkey {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "scope authorization target_participant_pubkey mismatch".to_string(),
             ));
         }
         if let Some(exp) = auth.expires_at_ms {
             if timestamp_ms >= exp {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "scope authorization is expired".to_string(),
                 ));
             }
@@ -399,7 +399,7 @@ pub fn verify_and_register_participant(
         auth.verify_signature(&state.network_id)?;
         for &lvl in &auth.scopes {
             if !can_authorize_join_scope(state, auth, lvl, timestamp_ms) {
-                return Err(VNetworkError::Authorization(format!(
+                return Err(EvechainError::Authorization(format!(
                     "grantor `{}` is not authorized to delegate `{}` scope",
                     auth.grantor_pubkey,
                     lvl.as_str()
@@ -474,7 +474,7 @@ pub fn verify_and_register_participant(
             || state.agents.contains_key(&agent_id)
             || state.agent_assignments.contains_key(&assignment_id)
         {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "personal Web4 identity already exists for this participant".to_string(),
             ));
         }
@@ -492,10 +492,10 @@ pub fn verify_and_register_participant(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let mut event_payload = serde_json::json!({
         "participant": &participant,
@@ -503,14 +503,14 @@ pub fn verify_and_register_participant(
     });
     if let Some(bootstrap) = &web4_bootstrap {
         let payload = event_payload.as_object_mut().ok_or_else(|| {
-            VNetworkError::Serialization(
+            EvechainError::Serialization(
                 "participant join event payload must be an object".to_string(),
             )
         })?;
         payload.insert(
             "web4_bootstrap".to_string(),
             serde_json::to_value(bootstrap)
-                .map_err(|error| VNetworkError::Serialization(error.to_string()))?,
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?,
         );
     }
     let after_hash = if web4_bootstrap.is_some() {
@@ -545,13 +545,13 @@ pub fn apply_grant_participant_scope(
     expires_at_ms: Option<u64>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(ParticipantRecord, LedgerEvent)> {
+) -> EResult<(ParticipantRecord, LedgerEvent)> {
     let level = ParticipationLevel::parse(level_str).ok_or_else(|| {
-        VNetworkError::Validation(format!("invalid participation level `{level_str}`"))
+        EvechainError::Validation(format!("invalid participation level `{level_str}`"))
     })?;
     if let Some(exp) = expires_at_ms {
         if timestamp_ms >= exp {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "scope grant expires_at_ms must be in the future".to_string(),
             ));
         }
@@ -563,7 +563,7 @@ pub fn apply_grant_participant_scope(
         target_id.as_deref(),
         timestamp_ms,
     ) {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "actor `{actor_pubkey}` is not authorized to grant `{}` scope for the requested target",
             level.as_str()
         )));
@@ -580,11 +580,11 @@ pub fn apply_grant_participant_scope(
         })
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("participant `{target_participant_ref}` not found"))
+            EvechainError::NotFound(format!("participant `{target_participant_ref}` not found"))
         })?;
 
     if participant.status != ParticipationStatus::Active {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "cannot grant scope to non-active participant".to_string(),
         ));
     }
@@ -613,10 +613,10 @@ pub fn apply_grant_participant_scope(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&participant)?);
     let event = LedgerEvent::build(
@@ -647,12 +647,12 @@ pub fn apply_revoke_participant_scope(
     target_id: Option<&str>,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(ParticipantRecord, LedgerEvent)> {
+) -> EResult<(ParticipantRecord, LedgerEvent)> {
     let level = ParticipationLevel::parse(level_str).ok_or_else(|| {
-        VNetworkError::Validation(format!("invalid participation level `{level_str}`"))
+        EvechainError::Validation(format!("invalid participation level `{level_str}`"))
     })?;
     if !grantor_can_delegate_level(state, actor_pubkey, level, target_id, timestamp_ms) {
-        return Err(VNetworkError::Authorization(format!(
+        return Err(EvechainError::Authorization(format!(
             "actor `{actor_pubkey}` is not authorized to revoke `{}` scope for the requested target",
             level.as_str()
         )));
@@ -669,7 +669,7 @@ pub fn apply_revoke_participant_scope(
         })
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("participant `{target_participant_ref}` not found"))
+            EvechainError::NotFound(format!("participant `{target_participant_ref}` not found"))
         })?;
 
     let before_hash = blake3_hex(&canonical_json_bytes(&participant)?);
@@ -683,7 +683,7 @@ pub fn apply_revoke_participant_scope(
         }
     }
     if !matched {
-        return Err(VNetworkError::NotFound(format!(
+        return Err(EvechainError::NotFound(format!(
             "no active `{}` grant found for participant `{}` at the requested target",
             level.as_str(),
             participant.participant_id
@@ -710,10 +710,10 @@ pub fn apply_revoke_participant_scope(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&participant)?);
     let event = LedgerEvent::build(
@@ -746,7 +746,7 @@ pub fn apply_reinstate_participant(
     target_participant_ref: &str,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> VResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
+) -> EResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
     require_network_governance_at(state, actor_pubkey, timestamp_ms)?;
 
     let mut participant = state
@@ -760,11 +760,11 @@ pub fn apply_reinstate_participant(
         })
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::NotFound(format!("participant `{target_participant_ref}` not found"))
+            EvechainError::NotFound(format!("participant `{target_participant_ref}` not found"))
         })?;
 
     if participant.status != ParticipationStatus::Revoked {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "only a revoked participant can be reinstated".to_string(),
         ));
     }
@@ -774,7 +774,7 @@ pub fn apply_reinstate_participant(
         .get(&participant.node_id)
         .cloned()
         .ok_or_else(|| {
-            VNetworkError::Validation(format!(
+            EvechainError::Validation(format!(
                 "participant `{}` cannot be reinstated because its node record is missing",
                 participant.participant_id
             ))
@@ -782,7 +782,7 @@ pub fn apply_reinstate_participant(
     if node.participant_id.as_deref() != Some(participant.participant_id.as_str())
         || node.node_pubkey_hex != participant.node_pubkey_hex
     {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "participant and node identity records do not match".to_string(),
         ));
     }
@@ -817,10 +817,10 @@ pub fn apply_reinstate_participant(
     let next_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&participant)?);
     let event = LedgerEvent::build(
@@ -859,19 +859,19 @@ pub fn require_participant_scope_at(
     required_level: ParticipationLevel,
     target_id: Option<&str>,
     now_ms: u64,
-) -> VResult<()> {
+) -> EResult<()> {
     if let Some(p) = state
         .participants
         .values()
         .find(|p| p.public_key_hex == actor_pubkey)
     {
         if p.status != ParticipationStatus::Active {
-            return Err(VNetworkError::Authorization(
+            return Err(EvechainError::Authorization(
                 "participant status is not active".to_string(),
             ));
         }
         if !p.scope.has_active_scope(required_level, target_id, now_ms) {
-            return Err(VNetworkError::Authorization(format!(
+            return Err(EvechainError::Authorization(format!(
                 "participant `{}` lacks active `{}` scope",
                 p.participant_id,
                 required_level.as_str()
@@ -880,7 +880,7 @@ pub fn require_participant_scope_at(
         return Ok(());
     }
 
-    Err(VNetworkError::Authorization(format!(
+    Err(EvechainError::Authorization(format!(
         "actor `{actor_pubkey}` is not an active joined participant with `{}` scope",
         required_level.as_str()
     )))
@@ -890,7 +890,7 @@ pub fn require_participant_scope(
     state: &NetworkLedgerState,
     actor_pubkey: &str,
     required_level: ParticipationLevel,
-) -> VResult<()> {
+) -> EResult<()> {
     require_participant_scope_at(state, actor_pubkey, required_level, None, 0)
 }
 
@@ -902,7 +902,7 @@ mod onboarding_regressions {
     };
     use crate::state::{GenesisConfig, NetworkLedgerState};
     use std::collections::BTreeSet;
-    use vnetwork_types::*;
+    use evechain_types::*;
 
     fn test_state() -> (NetworkLedgerState, KeypairMaterial) {
         let signer = KeypairMaterial::generate("onboarding-signer");
@@ -1171,7 +1171,7 @@ mod onboarding_regressions {
         let second = join_request(&mut state, &participant, &node, 200);
         assert!(matches!(
             verify_and_register_participant(&mut state, &second, 200),
-            Err(VNetworkError::Authorization(_))
+            Err(EvechainError::Authorization(_))
         ));
         assert_eq!(state.persons.len(), 1);
         assert_eq!(state.entities.len(), 1);
@@ -1189,7 +1189,7 @@ mod onboarding_regressions {
         let second = join_request(&mut state, &participant, &node, 20);
         assert!(matches!(
             verify_and_register_participant(&mut state, &second, 20),
-            Err(VNetworkError::Authorization(_))
+            Err(EvechainError::Authorization(_))
         ));
         assert_eq!(state.participants.len(), 1);
         assert_eq!(state.nodes.len(), 1);
@@ -1206,7 +1206,7 @@ mod onboarding_regressions {
         let second = join_request(&mut state, &second_participant, &node, 20);
         assert!(matches!(
             verify_and_register_participant(&mut state, &second, 20),
-            Err(VNetworkError::Authorization(_))
+            Err(EvechainError::Authorization(_))
         ));
         assert_eq!(state.participants.len(), 1);
         assert_eq!(state.nodes.len(), 1);
@@ -1310,7 +1310,7 @@ mod onboarding_regressions {
         let unauthorized = KeypairMaterial::generate("non-governance-reinstatement");
         assert!(matches!(
             apply_reinstate_participant(&mut state, &target_id, &unauthorized.public_key_hex, 21,),
-            Err(VNetworkError::Authorization(_))
+            Err(EvechainError::Authorization(_))
         ));
         assert_eq!(state, before_unauthorized);
     }
