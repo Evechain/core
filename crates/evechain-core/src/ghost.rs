@@ -1,6 +1,6 @@
 use crate::state::NetworkLedgerState;
-use serde::{Deserialize, Serialize};
 use evechain_types::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GhostRiskAssessment {
