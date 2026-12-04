@@ -1,7 +1,7 @@
 use crate::identity::require_network_governance_at;
 use crate::state::NetworkLedgerState;
-use std::collections::BTreeMap;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 pub fn apply_create_space(
     state: &mut NetworkLedgerState,
