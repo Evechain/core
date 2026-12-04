@@ -29,7 +29,7 @@ import { ClientIdentity, EvechainClient } from "./sdks/typescript/src/index.js";
 const client = new EvechainClient(
   process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081",
   ClientIdentity.generate("developer-example"),
-  process.env.EVECHAIN_NETWORK_ID ?? "vector-sandbox-1",
+  process.env.EVECHAIN_EVECHAIN_ID ?? "vector-sandbox-1",
 );
 await client.connect();
 const membership = await client.join(["NETWORK"]);
