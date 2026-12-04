@@ -1,5 +1,5 @@
-use libp2p::Multiaddr;
 use evechain_types::*;
+use libp2p::Multiaddr;
 
 pub fn parse_bootstrap_multiaddrs(addrs: &[String]) -> VResult<Vec<Multiaddr>> {
     let mut parsed = Vec::new();
