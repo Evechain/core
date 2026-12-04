@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-#[command(name = "vn", version = "0.2.0", about = "Evechain CLI")]
+#[command(name = "eve", version = "0.2.0", about = "Evechain CLI")]
 struct Cli {
     #[arg(long, global = true, env = "EVECHAIN_CLI_PASSPHRASE")]
     passphrase: Option<String>,
