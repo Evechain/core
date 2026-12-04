@@ -1,7 +1,7 @@
-import { ClientIdentity, VectorNetworkClient } from "../../sdks/typescript/src/index.js";
+import { ClientIdentity, EvechainClient } from "../../sdks/typescript/src/index.js";
 
-const endpoint = process.env.VNETWORK_ENDPOINT || "http://127.0.0.1:8080";
-const networkId = process.env.VNETWORK_NETWORK_ID || "vector-devnet-1";
+const endpoint = process.env.EVECHAIN_ENDPOINT || "http://127.0.0.1:8080";
+const networkId = process.env.EVECHAIN_NETWORK_ID || "vector-devnet-1";
 const vxFile = process.argv[2];
 
 const identity = ClientIdentity.generate("ts-sdk-participant");
@@ -9,7 +9,7 @@ if (identity.participant_key.public_key_hex === identity.node_key.public_key_hex
   throw new Error("Participant and node keys must remain distinct");
 }
 
-const client = new VectorNetworkClient(endpoint, identity, networkId);
+const client = new EvechainClient(endpoint, identity, networkId);
 const info = await client.connect();
 console.log("Connected via TS SDK to " + info.network_id + " (height=" + info.height + ")");
 
