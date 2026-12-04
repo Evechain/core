@@ -1,8 +1,8 @@
 use crate::finality::finalize_and_commit;
 use crate::membership::SignerMembership;
-use vnetwork_core::consensus_gate::verify_membership_chain_from_genesis;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_types::*;
+use evechain_core::consensus_gate::verify_membership_chain_from_genesis;
+use evechain_core::engine::ProtocolEngine;
+use evechain_types::*;
 
 pub fn apply_verified_sync_batch(
     engine: &mut ProtocolEngine,
@@ -12,7 +12,7 @@ pub fn apply_verified_sync_batch(
 ) -> VResult<usize> {
     let expected_genesis_commitment = engine.genesis.commitment_hash()?;
     if engine.state.genesis_commitment != expected_genesis_commitment {
-        return Err(VNetworkError::ProfileMismatch(
+        return Err(EvechainError::ProfileMismatch(
             "local engine genesis_commitment does not match genesis config".to_string(),
         ));
     }
@@ -20,7 +20,7 @@ pub fn apply_verified_sync_batch(
         .genesis
         .consensus_context_for_epoch(engine.state.signer_epoch)?;
     if membership.consensus_parameters() != &ctx.consensus_parameters {
-        return Err(VNetworkError::Consensus(
+        return Err(EvechainError::Consensus(
             "signer membership consensus parameters diverge from genesis".to_string(),
         ));
     }
@@ -44,7 +44,7 @@ pub fn apply_verified_sync_batch(
             continue;
         }
         if proposal.height != engine.state.height + 1 {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "sync gap: local height is {}, received proposal height {}",
                 engine.state.height, proposal.height
             )));
@@ -54,7 +54,7 @@ pub fn apply_verified_sync_batch(
             || proposal.protocol_version != engine.state.protocol_version
             || proposal.consensus_parameters_hash != ctx.consensus_parameters_hash
         {
-            return Err(VNetworkError::ProfileMismatch(
+            return Err(EvechainError::ProfileMismatch(
                 "synced proposal network, genesis commitment, consensus parameters, or protocol version mismatch"
                     .to_string(),
             ));
