@@ -203,7 +203,7 @@ pub fn parse_cors_allowed_origins(raw: Option<&str>) -> Vec<HeaderValue> {
 }
 
 pub fn build_cors_layer() -> CorsLayer {
-    let env_val = std::env::var("NETWORK_CORS_ALLOWED_ORIGINS").ok();
+    let env_val = std::env::var("EVECHAIN_CORS_ALLOWED_ORIGINS").ok();
     let origins = parse_cors_allowed_origins(env_val.as_deref());
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
