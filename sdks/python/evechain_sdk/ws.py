@@ -1,4 +1,4 @@
-"""Minimal stdlib RFC 6455 WebSocket subscriber for Vector Network event streams."""
+"""Minimal stdlib RFC 6455 WebSocket subscriber for Evechain event streams."""
 
 import base64
 import json
