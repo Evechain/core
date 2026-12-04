@@ -2,7 +2,7 @@ use crate::hierarchy::{verify_token_exists, verify_wallet_exists};
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
 use crate::token::apply_protocol_settlement_transfer;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn loan_escrow_wallet_id(loan_id: &str) -> String {
     format!("escrow::{loan_id}")
@@ -23,7 +23,7 @@ pub fn move_loan_escrow_balance(
     let to_key = NetworkLedgerState::balance_key(token_id, to_id);
 
     let mut from_bal = state.balances.get(&from_key).cloned().ok_or_else(|| {
-        VNetworkError::InsufficientBalance(format!(
+        EvechainError::InsufficientBalance(format!(
             "missing balance for escrow move from `{from_id}`"
         ))
     })?;
@@ -32,7 +32,7 @@ pub fn move_loan_escrow_balance(
     from_bal.version = from_bal
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
     let mut to_bal = state
         .balances
@@ -50,7 +50,7 @@ pub fn move_loan_escrow_balance(
     to_bal.version = to_bal
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("balance version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
     state.balances.insert(from_key, from_bal);
     state.balances.insert(to_key, to_bal);
@@ -72,18 +72,18 @@ pub fn apply_create_loan(
     timestamp_ms: u64,
 ) -> VResult<(VLoanEntity, LedgerEvent)> {
     if principal == 0 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "loan principal must be > 0".to_string(),
         ));
     }
     if interest_bps > 10_000 {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "interest_bps must be <= 10000".to_string(),
         ));
     }
     if let Some(mat) = maturity_at_ms {
         if timestamp_ms >= mat {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "loan maturity_at_ms must be in the future".to_string(),
             ));
         }
@@ -94,7 +94,7 @@ pub fn apply_create_loan(
     let borrower = verify_wallet_exists(state, borrower_wallet_ref)?.clone();
 
     if lender.wallet_id == borrower.wallet_id {
-        return Err(VNetworkError::Validation(
+        return Err(EvechainError::Validation(
             "lender and borrower wallets must differ".to_string(),
         ));
     }
@@ -118,13 +118,13 @@ pub fn apply_create_loan(
         )
         .is_ok();
     if !lender_ok && !borrower_ok {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "loan creation requires lender or borrower wallet LoanInteract authorization"
                 .to_string(),
         ));
     }
     if collateral > 0 && !borrower_ok {
-        return Err(VNetworkError::Authorization(
+        return Err(EvechainError::Authorization(
             "locking borrower collateral requires borrower wallet LoanInteract authorization"
                 .to_string(),
         ));
@@ -132,7 +132,7 @@ pub fn apply_create_loan(
 
     let nonce = (state.loans.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("loan nonce overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("loan nonce overflow".to_string()))?;
     let loan_id = derive_loan_id(name, actor_pubkey, nonce);
 
     if collateral > 0 {
@@ -146,7 +146,7 @@ pub fn apply_create_loan(
             timestamp_ms,
         )?;
         if !verify_token_supply_conservation(state, &token.token_id)? {
-            return Err(VNetworkError::Validation(
+            return Err(EvechainError::Validation(
                 "token supply conservation check failed during collateral lock".to_string(),
             ));
         }
@@ -180,10 +180,10 @@ pub fn apply_create_loan(
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&loan)?);
     let event = LedgerEvent::build(
@@ -196,7 +196,7 @@ pub fn apply_create_loan(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&loan).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&loan).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         "",
         after_hash,
     )?;
@@ -222,7 +222,7 @@ pub fn apply_execute_loan(
                 .find(|l| l.name.eq_ignore_ascii_case(loan_ref))
         })
         .cloned()
-        .ok_or_else(|| VNetworkError::NotFound(format!("loan `{loan_ref}` not found")))?;
+        .ok_or_else(|| EvechainError::NotFound(format!("loan `{loan_ref}` not found")))?;
 
     let lender = verify_wallet_exists(state, &loan.lender_wallet_id)?.clone();
     let borrower = verify_wallet_exists(state, &loan.borrower_wallet_id)?.clone();
@@ -234,7 +234,7 @@ pub fn apply_execute_loan(
     match norm.as_str() {
         "cancel" => {
             if loan.status != LoanStatus::Created || loan.disbursed_amount != 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "only an unfunded Created loan can be cancelled".to_string(),
                 ));
             }
@@ -257,7 +257,7 @@ pub fn apply_execute_loan(
                 )
                 .is_ok();
             if !borrower_authorized && !lender_authorized {
-                return Err(VNetworkError::Authorization(
+                return Err(EvechainError::Authorization(
                     "loan cancellation requires lender or borrower LoanInteract authorization"
                         .to_string(),
                 ));
@@ -280,7 +280,7 @@ pub fn apply_execute_loan(
                 )?;
                 loan.collateral_locked = 0;
                 if !verify_token_supply_conservation(state, collateral_token)? {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "token supply conservation check failed releasing cancelled loan collateral"
                             .to_string(),
                     ));
@@ -293,16 +293,16 @@ pub fn apply_execute_loan(
                 .maturity_at_ms
                 .is_some_and(|maturity| timestamp_ms >= maturity)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "cannot fund a loan at or after its maturity".to_string(),
                 ));
             }
             if loan.status != LoanStatus::Created {
-                return Err(VNetworkError::Validation("loan already funded".to_string()));
+                return Err(EvechainError::Validation("loan already funded".to_string()));
             }
             let draw_amt = if amount == 0 { loan.principal } else { amount };
             if draw_amt == 0 || draw_amt > loan.principal {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "loan fund amount `{draw_amt}` must be in 1..={}",
                     loan.principal
                 )));
@@ -327,11 +327,11 @@ pub fn apply_execute_loan(
             loan.disbursed_amount = draw_amt;
             let interest = draw_amt
                 .checked_mul(loan.interest_bps as u128)
-                .ok_or_else(|| VNetworkError::Validation("loan interest overflow".to_string()))?
+                .ok_or_else(|| EvechainError::Validation("loan interest overflow".to_string()))?
                 / 10_000;
             loan.accrued_interest =
                 loan.accrued_interest.checked_add(interest).ok_or_else(|| {
-                    VNetworkError::Validation("accrued interest overflow".to_string())
+                    EvechainError::Validation("accrued interest overflow".to_string())
                 })?;
             loan.status = LoanStatus::Active;
         }
@@ -340,12 +340,12 @@ pub fn apply_execute_loan(
                 .maturity_at_ms
                 .is_some_and(|maturity| timestamp_ms >= maturity)
             {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "cannot draw against a loan at or after its maturity".to_string(),
                 ));
             }
             if loan.status != LoanStatus::Created && loan.status != LoanStatus::Active {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan cannot be drawn after settlement or liquidation".to_string(),
                 ));
             }
@@ -353,10 +353,10 @@ pub fn apply_execute_loan(
                 .principal
                 .checked_sub(loan.disbursed_amount)
                 .ok_or_else(|| {
-                    VNetworkError::Validation("disbursed exceeds principal".to_string())
+                    EvechainError::Validation("disbursed exceeds principal".to_string())
                 })?;
             if remaining_facility == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan principal facility is already fully disbursed".to_string(),
                 ));
             }
@@ -366,7 +366,7 @@ pub fn apply_execute_loan(
                 amount
             };
             if draw_amt == 0 || draw_amt > remaining_facility {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "loan draw amount `{draw_amt}` exceeds remaining authorized principal `{remaining_facility}`"
                 )));
             }
@@ -389,21 +389,21 @@ pub fn apply_execute_loan(
             events.push(tx_ev);
             loan.disbursed_amount =
                 loan.disbursed_amount.checked_add(draw_amt).ok_or_else(|| {
-                    VNetworkError::Validation("disbursed_amount overflow".to_string())
+                    EvechainError::Validation("disbursed_amount overflow".to_string())
                 })?;
             let interest = draw_amt
                 .checked_mul(loan.interest_bps as u128)
-                .ok_or_else(|| VNetworkError::Validation("loan interest overflow".to_string()))?
+                .ok_or_else(|| EvechainError::Validation("loan interest overflow".to_string()))?
                 / 10_000;
             loan.accrued_interest =
                 loan.accrued_interest.checked_add(interest).ok_or_else(|| {
-                    VNetworkError::Validation("accrued interest overflow".to_string())
+                    EvechainError::Validation("accrued interest overflow".to_string())
                 })?;
             loan.status = LoanStatus::Active;
         }
         "repay" => {
             if loan.status != LoanStatus::Active {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan must be Active before repayment".to_string(),
                 ));
             }
@@ -421,18 +421,18 @@ pub fn apply_execute_loan(
             };
             let total_owed = base_principal
                 .checked_add(loan.accrued_interest)
-                .ok_or_else(|| VNetworkError::Validation("loan total owed overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("loan total owed overflow".to_string()))?;
             let remaining = total_owed.checked_sub(loan.repaid_amount).ok_or_else(|| {
-                VNetworkError::Validation("loan repaid_amount exceeds total owed".to_string())
+                EvechainError::Validation("loan repaid_amount exceeds total owed".to_string())
             })?;
             if remaining == 0 {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan is already fully repaid".to_string(),
                 ));
             }
             let repay_amt = if amount == 0 { remaining } else { amount };
             if repay_amt > remaining {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "repayment amount `{repay_amt}` exceeds remaining owed `{remaining}`"
                 )));
             }
@@ -449,7 +449,7 @@ pub fn apply_execute_loan(
             loan.repaid_amount = loan
                 .repaid_amount
                 .checked_add(repay_amt)
-                .ok_or_else(|| VNetworkError::Validation("repaid_amount overflow".to_string()))?;
+                .ok_or_else(|| EvechainError::Validation("repaid_amount overflow".to_string()))?;
             loan.repayment_history.push(LoanRepaymentRecord {
                 amount: repay_amt,
                 actor_pubkey: actor_pubkey.to_string(),
@@ -475,7 +475,7 @@ pub fn apply_execute_loan(
                     )?;
                     loan.collateral_locked = 0;
                     if !verify_token_supply_conservation(state, c_token)? {
-                        return Err(VNetworkError::Validation(
+                        return Err(EvechainError::Validation(
                             "token supply conservation check failed releasing collateral"
                                 .to_string(),
                         ));
@@ -485,12 +485,12 @@ pub fn apply_execute_loan(
         }
         "default" => {
             if loan.status != LoanStatus::Active {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "only active loans can transition to defaulted".to_string(),
                 ));
             }
             if loan.defaulted {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan is already marked defaulted".to_string(),
                 ));
             }
@@ -506,13 +506,13 @@ pub fn apply_execute_loan(
                     loan.defaulted = true;
                 }
                 Some(mat) => {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "cannot mark loan `{}` defaulted before maturity_at_ms {mat}",
                         loan.name
                     )));
                 }
                 None => {
-                    return Err(VNetworkError::Validation(format!(
+                    return Err(EvechainError::Validation(format!(
                         "cannot mark loan `{}` defaulted without an explicit matured schedule",
                         loan.name
                     )));
@@ -521,7 +521,7 @@ pub fn apply_execute_loan(
         }
         "liquidate" => {
             if loan.status != LoanStatus::Active {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "only active loans can liquidate".to_string(),
                 ));
             }
@@ -533,7 +533,7 @@ pub fn apply_execute_loan(
                 timestamp_ms,
             )?;
             if !loan.defaulted {
-                return Err(VNetworkError::Validation(
+                return Err(EvechainError::Validation(
                     "loan must complete the explicit default transition before liquidation"
                         .to_string(),
                 ));
@@ -556,7 +556,7 @@ pub fn apply_execute_loan(
                 )?;
                 loan.collateral_locked = 0;
                 if !verify_token_supply_conservation(state, c_token)? {
-                    return Err(VNetworkError::Validation(
+                    return Err(EvechainError::Validation(
                         "token supply conservation check failed seizing collateral".to_string(),
                     ));
                 }
@@ -564,7 +564,7 @@ pub fn apply_execute_loan(
             loan.status = LoanStatus::Liquidated;
         }
         _ => {
-            return Err(VNetworkError::Validation(format!(
+            return Err(EvechainError::Validation(format!(
                 "unsupported loan action `{action}`"
             )));
         }
@@ -573,15 +573,15 @@ pub fn apply_execute_loan(
     loan.version = loan
         .version
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("loan version overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("loan version overflow".to_string()))?;
     state.loans.insert(loan.loan_id.clone(), loan.clone());
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("logical_clock overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let sequence = (state.events.len() as u64)
         .checked_add(1)
-        .ok_or_else(|| VNetworkError::Validation("event sequence overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&loan)?);
     let loan_ev = LedgerEvent::build(
@@ -594,7 +594,7 @@ pub fn apply_execute_loan(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::to_value(&loan).map_err(|e| VNetworkError::Serialization(e.to_string()))?,
+        serde_json::to_value(&loan).map_err(|e| EvechainError::Serialization(e.to_string()))?,
         before_hash,
         after_hash,
     )?;
