@@ -1,11 +1,11 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
-use vnetwork_consensus::{
+use evechain_consensus::{
     proposer_for_round, sign_consensus_support_with_provider, EquivocationStore,
     RoundChangeTracker, SignerMembership,
 };
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 fn fixture() -> (
     GenesisConfig,
@@ -44,7 +44,7 @@ static TEMP_STORE_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 fn temp_store_dir() -> std::path::PathBuf {
     let sequence = TEMP_STORE_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!(
-        "vnetwork-round-change-{}-{}-{}",
+        "evechain-round-change-{}-{}-{}",
         std::process::id(),
         now_ms(),
         sequence
