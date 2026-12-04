@@ -1,16 +1,16 @@
 use crate::transactions::atomic_write_json;
 use std::fs;
 use std::path::Path;
-use vnetwork_core::snapshot::CertifiedCheckpoint;
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_types::*;
+use evechain_core::snapshot::CertifiedCheckpoint;
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_types::*;
 
 pub const CERTIFIED_CHECKPOINT_FILE: &str = "certified.checkpoint.json";
 pub const LEGACY_UNCERTIFIED_SNAPSHOT_FILE: &str = "state.snapshot.json";
 
-pub fn save_certified_checkpoint(data_dir: &Path, checkpoint: &CertifiedCheckpoint) -> VResult<()> {
+pub fn save_certified_checkpoint(data_dir: &Path, checkpoint: &CertifiedCheckpoint) -> EResult<()> {
     if checkpoint.checkpoint_version != CHECKPOINT_VERSION || checkpoint.height == 0 {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "refusing to persist invalid or height-0 certified checkpoint".to_string(),
         ));
     }
@@ -24,7 +24,7 @@ pub fn save_certified_checkpoint_from_state(
     proposal_digest: &str,
     parent_commitment: &str,
     timestamp_ms: u64,
-) -> VResult<CertifiedCheckpoint> {
+) -> EResult<CertifiedCheckpoint> {
     let ckpt = CertifiedCheckpoint::build(
         state,
         latest_qc,
@@ -39,12 +39,12 @@ pub fn save_certified_checkpoint_from_state(
 pub fn load_certified_checkpoint(
     data_dir: &Path,
     expected_genesis: &GenesisConfig,
-) -> VResult<Option<CertifiedCheckpoint>> {
+) -> EResult<Option<CertifiedCheckpoint>> {
     let legacy_path = data_dir.join(LEGACY_UNCERTIFIED_SNAPSHOT_FILE);
     let cert_path = data_dir.join(CERTIFIED_CHECKPOINT_FILE);
 
     if legacy_path.exists() && !cert_path.exists() {
-        return Err(VNetworkError::Storage(
+        return Err(EvechainError::Storage(
             "uncertified legacy `state.snapshot.json` present without `certified.checkpoint.json`; failing closed"
                 .to_string(),
         ));
@@ -54,10 +54,10 @@ pub fn load_certified_checkpoint(
     }
 
     let raw = fs::read_to_string(&cert_path).map_err(|e| {
-        VNetworkError::Storage(format!("read {CERTIFIED_CHECKPOINT_FILE} failed: {e}"))
+        EvechainError::Storage(format!("read {CERTIFIED_CHECKPOINT_FILE} failed: {e}"))
     })?;
     let ckpt: CertifiedCheckpoint = serde_json::from_str(&raw).map_err(|e| {
-        VNetworkError::Storage(format!("parse {CERTIFIED_CHECKPOINT_FILE} failed: {e}"))
+        EvechainError::Storage(format!("parse {CERTIFIED_CHECKPOINT_FILE} failed: {e}"))
     })?;
     ckpt.verify(expected_genesis)?;
     Ok(Some(ckpt))
