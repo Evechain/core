@@ -43,9 +43,9 @@ for i in range(1, 5):
     svc = beta_services[f"node-{i}"]
     env = svc.get("environment", {})
     volumes = svc.get("volumes", [])
-    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
+    require(env.get("EVECHAIN_GENESIS_FILE") == "/etc/evechain/genesis.json",
             f"beta node-{i} must load the shared genesis")
-    require(env.get("NETWORK_ENABLE_SIGNER") == "true",
+    require(env.get("EVECHAIN_ENABLE_SIGNER") == "true",
             f"beta node-{i} must be a signer")
     require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
             f"beta node-{i} must use a read-only root filesystem and drop Linux capabilities")
@@ -70,15 +70,15 @@ for i in range(1, 5):
     svc = prod_services[f"node-{i}"]
     env = svc.get("environment", {})
     volumes = svc.get("volumes", [])
-    require(env.get("NETWORK_PROFILE") == "LIVE",
+    require(env.get("EVECHAIN_PROFILE") == "LIVE",
             f"live node-{i} must use the LIVE profile")
     require(svc.get("read_only") is True and "ALL" in svc.get("cap_drop", []),
             f"live node-{i} must use a read-only root filesystem and drop Linux capabilities")
     require("no-new-privileges:true" in svc.get("security_opt", []),
             f"live node-{i} must disable privilege escalation")
-    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis.json",
+    require(env.get("EVECHAIN_GENESIS_FILE") == "/etc/evechain/genesis.json",
             f"live node-{i} must load the shared genesis")
-    require(env.get("NETWORK_TLS_CONFIGURATION") and "terminated_by_reverse_proxy" in env["NETWORK_TLS_CONFIGURATION"],
+    require(env.get("EVECHAIN_TLS_CONFIGURATION") and "terminated_by_reverse_proxy" in env["EVECHAIN_TLS_CONFIGURATION"],
             f"live node-{i} must trust only the explicitly configured TLS proxy")
     require(not any("8080:" in p for p in svc.get("ports", [])),
             f"live signer-{i} API port must not be published directly")
@@ -113,12 +113,12 @@ docs = {
     + load_yaml(K8S / "bootstrap-pdb.yaml")
     + load_yaml(K8S / "signer-pdb.yaml")
 }
-bootstrap = docs[("StatefulSet", "vnetwork-bootstrap")]
-signers = docs[("StatefulSet", "vnetwork-signer")]
+bootstrap = docs[("StatefulSet", "evechain-bootstrap")]
+signers = docs[("StatefulSet", "evechain-signer")]
 require(bootstrap["spec"]["replicas"] == 2, "Kubernetes base should provision two bootstrap seeds")
 require(signers["spec"]["replicas"] == 4, "Kubernetes base should provision four signers")
-base_bootstrap_pdb = docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
-base_signer_pdb = docs[("PodDisruptionBudget", "vnetwork-signer-pdb")]
+base_bootstrap_pdb = docs[("PodDisruptionBudget", "evechain-bootstrap-pdb")]
+base_signer_pdb = docs[("PodDisruptionBudget", "evechain-signer-pdb")]
 require(base_bootstrap_pdb["spec"].get("minAvailable") == 1,
         "Kubernetes base must keep at least one bootstrap seed available during voluntary disruptions")
 require(base_signer_pdb["spec"].get("minAvailable") == 3,
@@ -133,8 +133,8 @@ for workload in (bootstrap, signers):
             f"{workload['metadata']['name']} image tag must match Cargo release {expected_version}")
 
 for workload, secret_name, required_files in [
-    (bootstrap, "vnetwork-bootstrap-identities", ["node-identity.json", "passphrase"]),
-    (signers, "vnetwork-signer-identities", ["node-identity.json", "signer-key.json", "passphrase"]),
+    (bootstrap, "evechain-bootstrap-identities", ["node-identity.json", "passphrase"]),
+    (signers, "evechain-signer-identities", ["node-identity.json", "signer-key.json", "passphrase"]),
 ]:
     template = workload["spec"]["template"]["spec"]
     mounts = template["containers"][0]["volumeMounts"]
@@ -159,11 +159,11 @@ for workload, secret_name, required_files in [
             f"{workload['metadata']['name']} Secret volume {secret_name} must have a volume name")
     require(any(v.get("emptyDir", {}).get("medium") == "Memory" and v.get("name") == "key-material" for v in volumes),
             f"{workload['metadata']['name']} must stage key material in a memory-backed volume")
-    require(any(v.get("configMap", {}).get("name") == "vnetwork-genesis" for v in volumes),
-            f"{workload['metadata']['name']} must mount the shared vnetwork-genesis ConfigMap")
-    require(any(m.get("name") == "data" and m.get("mountPath") == "/var/lib/vnetwork" for m in mounts),
-            f"{workload['metadata']['name']} must mount its persistent volume at /var/lib/vnetwork")
-    require(any(m.get("name") == "key-material" and m.get("mountPath") == "/etc/vnetwork/keys" and m.get("readOnly") is True for m in mounts),
+    require(any(v.get("configMap", {}).get("name") == "evechain-genesis" for v in volumes),
+            f"{workload['metadata']['name']} must mount the shared evechain-genesis ConfigMap")
+    require(any(m.get("name") == "data" and m.get("mountPath") == "/var/lib/evechain" for m in mounts),
+            f"{workload['metadata']['name']} must mount its persistent volume at /var/lib/evechain")
+    require(any(m.get("name") == "key-material" and m.get("mountPath") == "/etc/evechain/keys" and m.get("readOnly") is True for m in mounts),
             f"{workload['metadata']['name']} must mount prepared key material read-only")
     claims = workload["spec"].get("volumeClaimTemplates", [])
     require(any(claim.get("metadata", {}).get("name") == "data" for claim in claims),
@@ -195,13 +195,13 @@ for workload, secret_name, required_files in [
         require(f"${{POD_NAME}}-{required}" in args,
                 f"{workload['metadata']['name']} init container must select per-pod {required} by stable pod name")
     node_env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
-    require(node_env.get("NETWORK_KEY_PASSPHRASE_FILE") == "/etc/vnetwork/keys/key-passphrase",
+    require(node_env.get("EVECHAIN_KEY_PASSPHRASE_FILE") == "/etc/evechain/keys/key-passphrase",
             f"{workload['metadata']['name']} node must read the prepared strict-permission passphrase file")
 
 services = [d for d in docs.values() if d.get("kind") == "Service"]
-require(any(s.get("metadata", {}).get("name") == "vnetwork-signer" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
+require(any(s.get("metadata", {}).get("name") == "evechain-signer" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
         "Kubernetes signer StatefulSet requires a headless peer-discovery service")
-require(any(s.get("metadata", {}).get("name") == "vnetwork-bootstrap" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
+require(any(s.get("metadata", {}).get("name") == "evechain-bootstrap" and s.get("spec", {}).get("clusterIP") == "None" for s in services),
         "Kubernetes bootstrap StatefulSet requires a headless peer-discovery service")
 
 live_docs = {
@@ -213,9 +213,9 @@ live_docs = {
     + load_yaml(K8S / "live" / "bootstrap-pdb.yaml")
     + load_yaml(K8S / "live" / "signer-pdb.yaml")
 }
-live_bootstrap = live_docs[("StatefulSet", "vnetwork-bootstrap")]
-live_signers = live_docs[("StatefulSet", "vnetwork-signer")]
-live_ingress = live_docs[("Ingress", "vnetwork-api-ingress")]
+live_bootstrap = live_docs[("StatefulSet", "evechain-bootstrap")]
+live_signers = live_docs[("StatefulSet", "evechain-signer")]
+live_ingress = live_docs[("Ingress", "evechain-api-ingress")]
 require(live_bootstrap["spec"]["replicas"] == 2,
         "live Kubernetes must define two bootstrap seeds")
 require(live_signers["spec"]["replicas"] == 4,
@@ -228,13 +228,13 @@ for workload in (live_bootstrap, live_signers):
     require(image == f"ghcr.io/evechain/evechain-node:{expected_version}",
             f"live workload {workload['metadata']['name']} image tag must match Cargo release {expected_version}")
     env = {entry["name"]: entry.get("value") for entry in template["containers"][0].get("env", [])}
-    require(env.get("NETWORK_PROFILE") == "LIVE",
+    require(env.get("EVECHAIN_PROFILE") == "LIVE",
             f"live workload {workload['metadata']['name']} must use LIVE profile")
-    require(env.get("NETWORK_ID") == "vector-main",
+    require(env.get("EVECHAIN_ID") == "vector-main",
             f"live workload {workload['metadata']['name']} must use the shared live network ID")
-    require(env.get("NETWORK_NAME") == "Vector Network Live",
+    require(env.get("EVECHAIN_NAME") == "Evechain Live",
             f"live workload {workload['metadata']['name']} must match live genesis network name")
-    require(env.get("NETWORK_GENESIS_FILE") == "/etc/vnetwork/genesis/genesis.json",
+    require(env.get("EVECHAIN_GENESIS_FILE") == "/etc/evechain/genesis/genesis.json",
             f"live workload {workload['metadata']['name']} must use shared genesis")
     security = template.get("securityContext", {})
     require(security.get("runAsNonRoot") is True and security.get("runAsUser") == 10001,
@@ -245,8 +245,8 @@ for workload in (live_bootstrap, live_signers):
             f"live workload {workload['metadata']['name']} must use a read-only root filesystem")
     require(any(m.get("name") == "tmp" and m.get("mountPath") == "/tmp" for m in template["containers"][0]["volumeMounts"]),
             f"live workload {workload['metadata']['name']} must have an explicit temporary mount")
-live_bootstrap_pdb = live_docs[("PodDisruptionBudget", "vnetwork-bootstrap-pdb")]
-live_signer_pdb = live_docs[("PodDisruptionBudget", "vnetwork-signer-pdb")]
+live_bootstrap_pdb = live_docs[("PodDisruptionBudget", "evechain-bootstrap-pdb")]
+live_signer_pdb = live_docs[("PodDisruptionBudget", "evechain-signer-pdb")]
 require(live_bootstrap_pdb["spec"].get("minAvailable") == 1,
         "live must keep at least one bootstrap seed available during voluntary disruptions")
 require(live_signer_pdb["spec"].get("minAvailable") == 3,
@@ -262,8 +262,8 @@ for workload, keys in (
                 f"live workload {workload['metadata']['name']} must enforce placement spread across {key}")
 tls = live_ingress.get("spec", {}).get("tls", [])
 rules = live_ingress.get("spec", {}).get("rules", [])
-require(bool(tls) and tls[0].get("secretName") == "vnetwork-rpc-tls",
-        "live Kubernetes ingress must terminate TLS using vnetwork-rpc-tls")
+require(bool(tls) and tls[0].get("secretName") == "evechain-rpc-tls",
+        "live Kubernetes ingress must terminate TLS using evechain-rpc-tls")
 require(bool(rules) and rules[0].get("host") == "rpc.your-domain.tld",
         "live Kubernetes ingress must include its documented RPC host placeholder")
 
