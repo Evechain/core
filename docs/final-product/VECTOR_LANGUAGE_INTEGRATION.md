@@ -4,4 +4,4 @@
 
 - Upstream provenance is documented in `vendor/vectorspace/VENDOR_ORIGIN.md` and inspectable via `scripts/sync-vectorspace.sh`.
 - `v-langx` handles tokenization, AST construction, `.vdx` import hash enforcement, `.vdx` declarative purity enforcement, and `CompiledProgram` generation.
-- `vnetwork-core` retains sole authority over protocol state, nonces/replay protection, participant permissions, 3D token vector accounting, and consensus proposal construction.
+- `evechain-core` retains sole authority over protocol state, nonces/replay protection, participant permissions, 3D token vector accounting, and consensus proposal construction.
