@@ -1,3 +1,4 @@
+use evechain_types::*;
 use libp2p::identity as p2p_id;
 use serde::Deserialize;
 use std::fmt;
@@ -6,7 +7,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use evechain_types::*;
 use zeroize::Zeroizing;
 
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
