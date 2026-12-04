@@ -56,8 +56,8 @@ class KeypairMaterial:
 
 
 PROTOCOL_VERSION = "vector-network/2.0.0"
-LANGUAGE_VERSION = "v-langx/1.2.0"
-COMPILER_VERSION = "vectorspace-compiler/1.2.0"
+LANGUAGE_VERSION = "evebook/1.2.0"
+COMPILER_VERSION = "evebook-compiler/1.2.0"
 DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1"
 VERIFICATION_STATUSES = ("VERIFIED", "UNVERIFIED", "INVALID", "UNAVAILABLE")
 
