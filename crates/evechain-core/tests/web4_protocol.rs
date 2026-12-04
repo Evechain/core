@@ -1,15 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use vnetwork_core::identity::{
+use evechain_core::identity::{
     canonical_join_signing_bytes, issue_participant_challenge, verify_and_register_participant,
     JoinNetworkRequest,
 };
-use vnetwork_core::state::{GenesisConfig, NetworkLedgerState};
-use vnetwork_core::transition::apply_network_operation_with_genesis;
-use vnetwork_core::web4::{
+use evechain_core::state::{GenesisConfig, NetworkLedgerState};
+use evechain_core::transition::apply_network_operation_with_genesis;
+use evechain_core::web4::{
     agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor, AuthorizationRequest,
 };
-use vnetwork_types::*;
+use evechain_types::*;
 
 fn web4_state_with_person() -> (
     GenesisConfig,
@@ -399,7 +399,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("revoked capability denial"));
 
-    let replayed = vnetwork_core::replay::replay_from_events(&genesis, &state.events)
+    let replayed = evechain_core::replay::replay_from_events(&genesis, &state.events)
         .expect("Web4 event replay");
     assert_eq!(
         replayed.compute_state_root().expect("replayed root"),
