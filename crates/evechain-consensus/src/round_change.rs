@@ -2,9 +2,9 @@ use crate::eligibility::proposer_for_round;
 use crate::equivocation::EquivocationStore;
 use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
-use std::collections::BTreeMap;
 use evechain_core::state::NetworkLedgerState;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 /// Tracks quorum-backed proposer round changes for the next ledger height.
 ///
