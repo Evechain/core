@@ -1,7 +1,7 @@
 use crate::membership::SignerMembership;
 use crate::synchronization::apply_verified_sync_batch;
-use vnetwork_core::engine::ProtocolEngine;
-use vnetwork_types::*;
+use evechain_core::engine::ProtocolEngine;
+use evechain_types::*;
 
 pub fn recover_consensus_history(
     engine: &mut ProtocolEngine,
