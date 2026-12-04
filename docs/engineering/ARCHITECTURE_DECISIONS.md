@@ -1,7 +1,7 @@
-# Architecture Decisions — Vector Network (`v-kernelx`)
+# Architecture Decisions — Evechain (`Evechain Core`)
 
 ## ADR-001: Single Authoritative Rust State Machine
-All state transitions, token conservation checks, multi-key wallet authorizations, `.vx`/`.vdx` compilation, consensus proposal validation, and replay verification execute exclusively inside Rust (`crates/vnetwork-core`, `crates/vnetwork-consensus`, `vendor/vectorspace`). JavaScript, TypeScript, Python, Go SDKs, and the Next.js Explorer are strictly thin cryptographic clients or read-only API/HTTP proxies.
+All state transitions, token conservation checks, multi-key wallet authorizations, `.vx`/`.vdx` compilation, consensus proposal validation, and replay verification execute exclusively inside Rust (`crates/evechain-core`, `crates/evechain-consensus`, `vendor/vectorspace`). JavaScript, TypeScript, Python, Go SDKs, and the Next.js Explorer are strictly thin cryptographic clients or read-only API/HTTP proxies.
 
 ## ADR-002: Transactional Commit Journal Before Finality Emission
 Nodes never mutate externally visible `shared_state`, emit `CONSENSUS_FINALITY` WebSocket events, return `COMMITTED` HTTP responses, or broadcast `QuorumCertificate`s before durable journal commit succeeds (`sync_all` across WALs and commit marker). Recovery reconstructs exclusively from verified `ConsensusProposal + QuorumCertificate` records matched against genesis commitment and signer sets; uncertified tail events are never promoted to committed state.
