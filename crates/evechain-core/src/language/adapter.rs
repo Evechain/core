@@ -6,7 +6,7 @@ pub use v_langx::compiler::{
 };
 pub use v_langx::error::{Diagnostic, RuntimeError, RuntimeErrorKind};
 pub use v_langx::parser::parse;
-use vnetwork_types::*;
+use evechain_types::*;
 
 pub fn compile_vx_source(
     source: &str,
@@ -19,11 +19,11 @@ pub fn compile_vx_source(
         fs_base_dir,
     };
     compile_source_with_imports(source, file_name, &resolver)
-        .map_err(|e| VNetworkError::Language(format!("{e}")))
+        .map_err(|e| EvechainError::Language(format!("{e}")))
 }
 
 pub fn parse_vx_source(source: &str) -> VResult<serde_json::Value> {
-    let program = parse(source).map_err(|e| VNetworkError::Language(format!("{e}")))?;
+    let program = parse(source).map_err(|e| EvechainError::Language(format!("{e}")))?;
     Ok(serde_json::json!({
         "statement_count": program.statements.len(),
         "valid": true,
