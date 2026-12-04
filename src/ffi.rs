@@ -907,7 +907,9 @@ pub unsafe extern "C" fn evechain_kernel_replay(handle: *mut KernelHandle) -> *m
 /// # Safety
 /// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 #[no_mangle]
-pub unsafe extern "C" fn evechain_kernel_compute_state_root(handle: *mut KernelHandle) -> *mut c_char {
+pub unsafe extern "C" fn evechain_kernel_compute_state_root(
+    handle: *mut KernelHandle,
+) -> *mut c_char {
     if handle.is_null() {
         return err_json("kernel handle is null");
     }
@@ -1457,7 +1459,9 @@ pub unsafe extern "C" fn evechain_kernel_certify(
 /// # Safety
 /// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 #[no_mangle]
-pub unsafe extern "C" fn evechain_kernel_current_state_root(handle: *mut KernelHandle) -> *mut c_char {
+pub unsafe extern "C" fn evechain_kernel_current_state_root(
+    handle: *mut KernelHandle,
+) -> *mut c_char {
     evechain_kernel_compute_state_root(handle)
 }
 
