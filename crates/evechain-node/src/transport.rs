@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
 use evechain_storage::CommittedProposalRecord;
 use evechain_types::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum P2pGossipMessage {
