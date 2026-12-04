@@ -4,8 +4,8 @@ use crate::consensus_gate::{
 use crate::events::verify_event_chain;
 use crate::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition, StateSnapshot};
 use crate::supply::verify_token_supply_conservation;
-use serde::{Deserialize, Serialize};
 use evechain_types::*;
+use serde::{Deserialize, Serialize};
 
 pub fn create_snapshot(
     state: &mut NetworkLedgerState,
