@@ -148,7 +148,10 @@ pub fn build_router(
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
         .route("/v1/deeco", get(routes::deeco::list_economies))
         .route("/v1/deeco/:economy_id", get(routes::deeco::get_economy))
-        .route("/v1/deeco/:economy_id/report", get(routes::deeco::economy_report))
+        .route(
+            "/v1/deeco/:economy_id/report",
+            get(routes::deeco::economy_report),
+        )
         .route("/v1/ledger/events", get(routes::ledgers::list_events))
         .route("/v1/ledger/proofs", get(routes::ledgers::ledger_proofs))
         .route(
