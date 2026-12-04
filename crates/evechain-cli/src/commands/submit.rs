@@ -1,7 +1,7 @@
 use crate::config::{load_cli_identity, load_cli_state, save_cli_state};
-use std::path::PathBuf;
 use evechain_sdk::EvechainClient;
 use evechain_types::ProgramLifecycleStatus;
+use std::path::PathBuf;
 
 pub async fn run_program_submit(
     file: PathBuf,
