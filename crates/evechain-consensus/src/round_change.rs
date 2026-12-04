@@ -3,8 +3,8 @@ use crate::equivocation::EquivocationStore;
 use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
 use std::collections::BTreeMap;
-use vnetwork_core::state::NetworkLedgerState;
-use vnetwork_types::*;
+use evechain_core::state::NetworkLedgerState;
+use evechain_types::*;
 
 /// Tracks quorum-backed proposer round changes for the next ledger height.
 ///
@@ -54,14 +54,14 @@ impl RoundChangeTracker {
         target_round: u64,
     ) -> VResult<ConsensusProposal> {
         if target_round == 0 {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "round-change target must be >= 1".to_string(),
             ));
         }
         let height = state
             .height
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Consensus("round-change height overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Consensus("round-change height overflow".to_string()))?;
         let root = state.compute_state_root()?;
         let proposer = proposer_for_round(membership, target_round)?;
         let mut proposal = ConsensusProposal {
@@ -108,10 +108,10 @@ impl RoundChangeTracker {
         let target_round = self
             .current_round
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Consensus("consensus round overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Consensus("consensus round overflow".to_string()))?;
         let proposal = Self::round_change_proposal(state, membership, target_round)?;
         let consensus_signer = membership.get(signer_id).ok_or_else(|| {
-            VNetworkError::Consensus(format!(
+            EvechainError::Consensus(format!(
                 "local signer `{signer_id}` is not in the active signer set"
             ))
         })?;
@@ -139,7 +139,7 @@ impl RoundChangeTracker {
         timestamp_ms: u64,
     ) -> VResult<Option<u64>> {
         if support.support_phase != SupportPhase::RoundChange || !support.approve {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "round-change message must be an approving ROUND_CHANGE Support".to_string(),
             ));
         }
@@ -149,9 +149,9 @@ impl RoundChangeTracker {
         let next_round = self
             .current_round
             .checked_add(1)
-            .ok_or_else(|| VNetworkError::Consensus("consensus round overflow".to_string()))?;
+            .ok_or_else(|| EvechainError::Consensus("consensus round overflow".to_string()))?;
         if support.round > next_round {
-            return Err(VNetworkError::Consensus(format!(
+            return Err(EvechainError::Consensus(format!(
                 "round-change Support for round {} skips the next round {}",
                 support.round, next_round
             )));
@@ -159,7 +159,7 @@ impl RoundChangeTracker {
 
         let proposal = Self::round_change_proposal(state, membership, support.round)?;
         if !support_matches_round_change(&support, &proposal) {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "round-change Support does not match the deterministic round commitment"
                     .to_string(),
             ));
@@ -176,7 +176,7 @@ impl RoundChangeTracker {
         let supports = self.supports.entry(support_round).or_default();
         if let Some(existing) = supports.get(&support.signer_id) {
             if existing != &support {
-                return Err(VNetworkError::Consensus(format!(
+                return Err(EvechainError::Consensus(format!(
                     "signer `{}` supplied conflicting round-change Supports",
                     support.signer_id
                 )));
@@ -189,7 +189,7 @@ impl RoundChangeTracker {
             .keys()
             .any(|id| membership.get(id).is_none())
         {
-            return Err(VNetworkError::Consensus(
+            return Err(EvechainError::Consensus(
                 "round-change Support set contains an unknown signer".to_string(),
             ));
         }
@@ -198,15 +198,15 @@ impl RoundChangeTracker {
                 .keys()
                 .try_fold(0u64, |weight, id| {
                     let signer = membership.get(id).ok_or_else(|| {
-                        VNetworkError::Consensus(format!("unknown round-change signer `{id}`"))
+                        EvechainError::Consensus(format!("unknown round-change signer `{id}`"))
                     })?;
                     if !signer.active || signer.weight == 0 {
-                        return Err(VNetworkError::Consensus(format!(
+                        return Err(EvechainError::Consensus(format!(
                             "inactive signer `{id}` cannot count toward round change"
                         )));
                     }
                     weight.checked_add(signer.weight).ok_or_else(|| {
-                        VNetworkError::Consensus("round-change weight overflow".to_string())
+                        EvechainError::Consensus("round-change weight overflow".to_string())
                     })
                 })?;
 
