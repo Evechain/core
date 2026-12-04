@@ -1,13 +1,13 @@
 [package]
-name = "vnetwork-api"
+name = "evechain-api"
 version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Unified versioned HTTP and WebSocket API for Vector Network used by Rust, JS, TS, Python, Go SDKs and CLI."
+description = "Unified versioned HTTP and WebSocket API for Evechain used by Rust, JS, TS, Python, Go SDKs and CLI."
 
 [dependencies]
-vnetwork-types = { path = "../vnetwork-types" }
-vnetwork-core = { path = "../vnetwork-core" }
+evechain-types = { path = "../evechain-types" }
+evechain-core = { path = "../evechain-core" }
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.7", features = ["ws", "macros"] }
 axum-server = { version = "0.7", features = ["tls-rustls"] }
