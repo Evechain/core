@@ -5,14 +5,14 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::broadcast;
-use vnetwork_core::identity::JoinNetworkRequest;
-use vnetwork_core::language::SubmitProgramRequest;
-use vnetwork_core::ledger::LedgerProofReport;
-use vnetwork_core::reconstruction::ReconstructionReport;
-use vnetwork_core::replay::ReplayVerificationReport;
-use vnetwork_core::state::{NetworkLedgerState, TransactionReceipt};
-use vnetwork_core::supply::SupplyConservationBreakdown;
-use vnetwork_types::*;
+use evechain_core::identity::JoinNetworkRequest;
+use evechain_core::language::SubmitProgramRequest;
+use evechain_core::ledger::LedgerProofReport;
+use evechain_core::reconstruction::ReconstructionReport;
+use evechain_core::replay::ReplayVerificationReport;
+use evechain_core::state::{NetworkLedgerState, TransactionReceipt};
+use evechain_core::supply::SupplyConservationBreakdown;
+use evechain_types::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetworkWsEvent {
