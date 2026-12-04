@@ -2,8 +2,8 @@ use crate::transactions::{atomic_write_bytes, quarantine_bytes};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use vnetwork_core::events::verify_event_chain;
-use vnetwork_types::*;
+use evechain_core::events::verify_event_chain;
+use evechain_types::*;
 
 pub struct EventWal {
     path: PathBuf,
@@ -24,16 +24,16 @@ impl EventWal {
             .create(true)
             .append(true)
             .open(&self.path)
-            .map_err(|e| VNetworkError::Storage(format!("open events.wal failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("open events.wal failed: {e}")))?;
 
         for ev in events {
             let line = serde_json::to_string(ev)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             writeln!(file, "{line}")
-                .map_err(|e| VNetworkError::Storage(format!("write events.wal failed: {e}")))?;
+                .map_err(|e| EvechainError::Storage(format!("write events.wal failed: {e}")))?;
         }
         file.sync_all()
-            .map_err(|e| VNetworkError::Storage(format!("sync events.wal failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("sync events.wal failed: {e}")))?;
         Ok(())
     }
 
@@ -42,17 +42,17 @@ impl EventWal {
             return Ok(Vec::new());
         }
         let file = File::open(&self.path)
-            .map_err(|e| VNetworkError::Storage(format!("read events.wal failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("read events.wal failed: {e}")))?;
         let reader = BufReader::new(file);
         let mut out = Vec::new();
         for (line_no, line) in reader.lines().enumerate() {
-            let line = line.map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
             let ev: LedgerEvent = serde_json::from_str(trimmed).map_err(|e| {
-                VNetworkError::Storage(format!("corrupt events.wal line {}: {e}", line_no + 1))
+                EvechainError::Storage(format!("corrupt events.wal line {}: {e}", line_no + 1))
             })?;
             out.push(ev);
         }
@@ -72,7 +72,7 @@ impl EventWal {
             return Ok((Vec::new(), Vec::new()));
         }
         let raw_bytes = fs::read(&self.path)
-            .map_err(|e| VNetworkError::Storage(format!("read events.wal failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("read events.wal failed: {e}")))?;
         if raw_bytes.is_empty() {
             return Ok((Vec::new(), Vec::new()));
         }
@@ -84,7 +84,7 @@ impl EventWal {
             Err(_) => {
                 if let Some(pos) = last_nl_pos {
                     let prefix_str = std::str::from_utf8(&raw_bytes[..=pos]).map_err(|e| {
-                        VNetworkError::Storage(format!(
+                        EvechainError::Storage(format!(
                             "corrupt UTF-8 inside committed events.wal prefix: {e}"
                         ))
                     })?;
@@ -95,7 +95,7 @@ impl EventWal {
                             continue;
                         }
                         let ev: LedgerEvent = serde_json::from_str(trimmed).map_err(|e| {
-                            VNetworkError::Storage(format!(
+                            EvechainError::Storage(format!(
                                 "corrupt events.wal line {}: {e}",
                                 idx + 1
                             ))
@@ -112,7 +112,7 @@ impl EventWal {
                     self.rewrite_all(&out)?;
                     return Ok((out, vec![q]));
                 }
-                return Err(VNetworkError::Storage(
+                return Err(EvechainError::Storage(
                     "corrupt UTF-8 in events.wal with no complete newline delimiter".to_string(),
                 ));
             }
@@ -144,7 +144,7 @@ impl EventWal {
                         self.rewrite_all(&out)?;
                         return Ok((out, quarantined));
                     }
-                    return Err(VNetworkError::Storage(format!(
+                    return Err(EvechainError::Storage(format!(
                         "corrupt events.wal line {}: {e}",
                         idx + 1
                     )));
@@ -159,9 +159,9 @@ impl EventWal {
         let mut buf = Vec::new();
         for ev in events {
             let line = serde_json::to_string(ev)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             writeln!(buf, "{line}").map_err(|e| {
-                VNetworkError::Storage(format!("serialize events.wal line failed: {e}"))
+                EvechainError::Storage(format!("serialize events.wal line failed: {e}"))
             })?;
         }
         atomic_write_bytes(&self.path, &buf)
