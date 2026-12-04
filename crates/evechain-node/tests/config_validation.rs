@@ -1,9 +1,9 @@
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Mutex;
 use evechain_core::state::GenesisConfig;
 use evechain_node::NodeConfig;
 use evechain_types::*;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -259,8 +259,8 @@ fn test_live_genesis_requires_four_distinct_weighted_signers() {
 
 #[test]
 fn test_peer_dial_multiaddr_ssrf_guard() {
-    use libp2p::Multiaddr;
     use evechain_node::config::validate_peer_dial_multiaddr;
+    use libp2p::Multiaddr;
 
     with_env_vars(&[("NETWORK_ALLOW_LOCAL_P2P", "invalid-bool")], || {
         let mut cfg = NodeConfig::default();
