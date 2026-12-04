@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use evechain_core::contracts::{apply_create_contract, apply_execute_contract};
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::ghost::inspect_ghost_entities;
@@ -15,6 +14,7 @@ use evechain_core::token::{
 };
 use evechain_core::wallet::canonical_wallet_pop_bytes;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> QuorumCertificate {
     let mut support = ConsensusSupport {
