@@ -8,7 +8,7 @@ The Go SDK (`sdks/go`) uses pure Go standard library (`crypto/ed25519`, `net/htt
 
 ```bash
 EVECHAIN_ENDPOINT=http://127.0.0.1:18082 \
-EVECHAIN_NETWORK_ID=vector-devnet-1 \
+EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
 go -C examples/go run .
 ```
 
