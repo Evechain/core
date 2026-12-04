@@ -1,6 +1,6 @@
+use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use evechain_types::*;
 
 fn default_signer_epoch() -> u64 {
     1
