@@ -4,7 +4,7 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use vnetwork_core::state::TransactionReceipt;
+use evechain_core::state::TransactionReceipt;
 
 pub async fn submit_transaction(
     State(app): State<ApiAppState>,
