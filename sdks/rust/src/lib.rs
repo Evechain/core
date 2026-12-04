@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
 use v_langx::compiler::{compile_source_with_imports, CompiledProgram, FilesystemModuleResolver};
-use vnetwork_types::*;
+use evechain_types::*;
 
 /// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
 pub fn canonical_agent_key_enrollment_bytes(
@@ -163,7 +163,7 @@ impl ClientIdentity {
         if participant_key.derived_id != encrypted.participant_id
             || node_key.derived_id != encrypted.node_id
         {
-            return Err(VNetworkError::Storage(
+            return Err(EvechainError::Storage(
                 "decrypted encrypted client identity does not match derived IDs".to_string(),
             ));
         }
@@ -228,14 +228,14 @@ fn reserve_sdk_nonce_file(
     restrict_directory: bool,
 ) -> VResult<u64> {
     let directory = file_path.parent().ok_or_else(|| {
-        VNetworkError::Storage("durable nonce file has no parent directory".to_string())
+        EvechainError::Storage("durable nonce file has no parent directory".to_string())
     })?;
     fs::create_dir_all(directory)
-        .map_err(|e| VNetworkError::Storage(format!("create nonce directory failed: {e}")))?;
+        .map_err(|e| EvechainError::Storage(format!("create nonce directory failed: {e}")))?;
     if restrict_directory {
         #[cfg(unix)]
         fs::set_permissions(directory, fs::Permissions::from_mode(0o700))
-            .map_err(|e| VNetworkError::Storage(format!("secure nonce directory failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("secure nonce directory failed: {e}")))?;
     }
 
     let lock_path = PathBuf::from(format!("{}.lock", file_path.display()));
@@ -254,23 +254,23 @@ fn reserve_sdk_nonce_file(
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             Err(error) => {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "create durable nonce lock failed: {error}"
                 )));
             }
         }
     }
     let mut lock_file = lock_file.ok_or_else(|| {
-        VNetworkError::Storage(format!(
+        EvechainError::Storage(format!(
             "timed out acquiring durable nonce lock {}; refusing to risk nonce reuse",
             lock_path.display()
         ))
     })?;
     writeln!(lock_file, "{{\"pid\":{}}}", std::process::id())
-        .map_err(|e| VNetworkError::Storage(format!("write nonce lock failed: {e}")))?;
+        .map_err(|e| EvechainError::Storage(format!("write nonce lock failed: {e}")))?;
     lock_file
         .sync_all()
-        .map_err(|e| VNetworkError::Storage(format!("sync nonce lock failed: {e}")))?;
+        .map_err(|e| EvechainError::Storage(format!("sync nonce lock failed: {e}")))?;
 
     let result = (|| -> VResult<u64> {
         let mut current = minimum_next_nonce;
@@ -278,9 +278,9 @@ fn reserve_sdk_nonce_file(
             Ok(mut file) => {
                 let mut raw = String::new();
                 file.read_to_string(&mut raw)
-                    .map_err(|e| VNetworkError::Storage(format!("read nonce state failed: {e}")))?;
+                    .map_err(|e| EvechainError::Storage(format!("read nonce state failed: {e}")))?;
                 let stored: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
-                    VNetworkError::Storage(format!("parse nonce state failed: {e}"))
+                    EvechainError::Storage(format!("parse nonce state failed: {e}"))
                 })?;
                 let stored_nonce = stored.get("next_nonce").and_then(|v| v.as_u64());
                 if stored.get("version").and_then(|v| v.as_u64()) != Some(1)
@@ -288,7 +288,7 @@ fn reserve_sdk_nonce_file(
                     || stored.get("actor_pubkey").and_then(|v| v.as_str()) != Some(actor_pubkey)
                     || stored_nonce.is_none_or(|value| value == 0)
                 {
-                    return Err(VNetworkError::Storage(
+                    return Err(EvechainError::Storage(
                         "durable nonce state does not match network/participant or is invalid"
                             .to_string(),
                     ));
@@ -297,13 +297,13 @@ fn reserve_sdk_nonce_file(
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
-                return Err(VNetworkError::Storage(format!(
+                return Err(EvechainError::Storage(format!(
                     "read nonce state failed: {error}"
                 )));
             }
         }
         let next = current.checked_add(1).ok_or_else(|| {
-            VNetworkError::Validation("request nonce exhausted u64 range".to_string())
+            EvechainError::Validation("request nonce exhausted u64 range".to_string())
         })?;
         let encoded = serde_json::to_vec(&serde_json::json!({
             "version": 1,
@@ -311,7 +311,7 @@ fn reserve_sdk_nonce_file(
             "actor_pubkey": actor_pubkey,
             "next_nonce": next,
         }))
-        .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+        .map_err(|e| EvechainError::Serialization(e.to_string()))?;
         let temp_path = PathBuf::from(format!(
             "{}.tmp-{}-{}",
             file_path.display(),
@@ -324,7 +324,7 @@ fn reserve_sdk_nonce_file(
         options.mode(0o600);
         let mut temp = options
             .open(&temp_path)
-            .map_err(|e| VNetworkError::Storage(format!("create nonce temp file failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("create nonce temp file failed: {e}")))?;
         let write_result = (|| -> std::io::Result<()> {
             temp.write_all(&encoded)?;
             temp.write_all(b"\n")?;
@@ -332,20 +332,20 @@ fn reserve_sdk_nonce_file(
         })();
         if let Err(error) = write_result {
             let _ = fs::remove_file(&temp_path);
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "write nonce temp file failed: {error}"
             )));
         }
         drop(temp);
         if let Err(error) = fs::rename(&temp_path, file_path) {
             let _ = fs::remove_file(&temp_path);
-            return Err(VNetworkError::Storage(format!(
+            return Err(EvechainError::Storage(format!(
                 "replace nonce state failed: {error}"
             )));
         }
         #[cfg(unix)]
         fs::set_permissions(file_path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| VNetworkError::Storage(format!("secure nonce file failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("secure nonce file failed: {e}")))?;
         if let Ok(dir) = File::open(directory) {
             let _ = dir.sync_all();
         }
@@ -357,7 +357,7 @@ fn reserve_sdk_nonce_file(
     result
 }
 
-pub struct VectorNetworkClient {
+pub struct EvechainClient {
     base_url: String,
     expected_network_id: Option<String>,
     http: reqwest::Client,
@@ -368,7 +368,7 @@ pub struct VectorNetworkClient {
     connected_network_id: Option<String>,
 }
 
-impl VectorNetworkClient {
+impl EvechainClient {
     pub fn new(base_url: impl Into<String>, identity: ClientIdentity) -> Self {
         let clean = base_url.into().trim_end_matches('/').to_string();
         Self {
@@ -410,14 +410,14 @@ impl VectorNetworkClient {
                     .or_else(|| std::env::var_os("USERPROFILE"))
                     .map(PathBuf::from)
                     .ok_or_else(|| {
-                        VNetworkError::Storage(
+                        EvechainError::Storage(
                             "cannot resolve home directory for durable nonce store".to_string(),
                         )
                     })?;
                 let key = hex::encode(Sha256::digest(
                     format!("{network_id}::{actor_pubkey}").as_bytes(),
                 ));
-                home.join(".vnetwork")
+                home.join(".evechain")
                     .join("nonces")
                     .join(format!("{key}.json"))
             }
@@ -425,7 +425,7 @@ impl VectorNetworkClient {
         let _guard = self
             .nonce_lock
             .lock()
-            .map_err(|_| VNetworkError::Storage("durable nonce mutex poisoned".to_string()))?;
+            .map_err(|_| EvechainError::Storage("durable nonce mutex poisoned".to_string()))?;
         let reserved = reserve_sdk_nonce_file(
             &store_path,
             &network_id,
@@ -435,7 +435,7 @@ impl VectorNetworkClient {
         )?;
         self.nonce.store(
             reserved.checked_add(1).ok_or_else(|| {
-                VNetworkError::Validation("request nonce exhausted u64 range".to_string())
+                EvechainError::Validation("request nonce exhausted u64 range".to_string())
             })?,
             Ordering::SeqCst,
         );
@@ -460,7 +460,7 @@ impl VectorNetworkClient {
             .get(&url)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(format!("connect GET {url} failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("connect GET {url} failed: {e}")))?;
         let val = parse_json_response(resp).await?;
 
         let net_id = val
@@ -474,13 +474,13 @@ impl VectorNetworkClient {
             .unwrap_or("")
             .to_string();
         if proto != PROTOCOL_VERSION {
-            return Err(VNetworkError::ProfileMismatch(format!(
+            return Err(EvechainError::ProfileMismatch(format!(
                 "remote protocol_version `{proto}` != `{PROTOCOL_VERSION}`"
             )));
         }
         if let Some(expected) = &self.expected_network_id {
             if expected != &net_id {
-                return Err(VNetworkError::ProfileMismatch(format!(
+                return Err(EvechainError::ProfileMismatch(format!(
                     "expected network `{expected}`, endpoint reported `{net_id}`"
                 )));
             }
@@ -515,7 +515,7 @@ impl VectorNetworkClient {
             .clone()
             .or_else(|| self.expected_network_id.clone())
             .ok_or_else(|| {
-                VNetworkError::Validation(
+                EvechainError::Validation(
                     "client must connect() before write operations".to_string(),
                 )
             })
@@ -539,10 +539,10 @@ impl VectorNetworkClient {
             .post(&ch_url)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         let challenge: ParticipantChallenge =
             serde_json::from_value(parse_json_response(ch_resp).await?)
-                .map_err(|e| VNetworkError::Serialization(e.to_string()))?;
+                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
 
         let scopes_str: Vec<&str> = scopes.iter().map(|s| s.as_str()).collect();
         let signing_obj = serde_json::json!({
@@ -577,7 +577,7 @@ impl VectorNetworkClient {
             .json(&req_body)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(join_resp).await
     }
 
@@ -591,7 +591,7 @@ impl VectorNetworkClient {
             .get(&url)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }
 
@@ -604,10 +604,10 @@ impl VectorNetworkClient {
         let dir = base_dir.unwrap_or_else(|| Path::new("."));
         let resolver = FilesystemModuleResolver::new(dir);
         let compiled = compile_source_with_imports(source_bytes, file_name, &resolver)
-            .map_err(|e| VNetworkError::Language(e.to_string()))?;
+            .map_err(|e| EvechainError::Language(e.to_string()))?;
 
         let canonical_dir = std::fs::canonicalize(dir)
-            .map_err(|e| VNetworkError::Storage(format!("resolve module base dir failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("resolve module base dir failed: {e}")))?;
         let mut module_sources = BTreeMap::new();
         for m in &compiled.imported_modules {
             let rel = Path::new(&m.path);
@@ -622,22 +622,22 @@ impl VectorNetworkClient {
                     )
                 })
             {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "unsafe imported module path `{}`",
                     m.path
                 )));
             }
             let full = std::fs::canonicalize(canonical_dir.join(rel)).map_err(|e| {
-                VNetworkError::Storage(format!("resolve imported module `{}` failed: {e}", m.path))
+                EvechainError::Storage(format!("resolve imported module `{}` failed: {e}", m.path))
             })?;
             if !full.starts_with(&canonical_dir) {
-                return Err(VNetworkError::Validation(format!(
+                return Err(EvechainError::Validation(format!(
                     "imported module `{}` escapes base directory",
                     m.path
                 )));
             }
             let txt = std::fs::read_to_string(&full).map_err(|e| {
-                VNetworkError::Storage(format!("read imported module `{}` failed: {e}", m.path))
+                EvechainError::Storage(format!("read imported module `{}` failed: {e}", m.path))
             })?;
             module_sources.insert(m.path.clone(), txt);
         }
@@ -647,7 +647,7 @@ impl VectorNetworkClient {
     pub async fn submit_vx_file(&mut self, path: impl AsRef<Path>) -> VResult<ProgramSubmission> {
         let path = path.as_ref();
         let source = std::fs::read_to_string(path)
-            .map_err(|e| VNetworkError::Storage(format!("read {:?} failed: {e}", path)))?;
+            .map_err(|e| EvechainError::Storage(format!("read {:?} failed: {e}", path)))?;
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -729,9 +729,9 @@ impl VectorNetworkClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         let val = parse_json_response(resp).await?;
-        serde_json::from_value(val).map_err(|e| VNetworkError::Serialization(e.to_string()))
+        serde_json::from_value(val).map_err(|e| EvechainError::Serialization(e.to_string()))
     }
 
     pub fn sign_wallet_pop(
@@ -833,7 +833,7 @@ impl VectorNetworkClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }
 
@@ -844,7 +844,7 @@ impl VectorNetworkClient {
             .get(&url)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }
 
@@ -860,7 +860,7 @@ impl VectorNetworkClient {
             .json(payload)
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }
 
@@ -1200,7 +1200,7 @@ impl VectorNetworkClient {
         maturity_at_ms: Option<u64>,
     ) -> VResult<serde_json::Value> {
         let interest_bps = u16::try_from(interest_bps).map_err(|_| {
-            VNetworkError::Validation(format!(
+            EvechainError::Validation(format!(
                 "interest_bps exceeds the protocol limit of {} basis points",
                 u16::MAX
             ))
@@ -1272,7 +1272,7 @@ impl VectorNetworkClient {
             }))
             .send()
             .await
-            .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }
     pub async fn subscribe_events(&self) -> VResult<mpsc::Receiver<serde_json::Value>> {
@@ -1286,7 +1286,7 @@ impl VectorNetworkClient {
         let ws_url = format!("{ws_base}/v1/ws");
         let (ws_stream, _) = connect_async(&ws_url)
             .await
-            .map_err(|e| VNetworkError::Storage(format!("ws connect failed: {e}")))?;
+            .map_err(|e| EvechainError::Storage(format!("ws connect failed: {e}")))?;
         let (_, mut read) = ws_stream.split();
         let (tx, rx) = mpsc::channel(64);
         tokio::spawn(async move {
@@ -1313,18 +1313,18 @@ pub fn normalize_verification_status(raw: &str) -> VerificationStatus {
     }
 }
 
-pub struct BlockingVectorNetworkClient {
+pub struct BlockingEvechainClient {
     rt: tokio::runtime::Runtime,
-    inner: VectorNetworkClient,
+    inner: EvechainClient,
 }
 
-impl BlockingVectorNetworkClient {
+impl BlockingEvechainClient {
     pub fn new(base_url: impl Into<String>, identity: ClientIdentity) -> VResult<Self> {
         let rt =
-            tokio::runtime::Runtime::new().map_err(|e| VNetworkError::Storage(e.to_string()))?;
+            tokio::runtime::Runtime::new().map_err(|e| EvechainError::Storage(e.to_string()))?;
         Ok(Self {
             rt,
-            inner: VectorNetworkClient::new(base_url, identity),
+            inner: EvechainClient::new(base_url, identity),
         })
     }
 
@@ -1354,7 +1354,7 @@ async fn parse_json_response(resp: reqwest::Response) -> VResult<serde_json::Val
     let txt = resp
         .text()
         .await
-        .map_err(|e| VNetworkError::Storage(e.to_string()))?;
+        .map_err(|e| EvechainError::Storage(e.to_string()))?;
     let val: serde_json::Value =
         serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
     if !status.is_success() {
@@ -1362,7 +1362,7 @@ async fn parse_json_response(resp: reqwest::Response) -> VResult<serde_json::Val
             .get("error")
             .and_then(|v| v.as_str())
             .unwrap_or("HTTP error");
-        return Err(VNetworkError::Validation(format!(
+        return Err(EvechainError::Validation(format!(
             "HTTP {}: {}",
             status.as_u16(),
             msg
@@ -1373,19 +1373,19 @@ async fn parse_json_response(resp: reqwest::Response) -> VResult<serde_json::Val
 
 #[cfg(test)]
 mod durable_nonce_regressions {
-    use super::{ClientIdentity, VectorNetworkClient};
+    use super::{ClientIdentity, EvechainClient};
     use std::path::PathBuf;
 
     fn temp_nonce_path(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "vnetwork-sdk-rust-{label}-{}-{}.json",
+            "evechain-sdk-rust-{label}-{}-{}.json",
             std::process::id(),
             uuid::Uuid::new_v4()
         ))
     }
 
-    fn client(identity: ClientIdentity, path: PathBuf) -> VectorNetworkClient {
-        let mut client = VectorNetworkClient::new("http://127.0.0.1:8080", identity)
+    fn client(identity: ClientIdentity, path: PathBuf) -> EvechainClient {
+        let mut client = EvechainClient::new("http://127.0.0.1:8080", identity)
             .with_expected_network("nonce-test-network")
             .with_nonce_store(path);
         client.connected_network_id = Some("nonce-test-network".to_string());
