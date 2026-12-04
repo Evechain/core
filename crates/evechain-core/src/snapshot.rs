@@ -10,7 +10,7 @@ use evechain_types::*;
 pub fn create_snapshot(
     state: &mut NetworkLedgerState,
     timestamp_ms: u64,
-) -> VResult<StateSnapshot> {
+) -> EResult<StateSnapshot> {
     let state_root = state.compute_state_root()?;
     let replay_hash = state.compute_replay_hash();
     let seed = format!(
@@ -71,7 +71,7 @@ impl CertifiedCheckpoint {
         signer_set_epoch: u64,
         signer_set_hash: &str,
         qc_id: &str,
-    ) -> VResult<String> {
+    ) -> EResult<String> {
         let checkpoint_seed = serde_json::json!({
             "checkpoint_version": CHECKPOINT_VERSION,
             "consensus_parameters_hash": consensus_parameters_hash,
@@ -98,7 +98,7 @@ impl CertifiedCheckpoint {
         proposal_digest: &str,
         parent_commitment: &str,
         timestamp_ms: u64,
-    ) -> VResult<Self> {
+    ) -> EResult<Self> {
         if state.height == 0 {
             return Err(EvechainError::Consensus(
                 "cannot create certified checkpoint at genesis height 0 without finalized QC"
@@ -152,7 +152,7 @@ impl CertifiedCheckpoint {
         })
     }
 
-    pub fn verify(&self, genesis: &GenesisConfig) -> VResult<()> {
+    pub fn verify(&self, genesis: &GenesisConfig) -> EResult<()> {
         if self.checkpoint_version != CHECKPOINT_VERSION {
             return Err(EvechainError::Storage(format!(
                 "unsupported checkpoint_version {}; expected {CHECKPOINT_VERSION}",
