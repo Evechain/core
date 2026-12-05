@@ -2,13 +2,37 @@
   "name": "@evechain/sdk",
   "version": "0.2.0",
   "type": "module",
-  "description": "Official JavaScript SDK for Evechain and Vector Language (.vx / .vdx) execution.",
+  "description": "Official JavaScript SDK for connecting to Evechain, signing protocol operations and working with Web4 and Evebook.",
   "main": "./index.js",
+  "module": "./index.js",
   "exports": {
     ".": "./index.js",
     "./browser": "./browser.js"
   },
+  "files": [
+    "*.js",
+    "README.md"
+  ],
+  "sideEffects": false,
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Evechain/core.git",
+    "directory": "sdks/javascript"
+  },
+  "homepage": "https://github.com/Evechain/core/tree/main/sdks/javascript#readme",
+  "bugs": {
+    "url": "https://github.com/Evechain/core/issues"
+  },
+  "keywords": [
+    "evechain",
+    "web4",
+    "sdk",
+    "blockchain",
+    "ed25519",
+    "vector-language",
+    "evebook"
+  ],
   "engines": {
     "node": ">=20.0.0"
   }
