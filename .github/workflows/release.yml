@@ -300,7 +300,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$(find release-assets -maxdepth 1 -type f \\( -name '*.zip' -o -name '*.tar.gz' \\) -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.whl' -print -quit)"
 
           (
@@ -311,7 +311,7 @@ jobs:
           ) > release-assets/SHA256SUMS
 
           echo "Release payload:"
-          find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort
+          find release-assets -maxdepth 1 -type f -printf '%f\n' | sort
 
       - name: Create the GitHub Release and attach build artifacts
         env:
