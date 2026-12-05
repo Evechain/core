@@ -69,6 +69,7 @@ jobs:
               "crates/evechain-types/Cargo.toml",
               "crates/evechain-core/Cargo.toml",
               "sdks/rust/Cargo.toml",
+              "bindings/python/Cargo.toml",
               "bindings/python/pyproject.toml",
               "sdks/python/pyproject.toml",
           ]
@@ -368,7 +369,8 @@ jobs:
             return 1
           }
 
-          publish_crate evebook-language 1.2.0 vendor/evebook/Cargo.toml
+          EVEBOOK_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("vendor/evebook/Cargo.toml", "rb"))["package"]["version"])')"
+          publish_crate evebook-language "$EVEBOOK_VERSION" vendor/evebook/Cargo.toml
           publish_crate evechain-types "$VERSION" crates/evechain-types/Cargo.toml
           publish_crate evechain-core "$VERSION" crates/evechain-core/Cargo.toml
           publish_crate evechain-sdk "$VERSION" sdks/rust/Cargo.toml
