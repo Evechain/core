@@ -8,7 +8,7 @@
 
 ```bash
 EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
-EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
+EVECHAIN_NETWORK_ID=vector-devnet-1 \
 python3 examples/python/workflow.py
 ```
 
