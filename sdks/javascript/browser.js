@@ -269,7 +269,8 @@ export class BrowserEvechainClient {
     }
     const storageKey = `evechain:request-nonce:v1:${key}`;
     return lockManager.request(`evechain-request-nonce-${key}`, async () => {
-      let current = this.nonce;
+      const isParticipant = actorPubkey === this.identity.participant_key.public_key_hex.toLowerCase();
+      let current = isParticipant ? this.nonce : 1;
       const raw = storage.getItem(storageKey);
       if (raw !== null) {
         let stored;
@@ -298,7 +299,7 @@ export class BrowserEvechainClient {
         actor_pubkey: actorPubkey,
         next_nonce: current + 1,
       }));
-      this.nonce = current + 1;
+      if (isParticipant) this.nonce = current + 1;
       return current;
     });
   }
