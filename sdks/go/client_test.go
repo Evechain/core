@@ -202,6 +202,7 @@ func TestSubmitOperationAsUsesTheEnrolledAgentSigner(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, identity, "agent-signing-network")
+	client.NonceStorePath = filepath.Join(t.TempDir(), "agent-request-nonce.json")
 	receipt, err := client.SubmitOperationAs(
 		map[string]any{"op": "UpdateEntityMetadata", "payload": map[string]any{"entity_id": "ent_test"}},
 		agent.ParticipantKey.PublicKeyHex,
