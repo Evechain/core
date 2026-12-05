@@ -131,7 +131,7 @@ jobs:
 
       - name: Verify registry package manifests
         run: |
-          cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
+          cargo package --no-verify --manifest-path vendor/evebook/Cargo.toml
           cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
           cargo package --locked --no-verify --manifest-path crates/evechain-core/Cargo.toml
           cargo package --locked --no-verify --manifest-path sdks/rust/Cargo.toml
@@ -373,7 +373,11 @@ jobs:
             fi
 
             echo "Publishing ${name}@${version} from ${manifest}..."
-            cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+            if [[ "$manifest" == "vendor/evebook/Cargo.toml" ]]; then
+              cargo publish --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+            else
+              cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+            fi
 
             # Wait for the new version to become visible to Cargo's sparse index
             # before publishing a dependent crate.
