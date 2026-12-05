@@ -48,7 +48,7 @@ jobs:
           import tomllib
 
           tag = os.environ["RELEASE_TAG"]
-          match = re.fullmatch(r"v(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)", tag)
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", tag)
           if not match:
               raise SystemExit(f"Release tags must use vMAJOR.MINOR.PATCH: {tag!r}")
           expected = match.group(1)
@@ -77,8 +77,8 @@ jobs:
 
           mismatches = {path: version for path, version in versions.items() if version != expected}
           if mismatches:
-              lines = "\\n".join(f"  {path}: {version!r}" for path, version in mismatches.items())
-              raise SystemExit(f"Tag {tag} does not match every distributable package version {expected}:\\n{lines}")
+              lines = "\n".join(f"  {path}: {version!r}" for path, version in mismatches.items())
+              raise SystemExit(f"Tag {tag} does not match every distributable package version {expected}:\n{lines}")
           print(f"Release tag {tag} matches all {len(versions)} versioned package manifests.")
           PY
 
