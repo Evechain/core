@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry v0.2.0 after correcting the crates.io publish command and the verified PyPI action pin. Keep the original immutable tag unchanged.",
-  "recoveryAttempt": 3
+  "reason": "Retry v0.2.0 after synchronizing the tested Cargo.lock and fixing explicit GitHub Release asset upload targeting. Keep the original immutable tag unchanged.",
+  "recoveryAttempt": 4
 }
