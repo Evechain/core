@@ -495,26 +495,31 @@ jobs:
             local name="$1"
             local version="$2"
             local manifest="$3"
-            local metadata_url="https://crates.io/api/v1/crates/${name}/${version}"
 
-            if curl --fail --silent --show-error "$metadata_url" >/dev/null 2>&1; then
+            # Query the crates.io sparse index through Cargo, not the public
+            # HTTP metadata endpoint. Cargo publish itself waits until the
+            # uploaded version is indexed before returning successfully.
+            if cargo info "${name}@${version}" --registry crates-io >/dev/null 2>&1; then
               echo "${name}@${version} already exists on crates.io; skipping immutable version."
               return 0
             fi
 
             echo "Publishing ${name}@${version} from ${manifest}..."
-            cargo publish --locked --no-verify --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+            if cargo publish --locked --no-verify --manifest-path "$manifest" --token "$REGISTRY_TOKEN"; then
+              echo "Cargo confirmed publication of ${name}@${version}."
+              return 0
+            fi
 
-            # Wait for the new version to become visible to Cargo's sparse index
-            # before publishing a dependent crate.
-            for attempt in $(seq 1 36); do
-              if curl --fail --silent "$metadata_url" >/dev/null 2>&1; then
-                echo "${name}@${version} is visible on crates.io."
-                return 0
-              fi
-              sleep 10
-            done
-            echo "Timed out waiting for ${name}@${version} to appear in the crates.io index." >&2
+            # Recover safely from an ambiguous upload response: if crates.io
+            # accepted the upload but the client lost the acknowledgement,
+            # the indexed exact version is already complete and must not be
+            # published again.
+            if cargo info "${name}@${version}" --registry crates-io >/dev/null 2>&1; then
+              echo "${name}@${version} is present on crates.io after the publish attempt; treating it as published."
+              return 0
+            fi
+
+            echo "Failed to publish ${name}@${version}; exact version is not visible in the crates.io index." >&2
             return 1
           }
 
