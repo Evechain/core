@@ -7,6 +7,8 @@ The official asynchronous Rust client for connecting services and agents to Evec
 ~~~toml
 [dependencies]
 evechain-sdk = "0.2.0"
+# Required when constructing typed protocol operations or signer key material.
+evechain-types = "0.2.0"
 ~~~
 
 The SDK depends on the published evechain-types protocol crate and evebook-language compiler crate. Cargo resolves those registry dependencies for applications outside this repository.
