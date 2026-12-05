@@ -2,7 +2,7 @@
 
 ## Overview
 
-`evechain_sdk` (`sdks/python`) is a self-contained Python 3.11+ SDK implementing pure Python BLAKE3, RFC 8032 Ed25519 (with optional `evechain_native` PyO3 acceleration via `bindings/python`), canonical JSON serialization, `.vdx` import resolution, HTTP transport, and RFC 6455 WebSocket event streaming using Python standard library modules (`urllib`, `socket`, `hashlib`, `hmac`).
+`evechain_sdk` (`sdks/python`) is a self-contained Python 3.10+ SDK implementing pure Python BLAKE3, RFC 8032 Ed25519 (with optional `evechain_native` PyO3 acceleration via `bindings/python`), canonical JSON serialization, `.vdx` import resolution, HTTP transport, and RFC 6455 WebSocket event streaming using Python standard library modules (`urllib`, `socket`, `hashlib`, `hmac`).
 
 ## Live Workflow (`examples/python/workflow.py`)
 
