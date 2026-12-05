@@ -4,6 +4,10 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Canonical types, identifiers, identities, 3D token vectors, commitments, and consensus models for Evechain."
+repository = "https://github.com/Evechain/core"
+readme = "README.md"
+keywords = ["evechain", "web4", "protocol", "types", "consensus"]
+categories = ["data-structures", "cryptography"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -17,4 +21,3 @@ aes-gcm = "0.10"
 argon2 = "0.5"
 zeroize = { version = "1", features = ["derive"] }
 subtle = "2"
-
