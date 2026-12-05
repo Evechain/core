@@ -1,175 +1,173 @@
-# Vector Network — Web4
+# Evechain Core
 
-**Vector Network is Web4.** Web4 is the entire network: identities, entities, agents, spaces, regions, wallets, tokens, contracts, consensus, durable event history, P2P transport, Vector Language, APIs, SDKs and Explorer. It is not a separate application, optional add-on or second network layered on top of Vector Network.
+Evechain Core is the reference implementation of **Vector Network**: a multi-node protocol whose shared state is governed by a deterministic Rust state machine, signer consensus and a verifiable event history.
 
-This repository is the protocol and reference implementation. The Rust state machine is authoritative; nodes replicate it, independent signers finalize it, immutable events make it replayable, and SDKs let developers participate.
+**Vector Network is Web4.** Web4 is the network itself—not a second network, optional application layer or product deployed on top of it. The protocol brings together people, entities, agents, participants, nodes, spaces, regions, wallets, tokens, contracts and the operations that change their state.
 
-## Protocol capabilities
+This repository contains the protocol implementation, node runtime, API, command-line tools, language frontend integration, SDKs, native bindings, Explorer and deployment assets. It is software for building and operating a network; it is not, by itself, evidence that a public Live network has been launched.
 
-- Person, Entity, Agent, Participant and Node identities with distinct roles.
-- Persistent agent principals assigned to Entities through explicit READ, WRITE, OWN and ACT capabilities.
-- Spaces, Regions, Wallets, Tokens, Contracts and network operations validated by one state machine.
-- Vector Language (.vx programs and .vdx modules).
-- BFT quorum certificates and finality.
-- Append-only event storage, durable commit records, snapshots, proofs and deterministic replay.
-- libp2p discovery, gossip, synchronization and public HTTP/WebSocket APIs.
-- Rust, TypeScript, JavaScript, Python and Go SDKs.
+## What the implementation does
 
-See [Architecture](ARCHITECTURE.md) and [Web4 protocol details](docs/web4/WEB4_PROTOCOL_FOUNDATION.md).
+At the centre of the system is a Rust protocol engine. Clients submit signed requests; the engine checks authority and protocol rules, stages deterministic state transitions and produces events. Signers independently verify proposals and support them. A weighted quorum certificate establishes finality, and storage persists the certified commit alongside the event history. Nodes exchange proposals, supports, certificates and missing commits over the peer network.
 
-New developers: follow the [Developer Quickstart](docs/developers/QUICKSTART.md), then the [Run a Node guide](docs/developers/RUN_A_NODE.md).
+The implementation includes:
 
-## Start a local network
+- **Protocol state and canonical types** — identities, signed operations, Spaces, Regions, Wallets, three-dimensional token values, contracts, loans and Web4 principals.
+- **Authorization** — participant scopes, wallet key permissions, Entity ownership and controller rules, Agent assignments and scoped READ, WRITE, OWN and ACT capabilities.
+- **Consensus** — signer membership and epochs, proposal validation, weighted quorum tracking, equivocation evidence, round changes and finality certificates.
+- **Durability and verification** — append-only event and consensus logs, certified checkpoints, recovery checks, event replay, state-root comparison and entity reconstruction.
+- **Node networking** — libp2p peer discovery, gossip, synchronization, relay support and an attached HTTP/WebSocket API.
+- **Developer interfaces** — the vn CLI, Rust/JavaScript/TypeScript/Python/Go SDK source, .vx and .vdx language support, native bindings and a Next.js Explorer.
 
-Install Rust stable with rustfmt and clippy, Node.js 22, Python 3 and Go 1.22 for the full cross-language suite.
+The Rust kernel is authoritative. SDKs, API handlers, the CLI and Explorer are clients or interfaces to that protocol; they do not define an alternative ledger or independently decide consensus.
 
-```bash
-git clone https://github.com/vnetworkx/v-kernelx.git
-cd v-kernelx
-cargo build --workspace
+## Start here
+
+The fastest route to a working development environment is the four-node local Sandbox. It creates a disposable network on loopback interfaces and is intended for development and acceptance testing—not public traffic.
+
+### Prerequisites
+
+For the full repository workflow, use:
+
+- Rust stable with rustfmt and clippy.
+- Node.js 22 and Bun.
+- Python 3.11.
+- Go 1.22.
+- Bash and the usual local development tools, including curl.
+
+A Rust-only change does not require every language tool locally, but the cross-language CI job does.
+
+### Run the local network
+
+~~~bash
+git clone https://github.com/Evechain/core.git
+cd core
+
 ./scripts/sandbox-up.sh
 ./scripts/health-check.sh
-```
+~~~
 
-The sandbox starts a disposable four-node development network on local loopback ports. It is for development, not a public Live network. Stop it with:
+The sandbox exposes four local node APIs on ports 18081–18084. Inspect the first node:
 
-```bash
+~~~bash
+curl -fsS http://127.0.0.1:18081/healthz
+curl -fsS http://127.0.0.1:18081/v1/network/info
+~~~
+
+Stop the sandbox with:
+
+~~~bash
 ./scripts/sandbox-down.sh
-```
+~~~
 
-Run automated checks before relying on a change:
+The script owns its sandbox directory and deliberately refuses unsafe cleanup of unmanaged data. Do not point it at an existing node data directory.
 
-```bash
-cargo fmt --check --package vnetworkx
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-node --test tests/cross_language/sdk_parity.test.mjs
-```
+### Run the Explorer
 
-## Build and run a node
+In a second terminal, from the repository root:
 
-```bash
-cargo build --release -p vnetwork-node -p vnetwork-cli
-```
+~~~bash
+bun install --frozen-lockfile
+export VNETWORK_API_URL=http://127.0.0.1:18081
+bun run dev
+~~~
 
-Create a node identity using a passphrase file outside the repository. Never put a key, passphrase, secret or generated deployment directory in Git.
+Open http://localhost:3000. The Explorer reads network data through the server-side API proxy. It does not host consensus or replace a node.
 
-```bash
-umask 077
-printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/path/node-passphrase
-chmod 600 /secure/path/node-passphrase
-NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/vnetwork-node init-key \
-  --node-key /secure/path/node-identity.json \
-  --profile live
-```
+For a first SDK integration, participant enrollment and object creation, use the [Developer Quickstart](docs/developers/QUICKSTART.md).
 
-To join an existing network, obtain its exact network ID, shared genesis, protocol-compatible node configuration and bootstrap multiaddresses from its operators. Start the node with that authenticated configuration and shared genesis:
+## Architecture at a glance
 
-```bash
-NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/vnetwork-node \
-  --config /secure/path/node.toml \
-  --genesis-file /secure/path/genesis.json \
-  run
-```
+~~~text
+.vx / .vdx source
+        |
+        v
+Vector Language frontend (v-langx)
+        |
+        v
+Signed client request -----> HTTP / WebSocket API
+                                  |
+                                  v
+                         Rust protocol engine
+                         validate -> stage -> events
+                                  |
+                                  v
+                          Consensus proposal
+                                  |
+                                  v
+                       Independent signer support
+                                  |
+                                  v
+                          Quorum certificate
+                                  |
+                                  v
+                    Certified storage and recovery
+                                  |
+                                  v
+                       P2P replication / replay
+~~~
 
-A node key, participant key and consensus signer key are different identities. A full node does not automatically become a signer. Signer membership must be authorized and committed through the network's approved genesis or signer-epoch process.
+The protocol's default BFT quorum threshold is 6,667 basis points (66.67%) of active signer weight. A certificate binds the proposal to the network, genesis, protocol version, signer set, epoch, parent commitment, state roots and ordered events. See the [Architecture Guide](ARCHITECTURE.md) for the component and trust-boundary model.
 
-## Use the SDK
-
-The TypeScript SDK lives in `sdks/typescript`. Example source-level usage:
-
-```ts
-import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index.js";
-
-const identity = ClientIdentity.generate("my-app");
-const client = new VectorNetworkClient(
-  process.env.VNETWORK_ENDPOINT!,
-  identity,
-  process.env.VNETWORK_NETWORK_ID!,
-);
-
-const network = await client.connect();
-const participant = await client.join(["NETWORK"]);
-console.log({ network: network.network_id, participant });
-```
-
-Persist encrypted identity material instead of regenerating keys on every restart. Never send private keys or seed material to an LLM.
-
-## Create network objects
-
-All writes are signed operations. The Rust kernel validates authority, applies the state transition and routes the request through consensus. A successful HTTP response is not a substitute for checking the final receipt and quorum certificate.
-
-```ts
-// Network governance authority is required to create a Space.
-const space = await client.createSpace("Research Space", "PUBLIC");
-
-// A Region must reference a committed Space; the caller needs
-// the appropriate parent-Space or delegated Region authority.
-const region = await client.createRegion(
-  "<space-id-from-committed-receipt>",
-  "Builders",
-  { prefix: "BLD", visibility: "PUBLIC", section: 1 },
-);
-
-// Entity creation uses the same signed client and consensus path.
-const entity = await client.createEntity(
-  "ent_" + crypto.randomUUID().replaceAll("-", ""),
-  "PROJECT",
-  "Open Research",
-  null,
-  { purpose: "developer workspace" },
-);
-```
-
-A participant join on a newly created Web4 network atomically provisions the participant's Person, personal Entity and pending-key personal Agent. An Agent requires an independently held key enrolled with proof-of-possession, an Entity assignment and explicit capabilities before it can act. READ, WRITE, OWN and ACT are separate rights.
-
-## Web4 agents and V-SAA
-
-[V-SAA](https://github.com/vnetworkx/V-SAA) is the device-first agent runtime for Vector Network. Its model adapter connects a DeepSeek 9B checkpoint through a separately hosted OpenAI-compatible inference endpoint. Participant and agent keys remain under device control. Local agent memory is encrypted on the user's device. Committed actions can be rebuilt from immutable event history; private thoughts, unsent chat and local files that never became events cannot be reconstructed from the ledger.
-
-The model is an inference provider, not a signer or network authority. Device policy and network capability checks determine which actions are permitted. Users must approve sensitive actions, and the appropriate local key signs each network operation.
-
-## Create a new Beta or Live network
-
-New genesis always includes Web4. The provisioner creates encrypted keys and shared genesis:
-
-```bash
-cargo build --release -p vnetwork-node
-scripts/prepare-network-deployment.sh \
-  --profile LIVE \
-  --network-id vector-main \
-  --output-dir deploy/live \
-  --signers 4 \
-  --bootstrap-seeds 1 \
-  --rpc-domain rpc.example.net \
-  --public-host p2p.example.net \
-  --drain-policy-file /secure/path/approved-drain-policy.json
-
-scripts/live-preflight.sh deploy/live
-```
-
-Replace example domains and use an operator-approved drain policy. Keep generated output out of Git. The supplied manifests require four signers; they must be operated independently across separate hosts and failure domains. The single-host Docker Compose file is a staging example, not proof of production decentralization.
-
-A public Live network also needs reachable DNS and P2P ports, TLS, monitoring, independent signer custody, backup and restore drills, incident response, governance, funding and named operators. CI can validate disposable deployments; CI cannot supply those external services or declare a public network live.
-
-## Repository map
+## Repository guide
 
 | Path | Responsibility |
-|---|---|
-| `crates/vnetwork-types` | Canonical protocol types, events and signed operations |
-| `crates/vnetwork-core` | State machine, validation, transitions, replay and reconstruction |
-| `crates/vnetwork-consensus` | Proposals, quorum certificates and signer membership |
-| `crates/vnetwork-storage` | Event/commit WALs, snapshots and recovery |
-| `crates/vnetwork-node` | Node lifecycle, libp2p, synchronization and signer runtime |
-| `crates/vnetwork-api` | HTTP and WebSocket API |
-| `crates/vnetwork-cli` | vn developer/operator CLI |
-| `sdks/` | Rust, TypeScript, JavaScript, Python and Go SDKs |
-| `vendor/vectorspace` | Pinned Vector Language frontend |
-| `app/`, `components/` | Network Explorer |
+| --- | --- |
+| **crates/vnetwork-types** | Canonical protocol types, identities, events, operations and commitments |
+| **crates/vnetwork-core** | Authoritative state machine, authorization, validation, transitions, language execution, replay and reconstruction |
+| **crates/vnetwork-consensus** | Signer membership, proposal support, quorum certificates, equivocation and finality |
+| **crates/vnetwork-storage** | Event and consensus WALs, checkpoints, indexes and recovery |
+| **crates/vnetwork-node** | Node lifecycle, P2P networking, replication, synchronization and signer runtime |
+| **crates/vnetwork-api** | HTTP and WebSocket API |
+| **crates/vnetwork-cli** | vn developer and operator CLI |
+| **sdks/** | Rust, JavaScript, TypeScript, Python and Go client implementations |
+| **vendor/vectorspace** | Pinned Vector Language frontend (v-langx 1.2.0) |
+| **bindings/**, **include/** | Native Node/Python bindings and C header |
+| **app/**, **components/**, **lib/** | Next.js Explorer and server-side API proxy |
+| **deploy/**, **config/**, **scripts/** | Deployment manifests, examples and operational tooling |
+| **tests/**, **examples/** | Unit, integration, parity, acceptance tests and working examples |
 
-## Contributing
+The root Rust package **vnetworkx** and its **v_kernelx** library are retained as a compatibility interface. The active network implementation is in the **crates/** workspace.
 
-Read [Security](SECURITY.md), [Architecture](ARCHITECTURE.md) and [the Web4 protocol document](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) before changing consensus or protocol behavior. Add tests for validation, state transitions, replay, authorization and SDK parity. Never weaken CI gates to make a change appear successful.
+## Documentation
+
+| Read this | When you need to... |
+| --- | --- |
+| [Documentation index](docs/README.md) | Find the right guide |
+| [Architecture](ARCHITECTURE.md) | Understand component boundaries and state flow |
+| [Developer Quickstart](docs/developers/QUICKSTART.md) | Start Sandbox, use an SDK and connect the Explorer |
+| [Run a Node](docs/developers/RUN_A_NODE.md) | Join an existing network |
+| [HTTP API reference](docs/reference/HTTP_API.md) | Integrate with the HTTP/WebSocket surface |
+| [Configuration reference](docs/operations/CONFIGURATION.md) | Configure a node or service |
+| [Live Deployment Runbook](docs/operations/LIVE_DEPLOYMENT.md) | Provision and operate a Beta or Live deployment |
+| [Web4 protocol foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) | Understand Persons, Entities, Agents and capabilities |
+| [Vector Language specification](docs/language/LANGUAGE_SPECIFICATION.md) | Work with .vx and .vdx |
+| [SDK guides](docs/sdk/README.md) | Choose a language client |
+| [Security policy](SECURITY.md) | Handle keys, deployment risks and vulnerability reports |
+| [Contributing](CONTRIBUTING.md) | Run checks and submit changes |
+
+The engineering records under **docs/engineering/** are retained as implementation and verification history. Their filenames—including documents containing “FINAL”—are not a live service guarantee or a substitute for the code and current CI configuration.
+
+## Network profiles and operational boundaries
+
+The node configuration recognises three profiles:
+
+- **Sandbox** — local development and disposable acceptance environments.
+- **Beta** — shared pre-release network environments.
+- **Live** — permanent network operation with stricter configuration and custody requirements.
+
+A node joining an existing network must use that network's exact shared genesis, network ID, protocol version and operator-issued configuration. A full node does not automatically become a signer. Signer membership is established by the network's committed genesis or a certified membership transition.
+
+Live operation requires independent signer operators and failure domains, a reviewed drain policy, reachable P2P infrastructure, TLS, monitoring, protected backups, tested recovery and an incident process. The included single-host Compose topology is for staging and functional validation; it is not a decentralised production topology. Passing CI does not provision those external controls or declare a public network live.
+
+## Validation
+
+The required CI workflow checks Rust formatting and builds across Ubuntu, Windows and macOS; runs Rust tests and Clippy; verifies JavaScript, TypeScript, Python and Go SDK parity; validates the Explorer; checks shell scripts and configuration; runs four-node acceptance; and performs Beta/Live deployment-readiness checks.
+
+For local commands and the full contribution checklist, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+Do not commit private keys, passphrases, credentials, generated deployment directories or production data. Keep node, participant, wallet, Agent and signer identities separate. Every network write must pass signature, nonce, authorization, state-transition and consensus verification. An LLM response or local agent decision is not network authority.
+
+Read [SECURITY.md](SECURITY.md) before operating a node or changing protocol-sensitive code.

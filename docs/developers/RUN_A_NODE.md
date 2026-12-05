@@ -1,65 +1,121 @@
 # Run a Vector Network Node
 
-This guide covers joining an existing, operator-provisioned network. It does not authorize a new signer or allow a node to invent another genesis.
+This procedure covers joining a network whose operators have already provisioned its genesis, protocol version and peer topology. It does not authorize a new signer or create a replacement network.
 
-## Node, participant and signer identities
+## Understand the identities first
 
-- **Full node:** stores/verifies network state and syncs with peers; it is not automatically a consensus signer.
-- **Bootstrap seed:** helps nodes discover peers; it is not automatically a signer.
-- **Signer:** participates in consensus only when its public key is authorized by shared genesis or a certified signer-membership transition.
-- **Participant:** application-level identity enrolled through the challenge/join flow, distinct from the machine hosting the app.
+| Identity | Purpose | Created or authorized by |
+| --- | --- | --- |
+| Node | Identifies the network process to peers | Node operator |
+| Participant | Represents an enrolled network participant | Challenge-response enrollment |
+| Wallet key | Authorizes operations under a wallet's policy | Wallet authority |
+| Agent | Identifies a machine actor within Web4 | Agent registration and independent key enrollment |
+| Signer | Proposes and supports consensus transitions | Shared genesis or certified signer-membership transition |
 
-Keep node, participant and signer keys separate. Never copy a signer private key to another operator.
+A full node is not automatically a signer. A bootstrap seed supports discovery; it is not automatically a signer. A participant identity does not authenticate the node process.
 
-## Obtain authenticated network material
+## 1. Obtain the network configuration
 
-Ask the network operator for the exact network ID and protocol version, shared public genesis, node-specific TOML, bootstrap multiaddresses and your own node-key passphrase. A signer key is separate and is issued only after the network authorizes the operator.
+Obtain these materials from a trusted network operator over an authenticated channel:
 
-Do not accept genesis from an untrusted URL or generate a private per-node genesis for an existing network.
+- the exact network ID and protocol version;
+- the canonical shared genesis.json;
+- a node-specific TOML configuration;
+- bootstrap peer multiaddresses and advertised addresses;
+- the node-key passphrase delivery method;
+- the expected API URL and network profile.
 
-## Build and initialize a node key
+A signer operator must also receive separately authorized signer material. Never copy another operator's signer private key or generate a private per-node genesis when joining an existing network.
 
-```bash
-git clone https://github.com/vnetworkx/v-kernelx.git
-cd v-kernelx
+Verify the source and checksum of the genesis with the operator before starting. The genesis commitment defines the network identity and initial consensus parameters.
+
+## 2. Build the node
+
+~~~bash
+git clone https://github.com/Evechain/core.git
+cd core
+
 cargo build --release -p vnetwork-node
-```
+~~~
 
-Keep the passphrase outside Git and protect it with strict filesystem permissions:
+The executable is target/release/vnetwork-node.
 
-```bash
+## 3. Create an encrypted node identity
+
+Create a protected directory and passphrase file. Supply the passphrase through a secret manager or protected file rather than a checked-in configuration.
+
+~~~bash
 umask 077
-printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/vnetwork/node-passphrase
+mkdir -p /secure/vnetwork
+printf '%s' "$NETWORK_KEY_PASSPHRASE" > /secure/vnetwork/node-passphrase
 chmod 600 /secure/vnetwork/node-passphrase
 
 NETWORK_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
   target/release/vnetwork-node init-key \
   --node-key /secure/vnetwork/node-identity.json \
   --profile live
-```
+~~~
 
-## Configure and start
+The command creates the node identity envelope and prints public metadata. Keep the envelope and passphrase separate. The encrypted key file is not a substitute for protecting its passphrase.
 
-Use the node configuration supplied by the operator. Check that network ID/profile match the shared genesis, persistent storage is mounted, advertised P2P addresses are reachable, bootstrap peers are correct and public APIs are protected.
+The init-key command can also create signer material, but do not use signer options unless the network's operators have authorized that key and the corresponding public key is committed to the correct signer set.
 
-```bash
+## 4. Prepare the node configuration
+
+Start from config/node.example.toml and create a node-specific copy outside the repository:
+
+~~~bash
+cp config/node.example.toml /secure/vnetwork/node.toml
+~~~
+
+Edit every placeholder to match the operator-issued network configuration. In particular:
+
+- set the exact network ID, name, profile and supported protocol version;
+- set a unique node name and the correct node kind;
+- configure P2P listen and advertised multiaddresses;
+- configure trusted bootstrap peers;
+- point storage and node identity paths to persistent, protected locations;
+- set the intended API bind address and public HTTPS URL;
+- configure TLS directly or declare that TLS terminates at the trusted reverse proxy;
+- keep signer settings disabled unless this node is an authorized signer.
+
+Node configuration rejects unknown fields and validates security-sensitive profile constraints. A Live configuration must not use plaintext-key fallback or bootstrap-Atlas privileges. A public non-loopback API must use TLS directly or explicitly declare trusted reverse-proxy TLS termination, and its public URL must use HTTPS.
+
+## 5. Start the node with the shared genesis
+
+~~~bash
 NETWORK_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
   target/release/vnetwork-node \
   --config /secure/vnetwork/node.toml \
   --genesis-file /secure/vnetwork/genesis.json \
   run
-```
+~~~
 
-Verify health and network identity:
+The config and genesis must describe the same network. Do not edit a deployed genesis to enable Web4, change a signer set or change consensus policy. The compatibility field web4_enabled is committed as part of historical genesis; an existing network requires a separately reviewed and quorum-authorized migration to change that history.
 
-```bash
-curl -fsS https://your-node.example.net/healthz
-curl -fsS https://your-node.example.net/v1/network/info
-curl -fsS https://your-node.example.net/v1/network/status
-```
+## 6. Verify identity and readiness
 
-## Live operations
+Use the endpoint configured for the node:
 
-A public Live network needs independent signer operators/failure domains, public DNS and P2P reachability, TLS, monitoring, durable WAL/snapshot storage, secure key custody, backups, recovery drills and incident response. Do not run all signers under one host/operator and call it decentralized.
+~~~bash
+curl -fsS https://node.example.net/healthz
+curl -fsS https://node.example.net/readyz
+curl -fsS https://node.example.net/v1/network/info
+curl -fsS https://node.example.net/v1/network/status
+~~~
 
-Follow [Live Deployment](../operations/LIVE_DEPLOYMENT.md) and [Node Recovery](../operations/NODE_RECOVERY.md). Web4 activation is committed in shared genesis; do not toggle an environment variable on an already running network.
+Check at least:
+
+- the returned network ID and protocol version match the operator's values;
+- the node has connected to the expected peers;
+- the reported storage and synchronization health are acceptable;
+- its height and state root converge with the network;
+- it is not being reported as a signer unless it is authorized to sign.
+
+Health and readiness are not the same signal. The readiness response reflects whether the node is in a usable network state; do not rely on a single liveness probe to assess ledger integrity.
+
+## Operational notes
+
+Keep the node's storage on durable storage. Protect the node identity, signer identity and their passphrases. Monitor logs, peer connectivity, height, state root, storage health and signer status. Coordinate software upgrades with network operators, particularly when a protocol change affects proposal or certificate verification.
+
+For recovery and operational procedures, see [Node Recovery](../operations/NODE_RECOVERY.md), [Node Monitoring](../operations/NODE_MONITORING.md), [Configuration](../operations/CONFIGURATION.md) and the [Live Deployment Runbook](../operations/LIVE_DEPLOYMENT.md).

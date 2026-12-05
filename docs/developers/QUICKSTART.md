@@ -1,108 +1,120 @@
 # Developer Quickstart
 
-**Vector Network is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
+This guide starts a disposable local network, connects a client and runs the Explorer. It does not create a public network or authorize a production signer.
 
-## Start a local four-node network
+## 1. Prepare the tools
 
-Install Rust stable (including rustfmt and clippy), Node.js 22, Python 3 and Go 1.22. From the repository root:
+For this workflow, install Rust stable with rustfmt and clippy, Node.js 22 and Bun. Python 3 and Go are needed when running the full cross-language checks.
 
-```bash
-cargo build --workspace
+Clone the repository:
+
+~~~bash
+git clone https://github.com/Evechain/core.git
+cd core
+~~~
+
+## 2. Start the four-node Sandbox
+
+~~~bash
 ./scripts/sandbox-up.sh
 ./scripts/health-check.sh
-```
+~~~
 
-Confirm the local API:
+The script builds the node and CLI binaries, creates four local node identities, creates one shared Sandbox genesis and starts four signer nodes on loopback interfaces. It writes runtime files into its managed sandbox directory, .sandbox by default.
 
-```bash
+Check the first node:
+
+~~~bash
 curl -fsS http://127.0.0.1:18081/healthz
 curl -fsS http://127.0.0.1:18081/v1/network/info
-```
+curl -fsS http://127.0.0.1:18081/v1/network/status
+~~~
 
-Stop the development network with `./scripts/sandbox-down.sh`. This is a disposable local sandbox, not a public Live network.
+The four local API ports are 18081 through 18084. The exact network ID can be changed with the NETWORK_ID environment variable before starting the script.
 
-## Connect and join
+To stop the network:
 
-```ts
+~~~bash
+./scripts/sandbox-down.sh
+~~~
+
+Do not set SANDBOX_CLEAN=1 or change SANDBOX_DIR unless you understand which directory the script owns. It intentionally refuses to remove unmanaged data.
+
+## 3. Connect with the TypeScript SDK
+
+The SDK source is in sdks/typescript. The following example creates an in-memory identity, connects to the first local node and enrolls a participant:
+
+~~~ts
 import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index.js";
 
+const identity = ClientIdentity.generate("developer-example");
 const client = new VectorNetworkClient(
-  process.env.VNETWORK_ENDPOINT ?? "http://127.0.0.1:18081",
-  ClientIdentity.generate("developer-example"),
-  process.env.VNETWORK_NETWORK_ID ?? "vector-sandbox-1",
+  process.env.VNETWORK_ENDPOINT || "http://127.0.0.1:18081",
+  identity,
+  process.env.VNETWORK_NETWORK_ID || "vector-sandbox-1",
 );
-await client.connect();
+
+const network = await client.connect();
 const membership = await client.join(["NETWORK"]);
-console.log(membership);
-```
 
-Persist the identity securely; creating a new identity on every restart creates a new participant. Never send private keys or seed material to an LLM.
+console.log({
+  network: network.network_id,
+  membership,
+});
+~~~
 
-## Create network objects
+This example intentionally generates a new identity in memory. A real application must persist and recover its identity securely rather than generating a new participant on every restart. The SDK provides encrypted identity envelopes and durable nonce handling; see the [TypeScript SDK guide](../sdk/TYPESCRIPT.md).
 
-All writes use signed operations, the Rust state machine, authorization and consensus.
+Enrollment uses a challenge-response flow. The participant and node identities are separate and both sign the join payload. The network may require specific scope authorizations; do not assume a join request can grant itself governance privileges.
 
-```ts
-const spaceReceipt = await client.createSpace("Developer Space", "PUBLIC", false);
-console.log(spaceReceipt);
+## 4. Create network objects
 
-// Use the actual committed Space ID returned by the network receipt.
-const regionReceipt = await client.createRegion(
-  "<committed-space-id>",
-  "Builders",
-  { prefix: "BLD", title: "Builder Region", visibility: "PUBLIC", section: 1 },
-);
-console.log(regionReceipt);
+SDK helpers submit signed operations through the regular API and consensus path. They do not bypass protocol authorization.
 
-const entityId = "ent_" + crypto.randomUUID().replaceAll("-", "");
-const entityReceipt = await client.createEntity(
-  entityId,
-  "PROJECT",
-  "Open Research",
-  null,
-  { purpose: "developer workspace" },
-);
-console.log(entityReceipt);
-```
+A Space is a network-governed object. Creating one requires the appropriate network governance authority. A Region must refer to an already committed parent Space and requires the relevant parent-Space or delegated Region authority. Wallets, tokens, contracts and Web4 objects have their own operation preconditions.
 
-Space creation requires network-governance authority. Region creation requires an existing parent Space and the corresponding Space/Region authority. Ghost creation is a special higher-risk operation, not a permission bypass. Verify finality before relying on a transaction receipt.
+Use an actual committed identifier returned by a successful receipt; do not copy placeholder IDs from an example. Check transaction or program status and finality before building further operations on the result.
 
-## Web4 Entities and Agents
+The [Vector Language examples](../../examples/vector-language/) demonstrate source workflows. The [Web4 Protocol Foundation](../web4/WEB4_PROTOCOL_FOUNDATION.md) explains the Entity/Agent capability model.
 
-A Web4-enabled network provisions a Person, personal Entity and personal Agent as part of participant join. Additional Agents are first-class protocol principals: register the Agent, enroll its own Ed25519 public key with proof-of-possession, assign it to an Entity, and grant exact-scope capabilities.
+## 5. Run the Explorer
 
-READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. See the V-SAA repository for the device-side agent runtime, unique personalities and encrypted local memory.
+Keep the Sandbox running. In another terminal, from the repository root:
 
-## API overview
+~~~bash
+bun install --frozen-lockfile
+export VNETWORK_API_URL=http://127.0.0.1:18081
+bun run dev
+~~~
 
-| Purpose | Endpoint |
-|---|---|
-| Health/readiness | `GET /healthz`, `GET /readyz` |
-| Network info/status | `GET /v1/network/info`, `GET /v1/network/status` |
-| Participant challenge/join | `POST /v1/participants/challenge`, `POST /v1/participants/join` |
-| Signed writes | `POST /v1/transactions` |
-| List Spaces/Regions | `GET /v1/spaces`, `GET /v1/regions` |
-| Web4 operation/summary | `POST /v1/web4/operations`, `GET /v1/web4/summary` |
-| Signed Entity/Person reads | `POST /v1/web4/read/entities/{id}`, `POST /v1/web4/read/persons/{id}` |
-| Ledger | `GET /v1/ledger/events?limit=100&offset=0` |
-| Live event stream | `GET /v1/ws` (WebSocket) |
+Open http://localhost:3000. The app runs as a Next.js Explorer and uses a server-only proxy to query the Rust API. It is not a node, signer or independent state store.
 
-Public event delivery does not grant permission to private Entity data. Private reads still require signed READ authorization.
+## 6. Inspect the API and ledger
 
-## Run a node or deploy Live
+Useful endpoints include:
 
-To join an existing network, obtain its exact network ID, shared genesis, compatible node configuration and bootstrap addresses from an operator. Follow [Run a Node](RUN_A_NODE.md) and [Live Deployment](../operations/LIVE_DEPLOYMENT.md).
+~~~bash
+curl -fsS http://127.0.0.1:18081/v1/consensus/status
+curl -fsS 'http://127.0.0.1:18081/v1/ledger/events?limit=20&offset=0'
+curl -fsS http://127.0.0.1:18081/v1/web4/summary
+~~~
 
-Production Live requires independent signer operators/failure domains, reachable DNS and P2P, TLS, durable storage, monitoring, backups, restore drills, incident response and approved economic policy. A one-host Compose topology is staging only.
+The API route inventory and security model are in the [HTTP API reference](../reference/HTTP_API.md).
 
-## Validate changes
+## 7. Run checks before changing code
 
-```bash
-cargo fmt --check --package vnetworkx
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-node --test tests/cross_language/sdk_parity.test.mjs
-```
+Start with the focused package tests, then run the broader checks relevant to the change. The full commands used by CI are in [Contributing](../../CONTRIBUTING.md). The multi-node acceptance test is:
 
-Never weaken CI or bypass state-transition, authorization, replay, consensus or SDK parity tests.
+~~~bash
+bash tests/multi_node/run_multi_node_acceptance.sh
+~~~
+
+## Where to go next
+
+- [Architecture](../../ARCHITECTURE.md) for source ownership and state flow.
+- [Run a Node](RUN_A_NODE.md) to join an operator-provisioned network.
+- [SDK guides](../sdk/README.md) for the other supported client languages.
+- [Configuration](../operations/CONFIGURATION.md) for node and service settings.
+- [Security](../../SECURITY.md) before handling keys or exposing services.
+
+A local Sandbox is not a public Beta or Live network. Do not reuse its keys, genesis, drain policy or storage directory for production.
