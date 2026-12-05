@@ -1,0 +1,398 @@
+name: Publish SDK packages
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate tagged SDKs and release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.1.0
+        with:
+          node-version: "22"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.0.2
+          with:
+            bun-version: latest
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.3.0
+        with:
+          python-version: "3.11"
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.2.0
+        with:
+          go-version: "1.22"
+          cache: false
+
+      - name: Require a clean semver tag matching every distributable package
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          root = pathlib.Path(".")
+          tag = os.environ["RELEASE_TAG"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+              raise SystemExit(f"Expected vMAJOR.MINOR.PATCH tag, received {tag!r}")
+          expected = tag[1:]
+
+          toml_versions = [
+              "Cargo.toml",
+              "crates/evechain-types/Cargo.toml",
+              "crates/evechain-core/Cargo.toml",
+              "sdks/rust/Cargo.toml",
+              "bindings/python/pyproject.toml",
+              "sdks/python/pyproject.toml",
+          ]
+          json_versions = [
+              "sdks/javascript/package.json",
+              "sdks/typescript/package.json",
+          ]
+          actual = {}
+          for name in toml_versions:
+              data = tomllib.loads((root / name).read_text())
+              version = data.get("package", data.get("project", {})).get("version")
+              actual[name] = version
+          for name in json_versions:
+              actual[name] = json.loads((root / name).read_text())["version"]
+
+          errors = {name: version for name, version in actual.items() if version != expected}
+          if errors:
+              formatted = "\n".join(f"  {name}: {version!r}" for name, version in errors.items())
+              raise SystemExit(f"Tag {tag} does not match package versions (expected {expected}):\n{formatted}")
+          print(f"All {len(actual)} package manifests match {tag}.")
+          PY
+
+      - name: Install repository test dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check Rust formatting and workspace tests
+        run: |
+          for package in \
+            evechain \
+            evechain-types \
+            evechain-core \
+            evechain-storage \
+            evechain-consensus \
+            evechain-api \
+            evechain-node \
+            evechain-cli \
+            evechain-sdk; do
+            cargo fmt --check --package "$package"
+          done
+          cargo test --workspace --all-features
+          cargo test --manifest-path vendor/evebook/Cargo.toml
+
+      - name: Verify registry package manifests
+        run: |
+          cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
+          cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
+          cargo package --locked --no-verify --manifest-path crates/evechain-core/Cargo.toml
+          cargo package --locked --no-verify --manifest-path sdks/rust/Cargo.toml
+
+      - name: Verify cross-language vectors and SDK tests
+        run: |
+          node tests/cross_language/verify_parity.mjs
+          bun tests/cross_language/verify_parity.ts
+          python3 tests/cross_language/verify_parity.py
+          go -C tests/cross_language run .
+          go -C sdks/go test ./...
+          go -C sdks/go vet ./...
+          go -C sdks/go build ./...
+          python3 -m unittest discover -s tests/cross_language -p "test_*.py"
+
+      - name: Build TypeScript package and inspect JavaScript package
+        run: |
+          npm install --prefix sdks/typescript --no-package-lock --ignore-scripts --no-audit --no-fund
+          npm run build --prefix sdks/typescript
+          (cd sdks/javascript && npm pack --dry-run)
+          (cd sdks/typescript && npm pack --dry-run)
+
+      - name: Build and inspect pure Python distribution
+        run: |
+          python -m pip install --disable-pip-version-check build twine
+          python -m build --sdist --wheel --outdir "$RUNNER_TEMP/python-sdk-dist" sdks/python
+          python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
+
+      - name: Run the tagged four-node acceptance suite
+        env:
+          EVECHAIN_ID: vector-release-${{ github.run_id }}-${{ github.run_attempt }}
+          EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
+          RUST_BACKTRACE: "1"
+        run: bash tests/multi_node/run_multi_node_acceptance.sh
+
+  build-python-sdk:
+    name: Build pure Python SDK distributions
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.3.0
+        with:
+          python-version: "3.11"
+      - name: Build sdist and universal wheel
+        run: |
+          python -m pip install --disable-pip-version-check build twine
+          python -m build --sdist --wheel --outdir dist sdks/python
+          python -m twine check dist/*
+      - name: Upload Python SDK distributions
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
+        with:
+          name: python-sdk-dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-python-native:
+    name: Build optional Python native wheels (${{ matrix.os }})
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build native extension wheel
+        uses: PyO3/maturin-action@4b9e6d8c52509d516244f2232c191ec3e80f8fb2 # v1.46.0
+        with:
+          working-directory: bindings/python
+          command: build
+          args: --release --out dist
+          rust-toolchain: stable
+          rustup-components: rustfmt
+          sccache: true
+      - name: Upload native wheels
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
+        with:
+          name: python-native-${{ runner.os }}
+          path: bindings/python/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-pypi:
+    name: Publish Python SDK and native extension to PyPI
+    needs:
+      - validate
+      - build-python-sdk
+      - build-python-native
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://pypi.org/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download all Python distributions
+        uses: actions/download-artifact@7fc4fb55c7d0c7b198b1c7466e1efd7c7d05fb26 # v4
+        with:
+          pattern: python-*
+          path: dist
+          merge-multiple: true
+      - name: Verify complete distribution set
+        run: |
+          test -n "$(find dist -maxdepth 1 -type f -name 'evechain_sdk-*' -print -quit)"
+          test -n "$(find dist -maxdepth 1 -type f -name 'evechain_native-*' -print -quit)"
+          python -m pip install --disable-pip-version-check twine
+          python -m twine check dist/*
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@f0b2c5066dd5e752990bc69b0109e84563bc8db1 # release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  publish-npm:
+    name: Publish ${{ matrix.package }} to npm
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://www.npmjs.com/org/evechain
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: "@evechain/sdk"
+            directory: sdks/javascript
+            kind: javascript
+          - package: "@evechain/ts-sdk"
+            directory: sdks/typescript
+            kind: typescript
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.1.0
+        with:
+          node-version: "24"
+      - name: Install npm with trusted-publishing support
+        run: |
+          npm install --global npm@latest
+          node --version
+          npm --version
+          node -e 'const [a,b,c] = process.versions.node.split(".").map(Number); if (a < 22 || (a === 22 && b < 14)) process.exit(1)'
+          npm --version | awk -F. '{ if (($1+0) < 11 || (($1+0) == 11 && ($2+0) < 5) || (($1+0) == 11 && ($2+0) == 5 && ($3+0) < 1)) exit 1 }'
+      - name: Build and verify package contents
+        working-directory: ${{ matrix.directory }}
+        env:
+          PACKAGE_KIND: ${{ matrix.kind }}
+        run: |
+          if [[ "$PACKAGE_KIND" == "typescript" ]]; then
+            npm install --no-package-lock --ignore-scripts --no-audit --no-fund
+            npm run build
+          fi
+          npm pack --dry-run
+      - name: Skip an already-published version
+        id: published
+        env:
+          PACKAGE_NAME: ${{ matrix.package }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          VERSION="${RELEASE_VERSION#v}"
+          if npm view "${PACKAGE_NAME}@${VERSION}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "${PACKAGE_NAME}@${VERSION} is already published; leaving the immutable release untouched."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish package with npm provenance
+        if: steps.published.outputs.exists == 'false'
+        working-directory: ${{ matrix.directory }}
+        run: npm publish --access public --provenance
+
+  publish-crates:
+    name: Publish Rust crates to crates.io
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://crates.io/
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Authenticate with crates.io Trusted Publishing
+        id: crates-auth
+        if: env.CARGO_REGISTRY_TOKEN == ''
+        uses: rust-lang/crates-io-auth-action@9eef5513fa56d3c54a6649356af8991563f97f97 # v1
+      - name: Publish compiler, protocol types, core and SDK in dependency order
+        env:
+          REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_VERSION#v}"
+          if [[ -z "$REGISTRY_TOKEN" ]]; then
+            echo "No crates.io token was supplied and Trusted Publishing returned no token." >&2
+            exit 1
+          fi
+
+          publish_crate() {
+            local name="$1"
+            local version="$2"
+            local manifest="$3"
+            local metadata_url="https://crates.io/api/v1/crates/${name}/${version}"
+
+            if curl --fail --silent --show-error "$metadata_url" >/dev/null 2>&1; then
+              echo "${name}@${version} already exists on crates.io; skipping immutable version."
+              return 0
+            fi
+
+            echo "Publishing ${name}@${version} from ${manifest}..."
+            cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+
+            # Wait for the new version to become visible to Cargo's sparse index
+            # before publishing a dependent crate.
+            for attempt in $(seq 1 36); do
+              if curl --fail --silent "$metadata_url" >/dev/null 2>&1; then
+                echo "${name}@${version} is visible on crates.io."
+                return 0
+              fi
+              sleep 10
+            done
+            echo "Timed out waiting for ${name}@${version} to appear in the crates.io index." >&2
+            return 1
+          }
+
+          publish_crate evebook-language 1.2.0 vendor/evebook/Cargo.toml
+          publish_crate evechain-types "$VERSION" crates/evechain-types/Cargo.toml
+          publish_crate evechain-core "$VERSION" crates/evechain-core/Cargo.toml
+          publish_crate evechain-sdk "$VERSION" sdks/rust/Cargo.toml
+
+  publish-go-version:
+    name: Publish Go module version tag
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout complete tagged history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Create the Go module's required subdirectory tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          GO_TAG="sdks/go/v${VERSION}"
+          if git show-ref --verify --quiet "refs/tags/${GO_TAG}"; then
+            EXISTING="$(git rev-list -n 1 "${GO_TAG}")"
+            if [[ "$EXISTING" != "$GITHUB_SHA" ]]; then
+              echo "${GO_TAG} already points to ${EXISTING}, not tagged release commit ${GITHUB_SHA}." >&2
+              exit 1
+            fi
+            echo "${GO_TAG} already exists at the expected commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "${GO_TAG}" "$GITHUB_SHA"
+            git push origin "refs/tags/${GO_TAG}"
+            echo "Published Go module version tag ${GO_TAG}."
+          fi
