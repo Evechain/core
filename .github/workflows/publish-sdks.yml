@@ -202,6 +202,14 @@ jobs:
           RUST_BACKTRACE: "1"
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 
+      - name: Upload the Cargo.lock validated by this job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: validated-cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
+
   python-sdk-compatibility:
     name: Test pure Python SDK on Python 3.10
     runs-on: ubuntu-latest
@@ -456,6 +464,15 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ inputs.release_tag || github.ref }}
+      - name: Restore the exact Cargo.lock validated by the release checks
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: validated-cargo-lock
+          path: .
+      - name: Verify restored lockfile
+        run: |
+          test -s Cargo.lock
+          cargo metadata --locked --format-version 1 --no-deps >/dev/null
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Authenticate with crates.io Trusted Publishing
