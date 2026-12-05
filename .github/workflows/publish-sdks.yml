@@ -282,34 +282,66 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-pypi:
-    name: Publish Python SDK and native extension to PyPI
+  publish-pypi-sdk:
+    name: Publish Python SDK to PyPI
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-sdk
-      - build-python-native
     runs-on: ubuntu-latest
+    # Each pending PyPI publisher must have a distinct OIDC identity until
+    # its first upload creates the project. Keep the environments separate.
     environment:
-      name: release
-      url: https://pypi.org/
+      name: pypi-evechain-sdk
+      url: https://pypi.org/project/evechain-sdk/
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Download all Python distributions
+      - name: Download pure Python SDK distributions
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: python-*
+          name: python-sdk-dist
+          path: dist
+      - name: Verify Python SDK distributions
+        run: |
+          set -euo pipefail
+          test -n "$(find dist -maxdepth 1 -type f -name 'evechain_sdk-*' -print -quit)"
+          python -m pip install --disable-pip-version-check twine
+          python -m twine check dist/*
+      - name: Publish Python SDK to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  publish-pypi-native:
+    name: Publish native Python extension to PyPI
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    needs:
+      - validate
+      - build-python-native
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-evechain-native
+      url: https://pypi.org/project/evechain-native/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download native Python wheels
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: python-native-*
           path: dist
           merge-multiple: true
-      - name: Verify complete distribution set
+      - name: Verify native Python distributions
         run: |
-          test -n "$(find dist -maxdepth 1 -type f -name 'evechain_sdk-*' -print -quit)"
+          set -euo pipefail
           test -n "$(find dist -maxdepth 1 -type f -name 'evechain_native-*' -print -quit)"
           python -m pip install --disable-pip-version-check twine
           python -m twine check dist/*
-      - name: Publish distributions to PyPI
+      - name: Publish native Python extension to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
