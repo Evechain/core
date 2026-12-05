@@ -38,6 +38,28 @@ import {
 } from "@evechain/ts-sdk/browser";
 ~~~
 
+## Sign operations as an entity agent
+
+The default `submitOperation` signs as the participant in `ClientIdentity`. Use `submitOperationAs` for a separately enrolled agent or external signer:
+
+~~~ts
+import type { NetworkOperationSigner } from "@evechain/ts-sdk";
+
+const agentSigner: NetworkOperationSigner = {
+  public_key_hex: process.env.EVECHAIN_AGENT_PUBLIC_KEY!,
+  sign: (messageBytes) => agentKeyService.sign(messageBytes),
+};
+
+await client.submitOperationAs(
+  { op: "UpdateEntityMetadata", payload: { entity_id: "ent_example", metadata: { status: "active" } } },
+  agentSigner,
+);
+~~~
+
+The signer callback can be backed by a managed key, HSM or remote signer. Each actor has its own durable nonce sequence. Node-side membership, authority, scopes, capability grants, signatures and consensus remain authoritative. The browser entry point exposes the same signer interface.
+
+The public `getJson` and `postJson` methods also allow applications to access any node HTTP endpoint, while generic signed operations support protocol operations that do not yet have a dedicated convenience method.
+
 ## SDK capabilities
 
 The package exports typed protocol models and canonical signing helpers alongside Node and browser clients. The clients cover network discovery and status, participant onboarding, signed operations, .vx/.vdx submission and module bundling, wallet and transfer approvals, Web4 entity/agent/capability operations, ledger and reconstruction proofs, and WebSocket event subscriptions. Consult the exported types and client methods for the exact interfaces included in the tagged release.
