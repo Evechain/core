@@ -42,6 +42,26 @@ import {
 
 The browser client uses origin-local storage and the Web Locks API for durable nonce reservations. Browser storage is not shared with server-side Node processes, other browser profiles or other devices.
 
+## Sign operations as an entity agent
+
+The default `submitOperation` method signs as the participant in `ClientIdentity`. To submit as a separately enrolled agent, provide its public key and a signing callback. The callback can use an in-memory key, HSM or remote signer and must return the Ed25519 signature as hex.
+
+~~~js
+const agentSigner = {
+  public_key_hex: process.env.EVECHAIN_AGENT_PUBLIC_KEY,
+  sign: (messageBytes) => agentKeyService.sign(messageBytes),
+};
+
+await client.submitOperationAs(
+  { op: "UpdateEntityMetadata", payload: { entity_id: "ent_example", metadata: { status: "active" } } },
+  agentSigner,
+);
+~~~
+
+The client reserves a separate durable nonce sequence for each actor. The node still verifies enrollment, operation authority, scopes, capability grants, signature and consensus. The browser entry point exposes the same `submitOperationAs` interface.
+
+Any node HTTP endpoint can also be called through the public `getJson` and `postJson` methods; generic signed operations allow the SDK to use new operation variants without waiting for a convenience wrapper.
+
 ## What the client exposes
 
 Canonical JSON and BLAKE3 helpers, Ed25519 identity and request signing, protocol-version/network checks, challenge-response participant onboarding, .vx/.vdx import bundling and submission, signed operation submission, wallet and transfer approvals, Web4 entity/agent operations, read/query helpers, ledger proofs and reconstruction verification, and WebSocket event subscriptions.
