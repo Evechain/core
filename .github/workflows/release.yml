@@ -35,6 +35,53 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Validate release tag and every registry package version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"v(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)", tag)
+          if not match:
+              raise SystemExit(f"Release tags must use vMAJOR.MINOR.PATCH: {tag!r}")
+          expected = match.group(1)
+          root = pathlib.Path(".")
+
+          toml_paths = [
+              "Cargo.toml",
+              "crates/evechain-types/Cargo.toml",
+              "crates/evechain-core/Cargo.toml",
+              "sdks/rust/Cargo.toml",
+              "bindings/python/Cargo.toml",
+              "bindings/python/pyproject.toml",
+              "sdks/python/pyproject.toml",
+          ]
+          json_paths = [
+              "sdks/javascript/package.json",
+              "sdks/typescript/package.json",
+          ]
+
+          versions = {}
+          for path in toml_paths:
+              data = tomllib.loads((root / path).read_text(encoding="utf-8"))
+              versions[path] = data.get("package", data.get("project", {})).get("version")
+          for path in json_paths:
+              versions[path] = json.loads((root / path).read_text(encoding="utf-8"))["version"]
+
+          mismatches = {path: version for path, version in versions.items() if version != expected}
+          if mismatches:
+              lines = "\\n".join(f"  {path}: {version!r}" for path, version in mismatches.items())
+              raise SystemExit(f"Tag {tag} does not match every distributable package version {expected}:\\n{lines}")
+          print(f"Release tag {tag} matches all {len(versions)} versioned package manifests.")
+          PY
+
       - name: Install MSYS2 toolchain
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@85751146a9c63f739bf57012c73c7df5c7701df7 # v2.25.0
