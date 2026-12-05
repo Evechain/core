@@ -173,8 +173,10 @@ export class EvechainClient {
     if (this.nonceStorePath && actorPubkey !== this.identity.participant_key.public_key_hex.toLowerCase()) {
       storePath = this.nonceStorePath + "." + key.slice(0, 16) + ".json";
     }
-    const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, this.nonce, useDefaultStore);
-    this.nonce = reserved + 1;
+    const isParticipant = actorPubkey === this.identity.participant_key.public_key_hex.toLowerCase();
+    const minimumNextNonce = isParticipant ? this.nonce : 1;
+    const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, minimumNextNonce, useDefaultStore);
+    if (isParticipant) this.nonce = reserved + 1;
     return reserved;
   }
 
