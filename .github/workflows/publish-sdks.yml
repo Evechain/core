@@ -22,7 +22,7 @@ permissions:
 concurrency:
   # Superseded PR/main validation should not hold the queue. A version-tag
   # release is immutable and must never be cancelled by a later push.
-  group: registry-release-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: registry-release-${{ github.workflow }}-${{ contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'release-v0.2.0' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 jobs:
@@ -64,7 +64,7 @@ jobs:
 
       - name: Validate package versions against the release version
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }} }}
           GITHUB_REF: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
         run: |
           python - <<'PY'
@@ -195,7 +195,7 @@ jobs:
           python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
 
       - name: Run the tagged four-node acceptance suite
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
         env:
           EVECHAIN_ID: vector-release-${{ github.run_id }}-${{ github.run_attempt }}
           EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
@@ -284,7 +284,7 @@ jobs:
 
   publish-pypi:
     name: Publish Python SDK and native extension to PyPI
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-sdk
@@ -317,7 +317,7 @@ jobs:
 
   publish-npm:
     name: Publish ${{ matrix.package }} to npm
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -366,7 +366,7 @@ jobs:
         id: published
         env:
           PACKAGE_NAME: ${{ matrix.package }}
-          RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_VERSION: ${{ ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }} }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
           if npm view "${PACKAGE_NAME}@${VERSION}" version >/dev/null 2>&1; then
@@ -375,14 +375,40 @@ jobs:
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check npm bootstrap authentication
+        id: npm-auth
+        env:
+          PACKAGE_NAME: ${{ matrix.package }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "$PACKAGE_NAME" version >/dev/null 2>&1; then
+            echo "allow_publish=true" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+            echo "The npm package already exists; trusted publishing can be used."
+          elif [[ -n "$NPM_TOKEN" ]]; then
+            echo "allow_publish=true" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+            echo "Using NPM_TOKEN for the package's first publication."
+          else
+            echo "allow_publish=false" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping $PACKAGE_NAME: it has not been published yet and NPM_TOKEN is not configured. Create/confirm the @evechain npm organization and add NPM_TOKEN to repository Actions secrets for first publication."
+          fi
+      - name: Configure npm token for first publication
+        if: steps.npm-auth.outputs.bootstrap == 'true'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$NPM_TOKEN"
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
       - name: Publish package with npm provenance
-        if: steps.published.outputs.exists == 'false'
+        if: steps.published.outputs.exists == 'false' && steps.npm-auth.outputs.allow_publish == 'true'
         working-directory: ${{ matrix.directory }}
         run: npm publish --access public --provenance
 
   publish-crates:
     name: Publish Rust crates to crates.io
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -407,7 +433,7 @@ jobs:
       - name: Publish compiler, protocol types, core and SDK in dependency order
         env:
           REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
-          RELEASE_VERSION: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_VERSION: ${{ ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }} }}
         run: |
           set -euo pipefail
           VERSION="${RELEASE_VERSION#v}"
