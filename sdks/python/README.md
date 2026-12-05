@@ -36,6 +36,32 @@ receipt = client.submit_vx_file("./program.vx")
 print(receipt)
 ~~~
 
+## Sign operations as an entity agent
+
+The default `submit_operation` signs as the participant in `ClientIdentity`. Supply an enrolled agent's key material to sign as that agent:
+
+~~~python
+import os
+from evechain_sdk import KeypairMaterial
+
+# The actor must already be enrolled and authorized on the network.
+agent_key = KeypairMaterial.from_private_hex(
+    "agent",
+    os.environ["EVECHAIN_AGENT_PRIVATE_SEED"],
+)
+receipt = client.submit_operation_as(
+    {"op": "UpdateEntityMetadata", "payload": {
+        "entity_id": "ent_example",
+        "metadata": {"status": "active"},
+    }},
+    agent_key,
+)
+~~~
+
+The SDK stores a separate durable nonce sequence for each actor. Use a signer object implementing `public_key_hex` and `sign(message_bytes)` to integrate a managed or remote signing service. The node remains authoritative for agent enrollment, authority, scopes, capability grants and consensus.
+
+The public `get_json` and `post_json` methods expose the node's HTTP API directly, and `submit_operation` accepts generic operation payloads so applications can use newly added protocol operations without waiting for dedicated helper methods.
+
 ## Capabilities
 
 Identity/key helpers, canonical JSON and BLAKE3 functions, signed HTTP operations, challenge-response participant onboarding, .vx/.vdx import resolution and submission, wallet and transfer approvals, Web4 entity/agent/capability methods, network and ledger reads, proof/reconstruction verification, and WebSocket event subscriptions. Consult the package exports and matching SDK guide for concrete method signatures available in this release.
