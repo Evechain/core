@@ -131,10 +131,28 @@ jobs:
 
       - name: Verify registry package manifests
         run: |
+          set -euo pipefail
+
+          # These two packages have no unpublished Evechain dependencies, so
+          # validate their complete registry package metadata directly.
           cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
           cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
-          cargo package --locked --no-verify --manifest-path crates/evechain-core/Cargo.toml
-          cargo package --locked --no-verify --manifest-path sdks/rust/Cargo.toml
+
+          # Core and the Rust SDK depend on Evechain crates that are published
+          # earlier in this same release. They are intentionally not available
+          # on crates.io yet while this pre-publish validation runs. Patch those
+          # versioned registry dependencies to the checked-out local sources
+          # for packaging validation; the packaged manifests still retain the
+          # declared registry versions. The publish job repeats cargo publish
+          # without these patches after dependencies are visible on crates.io.
+          cargo package --locked --no-verify \
+            --config 'patch.crates-io.evebook-language.path="vendor/evebook"' \
+            --config 'patch.crates-io.evechain-types.path="crates/evechain-types"' \
+            --manifest-path crates/evechain-core/Cargo.toml
+          cargo package --locked --no-verify \
+            --config 'patch.crates-io.evebook-language.path="vendor/evebook"' \
+            --config 'patch.crates-io.evechain-types.path="crates/evechain-types"' \
+            --manifest-path sdks/rust/Cargo.toml
 
       - name: Verify cross-language vectors and SDK tests
         run: |
