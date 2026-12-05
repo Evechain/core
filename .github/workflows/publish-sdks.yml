@@ -1,7 +1,12 @@
 name: Publish SDK packages
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -47,9 +52,10 @@ jobs:
           go-version: "1.22"
           cache: false
 
-      - name: Require a clean semver tag matching every distributable package
+      - name: Validate package versions against the release version
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           python - <<'PY'
           import json
@@ -60,9 +66,7 @@ jobs:
 
           root = pathlib.Path(".")
           tag = os.environ["RELEASE_TAG"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
-              raise SystemExit(f"Expected vMAJOR.MINOR.PATCH tag, received {tag!r}")
-          expected = tag[1:]
+          ref = os.environ["GITHUB_REF"]
 
           toml_versions = [
               "Cargo.toml",
@@ -77,19 +81,28 @@ jobs:
               "sdks/javascript/package.json",
               "sdks/typescript/package.json",
           ]
+
           actual = {}
           for name in toml_versions:
-              data = tomllib.loads((root / name).read_text())
-              version = data.get("package", data.get("project", {})).get("version")
-              actual[name] = version
+              data = tomllib.loads((root / name).read_text(encoding="utf-8"))
+              actual[name] = data.get("package", data.get("project", {})).get("version")
           for name in json_versions:
-              actual[name] = json.loads((root / name).read_text())["version"]
+              actual[name] = json.loads((root / name).read_text(encoding="utf-8"))["version"]
+
+          if ref.startswith("refs/tags/"):
+              if not re.fullmatch(r"v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?", tag):
+                  raise SystemExit(f"Expected a SemVer vMAJOR.MINOR.PATCH tag, received {tag!r}")
+              expected = tag[1:]
+          else:
+              expected = actual["Cargo.toml"]
 
           errors = {name: version for name, version in actual.items() if version != expected}
           if errors:
-              formatted = "\n".join(f"  {name}: {version!r}" for name, version in errors.items())
-              raise SystemExit(f"Tag {tag} does not match package versions (expected {expected}):\n{formatted}")
-          print(f"All {len(actual)} package manifests match {tag}.")
+              formatted = "\\n".join(f"  {name}: {version!r}" for name, version in errors.items())
+              raise SystemExit(
+                  f"Package versions must all match {expected!r}:\\n{formatted}"
+              )
+          print(f"All {len(actual)} distributable manifests match {expected}.")
           PY
 
       - name: Install repository test dependencies
@@ -154,6 +167,7 @@ jobs:
           python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
 
       - name: Run the tagged four-node acceptance suite
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           EVECHAIN_ID: vector-release-${{ github.run_id }}-${{ github.run_attempt }}
           EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
@@ -217,6 +231,7 @@ jobs:
 
   publish-pypi:
     name: Publish Python SDK and native extension to PyPI
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs:
       - validate
       - build-python-sdk
@@ -249,6 +264,7 @@ jobs:
 
   publish-npm:
     name: Publish ${{ matrix.package }} to npm
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -311,6 +327,7 @@ jobs:
 
   publish-crates:
     name: Publish Rust crates to crates.io
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -377,6 +394,7 @@ jobs:
 
   publish-go-version:
     name: Publish Go module version tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: validate
     runs-on: ubuntu-latest
     permissions:
