@@ -122,7 +122,7 @@ jobs:
         with:
           working-directory: bindings/python
           command: build
-          args: --release --locked --compatibility pypi --out dist
+          args: --release --compatibility pypi --out dist
 
       #
       # ----------------------------
