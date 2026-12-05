@@ -118,6 +118,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "argon2"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c3610892ee6e0cbce8ae2700349fcf8f98adb0dbfbee85aec3c9179d29cc072"
+dependencies = [
+ "base64ct",
+ "blake2",
+ "cpufeatures 0.2.17",
+ "password-hash",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -847,6 +859,157 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "evebook-language"
+version = "1.2.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "evechain"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "pyo3",
+ "rand_core 0.6.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "evechain-api"
+version = "0.2.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "axum-server",
+ "clap",
+ "evechain-core",
+ "evechain-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-http 0.5.2",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "evechain-cli"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "evebook-language",
+ "evechain-sdk",
+ "evechain-types",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "evechain-consensus"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "evechain-core",
+ "evechain-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "evechain-core"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "evebook-language",
+ "evechain-types",
+ "hex",
+ "rand_core 0.6.4",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "evechain-node"
+version = "0.2.0"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "clap",
+ "evechain-api",
+ "evechain-consensus",
+ "evechain-core",
+ "evechain-storage",
+ "evechain-types",
+ "futures",
+ "hex",
+ "libp2p",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "evechain-sdk"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "evebook-language",
+ "evechain-types",
+ "futures",
+ "hex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+]
+
+[[package]]
+name = "evechain-storage"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "evechain-core",
+ "evechain-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "evechain-types"
+version = "0.2.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "rand_core 0.6.4",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 1.0.69",
+ "zeroize",
 ]
 
 [[package]]
@@ -2465,6 +2628,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "password-hash"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "346f04948ba92c43e8469c1ee6736c7563d71012b17d40745260fe106aac2166"
+dependencies = [
+ "base64ct",
+ "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3926,15 +4100,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "evebook-language"
-version = "1.2.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3945,142 +4110,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "evechain-api"
-version = "0.2.0"
-dependencies = [
- "async-trait",
- "axum",
- "axum-server",
- "clap",
- "serde",
- "serde_json",
- "tokio",
- "tower-http 0.5.2",
- "tracing",
- "tracing-subscriber",
- "evechain-core",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-cli"
-version = "0.2.0"
-dependencies = [
- "clap",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "evebook-language",
- "evechain-sdk",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-consensus"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "evechain-core",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-core"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "hex",
- "serde",
- "serde_json",
- "uuid",
- "evebook-language",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-node"
-version = "0.2.0"
-dependencies = [
- "async-trait",
- "blake3",
- "clap",
- "futures",
- "hex",
- "libp2p",
- "serde",
- "serde_json",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "evechain-api",
- "evechain-consensus",
- "evechain-core",
- "evechain-storage",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-sdk"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "futures",
- "hex",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-tungstenite",
- "uuid",
- "evebook-language",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-storage"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "serde",
- "serde_json",
- "evechain-core",
- "evechain-types",
-]
-
-[[package]]
-name = "evechain-types"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "ed25519-dalek",
- "hex",
- "rand_core 0.6.4",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "evechain"
-version = "0.2.0"
-dependencies = [
- "blake3",
- "ed25519-dalek",
- "hex",
- "pyo3",
- "rand_core 0.6.4",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "void"
