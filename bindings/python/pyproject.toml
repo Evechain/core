@@ -8,7 +8,7 @@ version = "0.2.0"
 description = "Optional native Rust acceleration binding for Evechain SDK Python client."
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "MIT OR Apache-2.0" }
+license = "MIT OR Apache-2.0"
 keywords = ["evechain", "web4", "sdk", "pyo3", "native", "blake3"]
 classifiers = [
   "Development Status :: 4 - Beta",
