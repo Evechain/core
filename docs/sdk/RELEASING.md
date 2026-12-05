@@ -76,6 +76,12 @@ The workflow fails rather than moving an existing nested tag that points to a di
 
 The workflow does not create the primary release tag. A tag/package-version mismatch fails before any publish job runs. Published registry versions are immutable; reruns skip versions that are already present rather than attempting to overwrite them.
 
+## SDK operation access
+
+All five SDKs expose the node's HTTP read/write surface and a generic signed-operation method, in addition to language-specific convenience helpers. The JavaScript/TypeScript clients expose `getJson`/`postJson` and generic `submitOperation`; Python uses `get_json`/`post_json` and `submit_operation`; Go uses `GetJSON`/`PostJSON` and `SubmitOperation`; Rust uses `get_json`/`post_json` and typed `submit_operation`.
+
+Each SDK supports submitting generic operations using the participant key or a separately enrolled agent signer. The public signer interfaces accept managed or external signing callbacks where supported. Per-actor durable nonce state is isolated so multiple agents do not consume the participant's sequence. The node remains authoritative for enrollment, permissions, scopes, capabilities, signatures and consensus.
+
 ## Release scope and compatibility
 
 The published clients expose the API surface implemented by this repository at the tagged commit, including typed and generic signed operations. They remain clients of the network, not alternate authorities: the Rust core, node API, authorization model and BFT consensus determine whether an operation is valid and final. An SDK method cannot grant a participant or agent permissions it has not been given.
