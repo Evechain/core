@@ -110,6 +110,8 @@ jobs:
           done
           cargo test --workspace --all-features
           cargo test --manifest-path vendor/evebook/Cargo.toml
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo check --manifest-path bindings/python/Cargo.toml --all-targets
 
       - name: Verify registry package manifests
         run: |
