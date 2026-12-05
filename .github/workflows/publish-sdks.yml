@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: registry-release-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded PR/main validation should not hold the queue. A version-tag
+  # release is immutable and must never be cancelled by a later push.
+  group: registry-release-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 jobs:
   validate:
