@@ -82,9 +82,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into());
     }
 
-    let passphrase = env::var("NETWORK_KEY_PASSPHRASE").map_err(|_| {
-        invalid_input("NETWORK_KEY_PASSPHRASE must be set to unlock the genesis signer key")
-    })?;
+    // Use the canonical Evechain key-passphrase variable first, while keeping
+    // the legacy NETWORK_* name available for existing operator scripts.
+    let passphrase = env::var("EVECHAIN_KEY_PASSPHRASE")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            env::var("NETWORK_KEY_PASSPHRASE")
+                .ok()
+                .filter(|value| !value.is_empty())
+        })
+        .ok_or_else(|| {
+            invalid_input(
+                "EVECHAIN_KEY_PASSPHRASE (or legacy NETWORK_KEY_PASSPHRASE) must be set to unlock the genesis signer key",
+            )
+        })?;
     let envelope: EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(signer_key_path)?)?;
     if envelope.key_role != "signer" {
         return Err(invalid_input("the supplied encrypted key is not a signer key").into());

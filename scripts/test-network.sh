@@ -164,7 +164,7 @@ echo "=================================================================="
 EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
 EVECHAIN_ENDPOINT_2=http://127.0.0.1:18082 \
 EVECHAIN_ENDPOINT_3=http://127.0.0.1:18083 \
-EVECHAIN_EVECHAIN_ID="$EVECHAIN_ID" \
+EVECHAIN_NETWORK_ID="$EVECHAIN_ID" \
 bash "$ROOT/scripts/test-all-sdks.sh"
 
 echo "Checking cross-node state convergence across all 4 nodes..."
