@@ -22,6 +22,33 @@ Use evechain-types directly when an application needs canonical wire types witho
 evechain-types = "0.2.0"
 ~~~
 
+## Sign operations as an entity agent
+
+The default `submit_operation` uses the participant key in `ClientIdentity`. For an agent or external key provider, implement `NetworkOperationSigner` and call `submit_operation_as`. The trait accepts a public key and a signing callback, so an HSM or remote signer does not need to expose its private key.
+
+~~~rust
+use evechain_sdk::NetworkOperationSigner;
+
+struct AgentSigner {
+    public_key_hex: String,
+    // Keep the private key or HSM session in the signer implementation.
+}
+
+impl NetworkOperationSigner for AgentSigner {
+    fn public_key_hex(&self) -> &str {
+        &self.public_key_hex
+    }
+
+    fn sign_message(&self, message: &[u8]) -> evechain_sdk::VResult<String> {
+        agent_key_service::sign_ed25519(message)
+    }
+}
+~~~
+
+The actual actor must be enrolled and authorized on the target network. The SDK persists an independent nonce sequence for each actor. The node validates all permissions, signatures and consensus rules.
+
+The client also exposes generic JSON GET/POST methods and typed `NetworkOperation` submission, so applications can call the full node API and use protocol operations without relying on a dedicated convenience method.
+
 ## Security model
 
 Participant and node identities are distinct. The SDK protects signing-key material in memory and supports encrypted key envelopes for persisted identity data. Durable write nonces are committed to local storage before requests are sent to avoid nonce reuse after a lost response.
