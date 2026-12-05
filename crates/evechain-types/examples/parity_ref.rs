@@ -17,11 +17,11 @@ fn main() {
 
     let submit_canon = canonical_json_bytes(&serde_json::json!({
         "actor_pubkey": pk.public_key_hex,
-        "compiler_version": "vectorspace-compiler/1.2.0",
+        "compiler_version": "evebook-compiler/1.2.0",
         "execution_params": { "dry": false },
         "file_kind": "vx",
         "file_name": "bootstrap-atlas.vx",
-        "language_version": "v-langx/1.2.0",
+        "language_version": "evebook/1.2.0",
         "module_hashes": { "policies.vdx": blake3_hex(b"Space ATLAS;") },
         "network_id": "vector-devnet-1",
         "nonce": 7,
