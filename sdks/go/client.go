@@ -71,11 +71,18 @@ func (c *Client) ReserveNonceFor(actorPubkey string) (uint64, error) {
 	} else if actorPubkey != strings.ToLower(c.Identity.ParticipantKey.PublicKeyHex) {
 		storePath += "." + hex.EncodeToString(digest[:8]) + ".json"
 	}
-	reserved, err := reserveDurableNonce(storePath, networkID, actorPubkey, c.nonce.Load(), c.NonceStorePath == "")
+	isParticipant := actorPubkey == strings.ToLower(c.Identity.ParticipantKey.PublicKeyHex)
+	minimumNextNonce := uint64(1)
+	if isParticipant {
+		minimumNextNonce = c.nonce.Load()
+	}
+	reserved, err := reserveDurableNonce(storePath, networkID, actorPubkey, minimumNextNonce, c.NonceStorePath == "")
 	if err != nil {
 		return 0, err
 	}
-	c.nonce.Store(reserved + 1)
+	if isParticipant {
+		c.nonce.Store(reserved + 1)
+	}
 	return reserved, nil
 }
 
