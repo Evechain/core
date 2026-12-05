@@ -51,6 +51,33 @@ func main() {
 }
 ~~~
 
+## Sign operations as an entity agent
+
+The default `SubmitOperation` signs as the participant in `ClientIdentity`. Use `SubmitOperationAs` to select an enrolled agent key or connect an HSM/remote signer:
+
+~~~go
+agentKey, err := evechain.KeypairFromPrivateHex("agent", os.Getenv("EVECHAIN_AGENT_PRIVATE_SEED"))
+if err != nil {
+    log.Fatal(err)
+}
+receipt, err := client.SubmitOperationAs(
+    map[string]any{"op": "UpdateEntityMetadata", "payload": map[string]any{
+        "entity_id": "ent_example",
+        "metadata": map[string]any{"status": "active"},
+    }},
+    agentKey.PublicKeyHex,
+    agentKey.Sign,
+)
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(receipt)
+~~~
+
+The signer callback can be replaced with a hardware or remote signing function. Each actor uses an independent durable nonce sequence. The node validates the actor's enrollment, authority, scopes, capability grants, signature and consensus result.
+
+Use the public `GetJSON` and `PostJSON` methods for any node HTTP endpoint, and `SubmitOperation` / `SubmitOperationAs` for generic protocol operations.
+
 ## Capabilities
 
 Identity derivation and Ed25519 signing, canonical payload helpers, network compatibility checks, dual-signed challenge-response participant onboarding, signed operation submission, .vx/.vdx module loading and submission, Web4 entity/agent and capability methods, wallet/transfer approvals, network and ledger queries, proof/reconstruction helpers, and WebSocket event streaming. The exact public method set is documented by the exported Go API.
