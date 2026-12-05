@@ -27,11 +27,11 @@ evechain-types = "0.2.0"
 The default `submit_operation` uses the participant key in `ClientIdentity`. For an agent or external key provider, implement `NetworkOperationSigner` and call `submit_operation_as`. The trait accepts a public key and a signing callback, so an HSM or remote signer does not need to expose its private key.
 
 ~~~rust
-use evechain_sdk::{EvechainClient, NetworkOperationSigner};
+use evechain_sdk::EvechainClient;
 use evechain_types::{NetworkOperation, ProtectedSigningKey};
 use std::collections::BTreeMap;
 
-// For a local key: load this from a secret manager, never hard-code it.
+// Load the seed from a secret manager; never hard-code it.
 let agent_signer = ProtectedSigningKey::from_private_hex("agent", &agent_private_seed)?;
 
 let operation = NetworkOperation::UpdateEntityMetadata {
