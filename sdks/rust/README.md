@@ -27,25 +27,21 @@ evechain-types = "0.2.0"
 The default `submit_operation` uses the participant key in `ClientIdentity`. For an agent or external key provider, implement `NetworkOperationSigner` and call `submit_operation_as`. The trait accepts a public key and a signing callback, so an HSM or remote signer does not need to expose its private key.
 
 ~~~rust
-use evechain_sdk::NetworkOperationSigner;
+use evechain_sdk::{EvechainClient, NetworkOperationSigner};
+use evechain_types::{NetworkOperation, ProtectedSigningKey};
+use std::collections::BTreeMap;
 
-struct AgentSigner {
-    public_key_hex: String,
-    // Keep the private key or HSM session in the signer implementation.
-}
+// For a local key: load this from a secret manager, never hard-code it.
+let agent_signer = ProtectedSigningKey::from_private_hex("agent", &agent_private_seed)?;
 
-impl NetworkOperationSigner for AgentSigner {
-    fn public_key_hex(&self) -> &str {
-        &self.public_key_hex
-    }
-
-    fn sign_message(&self, message: &[u8]) -> evechain_sdk::VResult<String> {
-        agent_key_service::sign_ed25519(message)
-    }
-}
+let operation = NetworkOperation::UpdateEntityMetadata {
+    entity_id: "ent_example".to_string(),
+    metadata: BTreeMap::from([("status".to_string(), "active".to_string())]),
+};
+let receipt = client.submit_operation_as(operation, &agent_signer).await?;
 ~~~
 
-The actual actor must be enrolled and authorized on the target network. The SDK persists an independent nonce sequence for each actor. The node validates all permissions, signatures and consensus rules.
+The signer key must match an agent key enrolled for the actor and authorized on the target network. Applications using an HSM can implement the public `NetworkOperationSigner` trait instead. The SDK persists an independent nonce sequence for each actor. The node validates all permissions, signatures and consensus rules.
 
 The client also exposes generic JSON GET/POST methods and typed `NetworkOperation` submission, so applications can call the full node API and use protocol operations without relying on a dedicated convenience method.
 
