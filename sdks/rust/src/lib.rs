@@ -448,19 +448,23 @@ impl EvechainClient {
                 home.join(".evechain").join("nonces").join(format!("{key}.json"))
             }
         };
+        let is_participant = actor_pubkey == self.identity.participant_key.public_key_hex.to_lowercase();
+        let minimum_next_nonce = if is_participant { self.nonce.load(Ordering::SeqCst) } else { 1 };
         let _guard = self.nonce_lock.lock()
             .map_err(|_| EvechainError::Storage("durable nonce mutex poisoned".to_string()))?;
         let reserved = reserve_sdk_nonce_file(
             &store_path,
             &network_id,
             &actor_pubkey,
-            self.nonce.load(Ordering::SeqCst),
+            minimum_next_nonce,
             self.nonce_store_path.is_none(),
         )?;
-        self.nonce.store(
-            reserved.checked_add(1).ok_or_else(|| EvechainError::Validation("request nonce exhausted u64 range".to_string()))?,
-            Ordering::SeqCst,
-        );
+        if is_participant {
+            self.nonce.store(
+                reserved.checked_add(1).ok_or_else(|| EvechainError::Validation("request nonce exhausted u64 range".to_string()))?,
+                Ordering::SeqCst,
+            );
+        }
         Ok(reserved)
     }
     /// Source-compatible convenience wrapper. Prefer reserve_nonce() in new
