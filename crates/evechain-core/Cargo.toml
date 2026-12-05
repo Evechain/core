@@ -4,10 +4,14 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Authoritative Evechain protocol engine, entity state machine, language verification, replay, and reconstruction."
+repository = "https://github.com/Evechain/core"
+readme = "README.md"
+keywords = ["evechain", "web4", "protocol", "state-machine", "ledger"]
+categories = ["cryptography", "data-structures"]
 
 [dependencies]
-evechain-types = { path = "../evechain-types" }
-evebook-language = { path = "../../vendor/evebook" }
+evechain-types = { version = "0.2.0", path = "../evechain-types" }
+evebook-language = { version = "1.2.0", path = "../../vendor/evebook" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 blake3 = "1"
