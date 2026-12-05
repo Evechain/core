@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Recover the immutable v0.2.0 release from current main workflow definitions. Do not move or recreate the release tag.",
-  "recoveryAttempt": 2
+  "reason": "Retry v0.2.0 after correcting the crates.io publish command and the verified PyPI action pin. Keep the original immutable tag unchanged.",
+  "recoveryAttempt": 3
 }
