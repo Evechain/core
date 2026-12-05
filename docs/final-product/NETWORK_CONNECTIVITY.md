@@ -1,6 +1,6 @@
 # Network Connectivity & Libp2p Topology
 
-Each `vnetwork-node` process runs an independent `libp2p` swarm using:
+Each `evechain-node` process runs an independent `libp2p` swarm using:
 - **Transport**: TCP + Noise encryption + Yamux stream multiplexing + DNS resolution
 - **Discovery**: Kademlia DHT + Bootstrap Seed multiaddrs (`/ip4/.../tcp/.../p2p/<PeerId>`) + Identify handshake
 - **Messaging**: Gossipsub pub/sub topic `vnetwork/{network_id}/consensus` for proposals, signer supports, quorum certificates, and periodic height heartbeats

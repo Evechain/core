@@ -15,7 +15,7 @@ import {
   loadModulesForSource as jsLoadModules,
   signEd25519 as jsSignEd25519,
   verifyEd25519 as jsVerifyEd25519,
-  VectorNetworkClient as JsVectorNetworkClient,
+  EvechainClient as JsEvechainClient,
 } from "../../sdks/javascript/index.js";
 import {
   browserKeypairFromPrivateHex as jsBrowserFromPriv,
@@ -29,7 +29,7 @@ import {
   generateBrowserKeypair as jsBrowserGenerateKeypair,
   signBrowserEd25519 as jsBrowserSign,
   verifyBrowserEd25519 as jsBrowserVerify,
-  BrowserVectorNetworkClient as JsBrowserVectorNetworkClient,
+  BrowserEvechainClient as JsBrowserEvechainClient,
 } from "../../sdks/javascript/browser.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -248,7 +248,7 @@ test("Large u128 decimal string amounts preserve exact precision without precisi
 });
 
 test("Node SDK persists and serializes request nonce reservations across client restarts", async () => {
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "vnetwork_sdk_nonce_"));
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "evechain_sdk_nonce_"));
   try {
     const identity = JsIdentity.fromKeys(
       "nonce-test",
@@ -257,14 +257,14 @@ test("Node SDK persists and serializes request nonce reservations across client 
     );
     const storePath = path.join(tmpRoot, "request-nonce.json");
     const clients = [
-      new JsVectorNetworkClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
-      new JsVectorNetworkClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
+      new JsEvechainClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
+      new JsEvechainClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
     ];
     for (const client of clients) client.connectedNetworkId = "nonce-test-network";
     const reserved = await Promise.all(clients.map((client) => client.reserveNonce()));
     assert.deepEqual(reserved.sort((a, b) => a - b), [1, 2]);
 
-    const restarted = new JsVectorNetworkClient(
+    const restarted = new JsEvechainClient(
       "http://127.0.0.1:8080", identity, "nonce-test-network", storePath,
     );
     restarted.connectedNetworkId = "nonce-test-network";
@@ -300,14 +300,14 @@ test("Browser SDK persists nonce reservations across tabs and page restarts", as
     },
   };
   const clients = [
-    new JsBrowserVectorNetworkClient("https://node.invalid", identity, "browser-network", storage, lockManager),
-    new JsBrowserVectorNetworkClient("https://node.invalid", identity, "browser-network", storage, lockManager),
+    new JsBrowserEvechainClient("https://node.invalid", identity, "browser-network", storage, lockManager),
+    new JsBrowserEvechainClient("https://node.invalid", identity, "browser-network", storage, lockManager),
   ];
   for (const client of clients) client.connectedNetworkId = "browser-network";
   const reserved = await Promise.all(clients.map((client) => client.reserveNonce()));
   assert.deepEqual(reserved.sort((a, b) => a - b), [1, 2]);
 
-  const restarted = new JsBrowserVectorNetworkClient(
+  const restarted = new JsBrowserEvechainClient(
     "https://node.invalid", identity, "browser-network", storage, lockManager,
   );
   restarted.connectedNetworkId = "browser-network";
@@ -355,7 +355,7 @@ test("Negative crypto parity: rejects weak pubkeys, tampered fields, and malform
 });
 
 test("SDK module loader rejects path traversal, absolute imports, and symlink escapes", async () => {
-  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "vnetwork_sdk_mod_"));
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "evechain_sdk_mod_"));
   try {
     const baseDir = path.join(tmpRoot, "prog");
     await fs.mkdir(baseDir, { recursive: true });
@@ -435,9 +435,9 @@ test("TypeScript Browser SDK verify and canonical objects match parity via runti
 });
 
 test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer, and signed envelope APIs", async () => {
-  const { VectorNetworkClient } = await import(path.join(ROOT, "sdks/javascript/index.js"));
+  const { EvechainClient } = await import(path.join(ROOT, "sdks/javascript/index.js"));
   const {
-    BrowserVectorNetworkClient,
+    BrowserEvechainClient,
     browserKeypairFromPrivateHex,
     normalizeVerificationStatus,
   } = await import(path.join(ROOT, "sdks/javascript/browser.js"));
@@ -446,9 +446,9 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
   assert.equal(normalizeVerificationStatus("VERIFIED"), "VERIFIED");
 
   const jsIdent = JsIdentity.fromKeys("api", "11".repeat(32), "22".repeat(32));
-  const jsClient = new VectorNetworkClient("http://127.0.0.1:8080", jsIdent, "vector-devnet-1");
+  const jsClient = new EvechainClient("http://127.0.0.1:8080", jsIdent, "vector-devnet-1");
   const browserIdent = await browserKeypairFromPrivateHex("participant", "11".repeat(32));
-  const bClient = new BrowserVectorNetworkClient("http://127.0.0.1:8080", browserIdent, "vector-devnet-1");
+  const bClient = new BrowserEvechainClient("http://127.0.0.1:8080", browserIdent, "vector-devnet-1");
 
   const requiredMethods = [
     "listSpaces",
@@ -485,8 +485,8 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
     "readWeb4Person",
   ];
   for (const m of requiredMethods) {
-    assert.equal(typeof jsClient[m], "function", `JS VectorNetworkClient missing ${m}`);
-    assert.equal(typeof bClient[m], "function", `BrowserVectorNetworkClient missing ${m}`);
+    assert.equal(typeof jsClient[m], "function", `JS EvechainClient missing ${m}`);
+    assert.equal(typeof bClient[m], "function", `BrowserEvechainClient missing ${m}`);
   }
 
   let tsCmd = "tsx";
@@ -498,14 +498,14 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
   const tsCheck = `
     import assert from "node:assert/strict";
     import {
-      VectorNetworkClient,
+      EvechainClient,
       ClientIdentity,
       canonicalAgentKeyEnrollmentObject,
       canonicalWeb4ReadObject,
       canonicalJsonBytes,
     } from "./sdks/typescript/src/index.js";
     import {
-      BrowserVectorNetworkClient,
+      BrowserEvechainClient,
       browserKeypairFromPrivateHex,
       canonicalAgentKeyEnrollmentObject as browserAgentPopObject,
       canonicalWeb4ReadObject as browserWeb4ReadObject,
@@ -513,12 +513,12 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
     } from "./sdks/typescript/src/browser.js";
 
     const id = ClientIdentity.fromKeys("api", "11".repeat(32), "22".repeat(32));
-    const c = new VectorNetworkClient("http://127.0.0.1:8080", id, "vector-devnet-1");
+    const c = new EvechainClient("http://127.0.0.1:8080", id, "vector-devnet-1");
     const kp = await browserKeypairFromPrivateHex("participant", "11".repeat(32));
-    const bc = new BrowserVectorNetworkClient("http://127.0.0.1:8080", kp, "vector-devnet-1");
+    const bc = new BrowserEvechainClient("http://127.0.0.1:8080", kp, "vector-devnet-1");
     for (const m of ${JSON.stringify(requiredMethods)}) {
-      assert.equal(typeof (c as any)[m], "function", "TS VectorNetworkClient missing " + m);
-      assert.equal(typeof (bc as any)[m], "function", "TS BrowserVectorNetworkClient missing " + m);
+      assert.equal(typeof (c as any)[m], "function", "TS EvechainClient missing " + m);
+      assert.equal(typeof (bc as any)[m], "function", "TS BrowserEvechainClient missing " + m);
     }
     const readPayload = {
       networkId: "vector-devnet-1",

@@ -1,8 +1,8 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
-use vnetwork_core::language::compile_vx_source;
-use vnetwork_types::{blake3_hex, canonical_json_string, KeypairMaterial};
+use evechain_core::language::compile_vx_source;
+use evechain_types::{blake3_hex, canonical_json_string, KeypairMaterial};
 
 #[pyfunction]
 fn blake3_digest_hex(data: &[u8]) -> String {
@@ -33,7 +33,7 @@ fn compile_vx_json(
 }
 
 #[pymodule]
-fn vnetwork_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn evechain_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(blake3_digest_hex, m)?)?;
     m.add_function(wrap_pyfunction!(generate_keypair_json, m)?)?;
     m.add_function(wrap_pyfunction!(compile_vx_json, m)?)?;

@@ -507,9 +507,9 @@ fn touch_transfer_components() {
 ///
 /// # Safety
 /// This function is safe to call from C only as an allocation boundary.
-/// The returned pointer must later be passed back to `kernel_free` exactly once.
+/// The returned pointer must later be passed back to `evechain_kernel_free` exactly once.
 #[no_mangle]
-pub extern "C" fn kernel_init() -> *mut KernelHandle {
+pub extern "C" fn evechain_kernel_init() -> *mut KernelHandle {
     let handle = Box::new(KernelHandle {
         inner: Mutex::new(KernelInner {
             engine: KernelEngine::new(),
@@ -520,13 +520,13 @@ pub extern "C" fn kernel_init() -> *mut KernelHandle {
     Box::into_raw(handle)
 }
 
-/// Frees a kernel handle allocated by `kernel_init`.
+/// Frees a kernel handle allocated by `evechain_kernel_init`.
 ///
 /// # Safety
-/// `handle` must be either null or a pointer previously returned by `kernel_init`.
+/// `handle` must be either null or a pointer previously returned by `evechain_kernel_init`.
 /// It must not be used again after this call.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_free(handle: *mut KernelHandle) {
+pub unsafe extern "C" fn evechain_kernel_free(handle: *mut KernelHandle) {
     if handle.is_null() {
         return;
     }
@@ -536,10 +536,10 @@ pub unsafe extern "C" fn kernel_free(handle: *mut KernelHandle) {
 /// Returns the last error string recorded on the kernel handle.
 ///
 /// # Safety
-/// `handle` must be either null or a valid pointer returned by `kernel_init`.
-/// The returned pointer must be released with `kernel_string_free`.
+/// `handle` must be either null or a valid pointer returned by `evechain_kernel_init`.
+/// The returned pointer must be released with `evechain_kernel_string_free`.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_last_error(handle: *mut KernelHandle) -> *mut c_char {
+pub unsafe extern "C" fn evechain_kernel_last_error(handle: *mut KernelHandle) -> *mut c_char {
     match last_error_string(handle) {
         Some(msg) => to_c_string(msg),
         None => ptr::null_mut(),
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn kernel_last_error(handle: *mut KernelHandle) -> *mut c_
 /// `ptr` must be either null or a pointer previously returned by one of the
 /// string-returning FFI functions in this file. It must not be freed twice.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_string_free(ptr: *mut c_char) {
+pub unsafe extern "C" fn evechain_kernel_string_free(ptr: *mut c_char) {
     if ptr.is_null() {
         return;
     }
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn kernel_string_free(ptr: *mut c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn kernel_validate_event(input_json: *const c_char) -> *mut c_char {
+pub extern "C" fn evechain_kernel_validate_event(input_json: *const c_char) -> *mut c_char {
     let input = match from_c_string(input_json) {
         Ok(v) => v,
         Err(e) => return err_json(e),
@@ -772,10 +772,10 @@ fn execute_submit_request(
 /// Submits a validated operation request to the kernel.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must point to a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub extern "C" fn kernel_submit_event(
+pub extern "C" fn evechain_kernel_submit_event(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -811,11 +811,11 @@ pub extern "C" fn kernel_submit_event(
 /// Executes one or many operation requests in sequence.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string containing
 /// either an array of submit requests or an object with a `requests` array.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_execute_operation(
+pub unsafe extern "C" fn evechain_kernel_execute_operation(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -858,9 +858,9 @@ pub unsafe extern "C" fn kernel_execute_operation(
 /// Returns the canonical replay summary for the current kernel state.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_replay(handle: *mut KernelHandle) -> *mut c_char {
+pub unsafe extern "C" fn evechain_kernel_replay(handle: *mut KernelHandle) -> *mut c_char {
     if handle.is_null() {
         return err_json("kernel handle is null");
     }
@@ -905,9 +905,11 @@ pub unsafe extern "C" fn kernel_replay(handle: *mut KernelHandle) -> *mut c_char
 /// Computes the current deterministic state root.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_compute_state_root(handle: *mut KernelHandle) -> *mut c_char {
+pub unsafe extern "C" fn evechain_kernel_compute_state_root(
+    handle: *mut KernelHandle,
+) -> *mut c_char {
     if handle.is_null() {
         return err_json("kernel handle is null");
     }
@@ -959,10 +961,10 @@ pub unsafe extern "C" fn kernel_compute_state_root(handle: *mut KernelHandle) ->
 /// Verifies a canonical record/event payload.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_verify_record(
+pub unsafe extern "C" fn evechain_kernel_verify_record(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1045,7 +1047,7 @@ pub unsafe extern "C" fn kernel_verify_record(
 /// `input_json` must be a valid null-terminated UTF-8 JSON string containing
 /// `public_key`, `payload`, and `signature` fields.
 #[no_mangle]
-pub extern "C" fn kernel_verify_signature(input_json: *const c_char) -> *mut c_char {
+pub extern "C" fn evechain_kernel_verify_signature(input_json: *const c_char) -> *mut c_char {
     let input = match from_c_string(input_json) {
         Ok(v) => v,
         Err(e) => return err_json(e),
@@ -1083,10 +1085,10 @@ pub extern "C" fn kernel_verify_signature(input_json: *const c_char) -> *mut c_c
 /// Creates an origin vector in the kernel.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_origin_create(
+pub unsafe extern "C" fn evechain_kernel_origin_create(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1149,10 +1151,10 @@ pub unsafe extern "C" fn kernel_origin_create(
 /// Executes a transfer operation.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_transfer(
+pub unsafe extern "C" fn evechain_kernel_transfer(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1212,10 +1214,10 @@ pub unsafe extern "C" fn kernel_transfer(
 /// Executes a drain operation.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_drain(
+pub unsafe extern "C" fn evechain_kernel_drain(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1270,10 +1272,10 @@ pub unsafe extern "C" fn kernel_drain(
 /// Executes a projection operation.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_project(
+pub unsafe extern "C" fn evechain_kernel_project(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1332,10 +1334,10 @@ pub unsafe extern "C" fn kernel_project(
 /// Executes a reconstruction / settlement operation.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_reconstruct(
+pub unsafe extern "C" fn evechain_kernel_reconstruct(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1397,10 +1399,10 @@ pub unsafe extern "C" fn kernel_reconstruct(
 /// Executes certification for a vector.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_certify(
+pub unsafe extern "C" fn evechain_kernel_certify(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1455,19 +1457,21 @@ pub unsafe extern "C" fn kernel_certify(
 /// Returns the current state root.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_current_state_root(handle: *mut KernelHandle) -> *mut c_char {
-    kernel_compute_state_root(handle)
+pub unsafe extern "C" fn evechain_kernel_current_state_root(
+    handle: *mut KernelHandle,
+) -> *mut c_char {
+    evechain_kernel_compute_state_root(handle)
 }
 
 /// Queries a single vector by ID.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_query_vector(
+pub unsafe extern "C" fn evechain_kernel_query_vector(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1522,10 +1526,10 @@ pub unsafe extern "C" fn kernel_query_vector(
 /// Queries all vectors in the current kernel state.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` is currently ignored and may be null.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_query_vectors(
+pub unsafe extern "C" fn evechain_kernel_query_vectors(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1560,10 +1564,10 @@ pub unsafe extern "C" fn kernel_query_vectors(
 /// Queries all records in the current kernel state.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` is currently ignored and may be null.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_query_records(
+pub unsafe extern "C" fn evechain_kernel_query_records(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {
@@ -1598,10 +1602,10 @@ pub unsafe extern "C" fn kernel_query_records(
 /// Queries an event by its canonical hash.
 ///
 /// # Safety
-/// `handle` must be a valid kernel handle created by `kernel_init`.
+/// `handle` must be a valid kernel handle created by `evechain_kernel_init`.
 /// `input_json` must be a valid null-terminated UTF-8 JSON string.
 #[no_mangle]
-pub unsafe extern "C" fn kernel_query_event_by_hash(
+pub unsafe extern "C" fn evechain_kernel_query_event_by_hash(
     handle: *mut KernelHandle,
     input_json: *const c_char,
 ) -> *mut c_char {

@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: vnetwork-bootstrap
-  namespace: vnetwork
+  name: evechain-bootstrap
+  namespace: evechain
 spec:
-  serviceName: vnetwork-bootstrap
+  serviceName: evechain-bootstrap
   replicas: 2
   podManagementPolicy: Parallel
   selector:
     matchLabels:
-      app: vnetwork-bootstrap
+      app: evechain-bootstrap
   template:
     metadata:
       labels:
-        app: vnetwork-bootstrap
+        app: evechain-bootstrap
     spec:
       securityContext:
         runAsNonRoot: true
@@ -29,7 +29,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app: vnetwork-bootstrap
+              app: evechain-bootstrap
       imagePullSecrets:
         - name: ghcr-pull
       initContainers:
@@ -65,8 +65,8 @@ spec:
             - name: key-material
               mountPath: /key-material
       containers:
-        - name: vnetwork-node
-          image: ghcr.io/vnetworkx/vnetwork-node:0.2.0
+        - name: evechain-node
+          image: ghcr.io/evechain/evechain-node:0.2.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -80,45 +80,45 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            - name: NETWORK_PROFILE
+            - name: EVECHAIN_PROFILE
               value: LIVE
-            - name: NETWORK_NAME
-              value: Vector Network Live
-            - name: NETWORK_ID
+            - name: EVECHAIN_NAME
+              value: Evechain Live
+            - name: EVECHAIN_ID
               value: vector-main
-            - name: NETWORK_PROTOCOL_VERSION
+            - name: EVECHAIN_PROTOCOL_VERSION
               value: vector-network/2.0.0
-            - name: NETWORK_GENESIS_FILE
-              value: /etc/vnetwork/genesis/genesis.json
-            - name: NETWORK_NODE_KIND
+            - name: EVECHAIN_GENESIS_FILE
+              value: /etc/evechain/genesis/genesis.json
+            - name: EVECHAIN_NODE_KIND
               value: BOOTSTRAP_SEED
-            - name: NETWORK_ENABLE_VALIDATOR
+            - name: EVECHAIN_ENABLE_VALIDATOR
               value: "false"
-            - name: NETWORK_ENABLE_PUBLIC_API
+            - name: EVECHAIN_ENABLE_PUBLIC_API
               value: "true"
-            - name: NETWORK_PUBLIC_API_BIND
+            - name: EVECHAIN_PUBLIC_API_BIND
               value: 0.0.0.0:8080
-            - name: NETWORK_PUBLIC_API
+            - name: EVECHAIN_PUBLIC_API
               value: https://rpc.your-domain.tld
-            - name: NETWORK_CORS_ALLOWED_ORIGINS
+            - name: EVECHAIN_CORS_ALLOWED_ORIGINS
               value: https://rpc.your-domain.tld
-            - name: NETWORK_TLS_CONFIGURATION
+            - name: EVECHAIN_TLS_CONFIGURATION
               value: '{"enabled":false,"cert_path":"","key_path":"","terminated_by_reverse_proxy":true}'
-            - name: NETWORK_P2P_LISTEN_ADDRS
+            - name: EVECHAIN_P2P_LISTEN_ADDRS
               value: /ip4/0.0.0.0/tcp/9000
-            - name: NETWORK_ADVERTISED_ADDRS
-              value: /dns4/$(POD_NAME).vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
-            - name: NETWORK_BOOTSTRAP_PEERS
-              value: /dns4/vnetwork-bootstrap-0.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000,/dns4/vnetwork-bootstrap-1.vnetwork-bootstrap.vnetwork.svc.cluster.local/tcp/9000
-            - name: NETWORK_NODE_IDENTITY
-              value: /etc/vnetwork/keys/node-identity.json
-            - name: NETWORK_KEY_PASSPHRASE_FILE
-              value: /etc/vnetwork/keys/key-passphrase
-            - name: NETWORK_STORAGE_PATH
-              value: /var/lib/vnetwork/data
-            - name: NETWORK_ALLOW_BOOTSTRAP_ATLAS
+            - name: EVECHAIN_ADVERTISED_ADDRS
+              value: /dns4/$(POD_NAME).evechain-bootstrap.evechain.svc.cluster.local/tcp/9000
+            - name: EVECHAIN_BOOTSTRAP_PEERS
+              value: /dns4/evechain-bootstrap-0.evechain-bootstrap.evechain.svc.cluster.local/tcp/9000,/dns4/evechain-bootstrap-1.evechain-bootstrap.evechain.svc.cluster.local/tcp/9000
+            - name: EVECHAIN_NODE_IDENTITY
+              value: /etc/evechain/keys/node-identity.json
+            - name: EVECHAIN_KEY_PASSPHRASE_FILE
+              value: /etc/evechain/keys/key-passphrase
+            - name: EVECHAIN_STORAGE_PATH
+              value: /var/lib/evechain/data
+            - name: EVECHAIN_ALLOW_BOOTSTRAP_ATLAS
               value: "false"
-            - name: NETWORK_ALLOW_LOCAL_P2P
+            - name: EVECHAIN_ALLOW_LOCAL_P2P
               value: "false"
           ports:
             - containerPort: 9000
@@ -152,14 +152,14 @@ spec:
               memory: 2Gi
           volumeMounts:
             - name: data
-              mountPath: /var/lib/vnetwork
+              mountPath: /var/lib/evechain
             - name: tmp
               mountPath: /tmp
             - name: genesis
-              mountPath: /etc/vnetwork/genesis
+              mountPath: /etc/evechain/genesis
               readOnly: true
             - name: key-material
-              mountPath: /etc/vnetwork/keys
+              mountPath: /etc/evechain/keys
               readOnly: true
       volumes:
         - name: key-material
@@ -172,10 +172,10 @@ spec:
             sizeLimit: 64Mi
         - name: genesis
           configMap:
-            name: vnetwork-genesis
+            name: evechain-genesis
         - name: identity-secrets
           secret:
-            secretName: vnetwork-bootstrap-identities
+            secretName: evechain-bootstrap-identities
             defaultMode: 0440
   volumeClaimTemplates:
     - metadata:

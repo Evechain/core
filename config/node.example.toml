@@ -1,4 +1,4 @@
-# Vector Network Node Configuration Example
+# Evechain Node Configuration Example
 # Separate secrets (keys) from public configuration; pass secret key files or env vars securely.
 
 network_id = "vector-beta-1"
@@ -6,7 +6,7 @@ network_name = "Vector Beta"
 profile = "BETA" # SANDBOX | BETA | LIVE
 protocol_version = "vector-network/2.0.0"
 
-node_name = "vn-node-1"
+node_name = "eve-node-1"
 node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | SIGNER_NODE | BOOTSTRAP_SEED
 enable_p2p = true
 enable_public_api = true
@@ -15,20 +15,20 @@ enable_relay_server = false
 
 # Public & P2P addresses
 p2p_listen_addresses = ["/ip4/0.0.0.0/tcp/7001"]
-advertised_addresses = ["/dns4/node1.vectornetwork.example/tcp/7001"]
+advertised_addresses = ["/dns4/node1.evechain.example/tcp/7001"]
 # These bare multiaddrs are valid configuration examples. Append /p2p/<PeerId>
 # to each address after the corresponding seed node identity has been provisioned.
 bootstrap_peers = [
-  "/dns4/seed1.vectornetwork.example/tcp/7001",
-  "/dns4/seed2.vectornetwork.example/tcp/7001"
+  "/dns4/seed1.evechain.example/tcp/7001",
+  "/dns4/seed2.evechain.example/tcp/7001"
 ]
 discovery_mode = "hybrid" # kademlia | bootstrap | hybrid
 
 public_api_bind = "0.0.0.0:8080"
-public_api_url = "https://rpc.vectornetwork.example"
-storage_path = "/var/lib/vnetwork/node1"
-node_identity_path = "/var/lib/vnetwork/node1/node.key.json"
-signer_key_path = "/var/lib/vnetwork/node1/signer.key.json"
+public_api_url = "https://rpc.evechain.example"
+storage_path = "/var/lib/evechain/node1"
+node_identity_path = "/var/lib/evechain/node1/node.key.json"
+signer_key_path = "/var/lib/evechain/node1/signer.key.json"
 quorum_threshold_bps = 6667
 
 [tls]

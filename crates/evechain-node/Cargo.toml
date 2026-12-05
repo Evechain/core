@@ -1,0 +1,26 @@
+[package]
+name = "evechain-node"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Evechain P2P node runtime, libp2p discovery & transport, validator consensus coordination, sync, and lifecycle."
+
+[dependencies]
+evechain-types = { path = "../evechain-types" }
+evechain-core = { path = "../evechain-core" }
+evechain-storage = { path = "../evechain-storage" }
+evechain-consensus = { path = "../evechain-consensus" }
+evechain-api = { path = "../evechain-api" }
+tokio = { version = "1", features = ["full"] }
+libp2p = { version = "0.54", features = ["tokio", "tcp", "noise", "yamux", "gossipsub", "identify", "kad", "request-response", "relay", "autonat", "macros", "serde", "dns"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+futures = "0.3"
+async-trait = "0.1"
+blake3 = "1"
+hex = "0.4"
+zeroize = { version = "1", features = ["derive"] }

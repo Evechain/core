@@ -5,18 +5,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sdks" / "python"))
 
-from vnetwork_sdk import ClientIdentity, VectorNetworkClient  # noqa: E402
+from evechain_sdk import ClientIdentity, EvechainClient  # noqa: E402
 
 
 def main() -> None:
-    endpoint = os.environ.get("VNETWORK_ENDPOINT", "http://127.0.0.1:8080")
-    network_id = os.environ.get("VNETWORK_NETWORK_ID", "vector-devnet-1")
+    endpoint = os.environ.get("EVECHAIN_ENDPOINT", "http://127.0.0.1:8080")
+    network_id = os.environ.get("EVECHAIN_NETWORK_ID", "vector-devnet-1")
     vx_file = sys.argv[1] if len(sys.argv) > 1 else None
 
     identity = ClientIdentity.generate("python-sdk-participant")
     assert identity.participant_key.public_key_hex != identity.node_key.public_key_hex
 
-    client = VectorNetworkClient(endpoint, identity, expected_network_id=network_id)
+    client = EvechainClient(endpoint, identity, expected_network_id=network_id)
     info = client.connect()
     print(f"Connected via Python SDK to {info['network_id']} (height={info['height']})")
 

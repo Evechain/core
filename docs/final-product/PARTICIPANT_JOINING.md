@@ -1,6 +1,6 @@
 # Participant Joining & Key Separation
 
-Joining a Vector Network requires explicit cryptographic challenge-response verification and strict key role separation:
+Joining a Evechain network requires explicit cryptographic challenge-response verification and strict key role separation:
 
 1. **Key Roles**:
    - **Node Key (`nod_*`)**: Identifies the P2P node daemon (`libp2p` PeerId + `node_pubkey`).

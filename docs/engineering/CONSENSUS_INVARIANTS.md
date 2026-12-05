@@ -1,6 +1,6 @@
-# Consensus Invariants — Vector Network
+# Consensus Invariants — Evechain
 
-Tracks 2, 3, and 4 establish fail-closed BFT safety and equivocation invariants across `vnetwork-types`, `vnetwork-core`, `vnetwork-consensus`, and `vnetwork-node`.
+Tracks 2, 3, and 4 establish fail-closed BFT safety and equivocation invariants across `evechain-types`, `evechain-core`, `evechain-consensus`, and `evechain-node`.
 
 ---
 

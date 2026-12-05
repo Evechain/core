@@ -20,8 +20,8 @@ Tracks verified code repairs across all 10 implementation stages.
 - Enforced challenge-response Proof-of-Possession (`PoP`) signatures (`verify_wallet_pop_signature`), role-based key permissions (`VIEW`, `RECEIVE`, `SEND`, `DRAIN`, `MANAGE_KEYS`, `CO_SIGNER`, `CONTRACT_INTERACT`), token/spend caps, revocation, rotation, and threshold multisignature (`signed_transfer_approvals`).
 
 ## Stage 4 — Transactional WAL Storage, Post-Persistence Finality & Crash Recovery
-- Fixed `crates/vnetwork-node/src/lifecycle.rs` commit ordering: `QuorumCertificate` verification and atomic `storage.persist_commit(...)` now execute *before* promoting state to `shared_state` or broadcasting `CONSENSUS_FINALITY` WebSocket events; storage errors propagate cleanly instead of being discarded via `let _ =`.
-- Upgraded `crates/vnetwork-storage` to crash-safe 2-phase commit journal (`commit_journal.wal` prepare/commit markers + `sync_all` + atomic snapshot write/rename), full `GenesisConfig` verification, snapshot state-root checks, and certificate-only recovery (never promoting uncertified `events.wal` tails).
+- Fixed `crates/evechain-node/src/lifecycle.rs` commit ordering: `QuorumCertificate` verification and atomic `storage.persist_commit(...)` now execute *before* promoting state to `shared_state` or broadcasting `CONSENSUS_FINALITY` WebSocket events; storage errors propagate cleanly instead of being discarded via `let _ =`.
+- Upgraded `crates/evechain-storage` to crash-safe 2-phase commit journal (`commit_journal.wal` prepare/commit markers + `sync_all` + atomic snapshot write/rename), full `GenesisConfig` verification, snapshot state-root checks, and certificate-only recovery (never promoting uncertified `events.wal` tails).
 
 ## Stage 5 — Vector Language Integration (`vendor/vectorspace` `v-langx` v1.2.0)
 - Eliminated `f64` arithmetic in `vendor/vectorspace/src/compiler.rs`, migrating `compute_auth_ratio` and `Statement::Certify` evaluation to deterministic `u128` fixed-point integer math.
@@ -30,13 +30,13 @@ Tracks verified code repairs across all 10 implementation stages.
 
 ## Stage 6–7 — Distributed Consensus, Health Probes, API Hardening & Standalone API
 - Bound `ConsensusProposal` & `QuorumCertificate` to `signer_set_hash`, `signer_epoch`, `program_source_bundle`, and `nonce_binding`; enforced per-support epoch/signature validation and equivocation checks.
-- Implemented storage-driven `/healthz` (`503` on failure) and `/readyz`, `ConnectInfo<SocketAddr>` rate limiting, and `DetachedApiBackend` in `crates/vnetwork-api/src/main.rs`.
+- Implemented storage-driven `/healthz` (`503` on failure) and `/readyz`, `ConnectInfo<SocketAddr>` rate limiting, and `DetachedApiBackend` in `crates/evechain-api/src/main.rs`.
 
 ## Stage 8 — SDKs, CLI, Explorer Proxy & Deployment Configs
 - Synchronized JS, TS, Python, and Go SDKs to `PROTOCOL_VERSION = "vector-network/2.0.0"`, `v-langx/1.2.0`, 12-field program submission, wallet PoP, transfer co-signing, canonical `null` preservation (`canonical.py`), and unescaped HTML canonical JSON (`canonical.go`).
-- Fixed `lib/server/kernel.ts`, `lib/server/network-proxy.ts`, `app/page.tsx`, and all 22 `/app/api/*/route.ts` handlers to proxy cleanly to `vnetwork-api` (`503` when unreachable, `400` on unsigned writes) with zero `@/ts/src/index.ts` or mock-kernel fallbacks.
+- Fixed `lib/server/kernel.ts`, `lib/server/network-proxy.ts`, `app/page.tsx`, and all 22 `/app/api/*/route.ts` handlers to proxy cleanly to `evechain-api` (`503` when unreachable, `400` on unsigned writes) with zero `@/ts/src/index.ts` or mock-kernel fallbacks.
 - Fixed `deploy/reverse-proxy/{Caddyfile,nginx.conf}` (`bootstrap-seed:8080`), updated `config/*.example.toml` (`protocol_version = "vector-network/2.0.0"`), aligned `deploy/docker-compose*.yml` and Kubernetes manifests, and documented canonical env vars in `.env.example`.
 
 ## Stage 9–10 — Contracts, Loans, Documentation & Cross-Language Parity
-- Wired `vContract` execution bounds (`allowed_actors`, `max_executions`, `expires_at_ms`, `min_auth_ratio_au`) and `vLoan` collateral escrow, integer interest accrual, partial repayments, and authorized liquidation (`crates/vnetwork-core/{contracts,loans}.rs`).
+- Wired `vContract` execution bounds (`allowed_actors`, `max_executions`, `expires_at_ms`, `min_auth_ratio_au`) and `vLoan` collateral escrow, integer interest accrual, partial repayments, and authorized liquidation (`crates/evechain-core/{contracts,loans}.rs`).
 - Verified JS <-> Python byte-for-byte parity locally across all 14 parity vectors (`verify_parity.mjs`, `verify_parity.py`); added `SECURITY_REVIEW.md` and `TESTING_STRATEGY.md`.

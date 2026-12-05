@@ -230,7 +230,7 @@ export function AtlasWorkbench({
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-slate-500">
-              v-kernelx · {status.kernel_version}
+              Evechain Core · {status.kernel_version}
             </div>
           </div>
 

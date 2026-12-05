@@ -1,8 +1,8 @@
 {
-  "name": "@vnetwork/sdk",
+  "name": "@evechain/sdk",
   "version": "0.2.0",
   "type": "module",
-  "description": "Official JavaScript SDK for Vector Network and Vector Language (.vx / .vdx) execution.",
+  "description": "Official JavaScript SDK for Evechain and Vector Language (.vx / .vdx) execution.",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",

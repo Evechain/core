@@ -6,18 +6,18 @@ import (
 	"log"
 	"strings"
 
-	vnetwork "github.com/vnetworkx/vnetwork-sdk-go"
+	evechain "github.com/evechain/core/sdks/go"
 )
 
 func main() {
 	const seedHex = "1111111111111111111111111111111111111111111111111111111111111111"
 	const nodeSeedHex = "2222222222222222222222222222222222222222222222222222222222222222"
-	id, err := vnetwork.IdentityFromKeys("parity", seedHex, nodeSeedHex)
+	id, err := evechain.IdentityFromKeys("parity", seedHex, nodeSeedHex)
 	if err != nil {
 		log.Fatal(err)
 	}
 	multiChunk := strings.Repeat("vector-network-", 200)
-	canon, err := vnetwork.CanonicalJSONBytes(map[string]any{
+	canon, err := evechain.CanonicalJSONBytes(map[string]any{
 		"b":    2,
 		"nil":  nil,
 		"html": "<a>&",
@@ -33,12 +33,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ok, err := vnetwork.VerifyEd25519(id.ParticipantKey.PublicKeyHex, canon, sig)
+	ok, err := evechain.VerifyEd25519(id.ParticipantKey.PublicKeyHex, canon, sig)
 	if err != nil || !ok {
 		log.Fatalf("Go Ed25519 self-verify failed: %v", err)
 	}
 
-	submitCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalProgramSubmitMap(
+	submitCanon, err := evechain.CanonicalJSONBytes(evechain.CanonicalProgramSubmitMap(
 		id.ParticipantKey.PublicKeyHex,
 		"bootstrap-atlas.vx",
 		"Wallet Main;",
@@ -56,7 +56,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	popCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalWalletPoPMap(
+	popCanon, err := evechain.CanonicalJSONBytes(evechain.CanonicalWalletPoPMap(
 		"vector-devnet-1",
 		"wal_demo",
 		id.ParticipantID,
@@ -73,7 +73,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	xferCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalTransferApprovalMap(
+	xferCanon, err := evechain.CanonicalJSONBytes(evechain.CanonicalTransferApprovalMap(
 		"vector-devnet-1",
 		"tok_atlas",
 		"wal_a",
@@ -88,7 +88,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	web4Canon, err := vnetwork.CanonicalJSONBytes(map[string]any{
+	web4Canon, err := evechain.CanonicalJSONBytes(map[string]any{
 		"op": "CreateEntity",
 		"payload": map[string]any{
 			"entity_id": "ent_parity",
@@ -106,7 +106,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	agentPopCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalAgentKeyEnrollmentObject(
+	agentPopCanon, err := evechain.CanonicalJSONBytes(evechain.CanonicalAgentKeyEnrollmentObject(
 		"vector-devnet-1",
 		"agt_parity",
 		id.NodeKey.PublicKeyHex,
@@ -121,7 +121,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	web4ReadCanon, err := vnetwork.CanonicalJSONBytes(vnetwork.CanonicalWeb4ReadObject(
+	web4ReadCanon, err := evechain.CanonicalJSONBytes(evechain.CanonicalWeb4ReadObject(
 		"vector-devnet-1",
 		id.ParticipantKey.PublicKeyHex,
 		map[string]string{"resource_kind": "ENTITY", "resource_id": "ent_parity"},
@@ -137,9 +137,9 @@ func main() {
 
 	out, _ := json.Marshal(map[string]any{
 		"lang":               "go",
-		"empty_b3":           vnetwork.Blake3Hex([]byte("")),
-		"hello_b3":           vnetwork.Blake3Hex([]byte("hello world")),
-		"multi_b3":           vnetwork.Blake3Hex([]byte(multiChunk)),
+		"empty_b3":           evechain.Blake3Hex([]byte("")),
+		"hello_b3":           evechain.Blake3Hex([]byte("hello world")),
+		"multi_b3":           evechain.Blake3Hex([]byte(multiChunk)),
 		"canon_str":          string(canon),
 		"participant_pubkey": id.ParticipantKey.PublicKeyHex,
 		"participant_id":     id.ParticipantID,

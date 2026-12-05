@@ -6,23 +6,23 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 AUTO_TEMP_DIR=""
 if [[ -z "${SANDBOX_DIR:-}" ]]; then
-  AUTO_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-acceptance-XXXXXX")"
+  AUTO_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/evechain-acceptance-XXXXXX")"
   SANDBOX_DIR="$AUTO_TEMP_DIR"
 else
   if [[ -L "$SANDBOX_DIR" || "$SANDBOX_DIR" == *".."* ]]; then
     echo "Refusing symlinked or traversal SANDBOX_DIR: '$SANDBOX_DIR'" >&2
     exit 1
   fi
-  if [[ -d "$SANDBOX_DIR" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" && ! -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; then
-    echo "Refusing to reuse existing non-sandbox directory '$SANDBOX_DIR' without .vnetwork-sandbox-owner." >&2
+  if [[ -d "$SANDBOX_DIR" && ! -f "$SANDBOX_DIR/.evechain-sandbox-owner" && ! -f "$SANDBOX_DIR/.evechain-sandbox-marker" ]]; then
+    echo "Refusing to reuse existing non-sandbox directory '$SANDBOX_DIR' without .evechain-sandbox-owner." >&2
     exit 1
   fi
 fi
 export SANDBOX_DIR
-export NETWORK_ID="${NETWORK_ID:-vector-sandbox-1}"
-CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vnetwork-cli-XXXXXX")"
-export VNETWORK_CLI_PASSPHRASE="${VNETWORK_CLI_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
-export NETWORK_KEY_PASSPHRASE="${NETWORK_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
+export EVECHAIN_ID="${EVECHAIN_ID:-vector-sandbox-1}"
+CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/evechain-cli-XXXXXX")"
+export EVECHAIN_CLI_PASSPHRASE="${EVECHAIN_CLI_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
+export EVECHAIN_KEY_PASSPHRASE="${EVECHAIN_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 stop_verified_node() {
   local node_idx="$1"
@@ -38,7 +38,7 @@ stop_verified_node() {
     else
       cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
     fi
-    if [[ "$cmdline" == *"vnetwork-node"* && "$cmdline" == *"$cfg"* ]]; then
+    if [[ "$cmdline" == *"evechain-node"* && "$cmdline" == *"$cfg"* ]]; then
       kill -TERM "$pid" 2>/dev/null || true
       for _ in $(seq 1 50); do
         kill -0 "$pid" 2>/dev/null || break
@@ -57,13 +57,13 @@ cleanup() {
   # Early failures can occur before sandbox-up creates its ownership marker.
   # Only invoke the guarded shutdown script after this run initialized the directory.
   if [[ -d "$SANDBOX_DIR" ]] &&
-    { [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-owner" ]] || [[ -f "$SANDBOX_DIR/.vnetwork-sandbox-marker" ]]; }; then
+    { [[ -f "$SANDBOX_DIR/.evechain-sandbox-owner" ]] || [[ -f "$SANDBOX_DIR/.evechain-sandbox-marker" ]]; }; then
     bash "$ROOT/scripts/sandbox-down.sh" || true
   fi
-  if [[ -n "$CLI_HOME" && ! -L "$CLI_HOME" && "$CLI_HOME" == "${TMPDIR:-/tmp}/vnetwork-cli-"* && -d "$CLI_HOME" ]]; then
+  if [[ -n "$CLI_HOME" && ! -L "$CLI_HOME" && "$CLI_HOME" == "${TMPDIR:-/tmp}/evechain-cli-"* && -d "$CLI_HOME" ]]; then
     rm -rf -- "$CLI_HOME"
   fi
-  if [[ -n "$AUTO_TEMP_DIR" && ! -L "$AUTO_TEMP_DIR" && "$AUTO_TEMP_DIR" == "${TMPDIR:-/tmp}/vnetwork-acceptance-"* && -d "$AUTO_TEMP_DIR" ]]; then
+  if [[ -n "$AUTO_TEMP_DIR" && ! -L "$AUTO_TEMP_DIR" && "$AUTO_TEMP_DIR" == "${TMPDIR:-/tmp}/evechain-acceptance-"* && -d "$AUTO_TEMP_DIR" ]]; then
     rm -rf -- "$AUTO_TEMP_DIR"
   fi
 }
@@ -83,9 +83,9 @@ bash "$ROOT/tests/e2e/script_safety.test.sh"
 echo "=================================================================="
 echo "STEP 3: Compile check all 16 .vx / .vdx language examples"
 echo "=================================================================="
-cargo build -q -p vnetwork-cli -p vnetwork-node --manifest-path "$ROOT/Cargo.toml"
-VN_BIN="$ROOT/target/debug/vn"
-NODE_BIN="$ROOT/target/debug/vnetwork-node"
+cargo build -q -p evechain-cli -p evechain-node --manifest-path "$ROOT/Cargo.toml"
+VN_BIN="$ROOT/target/debug/eve"
+NODE_BIN="$ROOT/target/debug/evechain-node"
 for f in "$ROOT"/examples/vector-language/*.vx "$ROOT"/examples/vector-language/*.vdx; do
   "$VN_BIN" language compile "$f" >/dev/null
   echo "  OK compiled $(basename "$f")"
@@ -94,7 +94,7 @@ done
 echo "=================================================================="
 echo "STEP 4: Boot 4 real persistent libp2p signer nodes"
 echo "=================================================================="
-SANDBOX_CLEAN=0 NETWORK_CONSENSUS_TIMEOUT_MS=30000 bash "$ROOT/scripts/sandbox-up.sh"
+SANDBOX_CLEAN=0 EVECHAIN_CONSENSUS_TIMEOUT_MS=30000 bash "$ROOT/scripts/sandbox-up.sh"
 
 N1_PEERS="$(curl -fsS http://127.0.0.1:18081/healthz | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["healthy"] and d["storage_ok"] and d["wal_consistency_ok"] and d["equivocation_store_ok"] and d["equivocation_count"] == 0; print(d["connected_peers"])')"
 echo "Node 1 connected libp2p peers: $N1_PEERS"
@@ -117,15 +117,15 @@ if [[ -z "$CLI_PARTICIPANT_PUBKEY" ]]; then
 fi
 
 CLI_AUTH_FILE="$SANDBOX_DIR/cli-genesis-scope-authorizations-$BASHPID.json"
-NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
-  cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p vnetwork-core \
+EVECHAIN_KEY_PASSPHRASE="$EVECHAIN_KEY_PASSPHRASE" \
+  cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p evechain-core \
     --example genesis_join_authorizations -- \
     "$SANDBOX_DIR/genesis.json" \
     "$SANDBOX_DIR/node1/signer.key.json" \
     "$CLI_PARTICIPANT_PUBKEY" \
     "$CLI_AUTH_FILE"
 
-HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint http://127.0.0.1:18081 >/dev/null
+HOME="$CLI_HOME" "$VN_BIN" connect --network "$EVECHAIN_ID" --endpoint http://127.0.0.1:18081 >/dev/null
 HOME="$CLI_HOME" "$VN_BIN" join \
   --scope NETWORK --scope SPACE --scope REGION --scope WALLET --scope TOKEN \
   --auth-file "$CLI_AUTH_FILE" >/dev/null
@@ -161,10 +161,10 @@ HOME="$CLI_HOME" "$VN_BIN" ledger replay | python3 -c 'import sys,json; d=json.l
 
 echo "STEP 6: Run ALL 5 live SDKs (Rust, JS, TS, Python, Go)"
 echo "=================================================================="
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 \
-VNETWORK_ENDPOINT_2=http://127.0.0.1:18082 \
-VNETWORK_ENDPOINT_3=http://127.0.0.1:18083 \
-VNETWORK_NETWORK_ID="$NETWORK_ID" \
+EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
+EVECHAIN_ENDPOINT_2=http://127.0.0.1:18082 \
+EVECHAIN_ENDPOINT_3=http://127.0.0.1:18083 \
+EVECHAIN_EVECHAIN_ID="$EVECHAIN_ID" \
 bash "$ROOT/scripts/test-all-sdks.sh"
 
 echo "Checking cross-node state convergence across all 4 nodes..."
@@ -190,13 +190,13 @@ PY
 echo "=================================================================="
 echo "STEP 7: Atomic rollback + hostile security rejection checks"
 echo "=================================================================="
-VNETWORK_ENDPOINT=http://127.0.0.1:18081 VNETWORK_NETWORK_ID="$NETWORK_ID" \
+EVECHAIN_ENDPOINT=http://127.0.0.1:18081 EVECHAIN_EVECHAIN_ID="$EVECHAIN_ID" \
 python3 - "$CLI_HOME" "$VN_BIN" "$SANDBOX_DIR" <<'PY'
 import json, os, pathlib, subprocess, sys, urllib.error, urllib.request
 
 cli_home, vn_bin, sandbox_dir = sys.argv[1:4]
-endpoint = os.environ["VNETWORK_ENDPOINT"]
-network_id = os.environ["VNETWORK_NETWORK_ID"]
+endpoint = os.environ["EVECHAIN_ENDPOINT"]
+network_id = os.environ["EVECHAIN_EVECHAIN_ID"]
 
 def get_json(path):
     with urllib.request.urlopen(endpoint + path, timeout=15) as response:
@@ -269,10 +269,10 @@ ident_payload = {
     "execution_params": {},
 }
 sys.path.insert(0, "sdks/python")
-from vnetwork_sdk import ClientIdentity, VectorNetworkClient
+from evechain_sdk import ClientIdentity, EvechainClient
 
 ident = ClientIdentity.generate("security-verifier")
-client = VectorNetworkClient(endpoint, ident, expected_network_id=network_id)
+client = EvechainClient(endpoint, ident, expected_network_id=network_id)
 client.connect()
 client.join(["NETWORK"])
 ident_payload["actor_pubkey"] = ident.participant_key.public_key_hex
@@ -373,8 +373,8 @@ echo "STEP 9: Restart Node 3 & Node 4 -> WAL Recovery + P2P Sync Catch-up"
 echo "=================================================================="
 for i in 3 4; do
   cfg_path="$SANDBOX_DIR/node$i/node.toml"
-  NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
-  NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+  EVECHAIN_CONSENSUS_TIMEOUT_MS=30000 \
+  EVECHAIN_KEY_PASSPHRASE="$EVECHAIN_KEY_PASSPHRASE" \
     "$NODE_BIN" \
     --config "$cfg_path" \
     --genesis-file "$SANDBOX_DIR/genesis.json" \
@@ -529,7 +529,7 @@ else:
     raise SystemExit(f"four nodes did not converge to one consensus view before failover: {last!r}")
 PY
 RESET_ENDPOINT="$(cat "$SANDBOX_DIR/failover-reset-endpoint")"
-HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$RESET_ENDPOINT" >/dev/null
+HOME="$CLI_HOME" "$VN_BIN" connect --network "$EVECHAIN_ID" --endpoint "$RESET_ENDPOINT" >/dev/null
 ROUND_RESET_COMMIT="$SANDBOX_DIR/failover-round-reset-commit.json"
 HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/failover-round-reset.vx" > "$ROUND_RESET_COMMIT"
 python3 - "$ROUND_RESET_COMMIT" <<'PY'
@@ -634,9 +634,9 @@ print(
     f"round 1 proposer is {status.get('expected_proposer_signer_id')}."
 )
 PY
-VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" >/dev/null
+EVECHAIN_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$EVECHAIN_ID" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" >/dev/null
 set +e
-VNETWORK_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" \
+EVECHAIN_ENDPOINT="$FAILOVER_TRIGGER_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_TRIGGER_ENDPOINT" \
   > "$SANDBOX_DIR/signer-failover-first.stdout" \
   2> "$SANDBOX_DIR/signer-failover-first.stderr"
 FAILOVER_FIRST_EXIT=$?
@@ -704,11 +704,11 @@ print(
 )
 PY
 echo "Submitting round-2 failover program explicitly to $FAILOVER_SUBMIT_ENDPOINT"
-VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$NETWORK_ID" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" >/dev/null
+EVECHAIN_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" connect --network "$EVECHAIN_ID" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" >/dev/null
 
 FAILOVER_COMMIT="$SANDBOX_DIR/signer-failover-commit.json"
 set +e
-VNETWORK_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" \
+EVECHAIN_ENDPOINT="$FAILOVER_SUBMIT_ENDPOINT" HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/signer-failover.vx" --endpoint "$FAILOVER_SUBMIT_ENDPOINT" \
   > "$FAILOVER_COMMIT" \
   2> "$SANDBOX_DIR/signer-failover-commit.stderr"
 FAILOVER_COMMIT_EXIT=$?
@@ -741,8 +741,8 @@ PY
 # Restart signer 1 and verify that it recovers its WAL and catches up from the
 # three live peers without changing the finalized state.
 cfg_path="$SANDBOX_DIR/node1/node.toml"
-NETWORK_CONSENSUS_TIMEOUT_MS=30000 \
-NETWORK_KEY_PASSPHRASE="$NETWORK_KEY_PASSPHRASE" \
+EVECHAIN_CONSENSUS_TIMEOUT_MS=30000 \
+EVECHAIN_KEY_PASSPHRASE="$EVECHAIN_KEY_PASSPHRASE" \
   "$NODE_BIN" \
   --config "$cfg_path" \
   --genesis-file "$SANDBOX_DIR/genesis.json" \
@@ -787,7 +787,7 @@ PY
 
 echo "Checking node logs for secret/passphrase leakage..."
 for i in 1 2 3 4; do
-  if grep -Fq "$NETWORK_KEY_PASSPHRASE" "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
+  if grep -Fq "$EVECHAIN_KEY_PASSPHRASE" "$SANDBOX_DIR/node$i/node.log" 2>/dev/null; then
     echo "ERROR: Passphrase leaked in node $i log!" >&2
     exit 1
   fi

@@ -1,5 +1,5 @@
-use vnetwork_sdk::{canonical_agent_key_enrollment_bytes, canonical_web4_read_bytes};
-use vnetwork_types::ResourceScope;
+use evechain_sdk::{canonical_agent_key_enrollment_bytes, canonical_web4_read_bytes};
+use evechain_types::ResourceScope;
 
 #[test]
 fn web4_agent_key_enrollment_payload_is_canonical() {

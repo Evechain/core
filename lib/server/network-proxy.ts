@@ -6,7 +6,7 @@ export {
 } from "./snapshot-mapper";
 
 export function getNetworkApiUrl(): string {
-  const configured = process.env.VNETWORK_API_URL?.trim();
+  const configured = process.env.EVECHAIN_API_URL?.trim();
   if (!configured || configured === "null" || configured === "undefined") {
     return "http://127.0.0.1:8080";
   }

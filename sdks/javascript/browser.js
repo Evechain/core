@@ -204,8 +204,8 @@ export async function verifyBrowserEd25519(publicKeyHex, messageBytes, signature
 }
 
 export const PROTOCOL_VERSION = "vector-network/2.0.0";
-export const LANGUAGE_VERSION = "v-langx/1.2.0";
-export const COMPILER_VERSION = "vectorspace-compiler/1.2.0";
+export const LANGUAGE_VERSION = "evebook/1.2.0";
+export const COMPILER_VERSION = "evebook-compiler/1.2.0";
 export const DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1";
 export const VERIFICATION_STATUSES = Object.freeze(["VERIFIED", "UNVERIFIED", "INVALID", "UNAVAILABLE"]);
 
@@ -217,7 +217,7 @@ export function normalizeVerificationStatus(raw) {
   return "UNAVAILABLE";
 }
 
-export class BrowserVectorNetworkClient {
+export class BrowserEvechainClient {
   constructor(baseUrl, identity, expectedNetworkId = null, nonceStorage = null, nonceLockManager = null) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.identity = identity;
@@ -266,8 +266,8 @@ export class BrowserVectorNetworkClient {
     if (!lockManager || typeof lockManager.request !== "function") {
       throw new Error("Browser Web Locks API is unavailable; refusing to risk duplicate request nonces across tabs");
     }
-    const storageKey = `vnetwork:request-nonce:v1:${key}`;
-    return lockManager.request(`vnetwork-request-nonce-${key}`, async () => {
+    const storageKey = `evechain:request-nonce:v1:${key}`;
+    return lockManager.request(`evechain-request-nonce-${key}`, async () => {
       let current = this.nonce;
       const raw = storage.getItem(storageKey);
       if (raw !== null) {

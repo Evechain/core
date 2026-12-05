@@ -7,11 +7,11 @@ services:
   node-1:
     build:
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-beta-node-1
+    container_name: evechain-beta-node-1
     restart: unless-stopped
     init: true
     read_only: true
@@ -22,33 +22,33 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      NETWORK_PROFILE: BETA
-      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
-      NETWORK_NAME: Vector Network Beta
-      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: SIGNER_NODE
-      NETWORK_ENABLE_SIGNER: "true"
-      NETWORK_ENABLE_PUBLIC_API: "true"
-      NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
-      NETWORK_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node1
-      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
-      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-      NETWORK_PUBLIC_API: http://127.0.0.1:8080
-      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
+      EVECHAIN_PROFILE: BETA
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
+      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: SIGNER_NODE
+      EVECHAIN_ENABLE_SIGNER: "true"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node1
+      EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+      EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
+      EVECHAIN_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8080:8080"
       - "9001:9001"
     volumes:
-      - node1_data:/var/lib/vnetwork
-      - ./beta/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./beta/signer-1/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./beta/signer-1/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./beta/signer-1/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - node1_data:/var/lib/evechain
+      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/signer-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./beta/signer-1/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./beta/signer-1/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -59,11 +59,11 @@ services:
   node-2:
     build:
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-beta-node-2
+    container_name: evechain-beta-node-2
     restart: unless-stopped
     init: true
     read_only: true
@@ -77,34 +77,34 @@ services:
       node-1:
         condition: service_healthy
     environment:
-      NETWORK_PROFILE: BETA
-      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
-      NETWORK_NAME: Vector Network Beta
-      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: SIGNER_NODE
-      NETWORK_ENABLE_SIGNER: "true"
-      NETWORK_ENABLE_PUBLIC_API: "true"
-      NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
-      NETWORK_ADVERTISED_ADDRS: /dns4/node-2/tcp/9002
-      NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node2
-      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
-      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-      NETWORK_PUBLIC_API: http://127.0.0.1:8080
-      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
+      EVECHAIN_PROFILE: BETA
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
+      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: SIGNER_NODE
+      EVECHAIN_ENABLE_SIGNER: "true"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/node-2/tcp/9002
+      EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node2
+      EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+      EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
+      EVECHAIN_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8081:8080"
       - "9002:9002"
     volumes:
-      - node2_data:/var/lib/vnetwork
-      - ./beta/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./beta/signer-2/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./beta/signer-2/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./beta/signer-2/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - node2_data:/var/lib/evechain
+      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/signer-2/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./beta/signer-2/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./beta/signer-2/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -115,11 +115,11 @@ services:
   node-3:
     build:
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-beta-node-3
+    container_name: evechain-beta-node-3
     restart: unless-stopped
     init: true
     read_only: true
@@ -133,34 +133,34 @@ services:
       node-1:
         condition: service_healthy
     environment:
-      NETWORK_PROFILE: BETA
-      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
-      NETWORK_NAME: Vector Network Beta
-      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: SIGNER_NODE
-      NETWORK_ENABLE_SIGNER: "true"
-      NETWORK_ENABLE_PUBLIC_API: "true"
-      NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
-      NETWORK_ADVERTISED_ADDRS: /dns4/node-3/tcp/9003
-      NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node3
-      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
-      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-      NETWORK_PUBLIC_API: http://127.0.0.1:8080
-      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
+      EVECHAIN_PROFILE: BETA
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
+      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: SIGNER_NODE
+      EVECHAIN_ENABLE_SIGNER: "true"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/node-3/tcp/9003
+      EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node3
+      EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+      EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
+      EVECHAIN_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8082:8080"
       - "9003:9003"
     volumes:
-      - node3_data:/var/lib/vnetwork
-      - ./beta/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./beta/signer-3/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./beta/signer-3/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./beta/signer-3/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - node3_data:/var/lib/evechain
+      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/signer-3/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./beta/signer-3/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./beta/signer-3/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -171,11 +171,11 @@ services:
   node-4:
     build:
       args:
-        VNETWORK_RUNTIME_UID: ${VNETWORK_RUNTIME_UID:-10001}
-        VNETWORK_RUNTIME_GID: ${VNETWORK_RUNTIME_GID:-10001}
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
       context: ..
       dockerfile: deploy/Dockerfile.node
-    container_name: vnetwork-beta-node-4
+    container_name: evechain-beta-node-4
     restart: unless-stopped
     init: true
     read_only: true
@@ -189,34 +189,34 @@ services:
       node-1:
         condition: service_healthy
     environment:
-      NETWORK_PROFILE: BETA
-      NETWORK_ID: ${NETWORK_ID:?Run prepare-network-deployment.sh first}
-      NETWORK_NAME: Vector Network Beta
-      NETWORK_PROTOCOL_VERSION: vector-network/2.0.0
-      NETWORK_WEB4_ENABLED: ${NETWORK_WEB4_ENABLED:-true}
-      NETWORK_GENESIS_FILE: /etc/vnetwork/genesis.json
-      NETWORK_NODE_KIND: SIGNER_NODE
-      NETWORK_ENABLE_SIGNER: "true"
-      NETWORK_ENABLE_PUBLIC_API: "true"
-      NETWORK_API_LISTEN_ADDR: 0.0.0.0:8080
-      NETWORK_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
-      NETWORK_ADVERTISED_ADDRS: /dns4/node-4/tcp/9004
-      NETWORK_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
-      NETWORK_STORAGE_PATH: /var/lib/vnetwork/node4
-      NETWORK_NODE_IDENTITY: /etc/vnetwork/keys/node-identity.json
-      NETWORK_SIGNER_KEY_PATH: /etc/vnetwork/keys/signer-key.json
-      NETWORK_KEY_PASSPHRASE_FILE: /run/vnetwork/key-passphrase
-      NETWORK_PUBLIC_API: http://127.0.0.1:8080
-      NETWORK_QUORUM_THRESHOLD_BPS: "6667"
+      EVECHAIN_PROFILE: BETA
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
+      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: SIGNER_NODE
+      EVECHAIN_ENABLE_SIGNER: "true"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
+      EVECHAIN_ADVERTISED_ADDRS: /dns4/node-4/tcp/9004
+      EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain/node4
+      EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
+      EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
+      EVECHAIN_QUORUM_THRESHOLD_BPS: "6667"
     ports:
       - "8083:8080"
       - "9004:9004"
     volumes:
-      - node4_data:/var/lib/vnetwork
-      - ./beta/genesis.json:/etc/vnetwork/genesis.json:ro
-      - ./beta/signer-4/node-identity.json:/etc/vnetwork/keys/node-identity.json:ro
-      - ./beta/signer-4/signer-key.json:/etc/vnetwork/keys/signer-key.json:ro
-      - ./beta/signer-4/key-passphrase:/run/vnetwork/key-passphrase:ro
+      - node4_data:/var/lib/evechain
+      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/signer-4/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ./beta/signer-4/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ./beta/signer-4/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s

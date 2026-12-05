@@ -1468,7 +1468,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "v-langx"
+name = "evebook-language"
 version = "1.2.0"
 dependencies = [
  "blake3",
@@ -1483,17 +1483,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vnetwork-rust-example"
+name = "evechain-rust-example"
 version = "0.2.0"
 dependencies = [
  "serde_json",
  "tokio",
- "vnetwork-sdk",
- "vnetwork-types",
+ "evechain-sdk",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-sdk"
+name = "evechain-sdk"
 version = "0.2.0"
 dependencies = [
  "blake3",
@@ -1505,12 +1505,12 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
- "v-langx",
- "vnetwork-types",
+ "evebook-language",
+ "evechain-types",
 ]
 
 [[package]]
-name = "vnetwork-types"
+name = "evechain-types"
 version = "0.2.0"
 dependencies = [
  "blake3",

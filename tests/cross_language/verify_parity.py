@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sdks" / "python"))
 
-from vnetwork_sdk import (  # noqa: E402
+from evechain_sdk import (  # noqa: E402
     ClientIdentity,
     blake3_hex,
     canonical_json_bytes,

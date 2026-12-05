@@ -15,7 +15,7 @@ Do not publish exploitable details, secret values, production credentials, signe
 
 ## Web4 and agent security
 
-Vector Network is Web4. An LLM response is untrusted input and is never protocol authorization. Every operation must be signed by a local identity and independently validated by the Rust state machine and network consensus.
+Evechain is Web4. An LLM response is untrusted input and is never protocol authorization. Every operation must be signed by a local identity and independently validated by the Rust state machine and network consensus.
 
 Capabilities are scoped and deny-by-default. READ, WRITE, OWN and ACT are independent. Agent assignments, key enrollment, rotation, expiry and revocation must remain replay-verifiable. User approval is required for sensitive operations; an agent must not be able to grant itself new authority.
 

@@ -5,20 +5,20 @@ import (
 	"log"
 	"os"
 
-	vnetwork "github.com/vnetworkx/vnetwork-sdk-go"
+	evechain "github.com/evechain/core/sdks/go"
 )
 
 func main() {
-	endpoint := os.Getenv("VNETWORK_ENDPOINT")
+	endpoint := os.Getenv("EVECHAIN_ENDPOINT")
 	if endpoint == "" {
 		endpoint = "http://127.0.0.1:8080"
 	}
-	networkID := os.Getenv("VNETWORK_NETWORK_ID")
+	networkID := os.Getenv("EVECHAIN_NETWORK_ID")
 	if networkID == "" {
 		networkID = "vector-devnet-1"
 	}
 
-	identity, err := vnetwork.GenerateIdentity("go-sdk-participant")
+	identity, err := evechain.GenerateIdentity("go-sdk-participant")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func main() {
 		log.Fatal("participant and node keys must remain distinct")
 	}
 
-	client := vnetwork.NewClient(endpoint, identity, networkID)
+	client := evechain.NewClient(endpoint, identity, networkID)
 	info, err := client.Connect()
 	if err != nil {
 		log.Fatal(err)
@@ -40,7 +40,7 @@ func main() {
 	pMap := joinRes["participant"].(map[string]any)
 	fmt.Printf("Joined NETWORK-only participant: %s\n", pMap["participant_id"])
 
-	var sub vnetwork.ProgramSubmission
+	var sub evechain.ProgramSubmission
 	if len(os.Args) > 1 {
 		sub, err = client.SubmitVxFile(os.Args[1])
 	} else {

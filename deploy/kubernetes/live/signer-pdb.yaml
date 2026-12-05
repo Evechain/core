@@ -1,10 +1,10 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: vnetwork-signer-pdb
-  namespace: vnetwork
+  name: evechain-signer-pdb
+  namespace: evechain
 spec:
   minAvailable: 3
   selector:
     matchLabels:
-      app: vnetwork-signer
+      app: evechain-signer

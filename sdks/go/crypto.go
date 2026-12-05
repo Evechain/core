@@ -1,4 +1,4 @@
-package vnetworksdk
+package evechainsdk
 
 import (
 	"crypto/ed25519"
@@ -80,8 +80,8 @@ func (k KeypairMaterial) Sign(message []byte) (string, error) {
 
 const (
 	ProtocolVersion       = "vector-network/2.0.0"
-	LanguageVersion       = "v-langx/1.2.0"
-	CompilerVersion       = "vectorspace-compiler/1.2.0"
+	LanguageVersion       = "evebook/1.2.0"
+	CompilerVersion       = "evebook-compiler/1.2.0"
 	DomTransferApprovalV1 = "vnetwork/transfer-approval/v1"
 
 	VerificationVerified    = "VERIFIED"

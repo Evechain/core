@@ -1,4 +1,4 @@
-# Final Security Audit — Vector Network (`v-kernelx` & `v-langx`)
+# Final Security Audit — Evechain (`Evechain Core` & `v-langx`)
 
 **Audit Scope**: Full independent review and comprehensive remediation across all workspace crates (`crates/vnetwork-{types,core,consensus,storage,node,api,cli}`, root binary `src/`), vendored `v-langx` compiler (`vendor/vectorspace`), all 5 client SDKs (`sdks/{rust,javascript,typescript,python,go}`), Next.js Explorer (`app/`, `components/`, `lib/`), automation scripts (`scripts/`), CI workflows (`.github/workflows/`), and cross-language/regression test suites (`tests/`).
 
@@ -26,6 +26,6 @@
 ## Remaining Operational Requirements Before Live Deployment
 
 1. Execute full `cargo test --workspace --all-features`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `go test`/`go build`, and multi-node acceptance (`scripts/test-network.sh`) in an environment with Rust, Go, and Docker toolchains.
-2. Provision hardware-backed HSM/KMS signer signing via `ExternalSignerProvider` or pass encrypted keystore passphrases strictly via file/secret manager (`NETWORK_KEY_PASSPHRASE_FILE`) rather than shell history.
+2. Provision hardware-backed HSM/KMS signer signing via `ExternalSignerProvider` or pass encrypted keystore passphrases strictly via file/secret manager (`EVECHAIN_KEY_PASSPHRASE_FILE`) rather than shell history.
 3. Configure an explicit `DrainPolicy` in signed `genesis.json` before live launch (runtime intentionally refuses transfers when `ScopeDrainRate::Unconfigured`).
 4. Terminate public API traffic behind TLS (`deploy/reverse-proxy/`) and keep `allow_bootstrap_atlas = false` on live networks.

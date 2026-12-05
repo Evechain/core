@@ -1,4 +1,4 @@
-package vnetworksdk
+package evechainsdk
 
 import (
 	"bytes"
@@ -57,7 +57,7 @@ func (c *Client) ReserveNonce() (uint64, error) {
 	storePath := c.NonceStorePath
 	if storePath == "" {
 		digest := sha256.Sum256([]byte(networkID + "::" + c.Identity.ParticipantKey.PublicKeyHex))
-		storePath = filepath.Join(home, ".vnetwork", "nonces", hex.EncodeToString(digest[:])+".json")
+		storePath = filepath.Join(home, ".evechain", "nonces", hex.EncodeToString(digest[:])+".json")
 	}
 	reserved, err := reserveDurableNonce(
 		storePath,
@@ -78,7 +78,7 @@ func (c *Client) ReserveNonce() (uint64, error) {
 func (c *Client) NextNonce() uint64 {
 	nonce, err := c.ReserveNonce()
 	if err != nil {
-		panic(fmt.Sprintf("failed to reserve durable Vector Network request nonce: %v", err))
+		panic(fmt.Sprintf("failed to reserve durable Evechain request nonce: %v", err))
 	}
 	return nonce
 }
@@ -903,6 +903,24 @@ func (c *Client) ExecuteLoan(loanID, action string, amount uint64) (map[string]a
 			"amount":  amount,
 		},
 	})
+}
+
+func (c *Client) ListDeEcoEconomies() ([]map[string]any, error) {
+	var out []map[string]any
+	err := c.GetJSON("/v1/deeco", &out)
+	return out, err
+}
+
+func (c *Client) GetDeEcoEconomy(economyID string) (map[string]any, error) {
+	var out map[string]any
+	err := c.GetJSON("/v1/deeco/"+url.PathEscape(economyID), &out)
+	return out, err
+}
+
+func (c *Client) GetDeEcoMacroReport(economyID string) (map[string]any, error) {
+	var out map[string]any
+	err := c.GetJSON("/v1/deeco/"+url.PathEscape(economyID)+"/report", &out)
+	return out, err
 }
 
 func (c *Client) GetLedgerEvents() (map[string]any, error) {

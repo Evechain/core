@@ -1,10 +1,10 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: vnetwork-bootstrap-pdb
-  namespace: vnetwork
+  name: evechain-bootstrap-pdb
+  namespace: evechain
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app: vnetwork-bootstrap
+      app: evechain-bootstrap
