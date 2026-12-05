@@ -56,7 +56,19 @@ jobs:
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Rust format check
-        run: cargo fmt --all --check
+        run: |
+          for package in \
+            evechain \
+            evechain-types \
+            evechain-core \
+            evechain-storage \
+            evechain-consensus \
+            evechain-api \
+            evechain-node \
+            evechain-cli \
+            evechain-sdk; do
+            cargo fmt --check --package "$package"
+          done
 
       - name: Rust lint
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -105,11 +117,12 @@ jobs:
 
           Write-Host "Windows GNU build verified"
 
-      - name: Build Python wheels
+      - name: Build optional Python native wheels
         uses: PyO3/maturin-action@4b9e6d8c52509d516244f2232c191ec3e80f8fb2 # v1.46.0
         with:
+          working-directory: bindings/python
           command: build
-          args: --release --out dist
+          args: --release --locked --compatibility pypi --out dist
 
       #
       # ----------------------------
@@ -167,7 +180,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
           name: wheels-${{ matrix.os }}
-          path: dist
+          path: bindings/python/dist
+          if-no-files-found: error
 
       - name: Upload Windows native artifact
         if: runner.os == 'Windows'
