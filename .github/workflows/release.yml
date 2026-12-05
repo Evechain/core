@@ -272,6 +272,64 @@ jobs:
           path: evechain-core-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
           if-no-files-found: error
 
+
+  publish-github-release:
+    name: Attach downloadable artifacts to the GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download native library bundles
+        uses: actions/download-artifact@7fc4fb55c7d0c7b198b1c7466e1efd7c7d05fb26 # v4
+        with:
+          pattern: evechain-core-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Download platform Python extension wheels
+        uses: actions/download-artifact@7fc4fb55c7d0c7b198b1c7466e1efd7c7d05fb26 # v4
+        with:
+          pattern: wheels-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release payload and generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -n "$(find release-assets -maxdepth 1 -type f \\( -name '*.zip' -o -name '*.tar.gz' \\) -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name '*.whl' -print -quit)"
+
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 \
+              | sort -z \
+              | xargs -0 sha256sum
+          ) > release-assets/SHA256SUMS
+
+          echo "Release payload:"
+          find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort
+
+      - name: Create the GitHub Release and attach build artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --verify-tag \
+              --generate-notes \
+              --title "Evechain $RELEASE_TAG"
+          fi
+
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
+
   publish-containers:
     name: Publish versioned GHCR container images
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
