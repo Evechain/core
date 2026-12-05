@@ -183,6 +183,9 @@ export class EvechainClient {
   async reserveNonce(actorPubkey = this.identity.participant_key.public_key_hex): Promise<number> {
     const networkId = this.resolvedNetworkId();
     const normalizedActorPubkey = actorPubkey.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(normalizedActorPubkey)) {
+      throw new Error("Nonce actor must be a 32-byte Ed25519 public key in hex");
+    }
     const key = crypto.createHash("sha256").update(`${networkId}::${normalizedActorPubkey}`).digest("hex");
     const useDefaultStore = this.nonceStorePath === null;
     const defaultStorePath = path.join(os.homedir(), ".evechain", "nonces", `${key}.json`);
@@ -193,8 +196,10 @@ export class EvechainClient {
         ? this.nonceStorePath
         : `${this.nonceStorePath}.${key}.json`;
     const storePath = customStorePath ?? defaultStorePath;
-    const reserved = await reserveDurableNonce(storePath, networkId, normalizedActorPubkey, this.nonce, useDefaultStore);
-    this.nonce = reserved + 1;
+    const isParticipant = normalizedActorPubkey === participantKey;
+    const minimumNextNonce = isParticipant ? this.nonce : 1;
+    const reserved = await reserveDurableNonce(storePath, networkId, normalizedActorPubkey, minimumNextNonce, useDefaultStore);
+    if (isParticipant) this.nonce = reserved + 1;
     return reserved;
   }
 
