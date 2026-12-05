@@ -176,14 +176,17 @@ class EvechainClient:
         store_path = self._nonce_store_path or (Path.home() / ".evechain" / "nonces" / f"{key}.json")
         if self._nonce_store_path and actor_pubkey != self.identity.participant_key.public_key_hex.lower():
             store_path = Path(str(self._nonce_store_path) + f".{key[:16]}.json")
+        is_participant = actor_pubkey == self.identity.participant_key.public_key_hex.lower()
+        minimum_next_nonce = self._nonce if is_participant else 1
         reserved = _reserve_durable_nonce(
             store_path,
             network_id,
             actor_pubkey,
-            self._nonce,
+            minimum_next_nonce,
             use_default_store,
         )
-        self._nonce = reserved + 1
+        if is_participant:
+            self._nonce = reserved + 1
         return reserved
 
     def connect(self) -> Dict[str, Any]:
