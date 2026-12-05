@@ -340,15 +340,19 @@ jobs:
 
   publish-containers:
     name: Publish versioned GHCR container images
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - name: Checkout
+      - name: Checkout release source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # A manual recovery run builds from the corrected main branch. The
+          # original tag remains immutable and is used only for the version.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref }}
       - name: Log in to GitHub Container Registry
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -356,7 +360,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build and publish the node image
         env:
-          IMAGE_VERSION: ${{ github.ref_name }}
+          IMAGE_VERSION: ${{ inputs.release_tag || github.ref_name }}
         run: |
           VERSION="${IMAGE_VERSION#v}"
           IMAGE="ghcr.io/evechain/evechain-node"
@@ -365,7 +369,7 @@ jobs:
           docker push "$IMAGE:latest"
       - name: Build and publish the standalone API image
         env:
-          IMAGE_VERSION: ${{ github.ref_name }}
+          IMAGE_VERSION: ${{ inputs.release_tag || github.ref_name }}
         run: |
           VERSION="${IMAGE_VERSION#v}"
           IMAGE="ghcr.io/evechain/evechain-api"
