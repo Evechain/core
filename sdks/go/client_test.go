@@ -165,3 +165,104 @@ func TestDurableNonceReservationsSurviveRestartAndSerializeClients(t *testing.T)
 		t.Fatalf("expected persisted next nonce 3 after restart, got %d", nonce)
 	}
 }
+
+
+func TestSubmitOperationAsUsesTheEnrolledAgentSigner(t *testing.T) {
+	identity, err := GenerateIdentity("go-agent-operation-participant")
+	if err != nil {
+		t.Fatalf("GenerateIdentity participant failed: %v", err)
+	}
+	agent, err := GenerateIdentity("go-agent-operation-signer")
+	if err != nil {
+		t.Fatalf("GenerateIdentity agent failed: %v", err)
+	}
+
+	var submittedActor string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/network/info":
+			_ = json.NewEncoder(w).Encode(NetworkInfo{
+				NetworkID:       "agent-signing-network",
+				ProtocolVersion: ProtocolVersion,
+				NodeID:          "nod_test",
+			})
+		case "/v1/transactions":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			submittedActor, _ = body["actor_pubkey"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "COMMITTED"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, identity, "agent-signing-network")
+	receipt, err := client.SubmitOperationAs(
+		map[string]any{"op": "UpdateEntityMetadata", "payload": map[string]any{"entity_id": "ent_test"}},
+		agent.ParticipantKey.PublicKeyHex,
+		agent.ParticipantKey.Sign,
+	)
+	if err != nil {
+		t.Fatalf("SubmitOperationAs failed: %v", err)
+	}
+	if receipt["status"] != "COMMITTED" {
+		t.Fatalf("unexpected operation receipt: %v", receipt)
+	}
+	if submittedActor != agent.ParticipantKey.PublicKeyHex {
+		t.Fatalf("transaction actor mismatch: got %q, want enrolled agent key %q", submittedActor, agent.ParticipantKey.PublicKeyHex)
+	}
+}
+
+func TestActorNonceReservationsUseIndependentDurableSequences(t *testing.T) {
+	identity, err := GenerateIdentity("go-agent-nonce-participant")
+	if err != nil {
+		t.Fatalf("GenerateIdentity participant failed: %v", err)
+	}
+	agent, err := GenerateIdentity("go-agent-nonce-signer")
+	if err != nil {
+		t.Fatalf("GenerateIdentity agent failed: %v", err)
+	}
+	storePath := filepath.Join(t.TempDir(), "participant-nonce.json")
+	client := NewClient("http://127.0.0.1:8080", identity, "actor-nonce-network")
+	client.ConnectedNetworkID = "actor-nonce-network"
+	client.NonceStorePath = storePath
+
+	participantFirst, err := client.ReserveNonce()
+	if err != nil {
+		t.Fatalf("ReserveNonce participant failed: %v", err)
+	}
+	agentFirst, err := client.ReserveNonceFor(agent.ParticipantKey.PublicKeyHex)
+	if err != nil {
+		t.Fatalf("ReserveNonceFor agent failed: %v", err)
+	}
+	agentSecond, err := client.ReserveNonceFor(agent.ParticipantKey.PublicKeyHex)
+	if err != nil {
+		t.Fatalf("second ReserveNonceFor agent failed: %v", err)
+	}
+	participantSecond, err := client.ReserveNonce()
+	if err != nil {
+		t.Fatalf("second ReserveNonce participant failed: %v", err)
+	}
+	if participantFirst != 1 || participantSecond != 2 {
+		t.Fatalf("participant sequence should be 1,2; got %d,%d", participantFirst, participantSecond)
+	}
+	if agentFirst != 1 || agentSecond != 2 {
+		t.Fatalf("agent sequence should be 1,2; got %d,%d", agentFirst, agentSecond)
+	}
+
+	restarted := NewClient("http://127.0.0.1:8080", identity, "actor-nonce-network")
+	restarted.ConnectedNetworkID = "actor-nonce-network"
+	restarted.NonceStorePath = storePath
+	agentThird, err := restarted.ReserveNonceFor(agent.ParticipantKey.PublicKeyHex)
+	if err != nil {
+		t.Fatalf("agent nonce reservation after restart failed: %v", err)
+	}
+	if agentThird != 3 {
+		t.Fatalf("expected agent nonce 3 after restart, got %d", agentThird)
+	}
+}
