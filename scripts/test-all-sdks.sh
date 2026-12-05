@@ -3,7 +3,9 @@ set -euo pipefail
 
 export PATH="/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The SDK examples use EVECHAIN_NETWORK_ID. Keep the old doubled name as a\n# compatibility fallback for callers of earlier harness revisions.\nEVECHAIN_ID="${EVECHAIN_NETWORK_ID:-${EVECHAIN_EVECHAIN_ID:-vector-devnet-1}}"
+# The SDK examples use EVECHAIN_NETWORK_ID. Keep the old doubled name as a
+# compatibility fallback for callers of earlier harness revisions.
+EVECHAIN_ID="${EVECHAIN_NETWORK_ID:-${EVECHAIN_EVECHAIN_ID:-vector-devnet-1}}"
 DEFAULT_ENDPOINT="${EVECHAIN_ENDPOINT:-http://127.0.0.1:18081}"
 # Program and join writes are proposer-only. The acceptance sandbox starts
 # signer_1 on node 1, and every committed height begins at round 1 (signer_1).
