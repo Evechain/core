@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ version = "0.2.0"
 description = "Official Python SDK for Evechain and Vector Language (.vx / .vdx)."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT OR Apache-2.0" }
+license = "MIT OR Apache-2.0"
 keywords = ["evechain", "web4", "sdk", "blockchain", "ed25519", "evebook"]
 dependencies = []
 classifiers = [
