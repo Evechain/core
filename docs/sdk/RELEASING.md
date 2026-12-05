@@ -34,13 +34,14 @@ No long-lived PyPI token is needed after Trusted Publishing is configured. The w
 
 ### npm
 
-For both @evechain/sdk and @evechain/ts-sdk, configure an npm Trusted Publisher:
+npm requires the package to exist before its Trusted Publisher can be configured. For each scoped package, perform a one-time bootstrap upload (for example, publish a minimal `0.0.0` placeholder under the approved `@evechain` scope), then configure a Trusted Publisher in that package's settings:
 - GitHub owner: Evechain
 - Repository: core
 - Workflow filename: publish-sdks.yml
 - Environment: release
+- Allow direct publishing with `npm publish`
 
-The workflow uses Node 24 and a current npm CLI, builds TypeScript output before packing, and publishes scoped packages with public access and provenance. No npm automation token is stored in GitHub.
+The workflow uses Node 24 and npm CLI 11.5.1 or later, builds TypeScript output before packing, and publishes scoped packages with public access. npm trusted publishing automatically generates provenance for supported public repositories/packages, so no long-lived npm automation token is stored in GitHub. The workflow does not overwrite an existing immutable version.
 
 ### crates.io
 
