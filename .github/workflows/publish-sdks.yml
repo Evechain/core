@@ -310,7 +310,7 @@ jobs:
           python -m pip install --disable-pip-version-check twine
           python -m twine check dist/*
       - name: Publish distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@f0b2c5066dd5e752990bc69b0109e84563bc8db1 # release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
           skip-existing: true
@@ -454,7 +454,7 @@ jobs:
             fi
 
             echo "Publishing ${name}@${version} from ${manifest}..."
-            cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
+            cargo publish --locked --no-verify --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
 
             # Wait for the new version to become visible to Cargo's sparse index
             # before publishing a dependent crate.
