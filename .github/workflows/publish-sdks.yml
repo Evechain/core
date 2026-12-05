@@ -131,7 +131,7 @@ jobs:
 
       - name: Verify registry package manifests
         run: |
-          cargo package --no-verify --manifest-path vendor/evebook/Cargo.toml
+          cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
           cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
           cargo package --locked --no-verify --manifest-path crates/evechain-core/Cargo.toml
           cargo package --locked --no-verify --manifest-path sdks/rust/Cargo.toml
@@ -311,9 +311,10 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.1.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - name: Install npm with trusted-publishing support
         run: |
-          npm install --global npm@latest
+          npm install --global npm@11.5.1
           node --version
           npm --version
           node -e 'const [a,b,c] = process.versions.node.split(".").map(Number); if (a < 22 || (a === 22 && b < 14)) process.exit(1)'
@@ -392,11 +393,7 @@ jobs:
             fi
 
             echo "Publishing ${name}@${version} from ${manifest}..."
-            if [[ "$manifest" == "vendor/evebook/Cargo.toml" ]]; then
-              cargo publish --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
-            else
-              cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
-            fi
+            cargo publish --locked --manifest-path "$manifest" --token "$REGISTRY_TOKEN"
 
             # Wait for the new version to become visible to Cargo's sparse index
             # before publishing a dependent crate.
