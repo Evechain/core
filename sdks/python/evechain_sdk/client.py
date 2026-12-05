@@ -19,6 +19,7 @@ from .crypto import (
     PROTOCOL_VERSION,
     ClientIdentity,
     KeypairMaterial,
+    NetworkOperationSigner,
     canonical_program_submit_object,
     canonical_transfer_approval_object,
     canonical_wallet_pop_object,
@@ -166,20 +167,27 @@ class EvechainClient:
         self._nonce = 1
         self._nonce_store_path = Path(nonce_store_path).expanduser() if nonce_store_path else None
 
-    def next_nonce(self) -> int:
+    def next_nonce(self, actor_pubkey: Optional[str] = None) -> int:
         network_id = self._resolved_network_id()
-        actor_pubkey = self.identity.participant_key.public_key_hex
+        actor_pubkey = (actor_pubkey or self.identity.participant_key.public_key_hex).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", actor_pubkey):
+            raise EvechainError("Nonce actor must be a 32-byte Ed25519 public key in hex")
         key = hashlib.sha256(f"{network_id}::{actor_pubkey}".encode()).hexdigest()
         use_default_store = self._nonce_store_path is None
         store_path = self._nonce_store_path or (Path.home() / ".evechain" / "nonces" / f"{key}.json")
+        if self._nonce_store_path and actor_pubkey != self.identity.participant_key.public_key_hex.lower():
+            store_path = Path(str(self._nonce_store_path) + f".{key[:16]}.json")
+        is_participant = actor_pubkey == self.identity.participant_key.public_key_hex.lower()
+        minimum_next_nonce = self._nonce if is_participant else 1
         reserved = _reserve_durable_nonce(
             store_path,
             network_id,
             actor_pubkey,
-            self._nonce,
+            minimum_next_nonce,
             use_default_store,
         )
-        self._nonce = reserved + 1
+        if is_participant:
+            self._nonce = reserved + 1
         return reserved
 
     def connect(self) -> Dict[str, Any]:
@@ -398,16 +406,28 @@ class EvechainClient:
         )
 
     def submit_operation(self, operation: Dict[str, Any]) -> Dict[str, Any]:
+        return self.submit_operation_as(operation, self.identity.participant_key)
+
+    def submit_operation_as(self, operation: Dict[str, Any], signer: NetworkOperationSigner) -> Dict[str, Any]:
+        """Submit as an enrolled participant or agent using a typed signer adapter.
+
+        Implement NetworkOperationSigner to integrate a local key, HSM or remote
+        signing service. The node still validates actor enrollment, scopes and
+        capabilities.
+        """
         if not self.connected_network_id:
             self.connect()
         network_id = self._resolved_network_id()
+        actor_pubkey = str(signer.public_key_hex).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", actor_pubkey):
+            raise EvechainError("Operation signer must provide a 32-byte Ed25519 public key in hex")
         request_id = f"req_{uuid.uuid4().hex}"
-        nonce = self.next_nonce()
+        nonce = self.next_nonce(actor_pubkey)
         timestamp_ms = int(time.time() * 1000)
         payload_hash = blake3_hex(canonical_json_bytes(operation))
         signing_bytes = canonical_json_bytes(
             {
-                "actor_pubkey": self.identity.participant_key.public_key_hex,
+                "actor_pubkey": actor_pubkey,
                 "network_id": network_id,
                 "nonce": nonce,
                 "payload_hash": payload_hash,
@@ -415,13 +435,15 @@ class EvechainClient:
                 "timestamp_ms": timestamp_ms,
             }
         )
-        signature = self.identity.participant_key.sign(signing_bytes)
+        signature = signer.sign(signing_bytes)
+        if not re.fullmatch(r"[0-9a-f]{128}", str(signature).strip().lower()):
+            raise EvechainError("Operation signer returned an invalid Ed25519 signature")
         return self.post_json(
             "/v1/transactions",
             {
                 "request_id": request_id,
                 "network_id": network_id,
-                "actor_pubkey": self.identity.participant_key.public_key_hex,
+                "actor_pubkey": actor_pubkey,
                 "nonce": nonce,
                 "timestamp_ms": timestamp_ms,
                 "signature": signature,

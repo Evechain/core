@@ -359,6 +359,23 @@ fn reserve_sdk_nonce_file(
     result
 }
 
+/// Signs network operations for an enrolled actor (participant, entity agent, or other principal).
+/// Implement this trait to use an HSM or remote signer without exporting private key material.
+pub trait NetworkOperationSigner {
+    fn public_key_hex(&self) -> &str;
+    fn sign_message(&self, message: &[u8]) -> VResult<String>;
+}
+
+impl NetworkOperationSigner for ProtectedSigningKey {
+    fn public_key_hex(&self) -> &str {
+        &self.public_key_hex
+    }
+
+    fn sign_message(&self, message: &[u8]) -> VResult<String> {
+        self.sign(message)
+    }
+}
+
 pub struct EvechainClient {
     base_url: String,
     expected_network_id: Option<String>,
@@ -401,49 +418,55 @@ impl EvechainClient {
         self
     }
 
-    /// Reserve and persist a unique nonce before constructing a signed request.
+    /// Reserve and persist a unique participant nonce.
     pub fn reserve_nonce(&self) -> VResult<u64> {
+        self.reserve_nonce_for(&self.identity.participant_key.public_key_hex)
+    }
+
+    /// Reserve a nonce from the persistent sequence belonging to the supplied actor key.
+    pub fn reserve_nonce_for(&self, actor_pubkey: &str) -> VResult<u64> {
         let network_id = self.resolved_network_id()?;
-        let actor_pubkey = &self.identity.participant_key.public_key_hex;
+        let actor_pubkey = actor_pubkey.trim().to_lowercase();
+        let decoded = hex::decode(&actor_pubkey)
+            .map_err(|_| EvechainError::Validation("nonce actor must be a 32-byte Ed25519 public key in hex".to_string()))?;
+        if decoded.len() != 32 {
+            return Err(EvechainError::Validation("nonce actor must be a 32-byte Ed25519 public key in hex".to_string()));
+        }
+        let key = hex::encode(Sha256::digest(format!("{network_id}::{actor_pubkey}").as_bytes()));
         let store_path = match &self.nonce_store_path {
-            Some(path) => path.clone(),
+            Some(path) if actor_pubkey == self.identity.participant_key.public_key_hex.to_lowercase() => path.clone(),
+            Some(path) => {
+                let mut actor_path = path.as_os_str().to_os_string();
+                actor_path.push(format!(".{}.json", &key[..16]));
+                PathBuf::from(actor_path)
+            }
             None => {
                 let home = std::env::var_os("HOME")
                     .or_else(|| std::env::var_os("USERPROFILE"))
                     .map(PathBuf::from)
-                    .ok_or_else(|| {
-                        EvechainError::Storage(
-                            "cannot resolve home directory for durable nonce store".to_string(),
-                        )
-                    })?;
-                let key = hex::encode(Sha256::digest(
-                    format!("{network_id}::{actor_pubkey}").as_bytes(),
-                ));
-                home.join(".evechain")
-                    .join("nonces")
-                    .join(format!("{key}.json"))
+                    .ok_or_else(|| EvechainError::Storage("cannot resolve home directory for durable nonce store".to_string()))?;
+                home.join(".evechain").join("nonces").join(format!("{key}.json"))
             }
         };
-        let _guard = self
-            .nonce_lock
-            .lock()
+        let is_participant = actor_pubkey == self.identity.participant_key.public_key_hex.to_lowercase();
+        let minimum_next_nonce = if is_participant { self.nonce.load(Ordering::SeqCst) } else { 1 };
+        let _guard = self.nonce_lock.lock()
             .map_err(|_| EvechainError::Storage("durable nonce mutex poisoned".to_string()))?;
         let reserved = reserve_sdk_nonce_file(
             &store_path,
             &network_id,
-            actor_pubkey,
-            self.nonce.load(Ordering::SeqCst),
+            &actor_pubkey,
+            minimum_next_nonce,
             self.nonce_store_path.is_none(),
         )?;
-        self.nonce.store(
-            reserved.checked_add(1).ok_or_else(|| {
-                EvechainError::Validation("request nonce exhausted u64 range".to_string())
-            })?,
-            Ordering::SeqCst,
-        );
+        if is_participant {
+            self.nonce.store(
+                reserved.checked_add(1).ok_or_else(|| EvechainError::Validation("request nonce exhausted u64 range".to_string()))?,
+                Ordering::SeqCst,
+            );
+        }
         Ok(reserved)
     }
-
     /// Source-compatible convenience wrapper. Prefer reserve_nonce() in new
     /// code so storage errors can be propagated instead of panicking.
     pub fn next_nonce(&self) -> u64 {
@@ -800,41 +823,48 @@ impl EvechainClient {
         &mut self,
         operation: NetworkOperation,
     ) -> VResult<serde_json::Value> {
+        let participant_signer = self.identity.participant_key.clone();
+        self.submit_operation_as(operation, &participant_signer).await
+    }
+
+    /// Submit an operation as a separately enrolled actor such as a Web4 agent.
+    pub async fn submit_operation_as<S: NetworkOperationSigner + ?Sized>(
+        &mut self,
+        operation: NetworkOperation,
+        signer: &S,
+    ) -> VResult<serde_json::Value> {
         if self.connected_network_id.is_none() {
             self.connect().await?;
         }
         let network_id = self.resolved_network_id()?;
+        let actor_pubkey = signer.public_key_hex().trim().to_lowercase();
+        let decoded = hex::decode(&actor_pubkey)
+            .map_err(|_| EvechainError::Validation("operation signer must provide a 32-byte Ed25519 public key in hex".to_string()))?;
+        if decoded.len() != 32 {
+            return Err(EvechainError::Validation("operation signer must provide a 32-byte Ed25519 public key in hex".to_string()));
+        }
         let request_id = format!("req_{}", uuid::Uuid::new_v4().simple());
-        let nonce = self.reserve_nonce()?;
+        let nonce = self.reserve_nonce_for(&actor_pubkey)?;
         let timestamp_ms = now_ms();
         let payload_hash = blake3_hex(&canonical_json_bytes(&operation)?);
         let sign_bytes = SignedRequestEnvelope::canonical_signing_bytes(
-            &network_id,
-            &request_id,
-            &self.identity.participant_key.public_key_hex,
-            nonce,
-            timestamp_ms,
-            &payload_hash,
+            &network_id, &request_id, &actor_pubkey, nonce, timestamp_ms, &payload_hash,
         )?;
-        let signature = self.identity.participant_key.sign(&sign_bytes)?;
-
+        let signature = signer.sign_message(&sign_bytes)?;
+        if signature.len() != 128 || hex::decode(&signature).map(|b| b.len() != 64).unwrap_or(true) {
+            return Err(EvechainError::Signature("operation signer returned an invalid Ed25519 signature".to_string()));
+        }
         let body = serde_json::json!({
             "request_id": request_id,
             "network_id": network_id,
-            "actor_pubkey": self.identity.participant_key.public_key_hex,
+            "actor_pubkey": actor_pubkey,
             "nonce": nonce,
             "timestamp_ms": timestamp_ms,
             "signature": signature,
             "operation": operation,
         });
-
         let url = format!("{}/v1/transactions", self.base_url);
-        let resp = self
-            .http
-            .post(&url)
-            .json(&body)
-            .send()
-            .await
+        let resp = self.http.post(&url).json(&body).send().await
             .map_err(|e| EvechainError::Storage(e.to_string()))?;
         parse_json_response(resp).await
     }

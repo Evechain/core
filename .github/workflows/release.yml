@@ -1,9 +1,16 @@
 name: Release
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     tags:
       - "v*"
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -35,6 +42,54 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Validate release tag and every registry package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", tag)
+          if not match:
+              raise SystemExit(f"Release tags must use vMAJOR.MINOR.PATCH: {tag!r}")
+          expected = match.group(1)
+          root = pathlib.Path(".")
+
+          toml_paths = [
+              "Cargo.toml",
+              "crates/evechain-types/Cargo.toml",
+              "crates/evechain-core/Cargo.toml",
+              "sdks/rust/Cargo.toml",
+              "bindings/python/Cargo.toml",
+              "bindings/python/pyproject.toml",
+              "sdks/python/pyproject.toml",
+          ]
+          json_paths = [
+              "sdks/javascript/package.json",
+              "sdks/typescript/package.json",
+          ]
+
+          versions = {}
+          for path in toml_paths:
+              data = tomllib.loads((root / path).read_text(encoding="utf-8"))
+              versions[path] = data.get("package", data.get("project", {})).get("version")
+          for path in json_paths:
+              versions[path] = json.loads((root / path).read_text(encoding="utf-8"))["version"]
+
+          mismatches = {path: version for path, version in versions.items() if version != expected}
+          if mismatches:
+              lines = "\n".join(f"  {path}: {version!r}" for path, version in mismatches.items())
+              raise SystemExit(f"Tag {tag} does not match every distributable package version {expected}:\n{lines}")
+          print(f"Release tag {tag} matches all {len(versions)} versioned package manifests.")
+          PY
+
       - name: Install MSYS2 toolchain
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@85751146a9c63f739bf57012c73c7df5c7701df7 # v2.25.0
@@ -56,7 +111,20 @@ jobs:
           "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Rust format check
-        run: cargo fmt --all --check
+        shell: bash
+        run: |
+          for package in \
+            evechain \
+            evechain-types \
+            evechain-core \
+            evechain-storage \
+            evechain-consensus \
+            evechain-api \
+            evechain-node \
+            evechain-cli \
+            evechain-sdk; do
+            cargo fmt --check --package "$package"
+          done
 
       - name: Rust lint
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -105,11 +173,12 @@ jobs:
 
           Write-Host "Windows GNU build verified"
 
-      - name: Build Python wheels
+      - name: Build optional Python native wheels
         uses: PyO3/maturin-action@4b9e6d8c52509d516244f2232c191ec3e80f8fb2 # v1.46.0
         with:
+          working-directory: bindings/python
           command: build
-          args: --release --out dist
+          args: --release --compatibility pypi --out dist
 
       #
       # ----------------------------
@@ -148,14 +217,25 @@ jobs:
       - name: Package macOS native bundle
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          NATIVE_ARCH: ${{ runner.arch }}
         run: |
-          mkdir -p native/include
+          set -euo pipefail
+          case "$NATIVE_ARCH" in
+            X64) PACKAGE_ARCH="x86_64" ;;
+            ARM64) PACKAGE_ARCH="aarch64" ;;
+            *)
+              echo "Unsupported macOS runner architecture: $NATIVE_ARCH" >&2
+              exit 1
+              ;;
+          esac
 
+          mkdir -p native/include
           cp target/release/libevechain_core.dylib native/
           cp include/evechain_core.h native/include/
           echo "1" > native/ABI_VERSION
-
-          tar -czf evechain-core-macos-x86_64.tar.gz -C native .
+          printf '%s\n' "$PACKAGE_ARCH" > native/ARCH
+          tar -czf "evechain-core-macos-${PACKAGE_ARCH}.tar.gz" -C native .
 
       #
       # ----------------------------
@@ -167,7 +247,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
           name: wheels-${{ matrix.os }}
-          path: dist
+          path: bindings/python/dist
+          if-no-files-found: error
 
       - name: Upload Windows native artifact
         if: runner.os == 'Windows'
@@ -187,11 +268,13 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f42607fa48 # v4.6.2
         with:
-          name: evechain-core-macos-x86_64
-          path: evechain-core-macos-x86_64.tar.gz
+          name: evechain-core-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+          path: evechain-core-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
+          if-no-files-found: error
 
   publish-containers:
     name: Publish versioned GHCR container images
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:

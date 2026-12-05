@@ -163,14 +163,20 @@ export class EvechainClient {
     this.nonceStorePath = nonceStorePath;
   }
 
-  async reserveNonce() {
+  async reserveNonce(actorPubkey = this.identity.participant_key.public_key_hex) {
     const networkId = this.resolvedNetworkId();
-    const actorPubkey = this.identity.participant_key.public_key_hex;
-    const key = crypto.createHash("sha256").update(`${networkId}::${actorPubkey}`).digest("hex");
+    actorPubkey = String(actorPubkey).trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(actorPubkey)) throw new Error("Nonce actor must be a 32-byte Ed25519 public key in hex");
+    const key = crypto.createHash("sha256").update(networkId + "::" + actorPubkey).digest("hex");
     const useDefaultStore = !this.nonceStorePath;
-    const storePath = this.nonceStorePath || path.join(os.homedir(), ".evechain", "nonces", `${key}.json`);
-    const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, this.nonce, useDefaultStore);
-    this.nonce = reserved + 1;
+    let storePath = this.nonceStorePath || path.join(os.homedir(), ".evechain", "nonces", key + ".json");
+    if (this.nonceStorePath && actorPubkey !== this.identity.participant_key.public_key_hex.toLowerCase()) {
+      storePath = this.nonceStorePath + "." + key.slice(0, 16) + ".json";
+    }
+    const isParticipant = actorPubkey === this.identity.participant_key.public_key_hex.toLowerCase();
+    const minimumNextNonce = isParticipant ? this.nonce : 1;
+    const reserved = await reserveDurableNonce(storePath, networkId, actorPubkey, minimumNextNonce, useDefaultStore);
+    if (isParticipant) this.nonce = reserved + 1;
     return reserved;
   }
 
@@ -316,25 +322,41 @@ export class EvechainClient {
   }
 
   async submitOperation(operation) {
+    const participant = this.identity.participant_key;
+    return this.submitOperationAs(operation, {
+      public_key_hex: participant.public_key_hex,
+      sign: (messageBytes) => signEd25519(participant.private_key_hex, messageBytes),
+    });
+  }
+
+  /** Submit an operation as an enrolled participant or agent. */
+  async submitOperationAs(operation, signer) {
     if (!this.connectedNetworkId) await this.connect();
     const networkId = this.resolvedNetworkId();
-    const requestId = `req_${crypto.randomUUID().replace(/-/g, "")}`;
-    const nonce = await this.reserveNonce();
+    const actorPubkey = String(signer && signer.public_key_hex || "").trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(actorPubkey)) throw new Error("Operation signer must provide a 32-byte Ed25519 public key in hex");
+    const requestId = "req_" + crypto.randomUUID().replace(/-/g, "");
+    const nonce = await this.reserveNonce(actorPubkey);
     const timestampMs = Date.now();
     const payloadHash = blake3Hex(canonicalJsonBytes(operation));
     const signingBytes = canonicalJsonBytes({
-      actor_pubkey: this.identity.participant_key.public_key_hex,
+      actor_pubkey: actorPubkey,
       network_id: networkId,
       nonce,
       payload_hash: payloadHash,
       request_id: requestId,
       timestamp_ms: timestampMs,
     });
-    const signature = signEd25519(this.identity.participant_key.private_key_hex, signingBytes);
+    let signature;
+    if (typeof signer.sign === "function") signature = await signer.sign(signingBytes);
+    else if (typeof signer.private_key_hex === "string") signature = signEd25519(signer.private_key_hex, signingBytes);
+    else throw new Error("Operation signer must provide sign(messageBytes) or private_key_hex");
+    signature = String(signature).trim().toLowerCase();
+    if (!/^[0-9a-f]{128}$/.test(signature)) throw new Error("Operation signer returned an invalid Ed25519 signature");
     return this.postJson("/v1/transactions", {
       request_id: requestId,
       network_id: networkId,
-      actor_pubkey: this.identity.participant_key.public_key_hex,
+      actor_pubkey: actorPubkey,
       nonce,
       timestamp_ms: timestampMs,
       signature,

@@ -1,13 +1,44 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "evechain-sdk"
 version = "0.2.0"
 description = "Official Python SDK for Evechain and Vector Language (.vx / .vdx)."
-requires-python = ">=3.9"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+keywords = ["evechain", "web4", "sdk", "blockchain", "ed25519", "evebook"]
 dependencies = []
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed"
+]
 
 [project.optional-dependencies]
 native = ["evechain-native>=0.2.0"]
+
+[project.urls]
+Homepage = "https://github.com/Evechain/core"
+Repository = "https://github.com/Evechain/core"
+Documentation = "https://github.com/Evechain/core/tree/main/docs/sdk"
+Issues = "https://github.com/Evechain/core/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["evechain_sdk*"]
+
+[tool.setuptools.package-data]
+evechain_sdk = ["py.typed"]

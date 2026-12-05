@@ -4,10 +4,15 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Official Rust SDK for Evechain (async + blocking clients, Ed25519 auth, .vx/.vdx submission, WebSocket streaming)."
+repository = "https://github.com/Evechain/core"
+readme = "README.md"
+documentation = "https://github.com/Evechain/core/tree/main/docs/sdk"
+keywords = ["evechain", "web4", "sdk", "blockchain", "ed25519"]
+categories = ["api-bindings", "asynchronous", "cryptography"]
 
 [dependencies]
-evechain-types = { path = "../../crates/evechain-types" }
-evebook-language = { path = "../../vendor/evebook" }
+evechain-types = { version = "0.2.0", path = "../../crates/evechain-types" }
+evebook-language = { version = "1.2.0", path = "../../vendor/evebook" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }

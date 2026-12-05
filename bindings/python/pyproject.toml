@@ -6,4 +6,25 @@ build-backend = "maturin"
 name = "evechain-native"
 version = "0.2.0"
 description = "Optional native Rust acceleration binding for Evechain SDK Python client."
+readme = "README.md"
 requires-python = ">=3.8"
+license = "MIT OR Apache-2.0"
+keywords = ["evechain", "web4", "sdk", "pyo3", "native", "blake3"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only"
+]
+
+[project.urls]
+Homepage = "https://github.com/Evechain/core"
+Repository = "https://github.com/Evechain/core"
+Documentation = "https://github.com/Evechain/core/tree/main/docs/sdk/PYTHON.md"
+Issues = "https://github.com/Evechain/core/issues"

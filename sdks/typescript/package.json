@@ -2,15 +2,56 @@
   "name": "@evechain/ts-sdk",
   "version": "0.2.0",
   "type": "module",
-  "description": "Official strongly-typed TypeScript SDK for Evechain and Vector Language (.vx / .vdx).",
-  "main": "./src/index.ts",
+  "description": "Official strongly typed TypeScript SDK for Evechain, Web4 operations and Evebook programs.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./browser": "./src/browser.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    }
   },
+  "files": [
+    "dist/",
+    "README.md"
+  ],
+  "sideEffects": false,
   "scripts": {
-    "check": "../../node_modules/.bin/tsc -p tsconfig.json --noEmit",
-    "build": "../../node_modules/.bin/tsc -p tsconfig.json --noEmit"
+    "check": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json"
   },
-  "license": "MIT OR Apache-2.0"
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.5"
+  },
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Evechain/core",
+    "directory": "sdks/typescript"
+  },
+  "homepage": "https://github.com/Evechain/core/tree/main/sdks/typescript#readme",
+  "bugs": {
+    "url": "https://github.com/Evechain/core/issues"
+  },
+  "keywords": [
+    "evechain",
+    "web4",
+    "sdk",
+    "blockchain",
+    "typescript",
+    "ed25519",
+    "vector-language",
+    "evebook"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

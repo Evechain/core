@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "sdks" / "python"))
 from evechain_sdk import (  # noqa: E402
     ClientIdentity,
     KeypairMaterial,
+    NetworkOperationSigner,
     EvechainClient,
     EvechainError,
     blake3_hex,
@@ -127,6 +128,52 @@ class PythonSdkSecurityTests(unittest.TestCase):
             self.assertEqual(saved["network_id"], "nonce-network")
             self.assertEqual(saved["actor_pubkey"], ident.participant_key.public_key_hex)
             self.assertEqual(saved["next_nonce"], 4)
+
+    def test_custom_agent_signer_protocol_submits_actor_scoped_operation(self):
+        participant = ClientIdentity.from_keys("py-signer", "11" * 32, "22" * 32)
+        agent_key = KeypairMaterial.from_private_hex("agent", "33" * 32)
+
+        class RemoteSigner:
+            public_key_hex = agent_key.public_key_hex
+
+            def __init__(self):
+                self.calls = 0
+
+            def sign(self, message: bytes) -> str:
+                self.calls += 1
+                return agent_key.sign(message)
+
+        signer = RemoteSigner()
+        self.assertIsInstance(signer, NetworkOperationSigner)
+        with tempfile.TemporaryDirectory() as tmp:
+            client = EvechainClient(
+                "http://127.0.0.1:8080",
+                participant,
+                "agent-signer-network",
+                nonce_store_path=str(Path(tmp) / "nonce.json"),
+            )
+            client.connected_network_id = "agent-signer-network"
+            captured = {}
+
+            def capture_post(path, payload):
+                captured["path"] = path
+                captured["payload"] = payload
+                return {"accepted": True}
+
+            client.post_json = capture_post
+            result = client.submit_operation_as(
+                {"op": "UpdateEntityMetadata", "payload": {
+                    "entity_id": "ent_test",
+                    "metadata": {"status": "active"},
+                }},
+                signer,
+            )
+
+            self.assertEqual(result, {"accepted": True})
+            self.assertEqual(captured["path"], "/v1/transactions")
+            self.assertEqual(captured["payload"]["actor_pubkey"], agent_key.public_key_hex)
+            self.assertEqual(len(captured["payload"]["signature"]), 128)
+            self.assertEqual(signer.calls, 1)
 
     def test_contracts_loans_and_explorer_methods_exposed(self):
         ident = ClientIdentity.from_keys("py-parity", "11" * 32, "22" * 32)

@@ -275,6 +275,21 @@ test("Node SDK persists and serializes request nonce reservations across client 
     assert.equal(saved.network_id, "nonce-test-network");
     assert.equal(saved.actor_pubkey, identity.participant_key.public_key_hex);
     assert.equal(saved.next_nonce, 4);
+
+    const agentIdentity = JsIdentity.fromKeys(
+      "nonce-agent",
+      "3333333333333333333333333333333333333333333333333333333333333333",
+      "4444444444444444444444444444444444444444444444444444444444444444",
+    );
+    const agentPubkey = agentIdentity.participant_key.public_key_hex;
+    const agentClients = [
+      new JsEvechainClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
+      new JsEvechainClient("http://127.0.0.1:8080", identity, "nonce-test-network", storePath),
+    ];
+    for (const client of agentClients) client.connectedNetworkId = "nonce-test-network";
+    const agentNonces = await Promise.all(agentClients.map((client) => client.reserveNonce(agentPubkey)));
+    assert.deepEqual(agentNonces.sort((a, b) => a - b), [1, 2]);
+    assert.equal(await restarted.reserveNonce(agentPubkey), 3);
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true });
   }
@@ -318,6 +333,23 @@ test("Browser SDK persists nonce reservations across tabs and page restarts", as
   assert.equal(saved.network_id, "browser-network");
   assert.equal(saved.actor_pubkey, identity.participant_key.public_key_hex);
   assert.equal(saved.next_nonce, 4);
+
+  const agentIdentity = JsIdentity.fromKeys(
+    "browser-agent-nonce-test",
+    "5555555555555555555555555555555555555555555555555555555555555555",
+    "6666666666666666666666666666666666666666666666666666666666666666",
+  );
+  const agentPubkey = agentIdentity.participant_key.public_key_hex;
+  const agentClients = [
+    new JsBrowserEvechainClient("https://node.invalid", identity, "browser-network", storage, lockManager),
+    new JsBrowserEvechainClient("https://node.invalid", identity, "browser-network", storage, lockManager),
+  ];
+  for (const client of agentClients) client.connectedNetworkId = "browser-network";
+  const agentNonces = await Promise.all(agentClients.map((client) => client.reserveNonce(agentPubkey)));
+  assert.deepEqual(agentNonces.sort((a, b) => a - b), [1, 2]);
+  const restartedAgent = new JsBrowserEvechainClient("https://node.invalid", identity, "browser-network", storage, lockManager);
+  restartedAgent.connectedNetworkId = "browser-network";
+  assert.equal(await restartedAgent.reserveNonce(agentPubkey), 3);
 });
 
 test("Negative crypto parity: rejects weak pubkeys, tampered fields, and malformed signatures", async () => {

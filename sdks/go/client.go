@@ -11,11 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sync"
 	"path/filepath"
-	"sort"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -46,30 +46,43 @@ func NewClient(baseURL string, identity ClientIdentity, expectedNetworkID string
 // ReserveNonce persists the next nonce before returning it, so a lost HTTP
 // response cannot cause the next process to reuse a nonce the node committed.
 func (c *Client) ReserveNonce() (uint64, error) {
+	return c.ReserveNonceFor(c.Identity.ParticipantKey.PublicKeyHex)
+}
+
+// ReserveNonceFor persists a distinct nonce sequence for the supplied enrolled actor key.
+func (c *Client) ReserveNonceFor(actorPubkey string) (uint64, error) {
 	networkID, err := c.resolvedNetworkID()
 	if err != nil {
 		return 0, err
+	}
+	actorPubkey = strings.ToLower(strings.TrimSpace(actorPubkey))
+	decoded, err := hex.DecodeString(actorPubkey)
+	if err != nil || len(decoded) != 32 {
+		return 0, fmt.Errorf("nonce actor must be a 32-byte Ed25519 public key in hex")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return 0, fmt.Errorf("resolve user home for durable nonce store: %w", err)
 	}
+	digest := sha256.Sum256([]byte(networkID + "::" + actorPubkey))
 	storePath := c.NonceStorePath
 	if storePath == "" {
-		digest := sha256.Sum256([]byte(networkID + "::" + c.Identity.ParticipantKey.PublicKeyHex))
 		storePath = filepath.Join(home, ".evechain", "nonces", hex.EncodeToString(digest[:])+".json")
+	} else if actorPubkey != strings.ToLower(c.Identity.ParticipantKey.PublicKeyHex) {
+		storePath += "." + hex.EncodeToString(digest[:8]) + ".json"
 	}
-	reserved, err := reserveDurableNonce(
-		storePath,
-		networkID,
-		c.Identity.ParticipantKey.PublicKeyHex,
-		c.nonce.Load(),
-		c.NonceStorePath == "",
-	)
+	isParticipant := actorPubkey == strings.ToLower(c.Identity.ParticipantKey.PublicKeyHex)
+	minimumNextNonce := uint64(1)
+	if isParticipant {
+		minimumNextNonce = c.nonce.Load()
+	}
+	reserved, err := reserveDurableNonce(storePath, networkID, actorPubkey, minimumNextNonce, c.NonceStorePath == "")
 	if err != nil {
 		return 0, err
 	}
-	c.nonce.Store(reserved + 1)
+	if isParticipant {
+		c.nonce.Store(reserved + 1)
+	}
 	return reserved, nil
 }
 
@@ -475,17 +488,31 @@ func (c *Client) UpdateWalletReceivePolicy(walletID, mode string, allowedSenders
 }
 
 func (c *Client) SubmitOperation(operation map[string]any) (map[string]any, error) {
+	return c.SubmitOperationAs(operation, c.Identity.ParticipantKey.PublicKeyHex, c.Identity.ParticipantKey.Sign)
+}
+
+// SubmitOperationAs signs a transaction as a separately enrolled actor such as an agent.
+// The signer callback can be backed by a local key, HSM, KMS or remote signer.
+func (c *Client) SubmitOperationAs(operation map[string]any, actorPubkey string, sign func([]byte) (string, error)) (map[string]any, error) {
 	if c.ConnectedNetworkID == "" {
 		if _, err := c.Connect(); err != nil {
 			return nil, err
 		}
+	}
+	actorPubkey = strings.ToLower(strings.TrimSpace(actorPubkey))
+	decoded, err := hex.DecodeString(actorPubkey)
+	if err != nil || len(decoded) != 32 {
+		return nil, fmt.Errorf("operation signer must provide a 32-byte Ed25519 public key in hex")
+	}
+	if sign == nil {
+		return nil, fmt.Errorf("operation signer callback is required")
 	}
 	networkID, err := c.resolvedNetworkID()
 	if err != nil {
 		return nil, err
 	}
 	requestID := newRequestID()
-	nonce, err := c.ReserveNonce()
+	nonce, err := c.ReserveNonceFor(actorPubkey)
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +523,7 @@ func (c *Client) SubmitOperation(operation map[string]any) (map[string]any, erro
 	}
 	payloadHash := Blake3Hex(opBytes)
 	signingBytes, err := CanonicalJSONBytes(map[string]any{
-		"actor_pubkey": c.Identity.ParticipantKey.PublicKeyHex,
+		"actor_pubkey": actorPubkey,
 		"network_id":   networkID,
 		"nonce":        nonce,
 		"payload_hash": payloadHash,
@@ -506,18 +533,24 @@ func (c *Client) SubmitOperation(operation map[string]any) (map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
-	sig, err := c.Identity.ParticipantKey.Sign(signingBytes)
+	sig, err := sign(signingBytes)
 	if err != nil {
 		return nil, err
+	}
+	if len(sig) != 128 {
+		return nil, fmt.Errorf("operation signer returned an invalid Ed25519 signature")
+	}
+	if _, err := hex.DecodeString(sig); err != nil {
+		return nil, fmt.Errorf("operation signer returned a non-hex Ed25519 signature")
 	}
 	var out map[string]any
 	err = c.PostJSON("/v1/transactions", map[string]any{
 		"request_id":   requestID,
 		"network_id":   networkID,
-		"actor_pubkey": c.Identity.ParticipantKey.PublicKeyHex,
+		"actor_pubkey": actorPubkey,
 		"nonce":        nonce,
 		"timestamp_ms": timestampMs,
-		"signature":    sig,
+		"signature":    strings.ToLower(sig),
 		"operation":    operation,
 	}, &out)
 	return out, err
