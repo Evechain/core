@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry v0.2.0 after synchronizing the tested Cargo.lock and fixing explicit GitHub Release asset upload targeting. Keep the original immutable tag unchanged.",
-  "recoveryAttempt": 4
+  "reason": "Retry v0.2.0 after replacing the failing crates.io HTTP visibility poll with Cargo sparse-index version detection; retain the original immutable tag.",
+  "recoveryAttempt": 5
 }
