@@ -90,7 +90,7 @@ jobs:
               actual[name] = json.loads((root / name).read_text(encoding="utf-8"))["version"]
 
           if ref.startswith("refs/tags/"):
-              if not re.fullmatch(r"v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?", tag):
+              if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
                   raise SystemExit(f"Expected a SemVer vMAJOR.MINOR.PATCH tag, received {tag!r}")
               expected = tag[1:]
           else:
@@ -98,9 +98,9 @@ jobs:
 
           errors = {name: version for name, version in actual.items() if version != expected}
           if errors:
-              formatted = "\\n".join(f"  {name}: {version!r}" for name, version in errors.items())
+              formatted = "\n".join(f"  {name}: {version!r}" for name, version in errors.items())
               raise SystemExit(
-                  f"Package versions must all match {expected!r}:\\n{formatted}"
+                  f"Package versions must all match {expected!r}:\n{formatted}"
               )
           print(f"All {len(actual)} distributable manifests match {expected}.")
           PY
