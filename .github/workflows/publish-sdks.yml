@@ -238,7 +238,7 @@ jobs:
         with:
           working-directory: bindings/python
           command: build
-          args: --release --out dist
+          args: --release --compatibility pypi --out dist
           rust-toolchain: stable
           rustup-components: rustfmt
           sccache: true
