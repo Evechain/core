@@ -1,4 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Recover the immutable v0.2.0 release from current main workflow definitions. Do not move or recreate the release tag."
+  "reason": "Recover the immutable v0.2.0 release from current main workflow definitions. Do not move or recreate the release tag.",
+  "recoveryAttempt": 2
 }
