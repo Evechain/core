@@ -14,3 +14,6 @@ evechain-types = { version = "0.2.0", path = "../../crates/evechain-types" }
 evechain-core = { version = "0.2.0", path = "../../crates/evechain-core" }
 pyo3 = { version = "0.28.3", features = ["extension-module", "abi3-py38"] }
 serde_json = "1"
+
+# Keep this extension crate independent of the root Evechain workspace.
+[workspace]
