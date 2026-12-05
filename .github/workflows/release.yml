@@ -7,6 +7,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing immutable release tag whose build artifacts should be attached"
+        required: true
+        type: string
 
 concurrency:
   group: release-${{ github.event.pull_request.number || github.ref }}
@@ -29,8 +35,10 @@ jobs:
           - macos-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout tagged source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -43,10 +51,10 @@ jobs:
           python-version: "3.11"
 
       - name: Validate release tag and every registry package version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           python - <<'PY'
           import json
@@ -275,21 +283,21 @@ jobs:
 
   publish-github-release:
     name: Attach downloadable artifacts to the GitHub Release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download native library bundles
-        uses: actions/download-artifact@7fc4fb55c7d0c7b198b1c7466e1efd7c7d05fb26 # v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evechain-core-*
           path: release-assets
           merge-multiple: true
 
       - name: Download platform Python extension wheels
-        uses: actions/download-artifact@7fc4fb55c7d0c7b198b1c7466e1efd7c7d05fb26 # v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: wheels-*
           path: release-assets
@@ -316,7 +324,7 @@ jobs:
       - name: Create the GitHub Release and attach build artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
