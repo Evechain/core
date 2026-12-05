@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 import secrets
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from .blake3 import blake3_hex
 from .ed25519 import public_key_from_seed, sign as ed25519_sign, verify as ed25519_verify
 
@@ -56,6 +56,7 @@ class KeypairMaterial:
         return ed25519_sign(seed, message).hex()
 
 
+@runtime_checkable
 class NetworkOperationSigner(Protocol):
     """Structural signer contract for participant and enrolled-agent operations."""
 
