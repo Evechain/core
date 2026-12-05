@@ -19,6 +19,7 @@ from .crypto import (
     PROTOCOL_VERSION,
     ClientIdentity,
     KeypairMaterial,
+    NetworkOperationSigner,
     canonical_program_submit_object,
     canonical_transfer_approval_object,
     canonical_wallet_pop_object,
@@ -407,7 +408,7 @@ class EvechainClient:
     def submit_operation(self, operation: Dict[str, Any]) -> Dict[str, Any]:
         return self.submit_operation_as(operation, self.identity.participant_key)
 
-    def submit_operation_as(self, operation: Dict[str, Any], signer: KeypairMaterial) -> Dict[str, Any]:
+    def submit_operation_as(self, operation: Dict[str, Any], signer: NetworkOperationSigner) -> Dict[str, Any]:
         """Submit as an enrolled participant/agent using a KeypairMaterial signer.
 
         The node still validates actor enrollment, scopes and capabilities.
