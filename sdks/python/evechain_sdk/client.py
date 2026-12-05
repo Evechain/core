@@ -409,9 +409,11 @@ class EvechainClient:
         return self.submit_operation_as(operation, self.identity.participant_key)
 
     def submit_operation_as(self, operation: Dict[str, Any], signer: NetworkOperationSigner) -> Dict[str, Any]:
-        """Submit as an enrolled participant/agent using a KeypairMaterial signer.
+        """Submit as an enrolled participant or agent using a typed signer adapter.
 
-        The node still validates actor enrollment, scopes and capabilities.
+        Implement NetworkOperationSigner to integrate a local key, HSM or remote
+        signing service. The node still validates actor enrollment, scopes and
+        capabilities.
         """
         if not self.connected_network_id:
             self.connect()
