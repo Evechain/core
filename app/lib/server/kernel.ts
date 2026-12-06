@@ -64,6 +64,22 @@ export function requireAdminToken(
   return { ok: true };
 }
 
+export function logServerEvent(
+  level: "info" | "warn" | "error",
+  event: string,
+  details: Record<string, unknown> = {},
+): void {
+  console.log(
+    JSON.stringify({
+      ts: new Date().toISOString(),
+      level,
+      event,
+      upstream_api: getNetworkApiUrl(),
+      ...details,
+    }),
+  );
+}
+
 export function resolveSafeBackupPath(rawFilename?: string): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const supplied = (rawFilename ?? "").trim();
