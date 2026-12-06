@@ -286,7 +286,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             tls_key_path: (!cfg.tls.key_path.is_empty()).then(|| PathBuf::from(&cfg.tls.key_path)),
         };
         let backend: Arc<dyn evechain_api::NetworkNodeBackend> = Arc::new(handle);
-        Some(tokio::spawn(async move { serve_api(backend, api_cfg).await }))
+        Some(tokio::spawn(
+            async move { serve_api(backend, api_cfg).await },
+        ))
     } else {
         None
     };

@@ -743,7 +743,10 @@ pub async fn start_node_runtime(
     cfg: NodeConfig,
     explicit_genesis: Option<GenesisConfig>,
     shutdown: ShutdownSignal,
-) -> Result<(NodeHandle, tokio::task::JoinHandle<VResult<()>>), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<
+    (NodeHandle, tokio::task::JoinHandle<VResult<()>>),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
     cfg.validate()?;
     if requires_shared_genesis(cfg.profile)
         && explicit_genesis.is_none()
@@ -944,7 +947,10 @@ async fn run_node_loop(
             for ma in boot_addrs {
                 if let Some(peer_id) = extract_peer_id(&ma) {
                     if peer_id != identity.libp2p_peer_id {
-                        swarm.behaviour_mut().kademlia.add_address(&peer_id, ma.clone());
+                        swarm
+                            .behaviour_mut()
+                            .kademlia
+                            .add_address(&peer_id, ma.clone());
                         if let Err(error) = swarm.dial(ma.clone()) {
                             tracing::warn!(%ma, %error, "failed to dial configured bootstrap peer");
                         }
@@ -1825,7 +1831,10 @@ fn bounded_sync_commits(
     let mut selected = Vec::new();
     let mut encoded_bytes = 0usize;
 
-    for record in records.into_iter().filter(|record| record.proposal.height >= from_height) {
+    for record in records
+        .into_iter()
+        .filter(|record| record.proposal.height >= from_height)
+    {
         if selected.len() >= MAX_SYNC_BATCH_COMMITS {
             break;
         }

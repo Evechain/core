@@ -788,7 +788,6 @@ pub fn validate_peer_dial_multiaddr(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod operational_config_tests {
     use super::{validate_discovery_mode, NodeConfig};
@@ -798,7 +797,10 @@ mod operational_config_tests {
         for mode in ["hybrid", "kademlia", "bootstrap", "none"] {
             assert!(validate_discovery_mode(mode).is_ok(), "{mode}");
         }
-        assert!(validate_discovery_mode("mdns").unwrap_err().to_string().contains("not compiled"));
+        assert!(validate_discovery_mode("mdns")
+            .unwrap_err()
+            .to_string()
+            .contains("not compiled"));
         assert!(validate_discovery_mode("unknown").is_err());
     }
 
@@ -806,7 +808,11 @@ mod operational_config_tests {
     fn unsupported_relay_server_mode_fails_fast() {
         let mut config = NodeConfig::default();
         config.enable_relay_server = true;
-        assert!(config.validate().unwrap_err().to_string().contains("not supported"));
+        assert!(config
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("not supported"));
     }
 
     #[test]
@@ -814,6 +820,10 @@ mod operational_config_tests {
         let mut config = NodeConfig::default();
         config.discovery_mode = "none".to_string();
         config.bootstrap_peers = vec!["/ip4/127.0.0.1/tcp/9000".to_string()];
-        assert!(config.validate().unwrap_err().to_string().contains("cannot be combined"));
+        assert!(config
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("cannot be combined"));
     }
 }
