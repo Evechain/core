@@ -18,49 +18,43 @@
   "portsAttributes": {
     "8080": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "8081": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "8082": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "8083": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "8088": {
       "label": "Evechain read-only Beta API",
-      "onAutoForward": "notify",
-      "visibility": "private"
+      "onAutoForward": "notify"
     },
     "9001": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "9002": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "9003": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     },
     "9004": {
       "label": "Internal node port - do not publish",
-      "onAutoForward": "ignore",
-      "visibility": "private"
+      "onAutoForward": "ignore"
     }
   },
-  "shutdownAction": "stopContainer"
+  "shutdownAction": "stopContainer",
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  }
 }
