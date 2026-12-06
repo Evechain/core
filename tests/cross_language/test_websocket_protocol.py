@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sdks" / "python"))
 
 from evechain_sdk.canonical import canonical_json_bytes
-from evechain_sdk.ws import _read_server_frame, _validate_upgrade
+from evechain_sdk.ws import _read_server_frame, _validate_upgrade, _verified_tls_context
 
 
 class WebSocketProtocolTests(unittest.TestCase):
@@ -73,6 +73,24 @@ class WebSocketProtocolTests(unittest.TestCase):
         secured = _verified_tls_context(supplied)
         self.assertIs(secured, supplied)
         self.assertGreaterEqual(secured.minimum_version, ssl.TLSVersion.TLSv1_2)
+
+    def test_default_tls_context_requires_tls12_and_certificate_validation(self):
+        context = _verified_tls_context()
+        self.assertGreaterEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+
+    def test_custom_tls_context_cannot_downgrade_or_disable_verification(self):
+        weak_version = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        weak_version.minimum_version = ssl.TLSVersion.TLSv1
+        with self.assertRaisesRegex(ValueError, "TLS 1.2"):
+            _verified_tls_context(weak_version)
+
+        weak_verification = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        weak_verification.check_hostname = False
+        weak_verification.verify_mode = ssl.CERT_NONE
+        with self.assertRaisesRegex(ValueError, "verify certificates"):
+            _verified_tls_context(weak_verification)
 
     def test_rejects_masked_server_frame(self):
         with self.assertRaises(ValueError):

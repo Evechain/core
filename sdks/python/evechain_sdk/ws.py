@@ -108,11 +108,26 @@ def _validate_upgrade(reader: Any, key: str) -> None:
 
 
 def _verified_tls_context(context: Optional[ssl.SSLContext] = None) -> ssl.SSLContext:
-    """Return a certificate-verifying context that refuses TLS versions below 1.2."""
-    tls_context = context or ssl.create_default_context()
-    if tls_context.minimum_version < ssl.TLSVersion.TLSv1_2:
+    """Return a certificate-verifying TLS 1.2+ context.
+
+    Do not use create_default_context here: its protocol floor is not explicit
+    enough for the security policy enforced by this client.
+    """
+    if context is None:
+        tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
-    return tls_context
+        tls_context.verify_mode = ssl.CERT_REQUIRED
+        tls_context.check_hostname = True
+        tls_context.load_default_certs()
+        return tls_context
+
+    if context.minimum_version < ssl.TLSVersion.TLSv1_2:
+        raise ValueError("custom WebSocket TLS context must require TLS 1.2 or newer")
+    if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
+        raise ValueError(
+            "custom WebSocket TLS context must verify certificates and hostnames"
+        )
+    return context
 
 
 def subscribe_events_thread(
