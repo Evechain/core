@@ -14,7 +14,7 @@ Keep node, participant, Agent and signer keys separate. Do not copy one operator
 
 ## Obtain network configuration
 
-Before starting, obtain the exact network ID and protocol version, shared public genesis file, node-specific TOML configuration, bootstrap multiaddresses, allowed API bind/TLS arrangement, node identity and protected passphrase procedure from the network operator. Do not generate a separate genesis for a node joining an existing network.
+Before starting, obtain the exact network ID and protocol version, shared public genesis file, node-specific TOML configuration, bootstrap multiaddresses, allowed API bind/TLS arrangement, and the network's node enrollment procedure from the operator. Generate your own private node identity and protect its passphrase locally. Do not generate a separate genesis for a node joining an existing network.
 
 ## Create a node identity locally
 
