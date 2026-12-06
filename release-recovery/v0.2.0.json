@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry immutable v0.2.0 downloadable asset publication using the dedicated EVECHAIN_RELEASE_TOKEN with repository Contents and Workflows write permissions. Preserve the original v0.2.0 tag and release.",
-  "recoveryAttempt": 9
+  "reason": "Resume the existing immutable v0.2.0 supplemental draft by release ID. Verify all seven assets, publish the draft so GitHub materializes assets-v0.2.0, and verify that tag resolves to the original v0.2.0 source commit.",
+  "recoveryAttempt": 10
 }
