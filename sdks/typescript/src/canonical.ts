@@ -4,13 +4,13 @@ export function sortJsonValue(value: unknown): unknown {
   }
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    const out = Object.create(null) as Record<string, unknown>;
-    for (const k of Object.keys(record).sort()) {
-      if (record[k] !== undefined) {
-        out[k] = sortJsonValue(record[k]);
-      }
-    }
-    return out;
+    const entries: Array<[string, unknown]> = Object.keys(record)
+      .sort()
+      .filter((key) => record[key] !== undefined)
+      .map((key) => [key, sortJsonValue(record[key])]);
+    // Object.fromEntries defines own data properties; unlike assignment to
+    // an ordinary object, "__proto__" cannot invoke a prototype setter.
+    return Object.fromEntries(entries);
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {

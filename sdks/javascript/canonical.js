@@ -3,13 +3,13 @@ export function sortJsonValue(value) {
     return value.map(sortJsonValue);
   }
   if (value !== null && typeof value === "object") {
-    const out = Object.create(null);
-    for (const k of Object.keys(value).sort()) {
-      if (value[k] !== undefined) {
-        out[k] = sortJsonValue(value[k]);
-      }
-    }
-    return out;
+    const entries = Object.keys(value)
+      .sort()
+      .filter((key) => value[key] !== undefined)
+      .map((key) => [key, sortJsonValue(value[key])]);
+    // Object.fromEntries defines own data properties; unlike assignment to
+    // an ordinary object, "__proto__" cannot invoke a prototype setter.
+    return Object.fromEntries(entries);
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
