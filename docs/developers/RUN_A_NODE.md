@@ -1,108 +1,91 @@
 # Run an Evechain node
 
-A full node joins an existing Evechain network, verifies and replicates its state, and participates in peer synchronization. **You do not need to clone or compile Core to run a released node.** Use the published container image.
+This guide is for operators who provide P2P and API infrastructure. It is not required for an application developer using an SDK.
 
-## Roles and identities
+A node that joins an existing network must use the network's exact shared genesis, network ID, protocol version and compatible signer configuration. Never generate a private genesis for an existing network. Generate the node's own private identity on the host or secure environment where it will run.
 
-- **Full node:** runs the network software, stores and verifies network state, and synchronizes with peers.
-- **Bootstrap seed:** provides peer discovery/connectivity support. It is not automatically a signer.
-- **Signer:** participates in consensus only when its public key is authorized by the shared genesis or a certified signer-membership transition.
-- **Participant:** application-level membership associated with a client identity. It is separate from the host running a node.
-- **Agent:** an independently keyed machine principal with explicit Entity assignments and capabilities.
+## 1. Obtain the network's public configuration
 
-Keep node, participant, Agent and signer keys separate. Do not copy one operator's signer key to another host.
+From the network operator, obtain through a trusted channel:
+- the shared genesis.json and its published checksum/commitment;
+- profile, network ID and protocol version;
+- bootstrap peer multiaddresses and expected public P2P reachability;
+- API/TLS and monitoring configuration; and
+- the documented procedure for applying for signer membership, if relevant.
 
-## Obtain network configuration
+Do not accept private keys or passphrases from the network operator. A bootstrap seed or full node does not become a signer merely by joining the network.
 
-Before starting, obtain the exact network ID and protocol version, shared public genesis file, node-specific TOML configuration, bootstrap multiaddresses, allowed API bind/TLS arrangement, and the network's node enrollment procedure from the operator. Generate your own private node identity and protect its passphrase locally. Do not generate a separate genesis for a node joining an existing network.
+## 2. Choose a release artifact
 
-## Create a node identity locally
+The preferred deployment artifact is the versioned evechain-node container published in the [Evechain GHCR package](https://github.com/orgs/Evechain/packages/container/package/evechain-node). The corresponding tagged release may also provide platform binaries. Pin a specific release tag or image digest; do not deploy an unreviewed latest tag.
 
-Do not receive or reuse another operator's private node key. Generate a unique node identity on the host that will run the node. The signer key is separate; do not generate or activate signer material unless the network's governance process has authorized that role.
+Anonymous docker pull requires the GHCR package to be public. If the package is private, authenticate with a GitHub credential that has package-read access. Do not use a personal account password in deployment automation.
 
-Create a protected host directory and passphrase file. The container uses UID/GID 10001:
+For a source build, use the exact release tag and:
 
-    sudo install -d -o 10001 -g 10001 -m 0700 /secure/evechain
-    sudo install -o 10001 -g 10001 -m 0600 /dev/null /secure/evechain/node-passphrase
+```sh
+cargo build --locked --release -p evechain-node
+```
 
-Write the passphrase to that file using your approved host secret manager. Do not commit the file or put the passphrase in shell history.
+The node executable is evechain-node. The application CLI is a separate executable named eve.
 
-Run the node-key initializer from the published image:
+## 3. Create a node identity
 
-    docker run --rm \
-      --mount type=bind,src=/secure/evechain,dst=/secure/evechain \
-      --env EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
-      --entrypoint /usr/local/bin/evechain-node \
-      ghcr.io/evechain/evechain-node:0.2.0 \
-      init-key \
-      --node-key /secure/evechain/node-identity.json \
-      --profile LIVE
+The node CLI can create an encrypted node key and, when specifically requested, an associated signer key. For example, on the host that will own this identity:
 
-The command writes a new encrypted node identity into the mounted directory. Configure `node_identity_path` in your TOML to `/etc/evechain/keys/node-identity.json` and mount that file read-only when starting the node. The network operator should receive the public peer/node metadata required by its enrollment policy, never your private key.
+```sh
+install -d -m 700 /var/lib/evechain/keys
+export EVECHAIN_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase
 
-## Use the published container
+evechain-node init-key \\
+  --node-key /var/lib/evechain/keys/node-identity.json \\
+  --profile LIVE
+```
 
-The versioned node image includes `evechain-node` and the `eve` CLI:
+If this machine is an approved signer, use the network's documented signer provisioning process and signer identifier; do not create a signer key and assume it is admitted. Keep the node identity and signer key distinct. The node's configured signer public key must match an active member of the shared genesis/current membership.
 
-    docker pull ghcr.io/evechain/evechain-node:0.2.0
+The passphrase file must have restrictive permissions. Store the key envelope and passphrase separately where possible, restrict access to the runtime identity, and keep backups encrypted and access-controlled.
 
-The GHCR package must be **Public** for anonymous pulls. If Docker reports an authorization error, ask an organization maintainer to change the package visibility or authenticate with a token that has permission to read the package. Package visibility is configured separately from repository visibility.
+## 4. Configure the node
 
-The image runs as an unprivileged user (UID/GID 10001). Prepare the node configuration so its paths match the following mounts:
+Start from the matching example under config/ and validate it against the exact release:
+- config/node.example.toml for a node;
+- config/bootstrap.example.toml for a bootstrap seed;
+- config/network.example.toml as a network configuration example.
 
-- `node_identity_path = "/etc/evechain/keys/node-identity.json"`
-- `storage_path = "/var/lib/evechain/data"`
-- P2P listen/advertised addresses and bootstrap peers must match the operator's configuration.
-- Keep the API behind a TLS-terminating reverse proxy. Do not expose internal administration routes.
+A node configuration has a strict schema; unknown TOML fields are rejected. The most important settings are the shared network identity, P2P listen/advertised addresses, bootstrap peers, API bind and public URL, persistent data directory, node identity path, signer settings and TLS.
 
-Create persistent storage:
+Do not copy the example network ID or public URLs into a real deployment. Use reachable public multiaddresses and peer IDs supplied by actual seed identities. Keep the local API bind address distinct from the public API URL. See [Node configuration](../operations/NODE_CONFIGURATION.md) for the full field and environment list.
 
-    docker volume create evechain-node-data
+## 5. Start the node
 
-Start with network material supplied by the operator:
+With a validated configuration and the shared genesis available at the configured path:
 
-    docker run --detach \
-      --name evechain-node \
-      --restart unless-stopped \
-      --publish 9000:9000/tcp \
-      --publish 127.0.0.1:8080:8080/tcp \
-      --mount type=bind,src=/secure/evechain/node.toml,dst=/etc/evechain/node.toml,readonly \
-      --mount type=bind,src=/secure/evechain/genesis.json,dst=/etc/evechain/genesis.json,readonly \
-      --mount type=bind,src=/secure/evechain/node-identity.json,dst=/etc/evechain/keys/node-identity.json,readonly \
-      --mount type=bind,src=/secure/evechain/node-passphrase,dst=/run/evechain/node-passphrase,readonly \
-      --mount type=volume,src=evechain-node-data,dst=/var/lib/evechain \
-      --env EVECHAIN_KEY_PASSPHRASE_FILE=/run/evechain/node-passphrase \
-      ghcr.io/evechain/evechain-node:0.2.0 \
-      --config /etc/evechain/node.toml \
-      --genesis-file /etc/evechain/genesis.json \
-      run
+```sh
+evechain-node --config /etc/evechain/node.toml run
+```
 
-This example assumes P2P listens on TCP port 9000 and the API on 0.0.0.0:8080. Change published ports to match the approved configuration. The API is mapped to host loopback; expose it externally only through a TLS gateway and explicit access policy.
+For the container, mount the configuration, exact genesis, encrypted key files and passphrase as read-only inputs, and provide a persistent writable volume for the node data directory. Run as a non-root user. Do not mount private material into an image layer or bake it into a container.
 
-The node identity and passphrase must be readable by the container UID while remaining inaccessible to other users. Use Docker secrets or a production secret manager where available. Do not make private files world-readable to solve a mount-permission problem.
+The public API should be reachable only through the intended HTTPS/WSS endpoint. Use node TLS or a carefully configured TLS-terminating reverse proxy. Do not expose signer API ports directly to the public Internet unless the deployment design explicitly requires it.
 
-Inspect startup and health:
+## 6. Verify operation
 
-    docker logs --follow evechain-node
-    curl -fsS http://127.0.0.1:8080/healthz
-    curl -fsS http://127.0.0.1:8080/v1/network/info
+Use the node health and readiness endpoints:
 
-The network ID and profile must match the shared genesis. A node must synchronize before being treated as ready for network operations.
+```sh
+curl -fsS https://rpc.example.net/healthz
+curl -fsS https://rpc.example.net/readyz
+curl -fsS https://rpc.example.net/v1/network/status
+curl -fsS https://rpc.example.net/v1/consensus/status
+```
 
-## Build from source (Core contributors)
+Check that the node reports the expected network/profile/protocol, storage readiness, peer connections, height and signer status. For a signer, verify that its public key is active in the current signer membership and that it is producing/verifying consensus supports as intended. Liveness alone is not proof of network synchronization or consensus participation.
 
-Build from source only when developing Core itself or testing an unreleased commit:
+## 7. Understand the deployment constraints
 
-    git clone https://github.com/Evechain/core.git
-    cd core
-    cargo build --release -p evechain-node -p evechain-cli
+The supplied prepare-network-deployment.sh script and Compose/Kubernetes manifests currently provision exactly four signers. The LIVE genesis validator requires at least four active signers, unique node identities and no signer with more than one third of active weight. These checks do not establish genuine operator or infrastructure independence.
 
-The binaries are `target/release/evechain-node` and `target/release/eve`.
+The single-host Compose deployment is a staging/deployment example, not a fault-domain design for a public Live network. Production signers should be operated across independent hosts, zones/regions, administrative accounts and network paths. The supplied runtime currently rejects enable_relay_server=true; mDNS discovery is not compiled into this release. Do not assume those features are available.
 
-## Becoming a signer
-
-Running a node does not confer signer privileges. Signer membership is determined by the network's genesis or by a certified membership operation under its governance rules. Signer key issuance, custody, operator independence, upgrades and recovery are coordinated by the network. Never self-register a signer or reuse another operator's private key.
-
-Production operation requires independent signer operators and failure domains, durable storage, protected key custody, peer reachability, TLS, monitoring, backups, tested restore procedures and an incident response plan. A container image or passing deployment workflow does not provision these external controls.
-
-See [Live deployment](../operations/LIVE_DEPLOYMENT.md), [node configuration](../reference/CONFIGURATION.md) and [Security](../../SECURITY.md).
+See [Live deployment](../operations/LIVE_DEPLOYMENT.md), [monitoring](../operations/NODE_MONITORING.md), [recovery](../operations/NODE_RECOVERY.md) and [Security](../../SECURITY.md) before exposing a public node.

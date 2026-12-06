@@ -1,105 +1,113 @@
 # HTTP and WebSocket API
 
-The network API is served by `evechain-node`. The standalone `evechain-api` executable is a detached language/health service without an attached consensus backend; its ledger routes return `503 NODE_UNATTACHED`. Do not deploy `evechain-api` or `Dockerfile.api` as a public network RPC. The production API is the API server embedded in the node runtime.
+The network API is served by the node runtime. Route registration is defined in crates/evechain-api/src/server.rs; handlers live under crates/evechain-api/src/routes/. Protocol request and response models are defined in crates/evechain-types and crates/evechain-core.
 
-The canonical route registration is `crates/evechain-api/src/server.rs`; handlers are under `crates/evechain-api/src/routes/`. Exact request and protocol types live in `crates/evechain-core` and `crates/evechain-types`.
+**Use the API embedded in evechain-node for network RPC.** The standalone evechain-api executable is a detached API/language service without an attached consensus backend; its ledger routes cannot commit network state and return NODE_UNATTACHED. Do not deploy the standalone API image as a replacement for a network node.
 
-Replace `BASE_URL` with the HTTPS RPC endpoint supplied by the network operator. Local sandbox node 1 uses `http://127.0.0.1:18081`.
+Replace BASE_URL with the HTTPS endpoint supplied by the network operator. The local sandbox node 1 listens at http://127.0.0.1:18081.
 
-## Routes
+## Route inventory
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health`, `/healthz` | Liveness/health |
-| GET | `/readyz` | Readiness |
-| GET | `/metrics` | Prometheus metrics |
-| GET | `/v1/network/info` | Network ID, profile and protocol information |
-| GET | `/v1/network/status` | Network height, state root, peers, consensus and storage state |
-| GET | `/v1/nodes` | Local node, registered nodes and observed peers |
-| GET | `/v1/nodes/{node_id}` | Node record or local node health |
-| GET | `/v1/nodes/{node_id}/status` | Node health/status |
-| POST | `/v1/nodes/connect` | Ask the node to dial a P2P multiaddress |
-| POST | `/v1/participants/challenge` | Issue a time-limited participant join challenge |
-| POST | `/v1/participants/join` | Submit a participant-and-node signed join request |
-| POST | `/v1/participants/scope` | Grant/revoke scope or reinstate participant |
-| GET | `/v1/participants/{participant_id}` | Read participant record |
-| GET | `/v1/participants/{participant_id}/scope` | Read participant scope |
-| POST | `/v1/language/parse` | Parse source |
-| POST | `/v1/language/compile` | Compile source and supplied modules |
-| POST | `/v1/language/validate` | Validate source |
-| POST | `/v1/programs/submit` | Submit signed `.vx` or `.vdx` program |
-| GET | `/v1/programs/{program_id}` | Read program and execution result |
-| GET | `/v1/programs/{program_id}/status` | Read program lifecycle |
-| GET | `/v1/spaces`, `/v1/spaces/{space_id}` | List or read Spaces |
-| GET | `/v1/regions`, `/v1/regions/{region_id}` | List or read Regions |
-| GET | `/v1/wallets`, `/v1/wallets/{wallet_id}` | List or read Wallets |
-| POST | `/v1/wallets/keys` | Authorize/revoke/rotate wallet key |
-| POST | `/v1/wallets/policy` | Update wallet receive policy |
-| GET | `/v1/tokens`, `/v1/tokens/{token_id}` | List or read Tokens |
-| GET | `/v1/tokens/{token_id}/supply` | Verify token supply |
-| POST | `/v1/transactions` | Submit any signed protocol operation |
-| GET | `/v1/transactions/{transaction_id}` | Read transaction receipt/status |
-| GET/POST | `/v1/contracts` | List; POST accepts CreateContract/ExecuteContract |
-| GET | `/v1/contracts/{contract_id}` | Read contract |
-| GET/POST | `/v1/loans` | List; POST accepts CreateLoan/ExecuteLoan |
-| GET | `/v1/loans/{loan_id}` | Read loan |
-| GET | `/v1/deeco`, `/v1/deeco/{economy_id}` | List/read DeEco economies |
-| GET | `/v1/deeco/{economy_id}/report` | Read macro report |
-| POST | `/v1/web4/operations` | Submit Web4 Entity/Agent/capability operations |
-| GET | `/v1/web4/summary` | Public Web4 summary |
-| POST | `/v1/web4/read/entities/{entity_id}` | Signed Entity read |
-| POST | `/v1/web4/read/persons/{person_id}` | Signed Person read |
-| GET | `/v1/ledger/events` | Read bounded event page |
-| GET | `/v1/ledger/proofs` | Verify/report ledger proofs |
-| GET/POST | `/v1/ledger/replay` | Verify replay equivalence |
-| GET | `/v1/consensus/status` | Consensus round, proposer and quorum |
-| GET | `/v1/consensus/certificates` | Quorum certificates |
-| GET | `/v1/consensus/equivocations` | Equivocation evidence |
-| POST | `/v1/reconstruction/verify` | Verify entity reconstruction |
-| GET | `/v1/explorer/network` | Explorer network summary |
-| GET (WebSocket) | `/v1/ws` | Live event stream |
+| GET | /health, /healthz | Liveness |
+| GET | /readyz | Readiness |
+| GET | /metrics | Prometheus metrics |
+| GET | /v1/network/info | Network ID, profile and protocol compatibility |
+| GET | /v1/network/status | Network height, state root, peers, consensus and storage state |
+| GET | /v1/nodes | Local node, registered nodes and observed peers |
+| GET | /v1/nodes/{node_id} | Read node record |
+| GET | /v1/nodes/{node_id}/status | Node health/status |
+| POST | /v1/nodes/connect | Ask the local node to dial a P2P multiaddress |
+| POST | /v1/participants/challenge | Issue a time-limited participant join challenge |
+| POST | /v1/participants/join | Submit the signed participant/node join proof |
+| POST | /v1/participants/scope | Manage participant scope, revocation or reinstatement |
+| GET | /v1/participants/{participant_id} | Read participant record |
+| GET | /v1/participants/{participant_id}/scope | Read participant scope |
+| POST | /v1/language/parse | Parse source |
+| POST | /v1/language/compile | Compile source and supplied modules |
+| POST | /v1/language/validate | Validate source |
+| POST | /v1/programs/submit | Submit signed .vx/.vdx source |
+| GET | /v1/programs/{program_id} | Read program submission/result |
+| GET | /v1/programs/{program_id}/status | Read program lifecycle status |
+| GET | /v1/spaces, /v1/spaces/{space_id} | List/read Spaces |
+| GET | /v1/regions, /v1/regions/{region_id} | List/read Regions |
+| GET | /v1/wallets, /v1/wallets/{wallet_id} | List/read Wallets |
+| POST | /v1/wallets/keys | Authorize, revoke or rotate a Wallet key |
+| POST | /v1/wallets/policy | Update Wallet receive policy |
+| GET | /v1/tokens, /v1/tokens/{token_id} | List/read Tokens |
+| GET | /v1/tokens/{token_id}/supply | Read/verify Token supply |
+| POST | /v1/transactions | Submit a signed NetworkOperation |
+| GET | /v1/transactions/{transaction_id} | Read transaction receipt/status |
+| GET/POST | /v1/contracts | List contracts; create/execute through POST |
+| GET | /v1/contracts/{contract_id} | Read contract |
+| GET/POST | /v1/loans | List loans; create/execute through POST |
+| GET | /v1/loans/{loan_id} | Read loan |
+| GET | /v1/deeco | List DeEco economies |
+| GET | /v1/deeco/{economy_id} | Read DeEco economy |
+| GET | /v1/deeco/{economy_id}/report | Read economy report |
+| POST | /v1/web4/operations | Submit signed Web4 operations |
+| GET | /v1/web4/summary | Read the public Web4 summary |
+| POST | /v1/web4/read/entities/{entity_id} | Signed Entity read |
+| POST | /v1/web4/read/persons/{person_id} | Signed Person/personal-Entity read |
+| GET | /v1/ledger/events | Read a bounded ledger event page |
+| GET | /v1/ledger/proofs | Read ledger proof reports |
+| GET/POST | /v1/ledger/replay | Verify replay equivalence |
+| GET | /v1/consensus/status | Read consensus round, proposer and quorum state |
+| GET | /v1/consensus/certificates | List quorum certificates |
+| GET | /v1/consensus/equivocations | Read equivocation evidence |
+| POST | /v1/reconstruction/verify | Verify deterministic entity reconstruction |
+| GET | /v1/explorer/network | Explorer network summary |
+| GET (WebSocket) | /v1/ws | Subscribe to live event notifications |
 
-## Signed writes
+The route table reflects the current server router. Typed request schemas and operation field requirements remain defined in source; see the [protocol operation reference](OPERATIONS.md).
 
-The SDK is the recommended interface for writes. It constructs the signed envelope containing `request_id`, `network_id`, `actor_pubkey`, `nonce`, `timestamp_ms`, `signature` and `operation`. The signature binds the canonical operation hash and request metadata. Use a unique monotonically increasing nonce for each actor/network pair; SDK clients maintain a durable nonce counter.
+## Signed operations
 
-The `POST /v1/participants/join` request includes the original `challenge` object as well as its ID. The SDK fetches the challenge, signs the canonical challenge data with the participant and node keys, then submits the complete challenge envelope. Do not construct this request manually unless you implement the same canonicalization and proof checks.
+The recommended write interface is the language SDK. It builds the signed request envelope containing:
 
-A successful HTTP response is not necessarily finality. A committed program/transaction should provide a final state root and consensus certificate. Check its lifecycle result and verify ledger proofs when independent verification is required. See [Protocol operations](OPERATIONS.md) for every operation name and payload schema.
+- request_id — a unique replay-protected request identifier;
+- network_id — the exact target network;
+- actor_pubkey — the public key of the participant or enrolled Agent actor;
+- nonce — the actor's monotonically increasing network nonce;
+- timestamp_ms — signed request timestamp;
+- signature — Ed25519 signature over the canonical request fields and operation; and
+- operation — the typed NetworkOperation value.
 
-## Ledger history pagination
+Do not put the actor signature inside the operation payload. The SDK constructs canonical signing bytes; an implementation that signs a different serialization will be rejected. The participant join flow is a separate challenge-response request and must include the signed challenge material expected by the route.
 
-Use `GET /v1/ledger/events?limit=100&offset=0`. The default page size is 100; allowed limits are 1–1,000. The response includes:
+A successful HTTP response is not necessarily finality. Query transaction/program status and verify the consensus certificate and state root when required by the application. If a write times out, query the original request/transaction status before attempting a new write.
 
-```json
-{
-  "network_id": "your-network-id",
-  "height": 42,
-  "count": 100,
-  "total": 253,
-  "offset": 0,
-  "limit": 100,
-  "has_more": true,
-  "next_offset": 100,
-  "event_history_root": "…",
-  "events": []
-}
+## Program submissions
+
+POST /v1/programs/submit accepts a SubmitProgramRequest containing source bytes, filename, module source map, actor key, network ID, request ID, nonce, signature and execution parameters. The signature binds the canonical hashes and compiler/protocol compatibility fields. The compiled result is staged by Core; signers independently recompile and re-execute the source bundle before supporting the proposal. See [Program submission](../language/PROGRAM_SUBMISSION.md).
+
+## Web4 signed reads
+
+The public Web4 summary is limited to public registry information; it does not grant access to private Entity or Person data. The signed-read routes require a signature over the network ID, actor key, exact resource scope and timestamp under the Web4 read signature domain. Core resolves the principal and checks effective READ authority. Current Web4 v1 resource scopes are exact Entity resources.
+
+## Ledger pagination and WebSocket delivery
+
+Use GET /v1/ledger/events with limit and offset, for example:
+
+```sh
+curl "BASE_URL/v1/ledger/events?limit=100&offset=0"
 ```
 
-Continue from `next_offset` while `has_more` is true. SDK methods expose this pagination directly; do not assume all ledger events fit in one response.
+The default page size is 100 and the allowed limit is 1–1,000. Responses include count, total, offset, limit, has_more and next_offset. Continue while has_more is true; do not assume the full history fits in one response.
 
-## Web4 private reads
+The /v1/ws endpoint streams notifications. A client may receive a STREAM_LAGGED notice when its subscriber falls behind. Treat the stream as a notification channel, not an authoritative state store. Reconnect and reconcile from the HTTP state/events endpoints after a lag notice.
 
-The Web4 read endpoints require a signed request with a timestamp, network ID, actor public key and signature over the exact resource scope. Core checks whether that actor resolves to an authorized principal and has the active READ right. A public Web4 summary does not grant access to private Entity or Person data.
+## Proposer routing
 
-## RPC load balancing and proposer routing
+The node-to-node peer protocol can advertise the api-forward-v1 capability. When the peer and network support it, a receiving RPC node can verify the signed request and forward a write to the scheduled proposer through authenticated P2P. The proposer rechecks the request and runs the ordinary validation and consensus path. Nodes without the advertised capability are not eligible for this forwarding path.
 
-Applications should connect to the stable RPC hostname; they should not pin writes to a signer URL or try to determine which signer is scheduled. On a forwarding-capable network, the receiving node verifies the request proof and routes writes to the current scheduled proposer over authenticated P2P. The proposer rechecks state, membership and authorization and runs the normal consensus path. The result is returned to the original HTTP caller.
+Applications should use the stable RPC endpoint and should not pin writes to a particular signer or try to schedule proposals themselves. If no eligible proposer is reachable, the request may fail with an availability error. Query the original transaction/program status before retrying with a new nonce.
 
-Every participating signer/RPC node must run a compatible version and advertise `api-forward-v1`. A peer that does not advertise the capability is not eligible for forwarding. If no proposer is reachable, the write returns an availability error rather than being accepted by an arbitrary node. Do not blindly retry with a new nonce; query transaction/program status first.
+## CORS, TLS and request limits
 
-## CORS, TLS and rate limits
+The API server defaults to a 2 MiB request body limit, 1,200 requests per minute and a loopback bind address. These are server defaults; the node runtime configuration may supply values for the API instance. Default CORS origins are local Explorer development origins. Set EVECHAIN_CORS_ALLOWED_ORIGINS to an explicit comma-separated list for deployed browser clients. Wildcard origin is rejected.
 
-The API applies a bounded request body and rate limiting. Configure `EVECHAIN_CORS_ALLOWED_ORIGINS` for trusted browser origins. Wildcard CORS is not accepted. Serve public endpoints through verified HTTPS/WSS using the node TLS listener or the documented reverse proxy. Never expose an administrative endpoint without its required controls.
+Expose public API and WebSocket traffic through verified HTTPS/WSS. TLS may terminate in the node listener or an audited reverse proxy configured to forward WebSocket upgrade headers. Trust forwarded client-IP headers only when NETWORK_TRUST_PROXY_HEADERS is enabled behind a proxy whose forwarding behavior you control.
 
-This route inventory does not replace typed protocol schemas. The handler source in `crates/evechain-api/src/routes/` and the operation models in `crates/evechain-types` remain authoritative.
+Do not expose administrative operations without their required controls. Keep API secrets out of URLs, query strings, source code and logs.

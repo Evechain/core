@@ -1,24 +1,45 @@
-# Evechain Go SDK (`github.com/evechain/core/sdks/go`)
+# Go SDK
 
-## Overview
+The official Go client is published as module github.com/evechain/core/sdks/go. The module targets Go 1.22 and uses the Go standard library for HTTP, Ed25519, canonical JSON and WebSocket transport.
 
-The Go SDK (`sdks/go`) uses pure Go standard library (`crypto/ed25519`, `net/http`, RFC 6455 `net` WebSocket client) paired with a byte-exact BLAKE3 implementation (`blake3.go`) and deterministic canonical JSON serializer (`canonical.go`) verified via `tests/cross_language/run_parity.sh`.
+## Install
 
-## Live Workflow (`examples/go/main.go`)
+```sh
+go get github.com/evechain/core/sdks/go@v0.2.0
+```
 
-```bash
-EVECHAIN_ENDPOINT=http://127.0.0.1:18082 \
-EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
+## Connect
+
+The runnable workflow is under examples/go:
+
+```sh
+EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \\
+EVECHAIN_NETWORK_ID=vector-sandbox-1 \\
 go -C examples/go run .
 ```
 
-## Core Methods
-- `evechain.GenerateIdentity(label)` — creates separate Ed25519 `ParticipantKey` and `NodeKey`.
-- `client.Connect()` — checks `/v1/network/info` compatibility.
-- `client.Join(scopes)` — dual-signed challenge-response network participation join.
-- `client.SubmitProgram(fileName, source, modules)` / `client.SubmitVxFile(path)` — resolves `.vdx` imports, computes BLAKE3 hashes, signs, and submits `.vx` program to BFT consensus.
-- `client.VerifyReconstruction(kind, id)` — validates deterministic event-sourced entity reconstruction.
+It demonstrates generating a client identity, checking the remote network/protocol, joining with challenge-response, signing and submitting operations/programs, and verifying reconstruction.
 
-## Durable request nonces
+The endpoint and network ID above are local sandbox examples, not public network defaults. Use values provided by the operator.
 
-Use `client.ReserveNonce()` when managing request envelopes directly; it returns an error if it cannot persist the reservation. `SubmitProgram` uses this path automatically. The default counter is stored per network and participant under `~/.evechain/nonces`. Set `client.NonceStorePath` to use a custom file. `NextNonce()` remains as a compatibility wrapper and panics on persistence failure; new code should use `ReserveNonce()`.
+## Identity and actor signing
+
+The Go SDK derives separate participant and node Ed25519 identities. The participant key signs participant requests; the node key identifies the node side of the join flow. Consensus signer, Wallet and Agent keys have separate authority and enrollment rules.
+
+Use the SDK's actor signer interface when submitting as an Agent or another actor. The actor public key must be enrolled and authorized by Core; do not embed the private key in a source file or build artifact.
+
+## Durable nonce reservations
+
+ReserveNonce and ReserveNonceFor persist a nonce before returning it. The default store is per network and actor under the user's home directory. Prefer the error-returning reservation methods. The legacy NextNonce convenience wrapper panics when a safe durable reservation cannot be made.
+
+Do not delete or roll back nonce files while continuing to use the identity. Multiple writers need one shared concurrency-safe nonce allocator.
+
+## Development
+
+```sh
+go -C sdks/go test ./...
+go -C sdks/go build ./...
+go -C examples/go build ./...
+```
+
+Source: sdks/go/. Runnable example: examples/go/. Cross-language tests: tests/cross_language/.

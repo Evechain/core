@@ -1,38 +1,67 @@
-# Evechain JavaScript SDK (`@evechain/sdk`)
+# JavaScript SDK
 
-## Overview
+The official JavaScript client is published as @evechain/sdk from sdks/javascript. It provides a Node.js ESM client and an explicit browser build, with canonical JSON, BLAKE3, Ed25519 signing, HTTP requests, operation submission and event subscriptions.
 
-`@evechain/sdk` (`sdks/javascript`) provides zero-dependency pure JS BLAKE3 hashing, canonical JSON serialization, RFC 8032 / Node `node:crypto` + browser WebCrypto Ed25519 signing, `.vdx` module bundling, HTTP client, and WebSocket event streaming.
+## Install
 
-## Modules
-- `sdks/javascript/index.js` — Node.js entrypoint (`ClientIdentity`, `EvechainClient`, `bundleVxImports`, `blake3Hex`, `canonicalJsonBytes`).
-- `sdks/javascript/browser.js` — Browser ESM build using WebCrypto (`crypto.subtle`) and browser `WebSocket`.
-
-## Quick Start (`examples/javascript/workflow.mjs`)
-
-```bash
-EVECHAIN_ENDPOINT=http://127.0.0.1:18082 \
-EVECHAIN_EVECHAIN_ID=vector-devnet-1 \
-node examples/javascript/workflow.mjs
+```sh
+npm install @evechain/sdk@0.2.0
 ```
+
+Node.js 20 or newer is required by the package manifest.
+
+## Node.js example
 
 ```js
-import { ClientIdentity, EvechainClient } from "./sdks/javascript/index.js";
+import { ClientIdentity, EvechainClient } from "@evechain/sdk";
 
-const identity = ClientIdentity.generate("js-user");
-const client = new EvechainClient("http://127.0.0.1:18082", identity, "vector-devnet-1");
-await client.connect();
-await client.join(["NETWORK", "SPACE", "REGION", "WALLET", "TOKEN"]);
-const submission = await client.submitVxFile("examples/vector-language/complete-network-workflow.vx");
-const proof = await client.verifyReconstruction("token", submission.created_entities.find(e => e.kind === "token").id);
+const endpoint = process.env.EVECHAIN_ENDPOINT;
+const networkId = process.env.EVECHAIN_NETWORK_ID;
+
+if (!endpoint || !networkId) {
+  throw new Error("EVECHAIN_ENDPOINT and EVECHAIN_NETWORK_ID are required");
+}
+
+const identity = ClientIdentity.generate("javascript-service");
+const client = new EvechainClient(endpoint, identity, networkId);
+
+const network = await client.connect();
+const participant = await client.join(["NETWORK"]);
+
+console.log(network.network_id, participant);
 ```
 
-## Durable request nonces
+This example generates an in-memory identity. Persist the identity securely and reconstruct the same keys after restart. The SDK's local nonce store is not a private-key keystore.
 
-The Node.js client reserves and writes its next request nonce to a per-network/per-participant file under `~/.evechain/nonces` before signing or sending writes. The state is atomically replaced and protected by a file lock, so a lost HTTP response does not cause a restart to reuse a committed nonce. A custom path can be supplied as the fourth constructor argument:
+## Browser entry point
+
+Import the explicit browser subpath to avoid Node built-ins:
 
 ```js
-const client = new EvechainClient(endpoint, identity, networkId, "./private/nonces.json");
+import {
+  BrowserEvechainClient,
+  generateBrowserKeypair,
+} from "@evechain/sdk/browser";
 ```
 
-The browser client uses origin-local `localStorage` serialized by the Web Locks API. It fails closed when either facility is unavailable. Browser nonce state is origin-specific and is not shared between different browser profiles or devices.
+The browser client uses Web Crypto Ed25519 and the browser WebSocket API. Durable browser nonce reservation depends on origin-local storage and the Web Locks API; writes fail closed when required platform facilities are unavailable. Browser nonce data is isolated to the origin and profile. It is not shared with Node processes or other devices.
+
+## Sign as an Agent
+
+The participant identity is used by default. For an enrolled Agent or another authorized actor, provide its public key and a signing callback using the SDK's NetworkOperationSigner interface. The callback may delegate to a managed key service or HSM; it should return the signature without exposing the private seed.
+
+Core verifies that the key is enrolled and that the actor has permission for the operation. Possessing a key does not grant an Entity capability or Wallet permission.
+
+## Durable nonces
+
+The Node.js client persists nonce reservations per network and actor under the user's home directory by default. A custom store path can be supplied to the client. The file is protected with locking and atomic replacement so a lost HTTP response does not lead to nonce reuse after restart.
+
+Do not put nonce files in a shared source repository or delete them while continuing to use the same identity. Browser storage is origin-scoped and has separate lifecycle/backup concerns.
+
+## Numeric limits
+
+JavaScript numbers cannot represent every unsigned 128-bit protocol amount exactly. The current client rejects unsafe integer values rather than signing a rounded value. Use Rust, Python or Go for protocol amounts above Number.MAX_SAFE_INTEGER until a lossless transport is provided. Avoid converting such values to floating point or strings unless the field's schema explicitly requires a string.
+
+## Development
+
+The package source is under sdks/javascript. Browser entry is browser.js. The runnable example is examples/javascript/workflow.mjs. Use the cross-language parity tests under tests/cross_language when modifying canonical serialization or signatures.

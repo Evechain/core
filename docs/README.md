@@ -1,34 +1,35 @@
 # Documentation
 
-This index is the entry point for the Evechain Core documentation. The guides describe the implementation in this repository; where a guide conflicts with source code, tests or the current workflow, report the discrepancy and update the documentation with the implementation.
+This is the documentation entry point for Evechain Core. The guides describe the implementation and operational interfaces in this repository. When a statement conflicts with code, tests, the current API router or a current workflow, the implementation is authoritative and the discrepancy should be corrected.
 
-## Start with a task
+## Start by role
 
-| Task | Guide |
+| Role | Read first |
 |---|---|
-| Build the workspace and run a local four-node network | [Developer quickstart](developers/QUICKSTART.md) |
-| Join an existing network as a node operator | [Run a node](developers/RUN_A_NODE.md) |
-| Join as an application participant | [SDK overview](sdk/README.md) |
-| Provision a new Beta or Live network | [Live deployment](operations/LIVE_DEPLOYMENT.md) |
-| Understand protocol responsibilities and crate boundaries | [Architecture overview](architecture/overview.md) |
-| Inspect HTTP and WebSocket endpoints | [HTTP API reference](reference/HTTP_API.md) |
-| Use the eve CLI | [CLI reference](reference/CLI.md) |
-| Configure a node | [Configuration reference](reference/CONFIGURATION.md) |
+| Application developer | [Developer quickstart](developers/QUICKSTART.md), then [SDK overview](sdk/README.md) |
+| Protocol contributor | [Architecture](../ARCHITECTURE.md), [Contributing](../CONTRIBUTING.md) and [engineering references](engineering/README.md) |
+| Node operator | [Run a node](developers/RUN_A_NODE.md), [node configuration](operations/NODE_CONFIGURATION.md) and [live deployment](operations/LIVE_DEPLOYMENT.md) |
+| Application/Agent integrator | [Web4 protocol foundation](web4/WEB4_PROTOCOL_FOUNDATION.md) and [protocol operation reference](reference/OPERATIONS.md) |
+| Evebook author | [Language guide](language/README.md) |
+| API integrator | [HTTP API](reference/HTTP_API.md) |
+| Release/registry maintainer | [SDK release procedure](sdk/RELEASING.md) and .github/workflows/ |
 
-## Documentation areas
+## Documentation map
 
-- **[Architecture](architecture/overview.md)** — runtime components, authority boundaries and data flow.
-- **[Developers](developers/README.md)** — local setup, SDK onboarding and node participation.
-- **[SDKs](sdk/README.md)** — package names, installation and language-specific guides.
-- **[Language](language/README.md)** — Evebook/Vector Language syntax, compilation, modules and submission.
-- **[Operations](operations/README.md)** — deployment, configuration, monitoring and recovery.
-- **[Reference](reference/README.md)** — CLI, HTTP API and configuration details.
-- **[Web4](web4/WEB4_PROTOCOL_FOUNDATION.md)** — identities, entities, agents and capabilities.
-- **[Engineering](engineering/README.md)** — consensus and storage invariants, verification and testing strategy.
-- **[Maintainers](maintainers/README.md)** — repository maintenance and historical engineering records.
+- [Architecture](../ARCHITECTURE.md) — implementation boundaries and request-to-commit flow.
+- [Developers](developers/README.md) — application onboarding, identity custody, node operation and network use.
+- [SDKs](sdk/README.md) — published packages and language-specific clients.
+- [Language](language/README.md) — Evebook compiler, .vx programs and .vdx modules.
+- [Web4](web4/WEB4_PROTOCOL_FOUNDATION.md) — Person, Entity, Agent and capability semantics.
+- [Operations](operations/README.md) — network provisioning, configuration, monitoring and recovery.
+- [Reference](reference/README.md) — API, CLI, typed operations and node configuration.
+- [Engineering](engineering/README.md) — consensus/storage invariants and verification strategy.
+- [Maintainers](maintainers/README.md) — repository maintenance and historical engineering records.
 
 ## Source of truth
 
-Protocol behavior is implemented in crates/; API routes are registered in crates/evechain-api/src/server.rs; CLI commands are defined in crates/evechain-cli/src/main.rs; deployment behavior is implemented by scripts/ and deploy/; CI requirements are defined in .github/workflows/.
+The current protocol implementation lives in crates/evechain-types, crates/evechain-core, crates/evechain-consensus and crates/evechain-storage. Node orchestration is in crates/evechain-node; route registration is in crates/evechain-api/src/server.rs; CLI commands are declared in crates/evechain-cli/src/main.rs; SDK surfaces are under sdks/; Evebook compiler source is under vendor/evebook.
 
-The documents under [maintainer history](maintainers/history/README.md) are archived audit and planning snapshots. They are retained for context and are not statements of the current release status or an alternative to current CI results.
+Deployment behavior is implemented by config/, deploy/, scripts/ and .github/workflows/. Actual release and CI results are on GitHub Actions; documentation alone is not a deployment or release attestation.
+
+The documents under [maintainer history](maintainers/history/README.md) are archived snapshots. They are retained for traceability and are not statements of the present release state, open defects or deployment health.

@@ -1,93 +1,96 @@
-# Web4 Protocol Foundation
+# Web4 protocol foundation
 
-Status: **Web4 is the canonical Evechain protocol; legacy-genesis compatibility is retained**
+Web4 is the canonical Evechain network protocol. It is not a feature layered on top of a different network, and it is not a claim that a network-side Agent is conscious. Core implements the identity, ownership, assignment, capability and event rules; device-side Agent execution and model integration are handled separately.
 
-Web4 is the whole Evechain protocol, not a separate layer or a feature added after creating a different network. The Rust kernel is authoritative for every identity, hierarchy object, capability, operation, event and state transition. SDKs, API handlers, CLI commands and Explorer views submit or inspect protocol data; they do not own consensus state transitions.
+## 1. Principal and infrastructure model
 
-## 1. Protocol model
+Web4 v1 distinguishes three application principals from network infrastructure records:
 
-Web4 v1 distinguishes:
-
-| Concept | Meaning |
+| Record | Meaning |
 |---|---|
-| Person | Human principal associated with a participant |
-| Entity | Personal workspace, organisation, business, DAO, project, group or institution |
-| Agent | Independently keyed machine actor |
-| Participant | Network membership and enrollment; not automatically an agent |
-| Node | Network infrastructure identity; not automatically a person or agent |
+| Person | Human principal linked to a network participant |
+| Entity | Owned and controlled resource/organization identity |
+| Agent | Independently keyed machine principal |
+| Participant | Network enrollment and scope record |
+| Node | Network infrastructure and P2P identity |
 
-Person IDs are derived from participant IDs with a dedicated domain. Personal Entity and Agent IDs use separate domain-separated derivation. Display names and public keys are not permanent primary keys.
+These records are related but not interchangeable. A participant is not itself an Agent; a node is not automatically a Person; a signer is a consensus role rather than an Entity type.
 
-A participant join on a canonical Web4 network atomically creates a Person, one personal Entity owned and controlled by that Person, one Personal Agent in PENDING_KEY, and one initial empty Agent assignment. The existing PARTICIPANT_JOIN event carries the bootstrap data. Replay validates relationships and rejects duplicates. Legacy join events without a Web4 payload remain readable.
+Person, Entity and Agent identifiers are domain-separated protocol identifiers. Display names and mutable public keys are not permanent identity keys.
 
-A pending-key Agent cannot act. It requires an independent Ed25519 public key and proof-of-possession. Key rotation requires a proof signed by the new key, increments key version, records the prior and new keys, and is verified again during replay. Revocation also revokes active assignments.
+## 2. Participant join and personal bootstrap
 
-## 2. Entities and assignments
+On a new Web4 network, the canonical participant-join path bootstraps a Person, one personal Entity owned/controlled by that Person, a Personal Agent and an initial assignment record. The Personal Agent starts in PENDING_KEY. It cannot act until the participant completes independent Agent-key enrollment with an Ed25519 proof-of-possession.
 
-An EntityRecord has a canonical ID, type, name, creator, owner, controller, optional parent, lifecycle status, deterministic metadata, timestamps and version.
+The bootstrap is represented in the join event and checked during replay. Legacy participant-join events without Web4 bootstrap data remain readable for backward compatibility. A participant's later migration to Web4 records is not the same operation as activating Web4 on an old network.
 
-An Entity may have multiple Agents. An Agent may serve multiple Entities only through separate assignments. Each assignment is scoped to one Entity and may reference only capability grants issued for that same Agent and Entity.
+## 3. Entities and ownership
 
-An Agent cannot own an Entity, control its own controller, self-assign, or grant itself authority. Pending-key Agents may be recorded as assigned but cannot resolve as active actors or execute actions.
+An Entity record carries its identifier, type, name, creator, owner, controller, optional parent, lifecycle status, deterministic metadata, timestamps and version. Supported Entity types are PERSONAL, ORGANIZATION, BUSINESS, DAO, PROJECT, GROUP, INSTITUTION and OTHER.
 
-## 3. READ, WRITE, OWN and ACT
+An Entity may have multiple assigned Agents. An Agent may serve more than one Entity only through distinct assignments. Each assignment is scoped to one Entity and can reference only capability grants issued for that Agent and Entity.
+
+An Agent cannot own an Entity, control its own controller, self-assign or grant itself authority. A PENDING_KEY Agent may be recorded before key enrollment, but it does not resolve as an active actor and cannot execute Entity actions.
+
+## 4. Agent key lifecycle
+
+Agent registration creates the protocol record; registration by itself does not authorize the Agent to act. Key enrollment requires an independent Ed25519 public key and a proof-of-possession signed by the corresponding private key.
+
+Key rotation requires a proof signed by the new key, increments the key version and records the old/new key history. Signer validation and replay verify the enrollment/rotation evidence. Agent revocation also invalidates active assignments. Keep an Agent's runtime keys separate from participant, node, Wallet and consensus signer keys.
+
+Core stores and enforces Agent identity and authority. It does not host the model, execute arbitrary local tools or provide device memory. Those runtime responsibilities belong to [Evechain Bots](https://github.com/Evechain/bots).
+
+## 5. Rights and capability grants
 
 Web4 v1 defines four independent rights:
 
-- **READ**: inspect data within an exact resource scope.
-- **WRITE**: change permitted non-financial metadata or state.
-- **OWN**: manage ownership, lifecycle and delegation within the authority actually held.
-- **ACT**: invoke an explicitly allowed operation within its constraints.
+| Right | Meaning |
+|---|---|
+| READ | Read permitted data within the resource scope |
+| WRITE | Modify permitted non-financial metadata/state |
+| OWN | Manage ownership/lifecycle and delegate within the authority held |
+| ACT | Invoke an explicitly permitted operation under its constraints |
 
-Rights are not implied by one another. OWN does not imply ACT. ACT does not imply ownership. Grants can constrain operation names, not-before and expiry times, amount per operation and delegation.
+Rights are not interchangeable. OWN does not imply ACT; ACT does not imply ownership. The current v1 resource-scope implementation supports exact ENTITY resources. Wildcards and arbitrary resource kinds are rejected.
 
-Authorization is deny-by-default. Explicit DENY overrides ALLOW, including implicit owner/controller READ, WRITE and OWN. ACT is never implicit for an Entity owner or controller.
+A capability grant records issuer, subject, resource scope, rights, effect, constraints, creation/revocation data and optional parent/delegation information. Constraints can include not-before/expiry, permitted operation names, per-operation amount limits and delegation.
 
-Delegation requires an active parent ALLOW grant with delegation enabled. A child must retain the parent's exact scope, use a subset of rights and operations, have a lower delegation depth, and cannot outlive or exceed the parent's amount limit. Parent revocation or expiry invalidates descendants.
+Authorization is deny-by-default. An explicit DENY overrides a matching ALLOW, including implicit owner/controller READ, WRITE and OWN. Ownership/controller status does not provide implicit ACT. A capability cannot be used outside its scope or after its effective expiry/revocation.
 
-Current v1 resource scope supports exact ENTITY resources only. Wildcards, inferred scopes and other resource kinds are rejected until separately specified.
+Delegation requires an active parent ALLOW grant that permits delegation. The child grant must preserve the parent's exact scope, use a subset of its rights and allowed operations, have a lower delegation depth, and cannot outlive or exceed the parent's amount constraint. Revoking or expiring a parent invalidates dependent descendants.
 
-## 4. Signed operations and replay
+An Agent's effective authority is the intersection of its active assignment and applicable capability grants. An assignment does not create permissions by itself; it references the grants that can be exercised in that Entity context.
 
-Web4 writes use the existing signed operation envelope, request ID, nonce, canonical payload hash and normal transaction/consensus path. Current typed operations cover Entity creation/update/ownership transfer; Agent registration, key enrollment, key rotation and revocation; Agent assignment creation/update/revocation; Capability grant/revocation; and signer-authorized migration of an existing participant.
+## 6. Signed operations and private reads
 
-Agent enrollment and rotation proofs use the domain vnetwork/agent-key-enrollment/v1 and bind the network ID, Agent ID, key version, nonce and public key. The proof is stored in the event and verified again during replay.
+Web4 writes use the ordinary signed NetworkOperation path. The operation variants include Entity creation/metadata/action/ownership, Agent registration/enrollment/rotation/revocation, Agent assignment lifecycle, legacy participant migration and capability grant/revocation.
 
-The authoritative state stores Persons, Entities, Agents, Agent assignments and Capability grants. On canonical Web4 networks, these registries and the compatibility flag are included in the canonical state root. Every mutation emits a ledger event with before/after commitments. Replay applies and validates event transitions; it does not trust frontend or external agent state.
+The API exposes a minimal public summary and dedicated signed-read routes for Entity and Person resources. Signed READ requests bind the network ID, actor public key, exact resource scope and timestamp under a Web4 read signature domain. Core resolves the principal and checks effective READ authority; public summary visibility does not grant access to private Entity or Person data.
 
-## 5. Web4 genesis and legacy compatibility
+## 7. Genesis and upgrade compatibility
 
-Every newly created network is Web4. `GenesisConfig::for_profile`, node genesis construction, the local four-node sandbox and the Beta/Live deployment provisioner default to Web4-enabled genesis. The generated shared genesis commits the Web4 protocol state; all nodes must load the exact same genesis and reject contradictory local configuration.
+Every newly provisioned network enables Web4 in its shared genesis. All nodes must load the same genesis commitment and reject contradictory local configuration.
 
-The historical `web4_enabled` field is retained to decode and replay ledgers created before Web4 became the canonical network protocol. A missing field in an old genesis decodes as `false`; that value is part of the old network identity and must not be changed by editing an environment variable or replacing its genesis file. `EVECHAIN_WEB4_ENABLED` is a consistency check against the supplied genesis, not a runtime switch.
+The historical web4_enabled field remains for decoding and replaying networks created before Web4 became canonical. For those networks, a missing/false value is part of the original genesis context. The environment variable that declares the local Web4 setting is a consistency check, not a switch that activates or migrates a network.
 
-This repository does not claim a certified in-place migration of an already-running pre-Web4 Sandbox, Beta or Live network. Existing operators must continue to honor the original genesis until a separately reviewed, quorum-authorized upgrade has a protocol migration, signer rollout, snapshot and event replay compatibility, state-root reconciliation, rollback plan and operator approval. `MigrateLegacyParticipant` migrates a participant only after the network has already been activated; it is not itself a network activation procedure.
+This repository does not describe a certified in-place activation procedure for an old pre-Web4 Sandbox, Beta or Live network. Such a change would require a separately reviewed, quorum-authorized protocol migration, coordinated signer rollout, state/event replay compatibility, state-root reconciliation and rollback plan. MigrateLegacyParticipant applies to participant records after the relevant network protocol is active; it is not a network activation procedure.
 
-## 6. API, SDKs, CLI and Explorer
+## 8. SDKs, CLI and Explorer
 
-The Rust API exposes the following Web4-native endpoints:
-- GET /v1/web4/summary for minimal public registry counts and public identifiers/status.
-- POST /v1/web4/operations for typed Web4 operations through the standard signed-operation backend.
-- POST /v1/web4/read/entities/{entity_id} for an entity-scoped signed READ.
-- POST /v1/web4/read/persons/{person_id} for a signed READ of a person's personal Entity.
+The Rust, JavaScript, TypeScript, Python and Go SDKs expose Web4 operation and signed-read helpers. The eve CLI provides Web4 summary and typed JSON operation submission. The Explorer can display public registry data and request authorized detail through signed reads; it does not store a user's private keys.
 
-Signed READ requests use domain vnetwork/web4/read/v1 and bind network ID, actor public key, exact resource scope and timestamp. The API verifies the Ed25519 signature, bounded timestamp, active principal and effective READ authorization.
+A model, tool or local Agent runtime is an untrusted client of the network. Core authorizes the enrolled Agent key and the capability/assignment state, not the model's prompt, planning output or claimed identity.
 
-Rust, JavaScript, TypeScript, Python and Go SDKs expose operation helpers and signed-read methods. The `eve` CLI exposes Web4 summary and JSON operation submission. The Explorer panel displays the live registry summary and requires a signed READ request before showing detailed Entity information. It does not store or request private keys.
+## 9. Implementation map
 
-## 7. Validation expectations
+| Concern | Source |
+|---|---|
+| Shared Person/Entity/Agent/capability types | crates/evechain-types/src/web4.rs |
+| Operation variants | crates/evechain-types/src/operation.rs |
+| Authorization and state rules | crates/evechain-core/src/web4.rs |
+| Join/bootstrap and participant migration | crates/evechain-core/src/identity.rs |
+| Signed read request validation | crates/evechain-api/src/routes/web4.rs and SDK crypto helpers |
+| Route registration | crates/evechain-api/src/server.rs |
+| Device-side execution | Separate Evechain Bots repository |
 
-Regression coverage includes atomic personal provisioning; duplicate identity rejection; legacy join compatibility while disabled; agent key enrollment/rotation/revocation; independent rights and DENY precedence; assignment isolation; expiry and amount limits; delegation constraints; signer-authorized migration; event replay/state-root equality; and cross-language canonical operation/proof vectors.
-
-The existing required CI jobs remain required: Rust formatting, Ubuntu/Windows/macOS checks/tests/Clippy, SDK parity, Explorer checks, four-node live acceptance, and Beta/Live deployment readiness. PASS means an actual GitHub Actions check completed successfully.
-
-## 8. Deliberate non-goals and outstanding integration
-
-This protocol milestone does not change existing token vector dimensions, Energy semantics, supply accounting, loans, staking, projection, insurance or transport. Device-side Agent execution, private memory, model planning and tool integration are maintained in the separate [Evechain Bots project](https://github.com/Evechain/bots), not in Core.
-
-The repository's vendored VectorSpace compiler is pinned at v-langx 1.2.0 and verified by scripts/sync-vectorspace.sh --check. This branch does not silently modify that pinned source. Full .vx/.vdx syntax for Web4 needs a separately versioned VectorSpace grammar release and coordinated compiler/SDK synchronization. CLI JSON operations are not a substitute for claiming that language integration is complete.
-
-A successful CI run demonstrates that the tested repository revision passed its automated checks; it does not itself provision independent public hosts, signer operators, DNS, TLS, key custody or an already deployed public network.
-
-
-The Explorer also proxies personal reads through POST `/api/web4/read/persons/{personId}`; the proxy forwards the signed request to the Rust `/v1/web4/read/persons/{personId}` endpoint without storing signing keys.
+Tests covering enrollment, authority, delegation, replay and cross-language signing are the executable specifications for edge cases. When changing a rule, update the Rust tests, SDK parity vectors and this guide together.

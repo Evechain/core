@@ -1,26 +1,60 @@
-# `.vx` Program Submission Lifecycle
+# Signed program submission
 
-## Signed Submission Request (`POST /v1/programs/submit`)
-Clients construct a canonical `SubmitProgramRequest` signing over ALL 12 fields:
-- `actor_pubkey` (participant Ed25519 public key)
-- `compiler_version` (`vectorspace-compiler/1.2.0`)
-- `execution_params` (deterministic JSON map)
-- `file_kind` (`"VX"` | `"VDX"`)
-- `file_name` (`.vx` / `.vdx` filename)
-- `language_version` (`v-langx/1.2.0`)
-- `modules` (sorted `[path, blake3_hex(content)]` array bound to exact `.vdx` source contents)
-- `network_id`
-- `nonce` (strictly monotonic per-actor `u64`)
-- `protocol_version` (`vector-network/2.0.0`)
-- `request_id` (unique replay-protected ID)
-- `source_hash` (`blake3_hex(source_bytes)`)
+The network accepts Evebook source through the program submission API and SDK/CLI methods. A .vx file is an executable program; .vdx is a declarative module format and is normally included through an import bundle.
 
-## Deterministic Lifecycle States
-1. `RECEIVED` — Envelope, `protocol_version`, `language_version`, `compiler_version`, Ed25519 signature, and replay/nonce checks verified.
-2. `COMPILED` — Real `v-langx` frontend compiled source and verified all `.vdx` dependency hashes.
-3. `STAGED` — Executed on cloned ledger state without mutating externally visible committed state.
-4. `AWAITING_CONSENSUS` — Broadcast as `ConsensusProposal` with the full `ProgramSourceBundle`, the actor's original Ed25519 submitter signature, and `nonce_binding`; the signature is bound into the proposal digest and each signer independently reconstructs/verifies the signed request before recompiling and re-executing.
+## Request authentication
 
-**Upgrade note:** Proposal version 2 is not wire-compatible with version 1. Upgrade all signers as a coordinated consensus change; do not run a mixed-version signer quorum.
-5. `COMMITTED` — Quorum Certificate (`>= 6667 bps` active signer weight with valid epoch & `signer_set_hash`) verified and persisted atomically to the storage WAL before committed state or finality events are published.
-6. `REJECTED` / `FAILED` — Zero partial state committed; `failed_operation_index` and structured `error_message` preserved for diagnostics.
+SubmitProgramRequest includes the file name, source bytes, resolved module source map, actor public key, network ID, request ID, nonce, signature and execution parameters. Its canonical signing object binds these twelve fields:
+
+| Field | What is signed |
+|---|---|
+| actor_pubkey | The submitting participant key |
+| compiler_version | Compiler compatibility identifier |
+| execution_params | Deterministic execution parameter map |
+| file_kind | Derived from the .vx/.vdx filename |
+| file_name | Program/module filename |
+| language_version | Language compatibility identifier |
+| module_hashes | Ordered path-to-BLAKE3 map for submitted module sources |
+| network_id | Exact target network |
+| nonce | Actor's monotonic request nonce |
+| protocol_version | Core protocol version |
+| request_id | Unique replay-protected request identifier |
+| source_hash | BLAKE3 digest of the exact source bytes |
+
+The signature is an Ed25519 signature over the canonical request object. The module bytes are carried in the request, while their hashes are bound into the signing object. Do not substitute a hand-built signature payload.
+
+## Processing stages
+
+The externally serialized ProgramLifecycleStatus values are:
+
+- RECEIVED
+- PARSING
+- COMPILED
+- VALIDATING
+- AWAITING_AUTHORIZATION
+- AWAITING_CONSENSUS
+- COMMITTED
+- REJECTED
+- FAILED
+
+Core also stages execution internally against a clone of the current state. That staging step is an implementation phase, not a separate public lifecycle status. If an operation fails, the staged state is discarded and no partial program state is committed.
+
+## Independent signer verification
+
+The consensus proposal includes the signed source bundle, resolved module contents and nonce binding. Every signer checks the submitter's original signature, actor binding, source hash, module commitments and compiler/language versions. The signer then recompiles and re-executes the program and compares the compiled program hash, ordered event IDs/hashes and post-state root with the proposal.
+
+A proposal version change that alters those fields may be wire-incompatible. All signers must run a compatible release and participate in a coordinated upgrade; do not mix proposal versions in one active quorum.
+
+## Result handling
+
+A committed program result includes its lifecycle status, resulting event IDs, final state root and consensus certificate when available. A rejected or failed result includes diagnostic information such as the failed operation index and error message where known.
+
+A timeout or lost HTTP response does not prove that the program failed. Query program status with the known program/request identity before retrying. Preserve the same source, module set, execution parameters and identity when reconciling an uncertain result.
+
+## Implementation references
+
+- Request model and canonical signing: crates/evechain-core/src/language/submission.rs
+- Staged execution: crates/evechain-core/src/language/program.rs
+- Signer-side reconstruction: crates/evechain-core/src/language/verification.rs
+- Compiler adapter: crates/evechain-core/src/language/adapter.rs
+- Protocol lifecycle type: crates/evechain-types/src/commitments.rs

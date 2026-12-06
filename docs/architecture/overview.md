@@ -1,51 +1,66 @@
 # Architecture overview
 
-Evechain Core is a Rust-led network implementation with a node runtime, BFT consensus, durable storage, a versioned API, client SDKs and a Next.js Explorer. This guide identifies the responsibilities and entry points for each subsystem.
+This page is a concise map of the running implementation. For the protocol rationale and fuller responsibility boundaries, see the repository [Architecture](../../ARCHITECTURE.md) document.
 
-## Request and commit path
-
-1. An application, CLI or SDK constructs a request and signs it using the appropriate client identity.
-2. The HTTP API validates and decodes the request and forwards it to the node backend.
-3. The node coordinates peer synchronization, protocol execution, proposal handling and signer participation.
-4. The protocol core validates authorization and operation semantics and produces the candidate state transition.
-5. Consensus verifies proposal commitments, signer support and quorum-certificate/finality rules. Signers use the protocol implementation to validate the proposed result.
-6. Storage records committed event and consensus data. Recovery and replay rebuild state from the durable history.
-
-The node coordinates these components; this is not a strict call-order diagram. Exact execution and persistence ordering is defined by the node, core, consensus and storage implementations.
-
-## Workspace components
+## Components
 
 | Component | Source | Responsibility |
 |---|---|---|
-| Protocol types | crates/evechain-types | Canonical identifiers, events, operation models and shared serialization |
-| Protocol core | crates/evechain-core | Authoritative state, validation, authorization, transitions, replay and reconstruction |
-| Consensus | crates/evechain-consensus | Proposals, signer membership, support, equivocation checks and quorum certificates |
-| Storage | crates/evechain-storage | Durable event/commit history, snapshots, indexes and recovery |
-| Node | crates/evechain-node | Lifecycle, P2P transport, peer synchronization and signer runtime |
-| API | crates/evechain-api | HTTP/WebSocket server and route handlers |
-| CLI | crates/evechain-cli | The eve command-line client |
-| Root compatibility library | src/, include/ | Compatibility crate and native C interface |
-| Compiler dependency | vendor/evebook | Pinned Evebook/Vector Language compiler |
-| Client SDKs | sdks/ | Rust, JavaScript, TypeScript, Python and Go API clients |
-| Native bindings | bindings/ | Node.js and Python bindings over Rust |
-| Explorer | app/, components/, lib/ | Next.js network interface and server-side API integration |
+| Shared protocol types | crates/evechain-types | IDs, signatures, canonical data, event/operation and consensus models |
+| State machine | crates/evechain-core | State validation, authorization, deterministic transition, execution, replay and reconstruction |
+| Consensus engine | crates/evechain-consensus | Membership, proposal checks, signed support, quorum, epochs and equivocation |
+| Storage | crates/evechain-storage | Event/consensus WALs, certified checkpoints, transaction metadata, indexes and recovery |
+| Node runtime | crates/evechain-node | P2P transport, discovery, lifecycle, signer coordination and synchronization |
+| API server | crates/evechain-api | HTTP/WebSocket transport and request middleware |
+| CLI | crates/evechain-cli | eve application/developer client |
+| Compiler | vendor/evebook | Pinned .vx/.vdx compiler |
+| SDKs | sdks/ | Rust, JavaScript, TypeScript, Python and Go API clients |
+| Explorer | app/, components/, lib/ | Next.js network and ledger interface |
+| Native compatibility | root src/, include/, bindings/ | FFI and native-facing integration surface |
 
 ## Authority boundaries
 
-The Rust state machine owns protocol transitions. API handlers, SDKs, CLI tools and Explorer components are clients or presentation layers; they must not introduce alternative validation or authoritative ledger state. Network writes remain subject to signatures, membership, authorization, replay protection and consensus.
+The core state machine is authoritative for accepted operations and resulting state. API handlers parse and route requests; SDKs sign and transport them; the CLI is a client; the Explorer displays network data. None of those interfaces can authorize an operation by itself.
 
-The consensus and storage layers have distinct responsibilities. A proposal is not a committed event merely because an HTTP request was accepted. Applications should inspect transaction state, finality and proofs as appropriate to the operation.
+The consensus layer does not merely count arbitrary peer messages. It verifies signer membership and signatures against the proposal's committed network, epoch, signer-set and state context. The storage layer records certified history and verifies that the event stream matches committed proposals.
 
-## Web4
+The standalone evechain-api executable has no attached consensus backend. The API intended for actual network RPC is the server embedded in evechain-node.
 
-Web4 is the Evechain network protocol as a whole. It models Persons, Entities, Agents, Participants and Nodes alongside Spaces, Regions, Wallets, Tokens, Contracts and network events. Entity access is expressed through separate READ, WRITE, OWN and ACT capabilities, with deny-by-default authorization.
+## Commit outline
 
-New genesis creation enables Web4. The historical web4_enabled field remains part of legacy genesis decoding and replay. Editing that field or changing an environment variable is not a network migration. A deployed legacy network needs a separately reviewed, quorum-authorized migration procedure.
+```text
+SDK / eve / application
+        |
+        v
+Node HTTP API -> node command and peer coordination
+        |
+        v
+ProtocolEngine stages a deterministic candidate transition
+        |
+        v
+Active signers validate proposal and independently verify execution
+        |
+        v
+Weighted signed support -> quorum certificate
+        |
+        v
+Certified event/consensus persistence -> replayable state
+        |
+        v
+Transaction status, proofs and WebSocket notifications
+```
 
-Agent execution is maintained separately in [Evechain Bots](https://github.com/Evechain/bots). Core implements the network-side Person, Entity, Agent, assignment and capability primitives; Bots provides device-side Agent execution, model adapters, local memory and host integration.
+The outline describes responsibilities, not a single synchronous call stack. Exact behavior is in the node lifecycle, protocol engine, consensus validation and storage commit code.
 
-## Build and test boundaries
+## Important protocol constraints
 
-The Cargo workspace contains the root compatibility package, protocol crates and Rust SDK. The vendored Evebook compiler and Python native binding have their own manifests and are not ordinary Cargo workspace members.
+- The network is bound to genesis, network ID, protocol version, signer membership and consensus parameters.
+- The default quorum threshold is 6,667 bps of active signer weight.
+- New networks enable Web4; the historical genesis field remains for legacy decoding/replay and is not a casual runtime toggle.
+- Only the token dimension of a three-dimensional Token vector transfers between wallets. AuthRatio and Energy remain non-transferable during transfers.
+- Drain policy must explicitly define every supported hierarchy scope. Unconfigured scopes fail closed.
+- Web4 v1 capability resource scopes are exact Entity resources; rights are distinct, and DENY overrides matching ALLOW.
 
-CI validates Rust across Ubuntu, Windows and macOS; cross-language parity; the Explorer; four-node acceptance; and Beta/Live deployment readiness. See [Contributing](../../CONTRIBUTING.md) and [the CI workflow](../../.github/workflows/ci.yml) before changing a protocol boundary.
+## External Agent runtime
+
+Core stores and enforces network-side Agent identity, enrollment, assignment and capabilities. Device-side model execution, memory and tool integration are handled by the separate [Evechain Bots project](https://github.com/Evechain/bots). An Agent's local model does not grant network permission.
