@@ -743,7 +743,7 @@ pub async fn start_node_runtime(
     cfg: NodeConfig,
     explicit_genesis: Option<GenesisConfig>,
     shutdown: ShutdownSignal,
-) -> Result<(NodeHandle, tokio::task::JoinHandle<()>), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(NodeHandle, tokio::task::JoinHandle<VResult<()>>), Box<dyn std::error::Error + Send + Sync>> {
     cfg.validate()?;
     if requires_shared_genesis(cfg.profile)
         && explicit_genesis.is_none()

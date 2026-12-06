@@ -291,9 +291,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         None
     };
 
+    let mut node_task = node_task;
     if let Some(mut api_task) = api_task {
         tokio::select! {
-            node_result = node_task => {
+            node_result = &mut node_task => {
                 shutdown.trigger();
                 api_task.abort();
                 node_result??;
