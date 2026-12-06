@@ -319,6 +319,19 @@ fn api_forward_error(error: ApiError) -> serde_json::Value {
     forwarded_api_result::<serde_json::Value>(Err(error))
 }
 
+fn send_forwarded_api_error(
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    channel: request_response::ResponseChannel<P2pSyncResponse>,
+    kind: ForwardedApiKind,
+    error: ApiError,
+) {
+    let response = P2pSyncResponse::ForwardedApiResult {
+        kind,
+        result: api_forward_error(error),
+    };
+    let _ = swarm.behaviour_mut().sync.send_response(channel, response);
+}
+
 async fn scheduled_proposer_peer(
     membership: &SignerMembership,
     peers: &Arc<RwLock<PeerRegistry>>,
@@ -2050,6 +2063,168 @@ async fn run_node_loop(
                                             now,
                                         ).await;
                                     }
+                                    P2pSyncRequest::RelayJoinParticipant {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded join belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded join has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Join,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::JoinParticipant {
+                                                req: *request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Join,
+                                                receiver,
+                                            );
+                                        }
+                                    }
+                                    P2pSyncRequest::RelayProgramSubmissionV1 {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded program belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded program has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Program,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::SubmitProgram {
+                                                req: *request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Program,
+                                                receiver,
+                                            );
+                                        }
+                                    }
+                                    P2pSyncRequest::RelaySignedOperation {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded transaction belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded transaction has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Transaction,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::SubmitSignedOp {
+                                                req: request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Transaction,
+                                                receiver,
+                                            );
+                                        }
+                                    }
                                     P2pSyncRequest::RelayProgramSubmission { .. } => {
                                         let _ = swarm.behaviour_mut().sync.send_response(
                                             channel,
@@ -2058,8 +2233,13 @@ async fn run_node_loop(
                                     }
                                 }
                             }
-                            request_response::Message::Response { response, .. } => {
-                                if let P2pSyncResponse::RoundChangeSupports { network_id, height, supports } = &response {
+                            request_response::Message::Response { request_id, response } => {
+                                if let P2pSyncResponse::ForwardedApiResult { kind, result } = response {
+                                    if let Some(pending) = pending_api_forwards.remove(&request_id) {
+                                        pending.complete(kind, result);
+                                    }
+                                } else {
+                                    if let P2pSyncResponse::RoundChangeSupports { network_id, height, supports } = &response {
                                     if network_id == &cfg.network_id && *height == engine.state.height.saturating_add(1) {
                                         let membership = shared_membership.read().await.clone();
                                         for support in supports.iter().cloned() {
@@ -2121,7 +2301,19 @@ async fn run_node_loop(
                                         }
                                     }
                                 }
+                                }
                             }
+                        }
+                    }
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(
+                        request_response::Event::OutboundFailure { request_id, error, .. }
+                    )) => {
+                        if let Some(pending) = pending_api_forwards.remove(&request_id) {
+                            pending.fail(ApiError::new(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "PROPOSER_FORWARD_FAILED",
+                                format!("could not reach the scheduled proposer: {error}"),
+                            ));
                         }
                     }
                     _ => {}
