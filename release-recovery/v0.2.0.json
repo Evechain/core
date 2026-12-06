@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Verify the Go subdirectory module tag on recovery runs and preserve v0.2.0; existing sdks/go/v0.2.0 is expected to match the immutable release commit.",
-  "recoveryAttempt": 7
+  "reason": "Retry immutable v0.2.0 supplemental assets after removing the direct Git ref push rejected by the GitHub App workflow-permission safeguard. Let the GitHub Releases API create the companion tag at the verified original release commit.",
+  "recoveryAttempt": 8
 }
