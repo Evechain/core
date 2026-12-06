@@ -161,6 +161,7 @@ fn bind_proposal_to_round(
 
 pub enum NodeCommand {
     IssueChallenge {
+        forward_hops: u8,
         reply: oneshot::Sender<Result<ParticipantChallenge, ApiError>>,
     },
     JoinParticipant {
@@ -214,6 +215,7 @@ enum PendingKind {
 const MAX_API_FORWARD_HOPS: u8 = 2;
 
 enum PendingApiForward {
+    Challenge(oneshot::Sender<Result<ParticipantChallenge, ApiError>>),
     Join(oneshot::Sender<Result<serde_json::Value, ApiError>>),
     Program(oneshot::Sender<Result<ProgramSubmission, ApiError>>),
     Transaction(oneshot::Sender<Result<TransactionReceipt, ApiError>>),
@@ -222,6 +224,9 @@ enum PendingApiForward {
 impl PendingApiForward {
     fn complete(self, kind: ForwardedApiKind, result: serde_json::Value) {
         match (self, kind) {
+            (Self::Challenge(reply), ForwardedApiKind::Challenge) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
             (Self::Join(reply), ForwardedApiKind::Join) => {
                 let _ = reply.send(decode_forwarded_api_result(result));
             }
@@ -238,6 +243,9 @@ impl PendingApiForward {
                     format!("received unexpected forwarded API response kind {received_kind:?}"),
                 );
                 match pending {
+                    Self::Challenge(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
                     Self::Join(reply) => {
                         let _ = reply.send(Err(error));
                     }
@@ -254,6 +262,9 @@ impl PendingApiForward {
 
     fn fail(self, error: ApiError) {
         match self {
+            Self::Challenge(reply) => {
+                let _ = reply.send(Err(error));
+            }
             Self::Join(reply) => {
                 let _ = reply.send(Err(error));
             }
@@ -737,7 +748,10 @@ impl NetworkNodeBackend for NodeHandle {
     async fn issue_challenge(&self) -> Result<ParticipantChallenge, ApiError> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::IssueChallenge { reply: tx })
+            .send(NodeCommand::IssueChallenge {
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -1408,10 +1422,60 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::IssueChallenge { reply } => {
-                        let ch = engine.issue_challenge(now);
+                    NodeCommand::IssueChallenge { forward_hops, reply } => {
+                        let membership = shared_membership.read().await.clone();
+                        let round = current_round.load(Ordering::Relaxed);
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during challenge forwarding; retry the request",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            )
+                            .await
+                            {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayIssueChallenge {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Challenge(reply),
+                                    );
+                                }
+                                Err(error) => {
+                                    let _ = reply.send(Err(error));
+                                }
+                            }
+                            continue;
+                        }
+
+                        let challenge = engine.issue_challenge(now);
                         *shared_state.write().await = engine.state.clone();
-                        let _ = reply.send(Ok(ch));
+                        let _ = reply.send(Ok(challenge));
                     }
                     NodeCommand::JoinParticipant { req, forward_hops, reply } => {
                         if let Err(error) = verify_join_request_proof(&engine.state, &req, now) {
@@ -2104,6 +2168,62 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                    }
+                                    P2pSyncRequest::RelayIssueChallenge {
+                                        network_id,
+                                        forward_hops,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| {
+                                                PeerRegistry::supports_api_forward(&info.agent_version)
+                                            });
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded participant challenge belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded participant challenge has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Challenge,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx
+                                                .send(NodeCommand::IssueChallenge {
+                                                    forward_hops,
+                                                    reply,
+                                                })
+                                                .await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Challenge,
+                                                receiver,
+                                            );
+                                        }
                                     }
                                     P2pSyncRequest::RelayJoinParticipant {
                                         network_id,

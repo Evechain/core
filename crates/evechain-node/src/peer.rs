@@ -173,14 +173,12 @@ mod tests {
         assert!(
             PeerRegistry::verify_identify_node_binding(&peer_id, &public_key, &node_id,).is_ok()
         );
-        assert!(
-            PeerRegistry::verify_identify_node_binding(
-                &peer_id,
-                &public_key,
-                "nod_attacker_claim",
-            )
-            .is_err()
-        );
+        assert!(PeerRegistry::verify_identify_node_binding(
+            &peer_id,
+            &public_key,
+            "nod_attacker_claim",
+        )
+        .is_err());
 
         let other_peer = libp2p::identity::Keypair::generate_ed25519();
         let other_peer_id = libp2p::PeerId::from_public_key(&other_peer.public());
