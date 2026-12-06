@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, ArrowUpRight, Blocks, Check, ChevronRight, CircleAlert,
-  CircleDot, Clock3, Compass, Database, FileSearch, Globe2, Layers3,
-  Network, Radio, RefreshCw, Search, ShieldCheck, Waypoints, X,
+  Activity, ArrowUpRight, Blocks, ChevronRight, CircleAlert,
+  CircleDot, Compass, Database, Globe2, Layers3,
+  Network, RefreshCw, Search, ShieldCheck, X,
 } from "lucide-react";
 
 type JsonObject = Record<string, unknown>;
@@ -245,7 +245,7 @@ export function PublicExplorer({
   );
   const [query, setQuery] = useState("");
   const [events, setEvents] = useState<JsonObject[]>([]);
-  const [eventCursor, setEventCursor] = useState<number | null>(null);
+  const eventCursor = useRef<number | null>(null);
   const [streamState, setStreamState] = useState<"STARTING" | "FOLLOWING" | "UNAVAILABLE">("STARTING");
   const [refreshing, setRefreshing] = useState(false);
   const [detail, setDetail] = useState<{ kind: string; value: JsonObject } | null>(null);
@@ -294,7 +294,7 @@ export function PublicExplorer({
   const genesis = text(info.genesis_commitment ?? status.genesis_commitment ?? snapshot.genesis_commitment);
   const networkHeight = asNumber(info.height ?? status.height ?? consensus.height);
   const eventRoot = text(data?.event_history_root ?? proofs.event_history_root);
-  const stateRoot = text(info.state_root ?? data?.state_root ?? proofs.state_root);
+  const rawStateRoot = info.state_root ?? data?.state_root ?? proofs.state_root;\n  const stateRoot = text(object(rawStateRoot).root_hash ?? rawStateRoot);
   const healthState = health.healthy === true ? "HEALTHY" :
     health.healthy === false ? "UNHEALTHY" : "UNKNOWN";
   const connected = snapshot.reachable && snapshot.identity_verified === true;
@@ -335,7 +335,7 @@ export function PublicExplorer({
       });
       const pageOffset = asNumber(payload.offset) ?? 0;
       const count = asNumber(payload.count) ?? pageEvents.length;
-      setEventCursor(pageOffset + count);
+      eventCursor.current = pageOffset + count;
       setStreamState("FOLLOWING");
       setFeedError("");
       return {
@@ -346,7 +346,7 @@ export function PublicExplorer({
 
     const sync = async () => {
       try {
-        let next = eventCursor;
+        let next = eventCursor.current;
         let pages = 0;
         do {
           const result = await syncPage(next);
@@ -370,6 +370,23 @@ export function PublicExplorer({
     };
   }, [profile, networkId]);
 
+  useEffect(() => {
+    if (!initialFocusId || detail || !data) return;
+    const sources: Array<[string, JsonObject[]]> = [
+      ["node", nodes], ["peer", peers], ["participant", participants],
+      ["space", spaces], ["region", regions], ["wallet", wallets],
+      ["token", tokens], ["contract", contracts], ["loan", loans],
+      ["program", programs], ["event", list(data, "events")],
+    ];
+    for (const [kind, records] of sources) {
+      const match = records.find((record) => getId(record) === initialFocusId);
+      if (match) {
+        setDetail({ kind, value: match });
+        return;
+      }
+    }
+  }, [initialFocusId, data, detail, nodes, peers, participants, spaces, regions, wallets, tokens, contracts, loans, programs]);
+  
   const allEvents = useMemo(() => {
     const initial = list(data, "events");
     const combined = [...initial, ...events];
