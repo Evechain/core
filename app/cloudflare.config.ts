@@ -1,11 +1,9 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
-const apiUrl =
-  process.env.EVECHAIN_API_URL?.trim() || "http://127.0.0.1:8080";
+const betaApiUrl = process.env.EVECHAIN_BETA_API_URL?.trim() ?? "";
+const liveApiUrl = process.env.EVECHAIN_LIVE_API_URL?.trim() ?? "";
 
 export default defineConfig({
-  // This is the account that owns the existing Cloudflare Worker "core".
-  // Keep it overridable for deployments migrated to another Cloudflare account.
   accountId:
     process.env.CLOUDFLARE_ACCOUNT_ID ?? "6453cbcbcf07f497921785a013e0c091",
   worker: defineWorker({
@@ -20,13 +18,8 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      EVECHAIN_API_URL: bindings.text(apiUrl),
-      ...(process.env.ATLAS_ADMIN_TOKEN?.trim()
-        ? { ATLAS_ADMIN_TOKEN: bindings.secret() }
-        : {}),
-      ...(process.env.NETWORK_ADMIN_TOKEN?.trim()
-        ? { NETWORK_ADMIN_TOKEN: bindings.secret() }
-        : {}),
+      EVECHAIN_BETA_API_URL: bindings.text(betaApiUrl),
+      EVECHAIN_LIVE_API_URL: bindings.text(liveApiUrl),
     },
   }),
 });
