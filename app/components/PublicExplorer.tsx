@@ -879,8 +879,8 @@ export function PublicExplorer({
                   </div>
                 </section>
               </div>
+              {feedError ? <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}
               <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}
                 <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} onLoadOlder={() => void loadOlderEvents()} loadingOlder={loadingOlderEvents} hasOlder={hasOlderEvents} />
                 <RecordList title="Network infrastructure" description="Nodes and peer connections reported by the selected network" items={[...nodes, ...peers]} empty="No node or peer records were returned by the network snapshot." onSelect={(item) => selectRecord("node", item)} />
               </div>
