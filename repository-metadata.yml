@@ -1,0 +1,135 @@
+schema_version: "1.0"
+
+project:
+  name: "Evechain Core"
+  identifier: "evechain-core"
+  repository: "https://github.com/Evechain/core"
+  organization: "Evechain"
+  description: >-
+    The authoritative Rust implementation of the Evechain Web4 network protocol,
+    ledger state machine, consensus, durable storage, node runtime, HTTP and
+    WebSocket API, command-line tools, client SDKs, native bindings and Explorer.
+  category:
+    - distributed-network-protocol
+    - ledger-and-consensus-software
+    - node-and-client-infrastructure
+  lifecycle: "active-development"
+  repository_visibility: "public"
+  primary_language: "Rust"
+  additional_languages:
+    - "TypeScript"
+    - "JavaScript"
+    - "Python"
+    - "Go"
+    - "C"
+  license: "MIT OR Apache-2.0"
+  network_profiles:
+    - "SANDBOX"
+    - "BETA"
+    - "LIVE"
+  core_components:
+    - "Protocol types and deterministic state machine"
+    - "Consensus, signer membership and finality"
+    - "Event history, durable commits, snapshots and recovery"
+    - "Node runtime and peer-to-peer transport"
+    - "HTTP and WebSocket API"
+    - "Command-line tooling"
+    - "Rust, JavaScript, TypeScript, Python and Go client SDKs"
+    - "Native bindings and network Explorer"
+  responsibility_boundaries:
+    authoritative_for:
+      - "Web4 protocol types and network-side identity primitives"
+      - "Entities, Agents, assignments, capability grants and operation validation"
+      - "Ledger state transitions, authorization, consensus and finality"
+    maintained_in_related_projects:
+      - repository: "https://github.com/Evechain/bots"
+        responsibility: "Agent runtime, model adapters, local memory and device/host integration"
+      - repository: "https://github.com/Evechain/evebook"
+        responsibility: "Evebook and Vector Language compiler and tooling"
+      - repository: "https://github.com/Evechain/docs"
+        responsibility: "Cross-project protocol, developer and operator documentation"
+
+data_classification:
+  repository:
+    classification: "public"
+    description: >-
+      Source code, documentation, test code and non-production examples are
+      intended for publication in this public repository.
+  configuration_examples:
+    classification: "public-non-production"
+    handling: "Examples must use placeholders and must not contain deployable secrets."
+  credentials_and_private_keys:
+    classification: "restricted-secret"
+    repository_storage: "prohibited"
+    examples:
+      - "Participant, Agent, Node and signer private keys"
+      - "Passphrases, API tokens, passwords and recovery material"
+      - "Production key envelopes and secret-bearing deployment files"
+  production_operational_data:
+    classification: "operator-defined"
+    handling: >-
+      Operators must classify and protect production logs, backups, telemetry,
+      endpoint credentials, node identity material and deployment state outside
+      this source repository.
+  network_records:
+    classification: "deployment-dependent"
+    handling: >-
+      A deployed network may process participant and entity identifiers,
+      authorization records, transaction or operation history and other
+      network metadata. Operators must determine whether these records contain
+      personal, confidential or regulated information and apply the controls
+      required for their deployment.
+  personal_data:
+    repository: "not-intentionally-collected"
+    deployed_networks: "deployment-dependent"
+    handling: >-
+      This classification is not a legal determination. Network operators and
+      application controllers remain responsible for identifying applicable
+      privacy obligations, defining retention and access policies, and
+      responding to data-subject or regulatory requirements where applicable.
+
+security_and_compliance:
+  framework_references:
+    - id: "NIST-CSF"
+      name: "NIST Cybersecurity Framework"
+      version: "2.0"
+      url: "https://www.nist.gov/cyberframework"
+      relevance: "Cybersecurity risk governance and outcome taxonomy for project and operator security planning."
+      relationship: "reference-only"
+      control_mapping_status: "not-assessed"
+    - id: "NIST-SSDF"
+      name: "NIST Secure Software Development Framework"
+      publication: "NIST SP 800-218"
+      version: "1.1"
+      url: "https://csrc.nist.gov/pubs/sp/800/218/final"
+      relevance: "Secure software development lifecycle practices for source, build, review, release and vulnerability handling."
+      relationship: "reference-only"
+      control_mapping_status: "not-assessed"
+    - id: "OWASP-ASVS"
+      name: "OWASP Application Security Verification Standard"
+      version: "5.0.0"
+      url: "https://asvs.owasp.org/"
+      relevance: "Security requirements relevant to the HTTP/WebSocket API and Explorer web application surfaces."
+      relationship: "reference-only"
+      control_mapping_status: "not-assessed"
+  assurance:
+    certifications: []
+    independent_assessments: []
+    formal_compliance_attestations: []
+    statement: >-
+      Listing a framework records a security reference, not implementation
+      conformance, audit completion, certification or regulatory compliance.
+      No such status is asserted by this metadata file.
+  security_documentation:
+    policy: "SECURITY.md"
+    vulnerability_reporting: "Use GitHub private vulnerability reporting as described in SECURITY.md."
+    contribution_controls: "CONTRIBUTING.md"
+
+metadata_maintenance:
+  reviewed_on: "2026-12-06"
+  owner: "Evechain Core maintainers"
+  review_when:
+    - "Project scope, architecture or responsibility boundaries change"
+    - "The repository begins storing or processing a new class of data"
+    - "A framework mapping, independent assessment or certification is completed"
+    - "A material security or deployment model changes"
