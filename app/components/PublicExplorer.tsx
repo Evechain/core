@@ -515,6 +515,7 @@ export function PublicExplorer({
         let pages = 0;
         do {
           const result = await syncPage(next);
+          if (!result) break;
           next = result.nextOffset;
           pages += 1;
           if (!result.hasMore || pages >= 5) break;
