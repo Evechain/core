@@ -1255,17 +1255,11 @@ impl EvechainClient {
         self.get_json("/v1/deeco").await
     }
 
-    pub async fn get_deeco_economy(
-        &self,
-        economy_id: &str,
-    ) -> VResult<serde_json::Value> {
+    pub async fn get_deeco_economy(&self, economy_id: &str) -> VResult<serde_json::Value> {
         self.get_json(&format!("/v1/deeco/{economy_id}")).await
     }
 
-    pub async fn get_deeco_macro_report(
-        &self,
-        economy_id: &str,
-    ) -> VResult<serde_json::Value> {
+    pub async fn get_deeco_macro_report(&self, economy_id: &str) -> VResult<serde_json::Value> {
         self.get_json(&format!("/v1/deeco/{economy_id}/report"))
             .await
     }
