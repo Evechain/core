@@ -558,6 +558,20 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
       resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
       timestampMs: 123456,
     };
+    const prototypePayload = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}'
+    );
+    const expectedPrototypeJson =
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}';
+    assert.equal(
+      Buffer.from(canonicalJsonBytes(prototypePayload)).toString("utf8"),
+      expectedPrototypeJson,
+    );
+    assert.equal(
+      Buffer.from(browserCanonicalJsonBytes(prototypePayload)).toString("utf8"),
+      expectedPrototypeJson,
+    );
+    assert.equal(({}).polluted, undefined);
     const tsRead = Buffer.from(canonicalJsonBytes(canonicalWeb4ReadObject(readPayload))).toString("utf8");
     const browserRead = Buffer.from(browserCanonicalJsonBytes(browserWeb4ReadObject(readPayload))).toString("utf8");
     assert.equal(browserRead, tsRead);
@@ -578,6 +592,17 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
 
 
 
+
+test("canonical JSON treats prototype-sensitive property names as ordinary data", () => {
+  const payload = JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}',
+  );
+  const expected =
+    '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}';
+  assert.equal(Buffer.from(jsCanonicalJsonBytes(payload)).toString("utf8"), expected);
+  assert.equal(Buffer.from(jsBrowserCanonicalJsonBytes(payload)).toString("utf8"), expected);
+  assert.equal(({}).polluted, undefined);
+});
 
 test("JavaScript and browser canonicalization reject unsafe integers instead of signing rounded values", async () => {
   const unsafeInteger = Number.MAX_SAFE_INTEGER + 1;

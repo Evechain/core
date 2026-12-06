@@ -3,7 +3,7 @@ export function sortJsonValue(value) {
     return value.map(sortJsonValue);
   }
   if (value !== null && typeof value === "object") {
-    const out = {};
+    const out = Object.create(null);
     for (const k of Object.keys(value).sort()) {
       if (value[k] !== undefined) {
         out[k] = sortJsonValue(value[k]);

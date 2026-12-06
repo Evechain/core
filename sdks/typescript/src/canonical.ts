@@ -4,7 +4,7 @@ export function sortJsonValue(value: unknown): unknown {
   }
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
+    const out = Object.create(null) as Record<string, unknown>;
     for (const k of Object.keys(record).sort()) {
       if (record[k] !== undefined) {
         out[k] = sortJsonValue(record[k]);
