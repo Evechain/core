@@ -319,18 +319,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$(find release-assets -maxdepth 1 -type f \\( -name '*.zip' -o -name '*.tar.gz' \\) -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.whl' -print -quit)"
 
           (
             cd release-assets
-            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 \\
-              | sort -z \\
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 \
+              | sort -z \
               | xargs -0 sha256sum
           ) > release-assets/SHA256SUMS
 
           echo "Release payload:"
-          find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort
+          find release-assets -maxdepth 1 -type f -printf '%f\n' | sort
 
       - name: Publish artifacts without mutating an immutable release
         env:
@@ -383,7 +383,7 @@ jobs:
                   echo "Published companion release is missing $asset; refusing to mutate an immutable release." >&2
                   exit 1
                 fi
-              done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+              done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
               echo "All expected assets already exist in the published companion release."
             else
               echo "Resuming the existing draft companion release."
@@ -391,17 +391,17 @@ jobs:
               gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE"
               while IFS= read -r asset; do
                 jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
-              done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+              done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
               gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
             fi
           else
             echo "Creating draft artifact release $ASSET_TAG."
-            gh release create "$ASSET_TAG" \\
-              --repo "$REPOSITORY" \\
-              --verify-tag \\
-              --draft \\
-              --prerelease \\
-              --title "Evechain $RELEASE_TAG — downloadable build assets" \\
+            gh release create "$ASSET_TAG" \
+              --repo "$REPOSITORY" \
+              --verify-tag \
+              --draft \
+              --prerelease \
+              --title "Evechain $RELEASE_TAG — downloadable build assets" \
               --notes "Supplemental build artifacts for the immutable Evechain $RELEASE_TAG release. These files were built from source tag $RELEASE_TAG ($RELEASE_COMMIT). The original release and tag remain unchanged."
 
             # The draft must be visible before the upload API can be used.
@@ -418,7 +418,7 @@ jobs:
 
             while IFS= read -r asset; do
               jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
-            done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+            done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
 
             # Only publish after every archive, wheel, and checksum is present.
             gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
@@ -428,9 +428,9 @@ jobs:
           ORIGINAL_BODY="$(jq -r '.body // ""' "$ORIGINAL_RELEASE")"
           if ! grep -Fq "$ASSET_URL" <<<"$ORIGINAL_BODY"; then
             {
-              printf '%s\\n' "$ORIGINAL_BODY"
-              printf '\\n\\n## Downloadable build artifacts\\n\\n'
-              printf 'The original release is immutable. Download the platform archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\\n' "$ASSET_URL"
+              printf '%s\n' "$ORIGINAL_BODY"
+              printf '\n\n## Downloadable build artifacts\n\n'
+              printf 'The original release is immutable. Download the platform archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\n' "$ASSET_URL"
             } > "$RUNNER_TEMP/original-release-notes.md"
             # GitHub permits editing release notes on an immutable release;
             # asset files and the original tag are deliberately untouched.
