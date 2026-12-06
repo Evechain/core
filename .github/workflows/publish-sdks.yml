@@ -530,36 +530,43 @@ jobs:
           publish_crate evechain-sdk "$VERSION" sdks/rust/Cargo.toml
 
   publish-go-version:
-    name: Publish Go module version tag
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Verify or publish Go module version tag
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout complete tagged history
+      - name: Checkout complete repository history and release tags
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.release_tag || github.ref }}
           fetch-depth: 0
           persist-credentials: true
-      - name: Create the Go module's required subdirectory tag
+      - name: Verify or create the Go module's required subdirectory tag
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }}
         run: |
           set -euo pipefail
-          VERSION="${RELEASE_TAG#v}"
-          GO_TAG="sdks/go/v${VERSION}"
+          if ! git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}" >/dev/null; then
+            echo "Release tag ${RELEASE_TAG} is not present in the checked-out history." >&2
+            exit 1
+          fi
+
+          RELEASE_COMMIT="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          GO_TAG="sdks/go/${RELEASE_TAG}"
+
           if git show-ref --verify --quiet "refs/tags/${GO_TAG}"; then
-            EXISTING="$(git rev-list -n 1 "${GO_TAG}")"
-            if [[ "$EXISTING" != "$GITHUB_SHA" ]]; then
-              echo "${GO_TAG} already points to ${EXISTING}, not tagged release commit ${GITHUB_SHA}." >&2
+            EXISTING="$(git rev-parse "refs/tags/${GO_TAG}^{commit}")"
+            if [[ "$EXISTING" != "$RELEASE_COMMIT" ]]; then
+              echo "${GO_TAG} points to ${EXISTING}, but ${RELEASE_TAG} points to ${RELEASE_COMMIT}." >&2
               exit 1
             fi
-            echo "${GO_TAG} already exists at the expected commit."
+            echo "${GO_TAG} exists and points to the exact release commit ${RELEASE_COMMIT}."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag "${GO_TAG}" "$GITHUB_SHA"
+            git tag "${GO_TAG}" "$RELEASE_COMMIT"
             git push origin "refs/tags/${GO_TAG}"
-            echo "Published Go module version tag ${GO_TAG}."
+            echo "Published Go module version tag ${GO_TAG} at ${RELEASE_COMMIT}."
           fi
