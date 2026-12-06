@@ -1892,6 +1892,15 @@ async fn run_node_loop(
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
                         match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
                             Ok((peer_node_id, peer_height)) => {
+                                if let Err(reason) = PeerRegistry::verify_identify_node_binding(
+                                    &peer_id,
+                                    &info.public_key,
+                                    &peer_node_id,
+                                ) {
+                                    tracing::warn!(%peer_id, %reason, "peer failed node identity binding");
+                                    let _ = swarm.disconnect_peer_id(peer_id);
+                                    continue;
+                                }
                                 let addrs: Vec<String> = info.listen_addrs.iter().map(|a| a.to_string()).collect();
                                 for a in &info.listen_addrs {
                                     swarm.behaviour_mut().kademlia.add_address(&peer_id, a.clone());

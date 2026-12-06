@@ -19,6 +19,34 @@ pub struct PeerRegistry {
 }
 
 impl PeerRegistry {
+    /// Bind the self-advertised Evechain node ID to the public key that
+    /// authenticated the libp2p connection. Identify's agent-version string
+    /// is not itself authenticated as an Evechain node identity.
+    pub fn verify_identify_node_binding(
+        peer_id: &libp2p::PeerId,
+        public_key: &libp2p::identity::PublicKey,
+        advertised_node_id: &str,
+    ) -> Result<(), String> {
+        if libp2p::PeerId::from_public_key(public_key) != *peer_id {
+            return Err("Identify public key does not derive the authenticated PeerId".to_string());
+        }
+
+        // The libp2p Ed25519 public-key protobuf is:
+        // field 1 (KeyType=Ed25519), field 2 (32-byte public key).
+        let encoded = public_key.encode_protobuf();
+        if encoded.len() != 36 || encoded[..4] != [0x08, 0x01, 0x12, 0x20] {
+            return Err("Evechain node transport identity must use a 32-byte Ed25519 key".to_string());
+        }
+        let public_key_hex = hex::encode(&encoded[4..]);
+        let derived_node_id = derive_node_id(&public_key_hex);
+        if derived_node_id != advertised_node_id {
+            return Err(format!(
+                "advertised node ID does not match Identify public key-derived node ID {derived_node_id}"
+            ));
+        }
+        Ok(())
+    }
+
     pub fn upsert_connected(&mut self, peer_id: String, addr: Option<String>, timestamp_ms: u64) {
         let entry = self
             .peers
@@ -130,6 +158,38 @@ impl PeerRegistry {
 mod tests {
     use super::PeerRegistry;
     use evechain_types::PROTOCOL_VERSION;
+
+    #[test]
+    fn identify_node_id_is_bound_to_authenticated_transport_key() {
+        let keypair = libp2p::identity::Keypair::generate_ed25519();
+        let public_key = keypair.public();
+        let peer_id = libp2p::PeerId::from_public_key(&public_key);
+        let encoded = public_key.encode_protobuf();
+        let public_key_hex = hex::encode(&encoded[4..]);
+        let node_id = evechain_types::derive_node_id(&public_key_hex);
+
+        assert!(PeerRegistry::verify_identify_node_binding(
+            &peer_id,
+            &public_key,
+            &node_id,
+        )
+        .is_ok());
+        assert!(PeerRegistry::verify_identify_node_binding(
+            &peer_id,
+            &public_key,
+            "nod_attacker_claim",
+        )
+        .is_err());
+
+        let other_peer = libp2p::identity::Keypair::generate_ed25519();
+        let other_peer_id = libp2p::PeerId::from_public_key(&other_peer.public());
+        assert!(PeerRegistry::verify_identify_node_binding(
+            &other_peer_id,
+            &public_key,
+            &node_id,
+        )
+        .is_err());
+    }
 
     #[test]
     fn parses_compatible_peer_metadata() {
