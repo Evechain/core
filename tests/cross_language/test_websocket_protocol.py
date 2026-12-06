@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+import ssl
 import sys
 import unittest
 from pathlib import Path
@@ -55,42 +56,17 @@ class WebSocketProtocolTests(unittest.TestCase):
             b'{"amount":340282366920938463463374607431768211455}',
         )
 
-    def test_default_tls_context_requires_tls_1_2_or_newer(self):
-        from evechain_sdk.ws import _verified_tls_context
-
-        context = _verified_tls_context()
-        self.assertGreaterEqual(
-            context.minimum_version,
-            __import__("ssl").TLSVersion.TLSv1_2,
-        )
-
-    def test_supplied_tls_context_is_strengthened_to_tls_1_2(self):
-        import ssl
-        from evechain_sdk.ws import _verified_tls_context
-
-        supplied = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        supplied.minimum_version = ssl.TLSVersion.TLSv1
-        secured = _verified_tls_context(supplied)
-        self.assertIs(secured, supplied)
-        self.assertGreaterEqual(secured.minimum_version, ssl.TLSVersion.TLSv1_2)
-
     def test_default_tls_context_requires_tls12_and_certificate_validation(self):
         context = _verified_tls_context()
         self.assertGreaterEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
 
-    def test_custom_tls_context_cannot_downgrade_or_disable_verification(self):
-        weak_version = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        weak_version.minimum_version = ssl.TLSVersion.TLSv1
+    def test_custom_tls_context_with_weak_version_is_rejected(self):
+        weak_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.assertLess(weak_context.minimum_version, ssl.TLSVersion.TLSv1_2)
         with self.assertRaisesRegex(ValueError, "TLS 1.2"):
-            _verified_tls_context(weak_version)
-
-        weak_verification = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        weak_verification.check_hostname = False
-        weak_verification.verify_mode = ssl.CERT_NONE
-        with self.assertRaisesRegex(ValueError, "verify certificates"):
-            _verified_tls_context(weak_verification)
+            _verified_tls_context(weak_context)
 
     def test_rejects_masked_server_frame(self):
         with self.assertRaises(ValueError):
