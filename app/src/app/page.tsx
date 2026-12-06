@@ -16,7 +16,9 @@ export default async function HomePage({
   searchParams?: Promise<{ network?: string; tab?: string; id?: string }> |
     { network?: string; tab?: string; id?: string };
 }) {
-  const params = searchParams ? await Promise.resolve(searchParams) : {};
+  const params: { network?: string; tab?: string; id?: string } = searchParams
+    ? await Promise.resolve(searchParams)
+    : {};
   const profile = resolveProfile(params.network);
   const snapshot = await fetchNetworkExplorerSnapshot(profile);
 
