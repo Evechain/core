@@ -12,9 +12,9 @@ Ask the network operator for the RPC/API endpoint (preferably HTTPS), the exact 
 
 | Language | Install |
 |---|---|
-| TypeScript | `npm install @evechain/ts-sdk` |
-| JavaScript | `npm install @evechain/sdk` |
-| Python | `python -m pip install evechain-sdk` |
+| TypeScript | `npm install @evechain/ts-sdk@0.2.0` |
+| JavaScript | `npm install @evechain/sdk@0.2.0` |
+| Python | `python -m pip install evechain-sdk==0.2.0` |
 | Go | `go get github.com/evechain/core/sdks/go@v0.2.0` |
 | Rust | `cargo add evechain-sdk@0.2.0` |
 
@@ -51,7 +51,7 @@ The SDK performs network/protocol checks, challenge-response onboarding and requ
 
 Use [Evechain Bots](https://github.com/Evechain/bots) for Agent runtime, model-provider integration, encrypted local state, device tools and mobile host integration.
 
-    npm install @evechain/bots-sdk
+    npm install @evechain/bots-sdk@0.0.2
 
 The Core SDK handles signed network operations; Bots supplies Agent execution and host integration. Core remains authoritative for Entity/Agent records, assignments, capabilities and finality. Consult the Bots repository for current package versions and feature coverage.
 

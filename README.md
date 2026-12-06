@@ -10,9 +10,9 @@ Choose your language and install the client SDK:
 
 | Language | Install |
 |---|---|
-| TypeScript | `npm install @evechain/ts-sdk` |
-| JavaScript | `npm install @evechain/sdk` |
-| Python | `python -m pip install evechain-sdk` |
+| TypeScript | `npm install @evechain/ts-sdk@0.2.0` |
+| JavaScript | `npm install @evechain/sdk@0.2.0` |
+| Python | `python -m pip install evechain-sdk==0.2.0` |
 | Go | `go get github.com/evechain/core/sdks/go@v0.2.0` |
 | Rust | `cargo add evechain-sdk@0.2.0` |
 
@@ -44,7 +44,7 @@ See the [SDK installation guides](docs/sdk/README.md) for language-specific inst
 
 Install the published Bots SDK:
 
-    npm install @evechain/bots-sdk
+    npm install @evechain/bots-sdk@0.0.2
 
 Core remains authoritative for network identities, Entities, Agents, assignments, capabilities, operation validation and ledger finality. Bots handles local Agent execution, model integration, memory and host/device integration. A model response is never network authorization. See the [Evechain Bots repository](https://github.com/Evechain/bots) for current package versions, platform requirements and integration examples.
 

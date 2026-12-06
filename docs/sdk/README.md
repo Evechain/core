@@ -7,9 +7,9 @@ Obtain the network's HTTPS RPC endpoint and exact network ID, then install the S
 | Language | Package / module | Install |
 |---|---|---|
 | Rust | evechain-sdk | `cargo add evechain-sdk@0.2.0` |
-| JavaScript | @evechain/sdk | `npm install @evechain/sdk` |
-| TypeScript | @evechain/ts-sdk | `npm install @evechain/ts-sdk` |
-| Python | evechain-sdk | `python -m pip install evechain-sdk` |
+| JavaScript | @evechain/sdk | `npm install @evechain/sdk@0.2.0` |
+| TypeScript | @evechain/ts-sdk | `npm install @evechain/ts-sdk@0.2.0` |
+| Python | evechain-sdk | `python -m pip install evechain-sdk==0.2.0` |
 | Go | github.com/evechain/core/sdks/go | `go get github.com/evechain/core/sdks/go@v0.2.0` |
 
 ## Connect
@@ -38,7 +38,7 @@ Use the endpoint and network ID supplied by the operator. Persist identity mater
 
 Install the published Bots SDK:
 
-    npm install @evechain/bots-sdk
+    npm install @evechain/bots-sdk@0.0.2
 
 Core owns network identity, Entity/Agent records, assignments, capabilities, transaction validation and ledger finality. Bots owns device-side Agent execution, model integration, local memory and host integration. Model output remains untrusted input and cannot grant network authority. Check the [Bots repository](https://github.com/Evechain/bots) for current package versions and language SDK feature coverage.
 
