@@ -272,7 +272,6 @@ impl PendingApiForward {
         }
     }
 
-
     fn fail(self, error: ApiError) {
         match self {
             Self::Join(reply) => {

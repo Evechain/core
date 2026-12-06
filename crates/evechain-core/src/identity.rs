@@ -964,7 +964,7 @@ mod onboarding_regressions {
         )
         .expect("canonical join message");
         JoinNetworkRequest {
-            challenge_id: challenge.challenge_id,
+            challenge_id: challenge.challenge_id.clone(),
             participant_pubkey: participant.public_key_hex.clone(),
             node_pubkey: node.public_key_hex.clone(),
             display_name: "regression-participant".to_string(),
@@ -975,6 +975,7 @@ mod onboarding_regressions {
                 .sign(&message)
                 .expect("participant test signature"),
             node_signature: node.sign(&message).expect("node test signature"),
+            challenge: Some(challenge),
             scope_authorizations: Vec::new(),
         }
     }
