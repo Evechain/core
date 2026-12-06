@@ -286,18 +286,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             tls_key_path: (!cfg.tls.key_path.is_empty()).then(|| PathBuf::from(&cfg.tls.key_path)),
         };
         let backend: Arc<dyn evechain_api::NetworkNodeBackend> = Arc::new(handle);
-        Some(tokio::spawn(async move {
-            if let Err(e) = serve_api(backend, api_cfg).await {
-                tracing::error!(error = %e, "API server exited with error");
-            }
-        }))
+        Some(tokio::spawn(async move { serve_api(backend, api_cfg).await }))
     } else {
         None
     };
 
-    let _ = node_task.await;
-    if let Some(t) = api_task {
-        t.abort();
+    if let Some(mut api_task) = api_task {
+        tokio::select! {
+            node_result = node_task => {
+                shutdown.trigger();
+                api_task.abort();
+                node_result??;
+            }
+            api_result = &mut api_task => {
+                shutdown.trigger();
+                match api_result {
+                    Ok(Ok(())) => {
+                        let _ = node_task.await;
+                        return Err(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::Other,
+                            "API server exited unexpectedly",
+                        )));
+                    }
+                    Ok(Err(error)) => {
+                        let _ = node_task.await;
+                        return Err(error);
+                    }
+                    Err(join_error) => {
+                        let _ = node_task.await;
+                        return Err(Box::new(join_error));
+                    }
+                }
+            }
+        }
+    } else {
+        node_task.await??;
     }
     Ok(())
 }

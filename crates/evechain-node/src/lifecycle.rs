@@ -346,6 +346,8 @@ impl NetworkNodeBackend for NodeHandle {
             "listen_addresses": *addrs,
             "advertised_addresses": self.config.advertised_addresses,
             "bootstrap_peers": self.config.bootstrap_peers,
+            "discovery_mode": self.config.discovery_mode,
+            "public_api_url": self.config.public_api_url,
             "height": state.height,
             "epoch": state.signer_epoch,
             "current_round": round,
@@ -891,7 +893,7 @@ async fn run_node_loop(
     listen_addrs: Arc<RwLock<Vec<String>>>,
     mut cmd_rx: mpsc::Receiver<NodeCommand>,
     shutdown: ShutdownSignal,
-) {
+) -> VResult<()> {
     let agent =
         PeerRegistry::parse_agent_header(&cfg.network_id, &identity.node_id, engine.state.height);
     let consensus_topic =
@@ -917,29 +919,47 @@ async fn run_node_loop(
 
     if cfg.enable_p2p {
         let _ = swarm.behaviour_mut().gossipsub.subscribe(&consensus_topic);
-        if let Ok(addrs) = parse_listen_multiaddrs(&cfg.p2p_listen_addresses) {
-            for addr in addrs {
-                if let Err(e) = swarm.listen_on(addr.clone()) {
-                    tracing::warn!(%addr, error = %e, "failed to listen on multiaddr");
-                }
+        let listen_addrs = parse_listen_multiaddrs(&cfg.p2p_listen_addresses)?;
+        for addr in listen_addrs {
+            if let Err(error) = swarm.listen_on(addr.clone()) {
+                shutdown.trigger();
+                return Err(EvechainError::Storage(format!(
+                    "failed to bind configured P2P listen multiaddress {addr}: {error}"
+                )));
             }
         }
-        if let Ok(boot_addrs) = parse_bootstrap_multiaddrs(&cfg.bootstrap_peers) {
+
+        for raw in &cfg.advertised_addresses {
+            let addr: Multiaddr = raw.parse().map_err(|error| {
+                EvechainError::Validation(format!(
+                    "invalid advertised P2P multiaddress '{raw}': {error}"
+                ))
+            })?;
+            swarm.add_external_address(addr.clone());
+            tracing::info!(%addr, "registered externally advertised P2P address");
+        }
+
+        if cfg.discovery_mode != "none" {
+            let boot_addrs = parse_bootstrap_multiaddrs(&cfg.bootstrap_peers)?;
             for ma in boot_addrs {
                 if let Some(peer_id) = extract_peer_id(&ma) {
                     if peer_id != identity.libp2p_peer_id {
-                        swarm
-                            .behaviour_mut()
-                            .kademlia
-                            .add_address(&peer_id, ma.clone());
-                        let _ = swarm.dial(ma);
+                        swarm.behaviour_mut().kademlia.add_address(&peer_id, ma.clone());
+                        if let Err(error) = swarm.dial(ma.clone()) {
+                            tracing::warn!(%ma, %error, "failed to dial configured bootstrap peer");
+                        }
                     }
-                } else {
-                    let _ = swarm.dial(ma);
+                } else if let Err(error) = swarm.dial(ma.clone()) {
+                    tracing::warn!(%ma, %error, "failed to dial configured bootstrap address");
                 }
             }
         }
-        let _ = swarm.behaviour_mut().kademlia.bootstrap();
+
+        if matches!(cfg.discovery_mode.as_str(), "hybrid" | "kademlia") {
+            if let Err(error) = swarm.behaviour_mut().kademlia.bootstrap() {
+                tracing::debug!(%error, discovery_mode = %cfg.discovery_mode, "Kademlia bootstrap deferred until a peer is connected");
+            }
+        }
     }
 
     let mut quorum_tracker = QuorumTracker::new();
@@ -1464,6 +1484,12 @@ async fn run_node_loop(
             event = swarm.select_next_some() => {
                 let now = now_ms();
                 match event {
+                    SwarmEvent::ListenerError { listener_id, error } => {
+                        shutdown.trigger();
+                        return Err(EvechainError::Storage(format!(
+                            "P2P listener {listener_id:?} failed: {error}"
+                        )));
+                    }
                     SwarmEvent::NewListenAddr { address, .. } => {
                         let full = format!("{}/p2p/{}", address, identity.libp2p_peer_id);
                         tracing::info!(addr = %full, "libp2p listening");
@@ -1567,10 +1593,7 @@ async fn run_node_loop(
                                     P2pSyncRequest::GetMissingCommits { network_id, from_height } => {
                                         let commits = if network_id == cfg.network_id {
                                             match storage.load_committed_proposals() {
-                                                Ok(all) => all
-                                                    .into_iter()
-                                                    .filter(|c| c.proposal.height >= from_height)
-                                                    .collect(),
+                                                Ok(all) => bounded_sync_commits(all, from_height),
                                                 Err(e) => {
                                                     storage_healthy.store(false, Ordering::Relaxed);
                                                     tracing::error!(error = %e, "failed to load committed proposals for sync response");
@@ -1759,6 +1782,15 @@ async fn run_node_loop(
                                                     current_round.store(1, Ordering::Relaxed);
                                                     *shared_state.write().await = engine.state.clone();
                                                     tracing::info!(node_id = %identity.node_id, applied, height = engine.state.height, "synchronized verified commits from peer");
+                                                    if engine.state.height < head_height {
+                                                        swarm.behaviour_mut().sync.send_request(
+                                                            &peer,
+                                                            P2pSyncRequest::GetMissingCommits {
+                                                                network_id: cfg.network_id.clone(),
+                                                                from_height: engine.state.height.saturating_add(1),
+                                                            },
+                                                        );
+                                                    }
                                                 }
                                                 Ok(_) => {}
                                                 Err(e) => {
@@ -1779,6 +1811,38 @@ async fn run_node_loop(
             }
         }
     }
+    Ok(())
+}
+
+const MAX_SYNC_BATCH_COMMITS: usize = 16;
+const MAX_SYNC_BATCH_BYTES: usize = 12 * 1024 * 1024;
+
+fn bounded_sync_commits(
+    mut records: Vec<CommittedProposalRecord>,
+    from_height: u64,
+) -> Vec<CommittedProposalRecord> {
+    records.sort_by_key(|record| record.proposal.height);
+    let mut selected = Vec::new();
+    let mut encoded_bytes = 0usize;
+
+    for record in records.into_iter().filter(|record| record.proposal.height >= from_height) {
+        if selected.len() >= MAX_SYNC_BATCH_COMMITS {
+            break;
+        }
+        let size = match serde_json::to_vec(&record) {
+            Ok(encoded) => encoded.len(),
+            Err(error) => {
+                tracing::error!(%error, "failed to size a committed record for P2P sync");
+                break;
+            }
+        };
+        if encoded_bytes.saturating_add(size) > MAX_SYNC_BATCH_BYTES {
+            break;
+        }
+        encoded_bytes = encoded_bytes.saturating_add(size);
+        selected.push(record);
+    }
+    selected
 }
 
 #[allow(clippy::too_many_arguments)]
