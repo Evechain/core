@@ -126,7 +126,6 @@ def subscribe_events_thread(
     if parsed.query:
         request_path += "?" + parsed.query
     host_header = parsed.netloc or host
-    stop = threading.Event()
 
     def _run() -> None:
         sock: Optional[socket.socket] = None
@@ -196,9 +195,9 @@ def subscribe_events_thread(
                     if isinstance(event, dict):
                         on_event(event)
         except Exception as error:
-            if not stop.is_set() and on_error is not None:
+            if on_error is not None:
                 on_error(error)
-            elif not stop.is_set():
+            else:
                 # Keep failures visible to callers that only retain the Thread.
                 raise
         finally:
