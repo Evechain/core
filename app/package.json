@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "check:compat": "vinext check",
     "deploy:vinext": "vinext-cloudflare deploy",
-    "preview:vinext": "vinext-cloudflare previews deploy"
+    "preview:vinext": "vinext-cloudflare previews deploy",
+    "deploy:dry-run": "vinext-cloudflare deploy --dry-run"
   },
   "dependencies": {
     "@noble/ed25519": "^2.3.0",

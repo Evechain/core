@@ -171,6 +171,9 @@ jobs:
       - name: Check Next.js API compatibility with vinext
         working-directory: app
         run: bun run check:compat
+      - name: Validate Cloudflare typed deployment configuration
+        working-directory: app
+        run: npx @vinext/cloudflare deploy --dry-run
       - name: Build Cloudflare Worker (RSC, SSR, and client environments)
         working-directory: app
         run: bun run build:vinext
