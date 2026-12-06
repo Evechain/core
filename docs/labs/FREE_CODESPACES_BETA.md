@@ -53,6 +53,15 @@ python3 --version
 
 All four commands should succeed. If Docker is unavailable, use the Codespaces command palette and choose Codespaces: Rebuild Container, or delete and recreate the Codespace after confirming that .devcontainer/devcontainer.json exists on the branch.
 
+Before launching anything, validate the checked-in scripts:
+
+~~~bash
+bash -n scripts/codespaces-beta-up.sh scripts/codespaces-beta-down.sh
+python3 -m py_compile scripts/codespaces-readonly-proxy.py
+~~~
+
+Both commands should return to the prompt without output or errors.
+
 ## Start the disposable four-node Beta lab
 
 From the repository root, run:
