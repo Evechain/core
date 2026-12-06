@@ -322,6 +322,7 @@ export function AtlasWorkbench({
 
     let disposed = false;
     let rejectedNetwork = false;
+    let initialSnapshotLoaded = initialStatus.node_id !== "offline";
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let retryDelay = 1_000;
@@ -370,14 +371,18 @@ export function AtlasWorkbench({
         }
 
         if (envelope.event_type === "CONNECTED") {
-          void refreshAll()
-            .then(() => reconcileCanonicalEvents())
-            .catch((error) => {
-              notify(
-                "error",
-                error instanceof Error ? error.message : "Live ledger reconciliation failed",
-              );
-            });
+          const catchUp = initialSnapshotLoaded
+            ? reconcileCanonicalEvents()
+            : refreshAll().then(() => {
+                initialSnapshotLoaded = true;
+                return reconcileCanonicalEvents();
+              });
+          void catchUp.catch((error) => {
+            notify(
+              "error",
+              error instanceof Error ? error.message : "Live ledger reconciliation failed",
+            );
+          });
           return;
         }
 
