@@ -299,6 +299,7 @@ func (c *Client) JoinWithAuthorizations(scopes []string, scopeAuthorizations []m
 		"participant_signature": pSig,
 		"node_signature":        nSig,
 		"scope_authorizations":  scopeAuthorizations,
+		"challenge":             ch,
 	}, &out)
 	return out, err
 }

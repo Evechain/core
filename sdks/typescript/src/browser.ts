@@ -366,6 +366,7 @@ export class BrowserEvechainClient {
       participant_signature: participantSig,
       node_signature: nodeSig,
       scope_authorizations: scopeAuthorizations,
+      challenge: ch,
     });
   }
 

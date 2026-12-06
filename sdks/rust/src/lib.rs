@@ -619,6 +619,7 @@ impl EvechainClient {
             "participant_signature": participant_sig,
             "node_signature": node_sig,
             "scope_authorizations": scope_authorizations,
+            "challenge": challenge,
         });
 
         let join_url = format!("{}/v1/participants/join", self.base_url);

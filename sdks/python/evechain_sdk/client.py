@@ -244,6 +244,7 @@ class EvechainClient:
                 "participant_signature": participant_sig,
                 "node_signature": node_sig,
                 "scope_authorizations": scope_authorizations or [],
+                "challenge": challenge,
             },
         )
 
