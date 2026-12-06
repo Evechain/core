@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry v0.2.0 after replacing the failing crates.io HTTP visibility poll with Cargo sparse-index version detection; retain the original immutable tag.",
-  "recoveryAttempt": 5
+  "reason": "Retry v0.2.0 downloadable artifacts using a draft-first companion release because the original published v0.2.0 release is immutable and cannot accept assets. Preserve the original tag and release.",
+  "recoveryAttempt": 6
 }
