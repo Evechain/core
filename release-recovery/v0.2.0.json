@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry v0.2.0 downloadable artifacts using a draft-first companion release because the original published v0.2.0 release is immutable and cannot accept assets. Preserve the original tag and release.",
-  "recoveryAttempt": 6
+  "reason": "Verify the Go subdirectory module tag on recovery runs and preserve v0.2.0; existing sdks/go/v0.2.0 is expected to match the immutable release commit.",
+  "recoveryAttempt": 7
 }
