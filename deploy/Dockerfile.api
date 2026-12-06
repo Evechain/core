@@ -4,6 +4,9 @@ COPY . .
 RUN cargo build --locked --release -p evechain-api
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/Evechain/core" \
+      org.opencontainers.image.title="Evechain API" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ARG EVECHAIN_RUNTIME_UID=10001
 ARG EVECHAIN_RUNTIME_GID=10001
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \

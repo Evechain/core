@@ -56,6 +56,8 @@ The released container image includes `evechain-node` and the `eve` CLI:
 
     docker pull ghcr.io/evechain/evechain-node:0.2.0
 
+The GHCR package must be set to **Public** for anonymous pulls. If Docker reports an authorization error, the image package is private; an organization maintainer must change its visibility in [Evechain package settings](https://github.com/orgs/Evechain/packages) or the operator must authenticate with a token allowed to read the package.
+
 To join an existing network, obtain its exact shared genesis, node configuration, bootstrap multiaddresses and node-specific identity material from the network operator. Follow [Run a node](docs/developers/RUN_A_NODE.md).
 
 A full node or bootstrap seed is not automatically a consensus signer. Signer membership requires explicit authorization through genesis or a certified membership transition. Keep node, participant, agent and signer keys separate.

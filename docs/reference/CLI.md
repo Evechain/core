@@ -5,7 +5,7 @@ The workspace provides two executables:
 - `eve` — developer and application CLI from `crates/evechain-cli`.
 - `evechain-node` — node runtime and node-key management from `crates/evechain-node`.
 
-The released node container includes both executables. Application developers normally do not need the CLI: install a [Core SDK](../sdk/README.md) and connect to an operator-provided endpoint.
+The released node container includes both executables. A no-login pull requires the GHCR package to be Public; otherwise authenticate with a token allowed to read it. Application developers normally do not need the CLI: install a [Core SDK](../sdk/README.md) and connect to an operator-provided endpoint.
 
 ## Use the CLI from the node container
 

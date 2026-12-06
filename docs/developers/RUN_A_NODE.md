@@ -46,6 +46,8 @@ The versioned node image includes `evechain-node` and the `eve` CLI:
 
     docker pull ghcr.io/evechain/evechain-node:0.2.0
 
+The GHCR package must be **Public** for anonymous pulls. If Docker reports an authorization error, ask an organization maintainer to change the package visibility or authenticate with a token that has permission to read the package. Package visibility is configured separately from repository visibility.
+
 The image runs as an unprivileged user (UID/GID 10001). Prepare the node configuration so its paths match the following mounts:
 
 - `node_identity_path = "/etc/evechain/keys/node-identity.json"`
