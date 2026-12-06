@@ -9,9 +9,7 @@ use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use crate::synchronization::reconcile_sync_commits;
-use crate::transport::{
-    ForwardedApiKind, P2pGossipMessage, P2pSyncRequest, P2pSyncResponse,
-};
+use crate::transport::{ForwardedApiKind, P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
 use async_trait::async_trait;
 use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
@@ -260,9 +258,15 @@ impl PendingApiForward {
                     format!("received unexpected forwarded API response kind {received_kind:?}"),
                 );
                 match pending {
-                    Self::Join(reply) => { let _ = reply.send(Err(error)); }
-                    Self::Program(reply) => { let _ = reply.send(Err(error)); }
-                    Self::Transaction(reply) => { let _ = reply.send(Err(error)); }
+                    Self::Join(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                    Self::Program(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                    Self::Transaction(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
                 }
             }
         }
@@ -271,16 +275,20 @@ impl PendingApiForward {
 
     fn fail(self, error: ApiError) {
         match self {
-            Self::Join(reply) => { let _ = reply.send(Err(error)); }
-            Self::Program(reply) => { let _ = reply.send(Err(error)); }
-            Self::Transaction(reply) => { let _ = reply.send(Err(error)); }
+            Self::Join(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Program(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Transaction(reply) => {
+                let _ = reply.send(Err(error));
+            }
         }
     }
 }
 
-fn forwarded_api_result<T: serde::Serialize>(
-    result: Result<T, ApiError>,
-) -> serde_json::Value {
+fn forwarded_api_result<T: serde::Serialize>(result: Result<T, ApiError>) -> serde_json::Value {
     match result {
         Ok(data) => serde_json::json!({"ok": true, "data": data}),
         Err(error) => serde_json::json!({
