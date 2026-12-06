@@ -67,8 +67,7 @@ fn validate_join_request_for_round_change(
         .cloned()
         .ok_or_else(|| {
             EvechainError::Authorization(
-                "challenge was not issued by this node; obtain it from the network RPC"
-                    .to_string(),
+                "challenge was not issued by this node; obtain it from the network RPC".to_string(),
             )
         })?;
     commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
