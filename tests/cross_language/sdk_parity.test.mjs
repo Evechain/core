@@ -577,3 +577,36 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
 });
 
 
+
+
+test("JavaScript and browser canonicalization reject unsafe integers instead of signing rounded values", async () => {
+  const unsafeInteger = Number.MAX_SAFE_INTEGER + 1;
+  assert.throws(
+    () => jsCanonicalJsonBytes({ amount: unsafeInteger }),
+    /safe-integer range/,
+  );
+  assert.throws(
+    () => jsTransferObj({
+      networkId: "vector-devnet-1",
+      tokenId: "tok_large",
+      fromWalletId: "wal_a",
+      toWalletId: "wal_b",
+      amount: unsafeInteger,
+    }),
+    /safe integer/,
+  );
+  assert.throws(
+    () => jsBrowserTransferObj({
+      networkId: "vector-devnet-1",
+      tokenId: "tok_large",
+      fromWalletId: "wal_a",
+      toWalletId: "wal_b",
+      amount: unsafeInteger,
+    }),
+    /safe integer/,
+  );
+  assert.throws(
+    () => jsCanonicalJsonBytes({ amount: Number.POSITIVE_INFINITY }),
+    /non-finite/,
+  );
+});

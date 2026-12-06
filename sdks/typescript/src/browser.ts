@@ -96,8 +96,8 @@ export function formatDecimalAmount(amount: number | bigint | string): string {
     return amount.toString(10);
   }
   if (typeof amount === "number") {
-    if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount < 0) {
-      throw new Error("Numeric amount must be a finite non-negative integer; use string/bigint for u128");
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+      throw new Error("Numeric amount must be a non-negative safe integer; pass a decimal string or bigint for transfer-approval signing");
     }
     return String(amount);
   }

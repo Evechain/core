@@ -11,6 +11,14 @@ export function sortJsonValue(value) {
     }
     return out;
   }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new TypeError("Canonical JSON does not allow non-finite numbers");
+    }
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      throw new RangeError("Canonical JSON integer exceeds JavaScript's safe-integer range; use a lossless integer-capable SDK");
+    }
+  }
   return value;
 }
 
