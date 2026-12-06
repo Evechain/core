@@ -13,23 +13,14 @@ This document describes the implementation boundaries in this repository. The [a
                   |
                   v
           evechain-node
-       P2P, synchronization,
-       proposal and signer runtime
-                  |
-                  v
-        evechain-consensus
-       proposal validation, signer
-       support and quorum finality
-                  |
-                  v
-           evechain-core
-       authoritative validation,
-       state transitions and replay
-                  |
-                  v
-          evechain-storage
-       durable events, commit records,
-       snapshots and recovery
+       runtime coordination and P2P
+            /       |       \
+           v        v        v
+    evechain-core  consensus  storage
+     validation,   proposal   durable
+     transitions   support    commits,
+     and replay    and QC     snapshots
+                  finality   recovery
 
 The diagram shows primary responsibility flow, not a deployment topology.
 

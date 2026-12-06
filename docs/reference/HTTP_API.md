@@ -16,6 +16,7 @@ Replace BASE_URL with the endpoint supplied by the network operator. Local sandb
 | GET | /v1/nodes | Node listing |
 | GET | /v1/nodes/{node_id} | Node details |
 | GET | /v1/nodes/{node_id}/status | Node status |
+| POST | /v1/nodes/connect | Request node connection/dial through the node backend |
 
 ## Participant and language
 

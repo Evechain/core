@@ -4,6 +4,8 @@ This guide gets a developer from a clean checkout to a local Evechain network an
 
 ## Requirements
 
+The sandbox helper scripts target Bash and Unix-like tooling. On Windows, use WSL2 for the local sandbox or follow the node build/start instructions for your target environment.
+
 For the local Rust network:
 
 - Rust stable, installed through rustup. The repository toolchain includes rustfmt and clippy.

@@ -6,12 +6,12 @@ Evechain Core is a Rust-led network implementation with a node runtime, BFT cons
 
 1. An application, CLI or SDK constructs a request and signs it using the appropriate client identity.
 2. The HTTP API validates and decodes the request and forwards it to the node backend.
-3. The node coordinates proposal handling, peer synchronization and signer participation.
-4. The protocol core validates authorization and operation semantics and stages the state transition.
-5. Consensus verifies signer support and quorum-certificate/finality rules.
-6. Storage records the committed event and consensus data. Recovery and replay rebuild state from the durable history.
+3. The node coordinates peer synchronization, protocol execution, proposal handling and signer participation.
+4. The protocol core validates authorization and operation semantics and produces the candidate state transition.
+5. Consensus verifies proposal commitments, signer support and quorum-certificate/finality rules. Signers use the protocol implementation to validate the proposed result.
+6. Storage records committed event and consensus data. Recovery and replay rebuild state from the durable history.
 
-This is a responsibility overview, not a substitute for the implementation's call graph or deployment configuration. The node and storage code define exact ordering and error behavior.
+The node coordinates these components; this is not a strict call-order diagram. Exact execution and persistence ordering is defined by the node, core, consensus and storage implementations.
 
 ## Workspace components
 
