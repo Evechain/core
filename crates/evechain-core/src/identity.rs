@@ -998,11 +998,9 @@ mod onboarding_regressions {
         assert!(!state
             .participants
             .contains_key(&derive_participant_id(&request.participant_pubkey)));
-        assert!(
-            !state
-                .nodes
-                .contains_key(&derive_node_id(&request.node_pubkey))
-        );
+        assert!(!state
+            .nodes
+            .contains_key(&derive_node_id(&request.node_pubkey)));
     }
 
     #[test]
