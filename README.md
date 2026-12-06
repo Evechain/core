@@ -138,4 +138,6 @@ See [Architecture](ARCHITECTURE.md) for dependency direction and [the documentat
 
 Read [SECURITY.md](SECURITY.md) before handling node, participant, agent or signer keys. Never commit generated identities, passphrase files, production genesis material or deployment output.
 
-There is currently no repository-level LICENSE file or GitHub license declaration. Some individual packages declare their own license metadata; that does not establish a single license for every file in this repository. Confirm the applicable package terms and obtain maintainer guidance before redistributing repository-wide material.
+Evechain-authored source code and documentation in this repository are dual-licensed under the **MIT License** or the **Apache License, Version 2.0**, at the recipient's option. See [LICENSE](LICENSE), [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE) for the complete terms. This matches the SPDX expression used by the Rust crates, SDKs and native bindings.
+
+Third-party dependencies, vendored components, fonts, images and other assets may carry separate copyright notices or license terms. Those notices remain applicable to the material they cover; review the relevant package metadata and upstream notices before redistribution. The project license does not grant rights to Evechain names, logos or other trademarks.

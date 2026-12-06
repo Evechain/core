@@ -2,6 +2,10 @@
 
 Thank you for contributing to Evechain Core. Changes are reviewed against the behavior of the implementation, the protocol's compatibility requirements and the repository's automated checks.
 
+## Licensing contributions
+
+Evechain-authored project code is offered under the MIT License or Apache License, Version 2.0, at the recipient's option. By intentionally submitting a contribution for inclusion, you confirm that you have the right to submit it and agree that the contribution is made available under those same dual-license terms, unless a different written agreement is approved by the maintainers before submission. Do not submit code, documentation, fonts, images or other material whose licensing or ownership you cannot verify. Existing third-party components remain subject to their own notices and license terms.
+
 ## Before opening a change
 
 1. Read [Architecture](ARCHITECTURE.md), [Security](SECURITY.md) and the relevant protocol or SDK guide.

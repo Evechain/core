@@ -18,6 +18,7 @@ Describe key-handling, authorization, network exposure, data migration and opera
 
 ## Review checklist
 
+- [ ] I have the right to submit this contribution and agree it is made available under the repository's MIT OR Apache-2.0 terms.
 - [ ] The change is scoped and based on current main.
 - [ ] Regression tests cover the changed behavior.
 - [ ] Formatting, linting and relevant cross-language checks pass.
