@@ -27,6 +27,12 @@ This index is the entry point for the Evechain Core documentation. The guides de
 - **[Engineering](engineering/README.md)** — consensus and storage invariants, verification and testing strategy.
 - **[Maintainers](maintainers/README.md)** — repository maintenance and historical engineering records.
 
+## Project metadata and data classification
+
+The root [repository metadata manifest](../repository-metadata.yml) is the machine-readable record of this project's purpose, component boundaries, data sensitivity classifications, security-framework references and assurance status. It distinguishes public source material from credentials and production operational data that must never be committed.
+
+Framework references in the manifest are not certifications or compliance attestations. Control mappings and independent assessments are marked explicitly rather than implied.
+
 ## Source of truth
 
 Protocol behavior is implemented in crates/; API routes are registered in crates/evechain-api/src/server.rs; CLI commands are defined in crates/evechain-cli/src/main.rs; deployment behavior is implemented by scripts/ and deploy/; CI requirements are defined in .github/workflows/.
