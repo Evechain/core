@@ -1,0 +1,24 @@
+# Keep local credentials and generated ledger state out of Docker build contexts.
+.git
+.github
+.devcontainer
+.codespaces
+.sandbox
+target
+deploy/beta
+deploy/live
+
+# Application build output
+**/node_modules
+**/.next
+**/.wrangler
+**/dist
+**/coverage
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.log
