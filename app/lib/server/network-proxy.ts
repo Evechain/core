@@ -13,6 +13,30 @@ export function getNetworkApiUrl(): string {
   return configured.replace(/\/+$/, "");
 }
 
+/**
+ * Returns the public node WebSocket URL only when an upstream endpoint was
+ * explicitly configured. The local development fallback must never be exposed
+ * to a production browser as though it were a public network endpoint.
+ */
+export function getNetworkWebSocketUrl(): string | null {
+  const configured = process.env.EVECHAIN_API_URL?.trim();
+  if (!configured || configured === "null" || configured === "undefined") {
+    return null;
+  }
+
+  try {
+    const url = new URL(configured);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/ws`;
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchNetworkApiJson<T = Record<string, unknown>>(
   endpointPath: string,
   extraHeaders?: Record<string, string>,
