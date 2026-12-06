@@ -9,7 +9,9 @@ use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use crate::synchronization::reconcile_sync_commits;
-use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
+use crate::transport::{
+    ForwardedApiKind, P2pGossipMessage, P2pSyncRequest, P2pSyncResponse,
+};
 use async_trait::async_trait;
 use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
@@ -20,7 +22,8 @@ use evechain_consensus::{
 };
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::identity::{
-    commit_participant_join_intent_event, verify_and_register_participant, JoinNetworkRequest,
+    commit_participant_join_intent_event, verify_and_register_participant,
+    verify_participant_join_intent, JoinNetworkRequest,
 };
 use evechain_core::language::SubmitProgramRequest;
 use evechain_core::ledger::LedgerProofReport;
@@ -35,7 +38,7 @@ use libp2p::{
     gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
     PeerId,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -64,6 +67,7 @@ fn validate_join_request_for_round_change(
         .challenges
         .get(&req.challenge_id)
         .cloned()
+        .or_else(|| req.challenge.clone())
         .ok_or_else(|| {
             EvechainError::Authorization("unknown or already used challenge_id".to_string())
         })?;
@@ -161,15 +165,22 @@ pub enum NodeCommand {
     },
     JoinParticipant {
         req: JoinNetworkRequest,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<serde_json::Value, ApiError>>,
     },
     SubmitProgram {
         req: SubmitProgramRequest,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<ProgramSubmission, ApiError>>,
     },
     SubmitSignedOp {
         req: Box<SignedOperationHttpRequest>,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<TransactionReceipt, ApiError>>,
+    },
+    SendP2pResponse {
+        channel: request_response::ResponseChannel<P2pSyncResponse>,
+        response: P2pSyncResponse,
     },
     ConnectPeer {
         multiaddr: String,
@@ -198,6 +209,181 @@ enum PendingKind {
         tx_id: String,
         reply: oneshot::Sender<Result<TransactionReceipt, ApiError>>,
     },
+}
+
+const MAX_API_FORWARD_HOPS: u8 = 2;
+
+enum PendingApiForward {
+    Join(oneshot::Sender<Result<serde_json::Value, ApiError>>),
+    Program(oneshot::Sender<Result<ProgramSubmission, ApiError>>),
+    Transaction(oneshot::Sender<Result<TransactionReceipt, ApiError>>),
+}
+
+impl PendingApiForward {
+    fn complete(self, kind: ForwardedApiKind, result: serde_json::Value) {
+        match (self, kind) {
+            (Self::Join(reply), ForwardedApiKind::Join) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (Self::Program(reply), ForwardedApiKind::Program) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (Self::Transaction(reply), ForwardedApiKind::Transaction) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (pending, received_kind) => {
+                let error = ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    "PROPOSER_FORWARD_RESPONSE_MISMATCH",
+                    format!("received unexpected forwarded API response kind {received_kind:?}"),
+                );
+                match pending {
+                    Self::Join(reply) => { let _ = reply.send(Err(error)); }
+                    Self::Program(reply) => { let _ = reply.send(Err(error)); }
+                    Self::Transaction(reply) => { let _ = reply.send(Err(error)); }
+                }
+            }
+        }
+    }
+}
+
+fn forwarded_api_result<T: serde::Serialize>(
+    result: Result<T, ApiError>,
+) -> serde_json::Value {
+    match result {
+        Ok(data) => serde_json::json!({"ok": true, "data": data}),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": {
+                "status": error.status.as_u16(),
+                "code": error.code,
+                "message": error.message,
+                "details": error.details,
+            }
+        }),
+    }
+}
+
+fn decode_forwarded_api_result<T: serde::de::DeserializeOwned>(
+    result: serde_json::Value,
+) -> Result<T, ApiError> {
+    if result.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+        let data = result.get("data").cloned().ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_PROPOSER_RESPONSE",
+                "forwarded proposer response is missing its data field",
+            )
+        })?;
+        return serde_json::from_value(data).map_err(|error| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_PROPOSER_RESPONSE",
+                format!("could not decode forwarded proposer result: {error}"),
+            )
+        });
+    }
+
+    let error = result.get("error").cloned().unwrap_or_default();
+    let status = error
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok())
+        .and_then(|value| StatusCode::from_u16(value).ok())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let code = error
+        .get("code")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("PROPOSER_REQUEST_FAILED");
+    let message = error
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("the scheduled proposer rejected the forwarded request");
+    let mut api_error = ApiError::new(status, code, message);
+    if let Some(details) = error.get("details").filter(|value| !value.is_null()) {
+        api_error = api_error.with_details(details.clone());
+    }
+    Err(api_error)
+}
+
+fn api_forward_error(error: ApiError) -> serde_json::Value {
+    forwarded_api_result::<serde_json::Value>(Err(error))
+}
+
+async fn scheduled_proposer_peer(
+    membership: &SignerMembership,
+    peers: &Arc<RwLock<PeerRegistry>>,
+    round: u64,
+    local_node_id: &str,
+) -> Result<(PeerId, ConsensusSigner), ApiError> {
+    let expected = proposer_for_round(membership, round)
+        .map_err(ApiError::from)?
+        .clone();
+    if expected.node_id == local_node_id {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PROPOSER_SIGNER_UNAVAILABLE",
+            format!(
+                "this node has the scheduled proposer node ID {} but does not hold signer key {}",
+                expected.node_id, expected.signer_id
+            ),
+        )
+        .with_details(serde_json::json!({
+            "expected_signer_id": expected.signer_id,
+            "expected_node_id": expected.node_id,
+            "round": round,
+        })));
+    }
+    let registry = peers.read().await;
+    let peer = registry.peers.values().find(|peer| {
+        peer.connected
+            && peer.node_id.as_deref() == Some(expected.node_id.as_str())
+            && PeerRegistry::supports_api_forward(&peer.agent_version)
+    });
+    let peer_id = peer
+        .and_then(|peer| peer.peer_id.parse::<PeerId>().ok())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "PROPOSER_UNAVAILABLE",
+                format!(
+                    "scheduled proposer {} (node {}) is not connected or does not advertise api-forward-v1",
+                    expected.signer_id, expected.node_id
+                ),
+            )
+            .with_details(serde_json::json!({
+                "expected_signer_id": expected.signer_id,
+                "expected_node_id": expected.node_id,
+                "round": round,
+            }))
+        })?;
+    Ok((peer_id, expected))
+}
+
+fn spawn_remote_api_response<T>(
+    cmd_tx: mpsc::Sender<NodeCommand>,
+    channel: request_response::ResponseChannel<P2pSyncResponse>,
+    kind: ForwardedApiKind,
+    reply: oneshot::Receiver<Result<T, ApiError>>,
+) where
+    T: serde::Serialize + Send + 'static,
+{
+    tokio::spawn(async move {
+        let result = reply.await.unwrap_or_else(|_| {
+            Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "NODE_COMMAND_DROPPED",
+                "the scheduled proposer dropped the forwarded request",
+            ))
+        });
+        let response = P2pSyncResponse::ForwardedApiResult {
+            kind,
+            result: forwarded_api_result(result),
+        };
+        let _ = cmd_tx
+            .send(NodeCommand::SendP2pResponse { channel, response })
+            .await;
+    });
 }
 
 #[derive(Clone)]
