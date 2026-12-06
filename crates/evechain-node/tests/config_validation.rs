@@ -115,6 +115,10 @@ fn test_toml_rejects_unknown_fields_and_loads_examples() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let bootstrap_cfg =
         NodeConfig::from_toml_file(&root_dir.join("config/bootstrap.example.toml")).unwrap();
+    assert!(
+        !bootstrap_cfg.enable_relay_server,
+        "the bootstrap example must not enable relay-server hosting because it is not implemented"
+    );
     bootstrap_cfg.validate().unwrap();
     let node_cfg = NodeConfig::from_toml_file(&root_dir.join("config/node.example.toml")).unwrap();
     node_cfg.validate().unwrap();
