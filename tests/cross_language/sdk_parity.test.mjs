@@ -18,6 +18,7 @@ import {
   EvechainClient as JsEvechainClient,
 } from "../../sdks/javascript/index.js";
 import {
+  canonicalJsonBytes as jsBrowserCanonicalJsonBytes,
   browserKeypairFromPrivateHex as jsBrowserFromPriv,
   canonicalProgramSubmitObject as jsBrowserProgramObj,
   canonicalAgentKeyEnrollmentObject as jsBrowserAgentPopObj,
