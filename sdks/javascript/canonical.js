@@ -15,19 +15,9 @@ export function sortJsonValue(value) {
     return Array.from(value, sortJsonValue);
   }
   if (value !== null && typeof value === "object") {
-    const out = Object.create(null);
-    for (const key of Object.keys(value).sort()) {
-      const child = sortJsonValue(value[key]);
-      if (child !== undefined) {
-        Object.defineProperty(out, key, {
-          value: child,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-    }
-    return out;
+    // Parse our own canonical JSON representation instead of assigning
+    // caller-controlled property names onto a JavaScript object.
+    return JSON.parse(stringifyCanonicalValue(value));
   }
   if (typeof value === "number") {
     return validateCanonicalNumber(value);
