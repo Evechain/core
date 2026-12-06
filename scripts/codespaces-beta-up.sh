@@ -19,9 +19,13 @@ fail() {
   exit 1
 }
 
-for command in docker curl python3; do
+for command in docker curl python3 id; do
   command -v "$command" >/dev/null 2>&1 || fail "Required command is missing: $command"
 done
+
+RUNTIME_UID="$(id -u)"
+RUNTIME_GID="$(id -g)"
+[[ "$RUNTIME_UID" != 0 && "$RUNTIME_GID" != 0 ]] || fail "The Codespaces operator must have a non-root UID and GID."
 
 docker info >/dev/null 2>&1 || fail "Docker is not running. Rebuild the Codespace using the committed .devcontainer configuration."
 
@@ -35,16 +39,30 @@ echo "Network ID: $NETWORK_ID"
 echo "This creates a new lab genesis. It does not join an existing public Beta network."
 
 # Build the actual Core node image once; reuse it for all four Compose services.
-if ! docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
+REBUILD_BUILDER=false
+if docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
+  BUILDER_RUNTIME_USER="$(docker image inspect --format '{{.Config.User}}' "$BUILDER_IMAGE")"
+  if [[ "$BUILDER_RUNTIME_USER" == "$RUNTIME_UID:$RUNTIME_GID" ]]; then
+    echo "Reusing the previously built node image: $BUILDER_IMAGE"
+  else
+    echo "Rebuilding node image: its runtime user ($BUILDER_RUNTIME_USER) does not match $RUNTIME_UID:$RUNTIME_GID."
+    REBUILD_BUILDER=true
+  fi
+else
+  REBUILD_BUILDER=true
+fi
+
+if [[ "$REBUILD_BUILDER" == true ]]; then
   echo "Building evechain-node and eve CLI from the checked-out Core source..."
   docker build \
-    --build-arg EVECHAIN_RUNTIME_UID=10001 \
-    --build-arg EVECHAIN_RUNTIME_GID=10001 \
+    --build-arg "EVECHAIN_RUNTIME_UID=$RUNTIME_UID" \
+    --build-arg "EVECHAIN_RUNTIME_GID=$RUNTIME_GID" \
     --tag "$BUILDER_IMAGE" \
     --file deploy/Dockerfile.node .
-else
-  echo "Reusing the previously built node image: $BUILDER_IMAGE"
 fi
+BUILDER_RUNTIME_USER="$(docker image inspect --format '{{.Config.User}}' "$BUILDER_IMAGE")"
+[[ "$BUILDER_RUNTIME_USER" == "$RUNTIME_UID:$RUNTIME_GID" ]] ||
+  fail "Builder image runtime user $BUILDER_RUNTIME_USER does not match operator $RUNTIME_UID:$RUNTIME_GID."
 
 mkdir -p "$ROOT/target/release"
 CONTAINER_ID="$(docker create "$BUILDER_IMAGE")"
@@ -78,8 +96,8 @@ if [[ ! -s "$OUTPUT_DIR/genesis.json" ]]; then
   fi
 
   echo "Generating a new shared BETA genesis and four lab signer identities..."
-  EVECHAIN_RUNTIME_UID=10001 \
-  EVECHAIN_RUNTIME_GID=10001 \
+  EVECHAIN_RUNTIME_UID="$RUNTIME_UID" \
+  EVECHAIN_RUNTIME_GID="$RUNTIME_GID" \
     bash scripts/prepare-network-deployment.sh \
       --profile BETA \
       --network-id "$NETWORK_ID" \
@@ -105,6 +123,21 @@ for i in 1 2 3 4; do
     [[ -s "$OUTPUT_DIR/signer-$i/$file" ]] || fail "Missing deploy/beta/signer-$i/$file"
   done
 done
+
+# Check file readability as the image's runtime identity without opening or
+# printing any mounted identity or passphrase contents.
+docker run --rm \
+  --user "$RUNTIME_UID:$RUNTIME_GID" \
+  --entrypoint /bin/sh \
+  --volume "$OUTPUT_DIR:/beta:ro" \
+  "$BUILDER_IMAGE" \
+  -ec 'for file in /beta/genesis.json /beta/signer-1/node-identity.json /beta/signer-1/signer-key.json /beta/signer-1/key-passphrase /beta/signer-2/node-identity.json /beta/signer-2/signer-key.json /beta/signer-2/key-passphrase /beta/signer-3/node-identity.json /beta/signer-3/signer-key.json /beta/signer-3/key-passphrase /beta/signer-4/node-identity.json /beta/signer-4/signer-key.json /beta/signer-4/key-passphrase; do
+    if [ ! -r "$file" ]; then
+      printf "ERROR: Runtime user cannot read %s\n" "$file" >&2
+      exit 1
+    fi
+  done'
+echo "Generated genesis, identity, signer-key, and passphrase files are readable by runtime user $RUNTIME_UID:$RUNTIME_GID."
 
 # Compose derives each default image name as <project>-<service> when the
 # service has a build section but no explicit image property.

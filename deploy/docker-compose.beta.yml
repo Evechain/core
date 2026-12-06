@@ -34,6 +34,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node1
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
       EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
@@ -89,6 +90,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-2/tcp/9002
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node2
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
@@ -145,6 +147,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-3/tcp/9003
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node3
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
@@ -201,6 +204,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-4/tcp/9004
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node4
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json

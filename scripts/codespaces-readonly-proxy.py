@@ -11,16 +11,16 @@ from urllib.request import Request, urlopen
 import json
 import os
 
-UPSTREAM = os.environ.get("EVECHAIN_PROXY_UPSTREAM", "http://127.0.0.1:8080").rstrip("/")
+UPSTREAM = "http://127.0.0.1:8080"
 HOST = os.environ.get("EVECHAIN_PROXY_HOST", "0.0.0.0")
 PORT = int(os.environ.get("EVECHAIN_PROXY_PORT", "8088"))
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-DENIED_PREFIXES = (
-    "/v1/admin",
-    "/v1/backup",
-    "/v1/nodes/connect",
-    "/v1/participants/challenge",
-)
+ALLOWED_ROUTES = frozenset({
+    "/healthz",
+    "/readyz",
+    "/v1/network/status",
+    "/v1/explorer/network",
+})
 
 def json_bytes(value):
     return json.dumps(value, separators=(",", ":")).encode("utf-8")
@@ -57,24 +57,14 @@ class ReadOnlyHandler(BaseHTTPRequestHandler):
             self._reply(400, json_bytes({"error": "Invalid request path"}))
             return
 
-        is_health = path in ("/healthz", "/readyz")
-        is_public_api = path.startswith("/v1/")
-        is_denied = any(
-            path == prefix or path.startswith(prefix + "/")
-            for prefix in DENIED_PREFIXES
-        )
-        if not (is_health or is_public_api) or is_denied:
+        if parsed.query or path not in ALLOWED_ROUTES:
             self._reply(404, json_bytes({
                 "error": "Route is not exposed by the read-only lab proxy"
             }))
             return
 
-        upstream_url = UPSTREAM + path
-        if parsed.query:
-            upstream_url += "?" + parsed.query
-
         request = Request(
-            upstream_url,
+            UPSTREAM + path,
             headers={"Accept": self.headers.get("Accept", "application/json")},
             method="GET",
         )
@@ -132,6 +122,15 @@ class ReadOnlyHandler(BaseHTTPRequestHandler):
         self._method_not_allowed()
 
     def do_OPTIONS(self):
+        self._method_not_allowed()
+
+    def do_HEAD(self):
+        self._method_not_allowed()
+
+    def do_TRACE(self):
+        self._method_not_allowed()
+
+    def do_CONNECT(self):
         self._method_not_allowed()
 
     def log_message(self, fmt, *args):
