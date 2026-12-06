@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[1/4] Verifying sandbox-down.sh rejects missing ownership marker..."
+echo "[1/7] Verifying sandbox-down.sh rejects missing ownership marker..."
 UNOWNED="$TMP_BASE/unowned"
 mkdir -p "$UNOWNED/node1"
 touch "$UNOWNED/important-user-file.txt"
@@ -24,7 +24,7 @@ if SANDBOX_DIR="$UNOWNED" bash "$ROOT/scripts/sandbox-down.sh" 2>/dev/null; then
 fi
 [[ -f "$UNOWNED/important-user-file.txt" ]]
 
-echo "[2/4] Verifying sandbox-down.sh refuses symlinked SANDBOX_DIR and .. traversal..."
+echo "[2/7] Verifying sandbox-down.sh refuses symlinked SANDBOX_DIR and .. traversal..."
 REAL_TGT="$TMP_BASE/real_tgt"
 mkdir -p "$REAL_TGT"
 ln -s "$REAL_TGT" "$TMP_BASE/sym_dir"
@@ -37,7 +37,7 @@ if SANDBOX_DIR="$TMP_BASE/../evil" bash "$ROOT/scripts/sandbox-down.sh" 2>/dev/n
   exit 1
 fi
 
-echo "[3/4] Verifying sandbox-down.sh never kills reused/unrelated PID..."
+echo "[3/7] Verifying sandbox-down.sh never kills reused/unrelated PID..."
 sleep 30 &
 SLEEPER_PID=$!
 OWNED="$TMP_BASE/owned_sandbox"
