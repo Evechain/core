@@ -64,6 +64,7 @@ class WebSocketProtocolTests(unittest.TestCase):
 
     def test_custom_tls_context_with_weak_version_is_rejected(self):
         weak_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        weak_context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
         self.assertLess(weak_context.minimum_version, ssl.TLSVersion.TLSv1_2)
         with self.assertRaisesRegex(ValueError, "TLS 1.2"):
             _verified_tls_context(weak_context)
