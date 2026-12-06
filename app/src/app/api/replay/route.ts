@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
-import { fetchNetworkApiJson } from "@/lib/server/network-proxy";
+import {
+  fetchNetworkApiJson,
+  parseExplorerNetworkProfile,
+} from "@/lib/server/network-proxy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const profile = parseExplorerNetworkProfile(searchParams.get("network"));
   const [replayRes, proofsRes] = await Promise.all([
     fetchNetworkApiJson<{
       valid?: boolean;
@@ -13,71 +18,57 @@ export async function GET() {
       live_state_root?: string;
       replayed_replay_hash?: string;
       live_replay_hash?: string;
-    }>("/v1/ledger/replay"),
+    }>("/v1/ledger/replay", undefined, profile),
     fetchNetworkApiJson<{
       chain_valid?: boolean;
       state_root?: string;
       replay_hash?: string;
       event_count?: number;
       height?: number;
-    }>("/v1/ledger/proofs"),
+    }>("/v1/ledger/proofs", undefined, profile),
   ]);
 
   if (!replayRes.ok || !replayRes.data) {
-    return NextResponse.json(
-      {
-        error: replayRes.error ?? "Rust node replay endpoint unreachable",
-        matches_stored_state: false,
-        verification_status: "UNAVAILABLE",
-      },
-      { status: replayRes.status },
-    );
+    return NextResponse.json({
+      error: replayRes.error ?? "Node replay endpoint unavailable",
+      matches_stored_state: false,
+      verification_status: "UNAVAILABLE",
+      profile,
+    }, { status: replayRes.status });
   }
 
-  const r = replayRes.data;
-  const mismatchReasons: string[] = [];
-  if (r.valid !== true) {
-    mismatchReasons.push("Deterministic replay returned valid=false");
+  const replay = replayRes.data;
+  const reasons: string[] = [];
+  if (replay.valid !== true) reasons.push("Deterministic replay did not return valid=true");
+  if (!replay.replayed_state_root || replay.replayed_state_root !== replay.live_state_root) {
+    reasons.push("Replayed state root does not match the stored state root");
   }
-  if (!r.replayed_state_root || r.replayed_state_root !== r.live_state_root) {
-    mismatchReasons.push(
-      `State root mismatch: replayed=${r.replayed_state_root ?? "missing"} live=${r.live_state_root ?? "missing"}`,
-    );
+  if (!replay.replayed_replay_hash || replay.replayed_replay_hash !== replay.live_replay_hash) {
+    reasons.push("Replayed ledger hash does not match the stored replay hash");
   }
-  if (!r.replayed_replay_hash || r.replayed_replay_hash !== r.live_replay_hash) {
-    mismatchReasons.push(
-      `Replay hash mismatch: replayed=${r.replayed_replay_hash ?? "missing"} live=${r.live_replay_hash ?? "missing"}`,
-    );
-  }
-
-  let proofMissing = false;
   if (!proofsRes.ok || !proofsRes.data) {
-    proofMissing = true;
-    mismatchReasons.push("Ledger proof report unavailable");
+    reasons.push("Ledger proof report is unavailable");
   } else if (proofsRes.data.chain_valid !== true) {
-    mismatchReasons.push("Ledger event chain proof verification failed");
+    reasons.push("Ledger event-chain proof verification failed");
   }
 
-  const verified = mismatchReasons.length === 0;
-  const verificationStatus = verified
-    ? "VERIFIED"
-    : proofMissing && mismatchReasons.length === 1
-      ? "UNVERIFIED"
-      : "INVALID";
+  const verified = reasons.length === 0;
+  const missingProofs = !proofsRes.ok || !proofsRes.data;
+  const status = verified ? "VERIFIED" :
+    missingProofs && replay.valid === true ? "UNVERIFIED" : "INVALID";
 
   return NextResponse.json({
-    state_root: {
-      root_hash: String(r.live_state_root ?? proofsRes.data?.state_root ?? ""),
-      event_count: Number(r.events_replayed ?? proofsRes.data?.event_count ?? 0),
-      logical_clock: Number(proofsRes.data?.height ?? 0),
-    },
-    replay_hash: String(r.replayed_replay_hash ?? proofsRes.data?.replay_hash ?? ""),
-    events_replayed: Number(r.events_replayed ?? 0),
-    replayed_state_root: String(r.replayed_state_root ?? ""),
-    live_state_root: String(r.live_state_root ?? ""),
-    applied_event_hashes: [],
+    profile,
+    verification_status: status,
     matches_stored_state: verified,
-    verification_status: verificationStatus,
-    mismatch_reasons: mismatchReasons,
-  });
+    events_replayed: Number(replay.events_replayed ?? 0),
+    replayed_state_root: replay.replayed_state_root ?? null,
+    live_state_root: replay.live_state_root ?? null,
+    replayed_replay_hash: replay.replayed_replay_hash ?? null,
+    live_replay_hash: replay.live_replay_hash ?? null,
+    proof_chain_valid: proofsRes.data?.chain_valid ?? null,
+    height: proofsRes.data?.height ?? null,
+    event_count: proofsRes.data?.event_count ?? replay.events_replayed ?? null,
+    mismatch_reasons: reasons,
+  }, { headers: { "Cache-Control": "no-store, max-age=0" } });
 }

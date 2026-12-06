@@ -42,13 +42,3 @@ export async function GET() {
     consensus: upstream.data,
   });
 }
-
-export async function POST() {
-  return NextResponse.json(
-    {
-      error:
-        "Consensus rounds are driven exclusively by signer P2P proposals and quorum supports in vnetwork-node",
-    },
-    { status: 405 },
-  );
-}

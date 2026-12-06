@@ -3,6 +3,7 @@ import {
   fetchNetworkApiJson,
   fetchNetworkExplorerSnapshot,
   mapNetworkSnapshotToWorkbenchProps,
+  parseExplorerNetworkProfile,
 } from "@/lib/server/network-proxy";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export interface SearchHit {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  const profile = parseExplorerNetworkProfile(searchParams.get("network"));
   const rawQuery = (searchParams.get("q") ?? "").trim();
   if (!rawQuery) {
     return NextResponse.json({
@@ -57,7 +59,7 @@ export async function GET(request: Request) {
   }
 
   const q = rawQuery.toLowerCase();
-  const snapshot = await fetchNetworkExplorerSnapshot();
+  const snapshot = await fetchNetworkExplorerSnapshot(profile);
   if (!snapshot.reachable) {
     return NextResponse.json(
       {
@@ -306,6 +308,8 @@ export async function GET(request: Request) {
   if (rawQuery.startsWith("tx_") || (results.length === 0 && rawQuery.length >= 6)) {
     const txRes = await fetchNetworkApiJson<Record<string, unknown>>(
       `/v1/transactions/${encodeURIComponent(rawQuery)}`,
+      undefined,
+      profile,
     );
     if (txRes.ok && txRes.data) {
       results.push({
@@ -322,6 +326,8 @@ export async function GET(request: Request) {
   if (rawQuery.startsWith("eco_") || results.length === 0) {
     const deecoRes = await fetchNetworkApiJson<Record<string, unknown>>(
       `/v1/deeco/${encodeURIComponent(rawQuery)}`,
+      undefined,
+      profile,
     );
     if (deecoRes.ok && deecoRes.data) {
       results.push({

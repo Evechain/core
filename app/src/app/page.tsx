@@ -1,26 +1,33 @@
-import { AtlasWorkbench } from "@/components/AtlasWorkbench";
-import {
-  fetchNetworkExplorerSnapshot,
-  mapNetworkSnapshotToWorkbenchProps,
-} from "@/lib/server/network-proxy";
+import { PublicExplorer } from "@/components/PublicExplorer";
+import { fetchNetworkExplorerSnapshot } from "@/lib/server/network-proxy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type NetworkProfile = "BETA" | "LIVE";
+
+function resolveProfile(value: unknown): NetworkProfile {
+  return String(value ?? "beta").toUpperCase() === "LIVE" ? "LIVE" : "BETA";
+}
+
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ tab?: string; id?: string }> | { tab?: string; id?: string };
+  searchParams?: Promise<{ network?: string; tab?: string; id?: string }> |
+    { network?: string; tab?: string; id?: string };
 }) {
-  const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
-  const snapshot = await fetchNetworkExplorerSnapshot();
-  const props = mapNetworkSnapshotToWorkbenchProps(snapshot);
+  const params: { network?: string; tab?: string; id?: string } = searchParams
+    ? await Promise.resolve(searchParams)
+    : {};
+  const profile = resolveProfile(params.network);
+  const snapshot = await fetchNetworkExplorerSnapshot(profile);
 
   return (
-    <AtlasWorkbench
-      {...props}
-      initialTab={resolvedParams.tab}
-      initialFocusId={resolvedParams.id}
+    <PublicExplorer
+      initialSnapshot={snapshot}
+      initialProfile={profile}
+      initialTab={params.tab}
+      initialFocusId={params.id}
     />
   );
 }

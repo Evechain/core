@@ -598,15 +598,38 @@ test("Client crypto recursively sorts arrays of objects and signs Rust SignedTra
   assert.equal(verifyEd25519(pub, expectedBytes, env.signature), true);
 });
 
-test("API routes enforce admin auth, unwrap ledger events, and strip deprecated UNKNOWN/transport artifacts", () => {
+test("Public Explorer write APIs are disabled while admin status remains protected", () => {
   const adminStatusSrc = readFileSync(path.join(ROOT, "app/src/app/api/admin/status/route.ts"), "utf8");
   const backupSrc = readFileSync(path.join(ROOT, "app/src/app/api/backup/route.ts"), "utf8");
+  const nodesConnectSrc = readFileSync(path.join(ROOT, "app/src/app/api/nodes/connect/route.ts"), "utf8");
   const recordsSrc = readFileSync(path.join(ROOT, "app/src/app/api/records/route.ts"), "utf8");
   const walletTxSrc = readFileSync(path.join(ROOT, "app/src/app/api/wallets/[id]/transactions/route.ts"), "utf8");
   const tokensPanelSrc = readFileSync(path.join(ROOT, "app/components/TokensPanel.tsx"), "utf8");
+  const disabledRoutes = [
+    "app/src/app/api/tokens/burn/route.ts",
+    "app/src/app/api/tokens/transfer/route.ts",
+    "app/src/app/api/tokens/transport/route.ts",
+    "app/src/app/api/vectors/action/route.ts",
+    "app/src/app/api/web4/operations/route.ts",
+  ].map((route) => readFileSync(path.join(ROOT, route), "utf8"));
+  const readOnlyRoutes = [
+    "app/src/app/api/consensus/route.ts",
+    "app/src/app/api/contracts/route.ts",
+    "app/src/app/api/loans/route.ts",
+    "app/src/app/api/tokens/route.ts",
+    "app/src/app/api/regions/route.ts",
+    "app/src/app/api/wallets/route.ts",
+    "app/src/app/api/sandbox/route.ts",
+  ].map((route) => readFileSync(path.join(ROOT, route), "utf8"));
 
   assert.match(adminStatusSrc, /requireAdminToken/);
-  assert.match(backupSrc, /requireAdminToken/);
+  for (const source of [backupSrc, nodesConnectSrc, ...disabledRoutes]) {
+    assert.match(source, /READ_ONLY_EXPLORER/);
+    assert.match(source, /status:\s*405/);
+  }
+  for (const source of readOnlyRoutes) {
+    assert.doesNotMatch(source, /export\s+async\s+function\s+POST/);
+  }
   assert.match(recordsSrc, /\.events/);
   assert.match(walletTxSrc, /\.events/);
   assert.doesNotMatch(tokensPanelSrc, /\/api\/tokens\/transport/);
