@@ -1,5 +1,5 @@
 {
   "tag": "v0.2.0",
-  "reason": "Retry immutable v0.2.0 supplemental assets after removing the direct Git ref push rejected by the GitHub App workflow-permission safeguard. Let the GitHub Releases API create the companion tag at the verified original release commit.",
-  "recoveryAttempt": 8
+  "reason": "Retry immutable v0.2.0 downloadable asset publication using the dedicated EVECHAIN_RELEASE_TOKEN with repository Contents and Workflows write permissions. Preserve the original v0.2.0 tag and release.",
+  "recoveryAttempt": 9
 }
