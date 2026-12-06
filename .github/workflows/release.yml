@@ -276,24 +276,24 @@ jobs:
           install -m 0755 target/release/evechain-node tools/bin/evechain-node
           install -m 0755 target/release/evechain-api tools/bin/evechain-api
           cp config/node.example.toml config/network.example.toml config/bootstrap.example.toml config/drain-policy.template.json tools/config/
-          cat > tools/README.txt <<'EOF'
-Evechain command-line and node distribution
-
-bin/eve              Developer and application CLI
-bin/evechain-node    P2P node runtime
-bin/evechain-api     Standalone HTTP/WebSocket API process
-
-config/ contains public configuration examples only. It does not contain a
-network genesis, node identity, signer key, passphrase or production config.
-
-Application developers normally do not need these executables: install a
-published Core SDK and connect to an operator-provided endpoint. Node
-operators must obtain the exact network genesis and node configuration from
-the network operator. A node is not automatically a consensus signer.
-
-This archive targets Linux x86_64. Verify it against the SHA256SUMS file
-published with the release. Keep all keys and passphrases outside this archive.
-EOF
+          printf '%s\n' \
+            'Evechain command-line and node distribution' \
+            '' \
+            'bin/eve              Developer and application CLI' \
+            'bin/evechain-node    P2P node runtime' \
+            'bin/evechain-api     Standalone HTTP/WebSocket API process' \
+            '' \
+            'config/ contains public configuration examples only. It does not contain' \
+            'a network genesis, node identity, signer key, passphrase or production config.' \
+            '' \
+            'Application developers normally do not need these executables: install a' \
+            'published Core SDK and connect to an operator-provided endpoint. Node' \
+            'operators must obtain the exact network genesis and node configuration from' \
+            'the network operator. A node is not automatically a consensus signer.' \
+            '' \
+            'This archive targets Linux x86_64. Verify it against the SHA256SUMS file.' \
+            'Keep all keys and passphrases outside this archive.' \
+            > tools/README.txt
           tar -czf evechain-tools-linux-x86_64.tar.gz -C tools .
 
       - name: Package Windows CLI and node tools
@@ -306,24 +306,24 @@ EOF
           Copy-Item target\x86_64-pc-windows-gnu\release\evechain-node.exe tools\bin\
           Copy-Item target\x86_64-pc-windows-gnu\release\evechain-api.exe tools\bin\
           Copy-Item config\node.example.toml, config\network.example.toml, config\bootstrap.example.toml, config\drain-policy.template.json tools\config\
-          @"
-Evechain command-line and node distribution
-
-bin\eve.exe              Developer and application CLI
-bin\evechain-node.exe    P2P node runtime
-bin\evechain-api.exe     Standalone HTTP/WebSocket API process
-
-config\ contains public configuration examples only. It does not contain
-network genesis, node identity, signer key, passphrase or production config.
-
-Application developers normally do not need these executables: install a
-published Core SDK and connect to an operator-provided endpoint. Node
-operators must obtain the exact network genesis and node configuration from
-the network operator. A node is not automatically a consensus signer.
-
-This archive targets Windows x86_64 (GNU toolchain). Verify it against
-SHA256SUMS. Keep all keys and passphrases outside this archive.
-"@ | Set-Content -Encoding utf8 tools\README.txt
+          @(
+            "Evechain command-line and node distribution",
+            "",
+            "bin\eve.exe              Developer and application CLI",
+            "bin\evechain-node.exe    P2P node runtime",
+            "bin\evechain-api.exe     Standalone HTTP/WebSocket API process",
+            "",
+            "config\ contains public configuration examples only. It does not contain",
+            "network genesis, node identity, signer key, passphrase or production config.",
+            "",
+            "Application developers normally do not need these executables: install a",
+            "published Core SDK and connect to an operator-provided endpoint. Node",
+            "operators must obtain the exact network genesis and node configuration from",
+            "the network operator. A node is not automatically a consensus signer.",
+            "",
+            "This archive targets Windows x86_64 (GNU toolchain). Verify it against",
+            "SHA256SUMS. Keep all keys and passphrases outside this archive."
+          ) | Set-Content -Encoding utf8 tools\README.txt
           Compress-Archive -Path tools\* -DestinationPath evechain-tools-windows-x86_64.zip
 
       - name: Package macOS CLI and node tools
@@ -346,24 +346,24 @@ SHA256SUMS. Keep all keys and passphrases outside this archive.
           install -m 0755 target/release/evechain-node tools/bin/evechain-node
           install -m 0755 target/release/evechain-api tools/bin/evechain-api
           cp config/node.example.toml config/network.example.toml config/bootstrap.example.toml config/drain-policy.template.json tools/config/
-          cat > tools/README.txt <<EOF
-Evechain command-line and node distribution
-
-bin/eve              Developer and application CLI
-bin/evechain-node    P2P node runtime
-bin/evechain-api     Standalone HTTP/WebSocket API process
-
-config/ contains public configuration examples only. It does not contain
-network genesis, node identity, signer key, passphrase or production config.
-
-Application developers normally do not need these executables: install a
-published Core SDK and connect to an operator-provided endpoint. Node
-operators must obtain the exact network genesis and node configuration from
-the network operator. A node is not automatically a consensus signer.
-
-This archive targets macOS ${PACKAGE_ARCH}. Verify it against SHA256SUMS.
-Keep all keys and passphrases outside this archive.
-EOF
+          printf '%s\n' \
+            'Evechain command-line and node distribution' \
+            '' \
+            'bin/eve              Developer and application CLI' \
+            'bin/evechain-node    P2P node runtime' \
+            'bin/evechain-api     Standalone HTTP/WebSocket API process' \
+            '' \
+            'config/ contains public configuration examples only. It does not contain' \
+            'network genesis, node identity, signer key, passphrase or production config.' \
+            '' \
+            'Application developers normally do not need these executables: install a' \
+            'published Core SDK and connect to an operator-provided endpoint. Node' \
+            'operators must obtain the exact network genesis and node configuration from' \
+            'the network operator. A node is not automatically a consensus signer.' \
+            '' \
+            "This archive targets macOS $PACKAGE_ARCH. Verify it against SHA256SUMS." \
+            'Keep all keys and passphrases outside this archive.' \
+            > tools/README.txt
           tar -czf "evechain-tools-macos-${PACKAGE_ARCH}.tar.gz" -C tools .
       - name: Upload Windows native artifact
         if: runner.os == 'Windows'
