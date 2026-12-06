@@ -107,4 +107,8 @@ The drain-policy template is intentionally unconfigured. Generated private-key e
 | [Evechain/evebook](https://github.com/Evechain/evebook) | Evebook and Vector Language compiler/tooling |
 | [Evechain/docs](https://github.com/Evechain/docs) | Protocol, developer and operator documentation |
 
+## Project metadata
+
+The machine-readable [repository metadata](repository-metadata.yml) describes the project scope, component ownership, data classification, security-framework references and assurance boundaries. Frameworks are listed as reference material only; their inclusion does not claim certification, audit completion or regulatory compliance.
+
 See [Architecture](ARCHITECTURE.md), the [documentation index](docs/README.md), and [Security](SECURITY.md).
