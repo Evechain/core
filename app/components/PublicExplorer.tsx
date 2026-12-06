@@ -880,7 +880,8 @@ export function PublicExplorer({
                 </section>
               </div>
               <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} onLoadOlder={() => void loadOlderEvents()} loadingOlder={loadingOlderEvents} hasOlder={hasOlderEvents} />
+                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}
+                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} onLoadOlder={() => void loadOlderEvents()} loadingOlder={loadingOlderEvents} hasOlder={hasOlderEvents} />
                 <RecordList title="Network infrastructure" description="Nodes and peer connections reported by the selected network" items={[...nodes, ...peers]} empty="No node or peer records were returned by the network snapshot." onSelect={(item) => selectRecord("node", item)} />
               </div>
             </>
@@ -895,14 +896,14 @@ export function PublicExplorer({
                 <h2 className="text-sm font-semibold">BFT consensus</h2>
                 <p className="mt-1 text-xs text-slate-500">Public consensus state reported by the selected node</p>
                 <div className="mt-5 grid grid-cols-2 gap-4">
-                  {[
+                  {([
                     ["Current height", consensus.height ?? info.height],
                     ["Epoch", consensus.epoch ?? info.epoch],
                     ["Quorum threshold (bps)", consensus.quorum_threshold_bps],
                     ["Active signers", consensus.active_signer_count ?? consensus.signer_count],
                     ["Committed proposals", consensus.proposals_committed],
                     ["Certificates", certificates.length],
-                  ].map(([label, value]) => (
+                  ] as Array<[string, unknown]>).map(([label, value]) => (
                     <div key={String(label)} className="rounded-xl bg-slate-50 p-3">
                       <div className="text-[10px] text-slate-500">{label}</div>
                       <div className="mt-1 text-sm font-semibold text-slate-900">{text(value)}</div>
@@ -952,13 +953,13 @@ export function PublicExplorer({
                   <h3 className="text-xs font-semibold text-slate-800">Public Web4 network summary</h3>
                   <p className="mt-1 text-[11px] text-slate-500">Aggregate counts returned by the network’s public Web4 summary endpoint</p>
                   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    {[
+                    {([
                       ["Persons", object(web4Summary.counts).persons],
                       ["Entities", object(web4Summary.counts).entities],
                       ["Agents", object(web4Summary.counts).agents],
                       ["Assignments", object(web4Summary.counts).assignments],
                       ["Capability grants", object(web4Summary.counts).capability_grants],
-                    ].map(([label, value]) => (
+                    ] as Array<[string, unknown]>).map(([label, value]) => (
                       <div key={String(label)} className="rounded-xl bg-slate-50 p-3">
                         <div className="text-[10px] text-slate-500">{label}</div>
                         <div className="mt-1 text-lg font-semibold text-slate-900">{countLabel(value)}</div>
