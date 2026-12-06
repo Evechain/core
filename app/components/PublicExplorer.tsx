@@ -410,8 +410,8 @@ export function PublicExplorer({
         });
         const payload = await response.json() as JsonObject;
         if (!response.ok) throw new Error(text(payload.error, "Web4 summary unavailable"));
-        if (payload.network_id && payload.network_id !== networkId) {
-          throw new Error("Web4 summary network identity does not match the selected network.");
+        if (payload.network_id !== networkId) {
+          throw new Error("Web4 summary did not prove the selected network identity.");
         }
         if (!controller.signal.aborted) setWeb4Summary(payload);
       } catch {
@@ -476,8 +476,8 @@ export function PublicExplorer({
       if (!response.ok || !Array.isArray(payload.events)) {
         throw new Error(text(payload.error, "Ledger event endpoint unavailable"));
       }
-      if (payload.network_id && networkId !== "—" && payload.network_id !== networkId) {
-        throw new Error("The event endpoint returned a different network identity; events were not indexed.");
+      if (payload.network_id !== networkId) {
+        throw new Error("The event endpoint did not prove the selected network identity; events were not indexed.");
       }
       const pageEvents = (payload.events as unknown[]).filter((value): value is JsonObject =>
         value !== null && typeof value === "object" && !Array.isArray(value)
@@ -593,8 +593,8 @@ export function PublicExplorer({
       if (!response.ok || !Array.isArray(payload.events)) {
         throw new Error(text(payload.error, "Older ledger events are unavailable"));
       }
-      if (payload.network_id && payload.network_id !== networkId) {
-        throw new Error("The event page belongs to a different network; it was not added.");
+      if (payload.network_id !== networkId) {
+        throw new Error("The event page did not prove the selected network identity; it was not added.");
       }
       const older = (payload.events as unknown[]).filter((value): value is JsonObject =>
         value !== null && typeof value === "object" && !Array.isArray(value)
