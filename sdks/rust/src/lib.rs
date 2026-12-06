@@ -961,6 +961,10 @@ impl EvechainClient {
         self.get_json(&format!("/v1/nodes/{node_id}")).await
     }
 
+    pub async fn get_node_status(&self, node_id: &str) -> VResult<serde_json::Value> {
+        self.get_json(&format!("/v1/nodes/{node_id}/status")).await
+    }
+
     pub async fn explorer_network(&self) -> VResult<serde_json::Value> {
         self.get_json("/v1/explorer/network").await
     }
@@ -993,6 +997,43 @@ impl EvechainClient {
 
     pub async fn get_transaction(&self, tx_id: &str) -> VResult<serde_json::Value> {
         self.get_json(&format!("/v1/transactions/{tx_id}")).await
+    }
+
+    pub async fn create_space(
+        &mut self,
+        name: &str,
+        visibility: &str,
+        ghost: bool,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::CreateSpace {
+            name: name.to_string(),
+            visibility: visibility.to_string(),
+            ghost,
+        })
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_region(
+        &mut self,
+        space_id: &str,
+        name: &str,
+        prefix: Option<String>,
+        title: Option<String>,
+        visibility: &str,
+        section: u64,
+        ghost: bool,
+    ) -> VResult<serde_json::Value> {
+        self.submit_operation(NetworkOperation::CreateRegion {
+            space_id: space_id.to_string(),
+            name: name.to_string(),
+            prefix,
+            title,
+            visibility: visibility.to_string(),
+            section,
+            ghost,
+        })
+        .await
     }
 
     pub async fn list_spaces(&self) -> VResult<serde_json::Value> {
@@ -1210,6 +1251,25 @@ impl EvechainClient {
         .await
     }
 
+    pub async fn list_deeco_economies(&self) -> VResult<serde_json::Value> {
+        self.get_json("/v1/deeco").await
+    }
+
+    pub async fn get_deeco_economy(
+        &self,
+        economy_id: &str,
+    ) -> VResult<serde_json::Value> {
+        self.get_json(&format!("/v1/deeco/{economy_id}")).await
+    }
+
+    pub async fn get_deeco_macro_report(
+        &self,
+        economy_id: &str,
+    ) -> VResult<serde_json::Value> {
+        self.get_json(&format!("/v1/deeco/{economy_id}/report"))
+            .await
+    }
+
     pub async fn get_web4_summary(&self) -> VResult<serde_json::Value> {
         self.get_json("/v1/web4/summary").await
     }
@@ -1314,7 +1374,21 @@ impl EvechainClient {
     }
 
     pub async fn ledger_events(&self) -> VResult<serde_json::Value> {
-        self.get_json("/v1/ledger/events").await
+        self.ledger_events_page(100, 0).await
+    }
+
+    pub async fn ledger_events_page(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> VResult<serde_json::Value> {
+        if !(1..=1_000).contains(&limit) {
+            return Err(EvechainError::Validation(
+                "ledger event page limit must be between 1 and 1000".to_string(),
+            ));
+        }
+        let path = format!("/v1/ledger/events?limit={limit}&offset={offset}");
+        self.get_json(&path).await
     }
 
     pub async fn ledger_proofs(&self) -> VResult<serde_json::Value> {
