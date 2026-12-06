@@ -359,15 +359,17 @@ jobs:
           ASSET_TAG="assets-$RELEASE_TAG"
           RELEASE_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
-          if git show-ref --verify --quiet "refs/tags/$ASSET_TAG"; then
-            EXISTING_COMMIT="$(git rev-list -n 1 "$ASSET_TAG")"
+          # Never push a git ref from this workflow: GitHub may reject such
+          # pushes when the GitHub App is not granted the broad workflows
+          # permission. The Releases API can create a missing tag atomically
+          # with a draft release using contents:write.
+          if gh api "repos/$REPOSITORY/git/ref/tags/$ASSET_TAG" >/dev/null 2>&1; then
+            git fetch --no-tags origin "refs/tags/$ASSET_TAG:refs/tags/$ASSET_TAG"
+            EXISTING_COMMIT="$(git rev-parse "refs/tags/$ASSET_TAG^{commit}")"
             if [[ "$EXISTING_COMMIT" != "$RELEASE_COMMIT" ]]; then
               echo "Refusing to reuse $ASSET_TAG: it points to $EXISTING_COMMIT, expected $RELEASE_COMMIT." >&2
               exit 1
             fi
-          else
-            git tag "$ASSET_TAG" "$RELEASE_COMMIT"
-            git push origin "refs/tags/$ASSET_TAG"
           fi
 
           ASSET_RELEASE_API="repos/$REPOSITORY/releases/tags/$ASSET_TAG"
@@ -398,7 +400,7 @@ jobs:
             echo "Creating draft artifact release $ASSET_TAG."
             gh release create "$ASSET_TAG" \
               --repo "$REPOSITORY" \
-              --verify-tag \
+              --target "$RELEASE_COMMIT" \
               --draft \
               --prerelease \
               --title "Evechain $RELEASE_TAG — downloadable build assets" \
