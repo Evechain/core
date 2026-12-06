@@ -330,7 +330,7 @@ SHA256SUMS. Keep all keys and passphrases outside this archive.
         if: runner.os == 'macOS'
         shell: bash
         env:
-          NATIVE_ARCH: \${{ runner.arch }}
+          NATIVE_ARCH: ${{ runner.arch }}
         run: |
           set -euo pipefail
           case "$NATIVE_ARCH" in
@@ -361,10 +361,10 @@ published Core SDK and connect to an operator-provided endpoint. Node
 operators must obtain the exact network genesis and node configuration from
 the network operator. A node is not automatically a consensus signer.
 
-This archive targets macOS \${PACKAGE_ARCH}. Verify it against SHA256SUMS.
+This archive targets macOS ${PACKAGE_ARCH}. Verify it against SHA256SUMS.
 Keep all keys and passphrases outside this archive.
 EOF
-          tar -czf "evechain-tools-macos-\${PACKAGE_ARCH}.tar.gz" -C tools .
+          tar -czf "evechain-tools-macos-${PACKAGE_ARCH}.tar.gz" -C tools .
       - name: Upload Windows native artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -408,8 +408,8 @@ EOF
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: evechain-tools-macos-\${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
-          path: evechain-tools-macos-\${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
+          name: evechain-tools-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+          path: evechain-tools-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
           if-no-files-found: error
 
   publish-github-release:
