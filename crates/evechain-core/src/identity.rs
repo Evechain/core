@@ -33,7 +33,11 @@ pub fn verify_participant_join_intent(
     network_id: &str,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    if challenge.challenge_id != req.challenge_id
+    if req
+        .challenge
+        .as_ref()
+        .is_some_and(|supplied| supplied != challenge)
+        || challenge.challenge_id != req.challenge_id
         || challenge.network_id != network_id
         || challenge.nonce.len() != 64
         || !challenge.nonce.bytes().all(|b| b.is_ascii_hexdigit())

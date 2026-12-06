@@ -245,6 +245,15 @@ impl PendingApiForward {
             }
         }
     }
+
+
+    fn fail(self, error: ApiError) {
+        match self {
+            Self::Join(reply) => { let _ = reply.send(Err(error)); }
+            Self::Program(reply) => { let _ = reply.send(Err(error)); }
+            Self::Transaction(reply) => { let _ = reply.send(Err(error)); }
+        }
+    }
 }
 
 fn forwarded_api_result<T: serde::Serialize>(
@@ -730,7 +739,11 @@ impl NetworkNodeBackend for NodeHandle {
     ) -> Result<serde_json::Value, ApiError> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::JoinParticipant { req, reply: tx })
+            .send(NodeCommand::JoinParticipant {
+                req,
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -757,7 +770,11 @@ impl NetworkNodeBackend for NodeHandle {
             .fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::SubmitProgram { req, reply: tx })
+            .send(NodeCommand::SubmitProgram {
+                req,
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -787,6 +804,7 @@ impl NetworkNodeBackend for NodeHandle {
         self.cmd_tx
             .send(NodeCommand::SubmitSignedOp {
                 req: Box::new(req),
+                forward_hops: 0,
                 reply: tx,
             })
             .await
@@ -1021,7 +1039,7 @@ pub async fn start_node_runtime(
     let handle = NodeHandle {
         config: cfg.clone(),
         identity: identity.clone(),
-        cmd_tx,
+        cmd_tx: cmd_tx.clone(),
         shared_state: shared_state.clone(),
         shared_peers: shared_peers.clone(),
         shared_membership: shared_membership.clone(),
@@ -1054,6 +1072,7 @@ pub async fn start_node_runtime(
         metrics,
         ws_tx,
         listen_addrs,
+        cmd_tx.clone(),
         cmd_rx,
         shutdown,
     ));
@@ -1080,6 +1099,7 @@ async fn run_node_loop(
     metrics: Arc<NodeMetrics>,
     ws_tx: broadcast::Sender<NetworkWsEvent>,
     listen_addrs: Arc<RwLock<Vec<String>>>,
+    cmd_tx: mpsc::Sender<NodeCommand>,
     mut cmd_rx: mpsc::Receiver<NodeCommand>,
     shutdown: ShutdownSignal,
 ) -> VResult<()> {
