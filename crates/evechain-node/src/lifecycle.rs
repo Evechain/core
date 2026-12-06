@@ -1391,32 +1391,69 @@ async fn run_node_loop(
                         *shared_state.write().await = engine.state.clone();
                         let _ = reply.send(Ok(ch));
                     }
-                    NodeCommand::JoinParticipant { req, reply } => {
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "join must be submitted to an active signer endpoint",
-                            )));
+                    NodeCommand::JoinParticipant { req, forward_hops, reply } => {
+                        if let Err(error) = validate_join_request_for_round_change(&engine.state, &req, now) {
+                            let _ = reply.send(Err(ApiError::from(error)));
                             continue;
-                        };
+                        }
+
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            match validate_join_request_for_round_change(&engine.state, &req, now) {
-                                Ok(()) => {
-                                    // Only a fully authenticated and authorized join may
-                                    // trigger a bounded view-change timer.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let error = ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                );
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayJoinParticipant {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: Box::new(req),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Join(reply),
+                                    );
                                 }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
-                                }
+                                Err(error) => { let _ = reply.send(Err(error)); }
                             }
                             continue;
+                        }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
+                        if !engine.state.challenges.contains_key(&req.challenge_id) {
+                            if let Some(challenge) = req.challenge.clone() {
+                                engine.state.challenges.insert(req.challenge_id.clone(), challenge);
+                                *shared_state.write().await = engine.state.clone();
+                            }
                         }
                         match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
                             Ok((participant, node, mut proposal, receipt)) => {
@@ -1482,27 +1519,23 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::SubmitProgram { req, reply } => {
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "program submission requires an active signer proposer endpoint",
-                            )));
-                            continue;
-                        };
+                    NodeCommand::SubmitProgram { req, forward_hops, reply } => {
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
                             match validate_program_submission_for_round_change(&engine, &req, now) {
-                                Ok(Ok(())) => {
-                                    // Only an authenticated, authorized, executable program
-                                    // can trigger a bounded view-change timer.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
-                                }
+                                Ok(Ok(())) => {}
                                 Ok(Err(failed_submission)) => {
                                     let detail = failed_submission.error_message.unwrap_or_else(|| {
                                         "program did not pass staged validation".to_string()
@@ -1512,13 +1545,50 @@ async fn run_node_loop(
                                         "PROGRAM_VALIDATION_FAILED",
                                         detail,
                                     )));
+                                    continue;
                                 }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                Err(error) => {
+                                    let _ = reply.send(Err(ApiError::from(error)));
+                                    continue;
                                 }
+                            }
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayProgramSubmissionV1 {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: Box::new(req),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Program(reply),
+                                    );
+                                }
+                                Err(error) => { let _ = reply.send(Err(error)); }
                             }
                             continue;
                         }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
                         match engine.stage_program_submission(&req, None, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(Ok(mut staged)) => {
                                 if let Err(error) = bind_proposal_to_round(
@@ -1598,45 +1668,74 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::SubmitSignedOp { req, reply } => {
+                    NodeCommand::SubmitSignedOp { req, forward_hops, reply } => {
                         let env = match req.verify_and_extract_envelope() {
-                            Ok(e) => e,
-                            Err(err) => {
-                                let _ = reply.send(Err(err));
+                            Ok(envelope) => envelope,
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
                                 continue;
                             }
                         };
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "transaction requires an active signer proposer endpoint",
-                            )));
-                            continue;
-                        };
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            match validate_signed_operation_for_round_change(
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if let Err(error) = validate_signed_operation_for_round_change(
                                 &engine,
                                 &env,
                                 &req.operation,
                                 now,
                             ) {
-                                Ok(()) => {
-                                    // Do not let an unauthorized signed payload force a
-                                    // round change merely by reaching a non-leader endpoint.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelaySignedOperation {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: req,
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Transaction(reply),
+                                    );
                                 }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
-                                }
+                                Err(error) => { let _ = reply.send(Err(error)); }
                             }
                             continue;
                         }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
                         match engine.stage_signed_operation(&env, &req.operation, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(mut staged) => {
                                 if let Err(error) = bind_proposal_to_round(
