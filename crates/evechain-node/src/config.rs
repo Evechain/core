@@ -465,6 +465,24 @@ impl NodeConfig {
         }
         validate_discovery_mode(&self.discovery_mode)?;
 
+        if self.enable_relay_server {
+            return Err(EvechainError::Validation(
+                "enable_relay_server=true is not supported by this node binary; deploy a dedicated libp2p relay service instead"
+                    .to_string(),
+            ));
+        }
+        if self.discovery_mode == "none" && !self.bootstrap_peers.is_empty() {
+            return Err(EvechainError::Validation(
+                "discovery_mode=none cannot be combined with bootstrap_peers; use bootstrap, kademlia, or hybrid"
+                    .to_string(),
+            ));
+        }
+        if !self.enable_p2p && !self.advertised_addresses.is_empty() {
+            return Err(EvechainError::Validation(
+                "advertised_addresses require enable_p2p=true".to_string(),
+            ));
+        }
+
         if self.enable_signer && self.node_kind != NodeKind::SignerNode {
             return Err(EvechainError::Validation(format!(
                 "enable_signer=true conflicts with node_kind `{:?}`",
@@ -768,4 +786,34 @@ pub fn validate_peer_dial_multiaddr(
         )));
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod operational_config_tests {
+    use super::{validate_discovery_mode, NodeConfig};
+
+    #[test]
+    fn discovery_modes_are_explicitly_supported_or_rejected() {
+        for mode in ["hybrid", "kademlia", "bootstrap", "none"] {
+            assert!(validate_discovery_mode(mode).is_ok(), "{mode}");
+        }
+        assert!(validate_discovery_mode("mdns").unwrap_err().to_string().contains("not compiled"));
+        assert!(validate_discovery_mode("unknown").is_err());
+    }
+
+    #[test]
+    fn unsupported_relay_server_mode_fails_fast() {
+        let mut config = NodeConfig::default();
+        config.enable_relay_server = true;
+        assert!(config.validate().unwrap_err().to_string().contains("not supported"));
+    }
+
+    #[test]
+    fn none_discovery_rejects_ignored_bootstrap_peers() {
+        let mut config = NodeConfig::default();
+        config.discovery_mode = "none".to_string();
+        config.bootstrap_peers = vec!["/ip4/127.0.0.1/tcp/9000".to_string()];
+        assert!(config.validate().unwrap_err().to_string().contains("cannot be combined"));
+    }
 }

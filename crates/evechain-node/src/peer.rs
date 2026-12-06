@@ -94,7 +94,11 @@ impl PeerRegistry {
         agent: &str,
     ) -> Result<(String, u64), String> {
         let parts: Vec<&str> = agent.split('|').collect();
-        if parts.len() < 5 || parts[0] != "evechain" {
+        if parts.len() != 5
+            || parts[0] != "evechain"
+            || parts[1].trim().is_empty()
+            || parts[3].trim().is_empty()
+        {
             return Err("unrecognized peer agent string".to_string());
         }
         if parts[1] != expected_network {
@@ -109,7 +113,40 @@ impl PeerRegistry {
                 parts[2]
             ));
         }
-        let h = parts[4].parse::<u64>().unwrap_or(0);
+        let h = parts[4]
+            .parse::<u64>()
+            .map_err(|_| format!("invalid peer height: {}", parts[4]))?;
         Ok((parts[3].to_string(), h))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PeerRegistry;
+    use evechain_types::PROTOCOL_VERSION;
+
+    #[test]
+    fn parses_compatible_peer_metadata() {
+        let agent = PeerRegistry::parse_agent_header("eve-live", "nod_123", 42);
+        assert_eq!(
+            PeerRegistry::check_agent_compatible("eve-live", &agent).unwrap(),
+            ("nod_123".to_string(), 42)
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_peer_heights_instead_of_treating_them_as_zero() {
+        let agent = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|not-a-height");
+        assert!(PeerRegistry::check_agent_compatible("eve-live", &agent)
+            .unwrap_err()
+            .contains("invalid peer height"));
+    }
+
+    #[test]
+    fn rejects_missing_or_extra_peer_metadata_fields() {
+        let missing = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123");
+        let extra = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|42|extra");
+        assert!(PeerRegistry::check_agent_compatible("eve-live", &missing).is_err());
+        assert!(PeerRegistry::check_agent_compatible("eve-live", &extra).is_err());
     }
 }
