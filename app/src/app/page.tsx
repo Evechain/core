@@ -1,6 +1,7 @@
 import { AtlasWorkbench } from "@/components/AtlasWorkbench";
 import {
   fetchNetworkExplorerSnapshot,
+  getNetworkWebSocketUrl,
   mapNetworkSnapshotToWorkbenchProps,
 } from "@/lib/server/network-proxy";
 
@@ -21,6 +22,7 @@ export default async function HomePage({
       {...props}
       initialTab={resolvedParams.tab}
       initialFocusId={resolvedParams.id}
+      initialWsUrl={getNetworkWebSocketUrl()}
     />
   );
 }
