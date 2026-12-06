@@ -334,7 +334,11 @@ jobs:
 
       - name: Publish artifacts without mutating an immutable release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Creating a release against an older commit that changes workflow
+          # files requires a token with Workflows: write. The Actions
+          # GITHUB_TOKEN cannot be granted that permission.
+          GH_TOKEN: ${{ secrets.EVECHAIN_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          EVECHAIN_RELEASE_TOKEN: ${{ secrets.EVECHAIN_RELEASE_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }}
         shell: bash
         run: |
@@ -351,6 +355,16 @@ jobs:
             echo "$RELEASE_TAG is mutable; attaching assets directly."
             gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$REPOSITORY"
             exit 0
+          fi
+
+          # The companion release must point at the exact source commit. When
+          # that older commit differs from the default branch in .github/workflows,
+          # GitHub requires Workflows: write for release creation. GITHUB_TOKEN
+          # cannot receive that permission, so require the dedicated fine-grained
+          # token instead of retrying with a token that is guaranteed to fail.
+          if [[ -z "${EVECHAIN_RELEASE_TOKEN:-}" ]]; then
+            echo "::error title=Release credential required::Add the repository secret EVECHAIN_RELEASE_TOKEN using a fine-grained PAT restricted to Evechain/core with Contents: read/write and Workflows: read/write, then rerun this workflow."
+            exit 1
           fi
 
           # A published immutable release cannot accept new assets. Preserve
