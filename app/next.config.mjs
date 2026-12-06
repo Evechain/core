@@ -1,6 +1,4 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  output: "standalone",
-};
+/** @type {import("vinext").NextConfig} */
+const nextConfig = {};
 
 export default nextConfig;
