@@ -52,7 +52,7 @@ Subscribe to `/v1/ws` through the same operator-provided RPC hostname. For an HT
 
 A node operator needs the shared genesis, network ID/profile/protocol version, bootstrap peer multiaddresses, the approved node enrollment process and the allowed API/P2P addresses. Generate a unique node identity on that host and protect its passphrase. Do not request another operator's private node key.
 
-The node binary supports full, bootstrap-seed, light-participant and authorized signer roles. Running a node does not make it a signer. A signer needs a corresponding authorized key and network governance approval.
+The node binary supports full, bootstrap-seed, light-participant and authorized signer roles. A bootstrap seed assists discovery but does not host a libp2p relay server. Running a node does not make it a signer. A signer needs a corresponding authorized key and network governance approval.
 
 Start from the examples in `config/` and the [node configuration guide](../operations/NODE_CONFIGURATION.md). P2P uses the configured multiaddresses; public NAT/firewall mappings must match the advertised addresses. For BETA/LIVE, peer dialing rejects private/local addresses unless the explicit local-P2P override is set. The compiled discovery modes are `bootstrap`, `kademlia`, `hybrid` and `none`; mDNS discovery and hosting a relay server are not implemented by this release and are rejected by configuration validation.
 

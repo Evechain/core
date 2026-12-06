@@ -58,7 +58,7 @@ Network provisioning uses `scripts/prepare-network-deployment.sh` and the deploy
 - Supply `bootstrap_peers` as multiaddresses. Public Beta/Live nodes reject private, loopback, link-local, CGNAT and local/internal DNS targets unless `allow_local_p2p` is explicitly enabled.
 - `hybrid` and `kademlia` use Kademlia bootstrap; `bootstrap` directly dials configured bootstrap addresses; `none` disables discovery and cannot be combined with bootstrap peers.
 - mDNS discovery is not compiled into this release and is rejected at configuration validation.
-- `enable_relay_server=true` is not supported by the node binary. Use a separately operated libp2p relay deployment if the network topology requires one.
+- `enable_relay_server=true` is rejected by configuration validation because this node binary does not host a libp2p relay server. Bootstrap nodes can still dial peers and provide configured discovery/bootstrap endpoints. Deploy a separately operated libp2p relay service if the topology requires relaying.
 
 A full node or bootstrap seed is not automatically a signer. Signer activation requires the configured signer key to match an authorized member of the shared genesis/current membership.
 
