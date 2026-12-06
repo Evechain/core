@@ -406,6 +406,12 @@ export function PublicExplorer({
   }, [profile, connected, networkId]);
 
   useEffect(() => {
+    if (!connected) {
+      eventCursor.current = null;
+      setEvents([]);
+      setStreamState("UNAVAILABLE");
+      return;
+    }
     let stopped = false;
     let timer: number | undefined;
 
@@ -474,7 +480,7 @@ export function PublicExplorer({
       stopped = true;
       if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [profile, networkId]);
+  }, [profile, networkId, connected]);
 
   useEffect(() => {
     if (!initialFocusId || detail || !data) return;
@@ -778,7 +784,7 @@ export function PublicExplorer({
                 </section>
               </div>
               <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n              <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
+                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
                 <RecordList title="Network infrastructure" description="Nodes and peer connections reported by the selected network" items={[...nodes, ...peers]} empty="No node or peer records were returned by the network snapshot." onSelect={(item) => selectRecord("node", item)} />
               </div>
             </>
@@ -844,6 +850,26 @@ export function PublicExplorer({
                   <StateTag value={info.web4_enabled === true ? "ENABLED" : info.web4_enabled === false ? "DISABLED" : "UNKNOWN"} />
                 </div>
               </section>
+              {web4Summary && web4Summary.counts ? (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h3 className="text-xs font-semibold text-slate-800">Public Web4 network summary</h3>
+                  <p className="mt-1 text-[11px] text-slate-500">Aggregate counts returned by the network’s public Web4 summary endpoint</p>
+                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    {[
+                      ["Persons", object(web4Summary.counts).persons],
+                      ["Entities", object(web4Summary.counts).entities],
+                      ["Agents", object(web4Summary.counts).agents],
+                      ["Assignments", object(web4Summary.counts).assignments],
+                      ["Capability grants", object(web4Summary.counts).capability_grants],
+                    ].map(([label, value]) => (
+                      <div key={String(label)} className="rounded-xl bg-slate-50 p-3">
+                        <div className="text-[10px] text-slate-500">{label}</div>
+                        <div className="mt-1 text-lg font-semibold text-slate-900">{countLabel(value)}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
               <div className="grid gap-4 xl:grid-cols-3">
                 <RecordList title="Entities" description="Public Entity records" items={web4Entities} empty="Detailed Entity records are not currently included in the public explorer snapshot." onSelect={(item) => selectRecord("entity", item)} />
                 <RecordList title="Agents" description="Agent assignments and public agent records" items={web4Agents} empty="Detailed Agent records are not currently included in the public explorer snapshot." onSelect={(item) => selectRecord("agent", item)} />
