@@ -1,9 +1,8 @@
 name: Release
 
+# Pull requests are validated by ci.yml. This workflow only runs for
+# trusted release events because its publishing jobs require write permissions.
 on:
-  pull_request:
-    branches:
-      - main
   push:
     branches:
       - main
