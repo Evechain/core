@@ -294,7 +294,8 @@ export function PublicExplorer({
   const genesis = text(info.genesis_commitment ?? status.genesis_commitment ?? snapshot.genesis_commitment);
   const networkHeight = asNumber(info.height ?? status.height ?? consensus.height);
   const eventRoot = text(data?.event_history_root ?? proofs.event_history_root);
-  const rawStateRoot = info.state_root ?? data?.state_root ?? proofs.state_root;\n  const stateRoot = text(object(rawStateRoot).root_hash ?? rawStateRoot);
+  const rawStateRoot = info.state_root ?? data?.state_root ?? proofs.state_root;
+  const stateRoot = text(object(rawStateRoot).root_hash ?? rawStateRoot);
   const healthState = health.healthy === true ? "HEALTHY" :
     health.healthy === false ? "UNHEALTHY" : "UNKNOWN";
   const connected = snapshot.reachable && snapshot.identity_verified === true;
@@ -558,8 +559,8 @@ export function PublicExplorer({
             <div className="relative w-full md:max-w-[340px]">
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
               <input value={query} onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search public network records…"
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-9 text-xs outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100" />
+                placeholder={connected ? "Search public network records…" : "Select a connected network to search"}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-9 text-xs outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100 disabled:cursor-not-allowed disabled:bg-slate-50" disabled={!connected} />
               {query ? <button type="button" aria-label="Clear search" onClick={() => setQuery("")}
                 className="absolute right-3 top-3 text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button> : null}
             </div>
@@ -584,7 +585,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {query.trim() ? (
+          {query.trim() && connected ? (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <div className="border-b border-slate-100 px-5 py-4">
                 <h2 className="text-sm font-semibold">Search results</h2>
@@ -601,7 +602,7 @@ export function PublicExplorer({
             </section>
           ) : null}
 
-          {!query.trim() && section === "overview" ? (
+          {!query.trim() && connected && section === "overview" ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Metric label="Block / commit height" value={networkHeight === null ? "—" : countLabel(networkHeight)} note="Reported by the selected node" icon={Blocks} />
@@ -643,7 +644,7 @@ export function PublicExplorer({
             </>
           ) : null}
 
-          {!query.trim() && section === "infrastructure" ? (
+          {!query.trim() && connected && section === "infrastructure" ? (
             <div className="grid gap-4 xl:grid-cols-2">
               <RecordList title="Nodes" description="Node identities, roles, sync heights and health" items={nodes} empty="The network snapshot does not currently expose node records." onSelect={(item) => selectRecord("node", item)} />
               <RecordList title="Peers" description="Peer connections and synchronization state" items={peers} empty="No peer records are currently available." onSelect={(item) => selectRecord("peer", item)} />
@@ -671,7 +672,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {!query.trim() && section === "structure" ? (
+          {!query.trim() && connected && section === "structure" ? (
             <div className="grid gap-4 xl:grid-cols-2">
               <RecordList title="Spaces" description="Canonical network spaces" items={spaces} empty="No space records were returned." onSelect={(item) => selectRecord("space", item)} />
               <RecordList title="Regions" description="Regions and their parent-space relationships" items={regions} empty="No region records were returned." onSelect={(item) => selectRecord("region", item)} />
@@ -679,7 +680,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {!query.trim() && section === "economy" ? (
+          {!query.trim() && connected && section === "economy" ? (
             <div className="grid gap-4 xl:grid-cols-2">
               <RecordList title="Tokens" description="Token metadata, supply and conservation reports" items={tokens} empty="No token records were returned." onSelect={(item) => selectRecord("token", item)} />
               <RecordList title="Balances" description="Recorded token balances by wallet" items={balances} empty="No balance records were returned." onSelect={(item) => selectRecord("balance", item)} />
@@ -694,7 +695,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {!query.trim() && section === "web4" ? (
+          {!query.trim() && connected && section === "web4" ? (
             <div className="space-y-4">
               <section className="rounded-2xl border border-slate-200 bg-white p-5">
                 <div className="flex items-center justify-between gap-3">
@@ -714,7 +715,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {!query.trim() && section === "ledger" ? (
+          {!query.trim() && connected && section === "ledger" ? (
             <div className="space-y-4">
               <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
               <div className="grid gap-4 xl:grid-cols-2">
@@ -724,7 +725,7 @@ export function PublicExplorer({
             </div>
           ) : null}
 
-          {!query.trim() && section === "verification" ? (
+          {!query.trim() && connected && section === "verification" ? (
             <div className="space-y-4">
               <section className="rounded-2xl border border-slate-200 bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
