@@ -18,7 +18,7 @@ Before changing framework or Cloudflare packages, run the compatibility scanner:
 bun run check:compat
 ```
 
-The app is built with vinext and Vite. `bun run build:vinext` creates the Cloudflare Workers build output; `bun run typecheck` checks the TypeScript project.
+The app is built with vinext and Vite. The Next.js package remains installed for the framework's public TypeScript declarations and import compatibility; vinext/Vite owns development, production builds and Worker deployment. `bun run build:vinext` creates the Cloudflare Workers build output; `bun run typecheck` checks the TypeScript project.
 
 ## Cloudflare Workers Builds
 
