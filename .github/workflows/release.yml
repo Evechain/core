@@ -26,9 +26,10 @@ concurrency:
   group: release-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The PR build executes code from the pull request. Keep its token read-only;
+# publishing jobs below grant the minimum write scopes only after a release event.
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build:
