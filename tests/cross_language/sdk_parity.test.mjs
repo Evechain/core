@@ -18,7 +18,7 @@ import {
   EvechainClient as JsEvechainClient,
 } from "../../sdks/javascript/index.js";
 import {
-  canonicalJsonBytes as jsBrowserCanonicalJsonBytes,
+  canonicalJsonBytes as jsBrowserCanonicalBytesForPrototypeTest,
   browserKeypairFromPrivateHex as jsBrowserFromPriv,
   canonicalProgramSubmitObject as jsBrowserProgramObj,
   canonicalAgentKeyEnrollmentObject as jsBrowserAgentPopObj,
@@ -601,7 +601,7 @@ test("canonical JSON treats prototype-sensitive property names as ordinary data"
   const expected =
     '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}';
   assert.equal(Buffer.from(jsCanonicalJsonBytes(payload)).toString("utf8"), expected);
-  assert.equal(Buffer.from(jsBrowserCanonicalJsonBytes(payload)).toString("utf8"), expected);
+  assert.equal(Buffer.from(jsBrowserCanonicalBytesForPrototypeTest(payload)).toString("utf8"), expected);
   assert.equal(({}).polluted, undefined);
 });
 
