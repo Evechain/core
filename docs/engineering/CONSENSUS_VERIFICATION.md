@@ -43,4 +43,4 @@ Verified directly via `node --test tests/explorer/integrity_and_crypto.test.mjs`
 - Missing certificate proofs stay `UNVERIFIED` (never fabricated `VERIFIED`).
 - Invalid signatures in `certificate_verifications` or mismatched `network_id` mark node status `INVALID`.
 - Insufficient quorum is rejected even when non-empty support arrays are present.
-- `app/api/consensus/route.ts` and `lib/server/snapshot-mapper.ts` surface real QC state without optimistic fallbacks.
+- `app/src/app/api/consensus/route.ts` and `app/lib/server/snapshot-mapper.ts` surface real QC state without optimistic fallbacks.

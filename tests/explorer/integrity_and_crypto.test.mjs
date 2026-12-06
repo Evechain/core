@@ -16,7 +16,7 @@ const {
 } = await import(path.join(ROOT, "sdks/javascript/index.js"));
 
 const { mapNetworkSnapshotToWorkbenchProps } = await import(
-  path.join(ROOT, "lib/server/snapshot-mapper.ts")
+  path.join(ROOT, "app/lib/server/snapshot-mapper.ts")
 );
 
 function buildValidExplorerSnapshot(overrides = {}) {
@@ -247,7 +247,7 @@ test("ClientIdentity produces distinct deterministic node_id and participant_id"
 });
 
 test("lib/client-crypto.ts uses vnetwork/transfer-approval/v1, omits drain_bps, and avoids broken randomSecretKey", () => {
-  const src = readFileSync(path.join(ROOT, "lib/client-crypto.ts"), "utf8");
+  const src = readFileSync(path.join(ROOT, "app/lib/client-crypto.ts"), "utf8");
   assert.match(src, /DOM_TRANSFER_APPROVAL_V1\s*=\s*"vnetwork\/transfer-approval\/v1"/);
   assert.doesNotMatch(src, /drain_bps/);
   assert.doesNotMatch(src, /randomSecretKey/);
@@ -255,11 +255,11 @@ test("lib/client-crypto.ts uses vnetwork/transfer-approval/v1, omits drain_bps, 
 });
 
 test("Explorer proxy & components contain zero fabricated verification claims or 200 bps fallbacks", () => {
-  const proxySrc = readFileSync(path.join(ROOT, "lib/server/snapshot-mapper.ts"), "utf8");
-  const formatSrc = readFileSync(path.join(ROOT, "lib/format.ts"), "utf8");
-  const healthRouteSrc = readFileSync(path.join(ROOT, "app/api/health/route.ts"), "utf8");
-  const replayRouteSrc = readFileSync(path.join(ROOT, "app/api/replay/route.ts"), "utf8");
-  const tokensPanelSrc = readFileSync(path.join(ROOT, "components/TokensPanel.tsx"), "utf8");
+  const proxySrc = readFileSync(path.join(ROOT, "app/lib/server/snapshot-mapper.ts"), "utf8");
+  const formatSrc = readFileSync(path.join(ROOT, "app/lib/format.ts"), "utf8");
+  const healthRouteSrc = readFileSync(path.join(ROOT, "app/src/app/api/health/route.ts"), "utf8");
+  const replayRouteSrc = readFileSync(path.join(ROOT, "app/src/app/api/replay/route.ts"), "utf8");
+  const tokensPanelSrc = readFileSync(path.join(ROOT, "app/components/TokensPanel.tsx"), "utf8");
 
   assert.doesNotMatch(proxySrc, /rust-wal-sqlite/);
   assert.doesNotMatch(proxySrc, /vector-network\/1\.0\.0/);
@@ -558,7 +558,7 @@ test("Client crypto recursively sorts arrays of objects and signs Rust SignedTra
     signTransactionEnvelopeClient,
     blake3HexClient,
     derivePublicKeyFromPrivateHex,
-  } = await import(path.join(ROOT, "lib/client-crypto.ts"));
+  } = await import(path.join(ROOT, "app/lib/client-crypto.ts"));
   const sorted = sortJsonValueClient({
     arr: [{ z: 1, a: 2 }, { b: { d: 4, c: 3 } }],
     k: 1,
@@ -599,11 +599,11 @@ test("Client crypto recursively sorts arrays of objects and signs Rust SignedTra
 });
 
 test("API routes enforce admin auth, unwrap ledger events, and strip deprecated UNKNOWN/transport artifacts", () => {
-  const adminStatusSrc = readFileSync(path.join(ROOT, "app/api/admin/status/route.ts"), "utf8");
-  const backupSrc = readFileSync(path.join(ROOT, "app/api/backup/route.ts"), "utf8");
-  const recordsSrc = readFileSync(path.join(ROOT, "app/api/records/route.ts"), "utf8");
-  const walletTxSrc = readFileSync(path.join(ROOT, "app/api/wallets/[id]/transactions/route.ts"), "utf8");
-  const tokensPanelSrc = readFileSync(path.join(ROOT, "components/TokensPanel.tsx"), "utf8");
+  const adminStatusSrc = readFileSync(path.join(ROOT, "app/src/app/api/admin/status/route.ts"), "utf8");
+  const backupSrc = readFileSync(path.join(ROOT, "app/src/app/api/backup/route.ts"), "utf8");
+  const recordsSrc = readFileSync(path.join(ROOT, "app/src/app/api/records/route.ts"), "utf8");
+  const walletTxSrc = readFileSync(path.join(ROOT, "app/src/app/api/wallets/[id]/transactions/route.ts"), "utf8");
+  const tokensPanelSrc = readFileSync(path.join(ROOT, "app/components/TokensPanel.tsx"), "utf8");
 
   assert.match(adminStatusSrc, /requireAdminToken/);
   assert.match(backupSrc, /requireAdminToken/);
@@ -618,7 +618,7 @@ test("Client crypto canonicalWeb4ReadBytesClient matches Rust web4_read_signing_
     canonicalWeb4ReadBytesClient,
     signWeb4ReadRequestClient,
     derivePublicKeyFromPrivateHex,
-  } = await import(path.join(ROOT, "lib/client-crypto.ts"));
+  } = await import(path.join(ROOT, "app/lib/client-crypto.ts"));
 
   assert.equal(DOM_WEB4_READ_V1, "vnetwork/web4/read/v1");
   const seed = "33".repeat(32);
@@ -745,8 +745,8 @@ test("Explorer mapper: 15. maps Rust ParticipantRecord, NodeRecord, ConnectedPee
 });
 
 test("Eve branding separation preserves AtlasWorkbench component while removing visible Atlas strings", () => {
-  const workbenchSrc = readFileSync(path.join(ROOT, "components/AtlasWorkbench.tsx"), "utf8");
-  const dagSrc = readFileSync(path.join(ROOT, "components/DagInspectorPanel.tsx"), "utf8");
+  const workbenchSrc = readFileSync(path.join(ROOT, "app/components/AtlasWorkbench.tsx"), "utf8");
+  const dagSrc = readFileSync(path.join(ROOT, "app/components/DagInspectorPanel.tsx"), "utf8");
   assert.match(workbenchSrc, /export function AtlasWorkbench/);
   assert.doesNotMatch(workbenchSrc, /ATLAS VECTOR NETWORK/);
   assert.doesNotMatch(workbenchSrc, /Atlas Workbench/);

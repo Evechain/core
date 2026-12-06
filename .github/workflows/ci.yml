@@ -116,8 +116,12 @@ jobs:
         with:
           go-version: "1.22"
           cache: false
-      - name: Install Node dependencies from bun.lock
-        run: bun install --frozen-lockfile
+      - name: Install Explorer dependencies for repository SDK checks
+        run: |
+          cd app
+          bun install --frozen-lockfile
+          cd ..
+          ln -s app/node_modules node_modules
       - name: Verify JS/TS/Python/Go parity & SDK unit tests
         run: |
           node tests/cross_language/verify_parity.mjs
@@ -132,6 +136,7 @@ jobs:
           python3 -m unittest discover -s tests/cross_language -p "test_*.py"
       - name: Validate Next.js Explorer TypeScript, Lint, and Build
         run: |
+          cd app
           ./node_modules/.bin/tsc --noEmit
           npm run lint
           npm run build
@@ -180,8 +185,12 @@ jobs:
         with:
           go-version: "1.22"
           cache: false
-      - name: Install Node dependencies
-        run: bun install --frozen-lockfile
+      - name: Install Explorer dependencies for network acceptance scripts
+        run: |
+          cd app
+          bun install --frozen-lockfile
+          cd ..
+          ln -s app/node_modules node_modules
       - name: Boot signers and run live acceptance, SDK and failure-recovery scenarios
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 

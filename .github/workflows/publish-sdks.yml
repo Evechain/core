@@ -115,8 +115,12 @@ jobs:
           print(f"All {len(actual)} distributable manifests match {expected}.")
           PY
 
-      - name: Install repository test dependencies
-        run: bun install --frozen-lockfile
+      - name: Install Explorer dependencies for repository SDK checks
+        run: |
+          cd app
+          bun install --frozen-lockfile
+          cd ..
+          ln -s app/node_modules node_modules
 
       - name: Check Rust formatting and workspace tests
         run: |

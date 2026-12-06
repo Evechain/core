@@ -103,3 +103,12 @@ data/
 # These directories contain secret material and must never be committed.
 /deploy/testnet/
 /deploy/production/
+
+# =========================
+# Explorer / Cloudflare build output
+# =========================
+/app/.next/
+/app/.open-next/
+/app/.wrangler/
+/app/.vercel/
+/app/out/

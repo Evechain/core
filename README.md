@@ -40,7 +40,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Python / Go SDKs | sdks/python, sdks/go | Application clients and signing/serialization helpers |
 | Evebook compiler | vendor/evebook | Pinned .vx/.vdx language frontend |
 | Native bindings | bindings/, root src/ | Native integration and compatibility-facing APIs |
-| Explorer | app/, components/, lib/ | Next.js network interface |
+| Explorer | app/ | Self-contained Next.js network interface and deployment root |
 | Network tooling | config/, deploy/, scripts/ | Configuration examples, deployment assets and operational scripts |
 
 The separate [Evechain Bots](https://github.com/Evechain/bots) project provides device-side Agent execution, model adapters and host/tool integration. Core owns the network-side Person, Entity and Agent records, assignments, capability grants, operation authorization and ledger finality. A model response or local Agent runtime is not network authority.
