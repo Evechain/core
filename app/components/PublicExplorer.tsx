@@ -63,9 +63,10 @@ const compact = (value: string, limit = 26): string =>
   value.length <= limit ? value : value.slice(0, 12) + "…" + value.slice(-8);
 
 const getId = (row: JsonObject): string =>
-  text(row.event_id ?? row.event_hash ?? row.entity_id ?? row.node_id ??
-    row.wallet_id ?? row.token_id ?? row.space_id ?? row.region_id ??
-    row.contract_id ?? row.loan_id ?? row.program_id ?? row.id, "record");
+  text(row.event_id ?? row.event_hash ?? row.entity_id ?? row.person_id ?? row.agent_id ??
+    row.participant_id ?? row.node_id ?? row.wallet_id ?? row.token_id ?? row.space_id ??
+    row.region_id ?? row.contract_id ?? row.loan_id ?? row.program_id ?? row.economy_id ??
+    row.transaction_id ?? row.tx_id ?? row.snapshot_id ?? row.id, "record");
 
 const primary = (row: JsonObject): string =>
   text(row.name ?? row.display_name ?? row.label ?? row.symbol ??
@@ -74,8 +75,8 @@ const primary = (row: JsonObject): string =>
     row.space_id ?? row.region_id ?? row.event_id ?? row.id, "Network record");
 
 const secondary = (row: JsonObject): string =>
-  text(row.id ?? row.event_id ?? row.event_hash ?? row.node_id ??
-    row.participant_id ?? row.owner_pubkey ?? row.public_key ??
+  text(row.id ?? row.event_id ?? row.event_hash ?? row.node_id ?? row.participant_id ??
+    row.person_id ?? row.agent_id ?? row.economy_id ?? row.owner_pubkey ?? row.public_key ??
     row.wallet_id ?? row.token_id ?? row.space_id ?? row.region_id, "");
 
 const statusOf = (row: JsonObject): string =>
@@ -250,6 +251,7 @@ export function PublicExplorer({
   const [searchHint, setSearchHint] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [web4Summary, setWeb4Summary] = useState<JsonObject | null>(null);
+  const [deecoEconomies, setDeecoEconomies] = useState<JsonObject[]>([]);
   const [events, setEvents] = useState<JsonObject[]>([]);
   const eventCursor = useRef<number | null>(null);
   const [streamState, setStreamState] = useState<"STARTING" | "FOLLOWING" | "UNAVAILABLE">("STARTING");
@@ -286,9 +288,9 @@ export function PublicExplorer({
   const allRecords = useMemo(() => [
     ...nodes, ...peers, ...participants, ...spaces, ...regions, ...wallets,
     ...tokens, ...balances, ...contracts, ...loans, ...programs, ...certificates,
-    ...web4Entities, ...web4Agents, ...capabilityGrants,
+    ...web4Entities, ...web4Agents, ...capabilityGrants, ...deecoEconomies,
   ], [nodes, peers, participants, spaces, regions, wallets, tokens, balances,
-    contracts, loans, programs, certificates, web4Entities, web4Agents, capabilityGrants]);
+    contracts, loans, programs, certificates, web4Entities, web4Agents, capabilityGrants, deecoEconomies]);
 
   const searchResults = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -404,6 +406,36 @@ export function PublicExplorer({
     void loadSummary();
     return () => controller.abort();
   }, [profile, connected, networkId]);
+  
+  useEffect(() => {
+    if (!connected) {
+      setDeecoEconomies([]);
+      return;
+    }
+    const controller = new AbortController();
+    const loadEconomies = async () => {
+      try {
+        const url = new URL("/api/deeco", window.location.origin);
+        url.searchParams.set("network", profile.toLowerCase());
+        const response = await fetch(url.toString(), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = await response.json() as JsonObject;
+        if (!response.ok) throw new Error(text(payload.error, "DeEco records unavailable"));
+        const values = Array.isArray(payload.economies)
+          ? payload.economies.filter((item): item is JsonObject =>
+              item !== null && typeof item === "object" && !Array.isArray(item))
+          : [];
+        if (!controller.signal.aborted) setDeecoEconomies(values);
+      } catch {
+        if (!controller.signal.aborted) setDeecoEconomies([]);
+      }
+    };
+    void loadEconomies();
+    return () => controller.abort();
+  }, [profile, connected]);
+
 
   useEffect(() => {
     if (!connected) {
@@ -828,6 +860,7 @@ export function PublicExplorer({
 
           {!query.trim() && connected && section === "economy" ? (
             <div className="grid gap-4 xl:grid-cols-2">
+              <RecordList title="DeEco economies" description="Network-registered decentralized economies and public market configuration" items={deecoEconomies} empty="No DeEco economy records are currently exposed by this network." onSelect={(item) => selectRecord("deeco", item)} />
               <RecordList title="Tokens" description="Token metadata, supply and conservation reports" items={tokens} empty="No token records were returned." onSelect={(item) => selectRecord("token", item)} />
               <RecordList title="Balances" description="Recorded token balances by wallet" items={balances} empty="No balance records were returned." onSelect={(item) => selectRecord("balance", item)} />
               <RecordList title="Contracts" description="Canonical vContract records and execution state" items={contracts} empty="No contract records were returned." onSelect={(item) => selectRecord("contract", item)} />
