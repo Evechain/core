@@ -656,9 +656,13 @@ impl NodeConfig {
 
 fn validate_discovery_mode(mode: &str) -> VResult<()> {
     match mode {
-        "hybrid" | "kademlia" | "bootstrap" | "mdns" | "none" => Ok(()),
+        "hybrid" | "kademlia" | "bootstrap" | "none" => Ok(()),
+        "mdns" => Err(EvechainError::Validation(
+            "discovery_mode=mdns is not compiled into this release; use bootstrap, kademlia, hybrid, or none"
+                .to_string(),
+        )),
         other => Err(EvechainError::Validation(format!(
-            "invalid discovery_mode `{other}`; expected hybrid, kademlia, bootstrap, mdns, or none"
+            "invalid discovery_mode `{other}`; expected hybrid, kademlia, bootstrap, or none"
         ))),
     }
 }
@@ -806,8 +810,10 @@ mod operational_config_tests {
 
     #[test]
     fn unsupported_relay_server_mode_fails_fast() {
-        let mut config = NodeConfig::default();
-        config.enable_relay_server = true;
+        let config = NodeConfig {
+            enable_relay_server: true,
+            ..NodeConfig::default()
+        };
         assert!(config
             .validate()
             .unwrap_err()
@@ -817,9 +823,11 @@ mod operational_config_tests {
 
     #[test]
     fn none_discovery_rejects_ignored_bootstrap_peers() {
-        let mut config = NodeConfig::default();
-        config.discovery_mode = "none".to_string();
-        config.bootstrap_peers = vec!["/ip4/127.0.0.1/tcp/9000".to_string()];
+        let config = NodeConfig {
+            discovery_mode: "none".to_string(),
+            bootstrap_peers: vec!["/ip4/127.0.0.1/tcp/9000".to_string()],
+            ..NodeConfig::default()
+        };
         assert!(config
             .validate()
             .unwrap_err()

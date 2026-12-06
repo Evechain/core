@@ -136,26 +136,6 @@ fn validate_signed_operation_for_round_change(
         .map(|_| ())
 }
 
-fn ensure_scheduled_proposer(
-    membership: &SignerMembership,
-    signer_id: &str,
-    round: u64,
-) -> Result<(), ApiError> {
-    let expected = proposer_for_round(membership, round).map_err(ApiError::from)?;
-    if expected.signer_id != signer_id {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "NOT_SCHEDULED_PROPOSER",
-            format!(
-                "request reached signer '{}' but round {round} is assigned to signer '{}'; submit through the elected signer's endpoint",
-                signer_id,
-                expected.signer_id
-            ),
-        ));
-    }
-    Ok(())
-}
-
 fn bind_proposal_to_round(
     proposal: &mut ConsensusProposal,
     round: u64,
