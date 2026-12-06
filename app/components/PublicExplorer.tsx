@@ -21,6 +21,8 @@ type Snapshot = {
   identity_verified?: boolean;
 };
 
+type SearchHit = { category: string; id: string; title: string; subtitle: string; tab: string; exact: boolean };
+
 type Props = {
   initialSnapshot: Snapshot;
   initialProfile: NetworkProfile;
@@ -244,6 +246,10 @@ export function PublicExplorer({
     SECTIONS.some((item) => item.id === initialTab) ? initialTab as Section : "overview"
   );
   const [query, setQuery] = useState("");
+  const [remoteSearchHits, setRemoteSearchHits] = useState<SearchHit[]>([]);
+  const [searchHint, setSearchHint] = useState("");
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [web4Summary, setWeb4Summary] = useState<JsonObject | null>(null);
   const [events, setEvents] = useState<JsonObject[]>([]);
   const eventCursor = useRef<number | null>(null);
   const [streamState, setStreamState] = useState<"STARTING" | "FOLLOWING" | "UNAVAILABLE">("STARTING");
@@ -290,6 +296,32 @@ export function PublicExplorer({
     return allRecords.filter((row) => JSON.stringify(row).toLowerCase().includes(normalized)).slice(0, 30);
   }, [allRecords, query]);
 
+  const displayedSearchResults = useMemo(() => {
+    const hits = remoteSearchHits.map((hit) => ({
+      id: hit.id,
+      title: hit.title,
+      subtitle: hit.subtitle,
+      category: hit.category,
+      exact: hit.exact,
+    }));
+    const seen = new Set(hits.map((hit) => hit.id));
+    for (const row of searchResults) {
+      const id = getId(row);
+      if (!seen.has(id)) {
+        seen.add(id);
+        hits.push({
+          id,
+          title: primary(row),
+          subtitle: secondary(row),
+          category: "record",
+          exact: false,
+        });
+      }
+    }
+    return hits.slice(0, 40);
+  }, [remoteSearchHits, searchResults]);
+
+
   const networkId = text(info.network_id ?? status.network_id ?? snapshot.network_id);
   const genesis = text(info.genesis_commitment ?? status.genesis_commitment ?? snapshot.genesis_commitment);
   const networkHeight = asNumber(info.height ?? status.height ?? consensus.height);
@@ -299,6 +331,79 @@ export function PublicExplorer({
   const healthState = health.healthy === true ? "HEALTHY" :
     health.healthy === false ? "UNHEALTHY" : "UNKNOWN";
   const connected = snapshot.reachable && snapshot.identity_verified === true;
+
+  useEffect(() => {
+    const term = query.trim();
+    if (!connected || !term) {
+      setRemoteSearchHits([]);
+      setSearchHint("");
+      setSearchLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      try {
+        const url = new URL("/api/search", window.location.origin);
+        url.searchParams.set("q", term);
+        url.searchParams.set("network", profile.toLowerCase());
+        const response = await fetch(url.toString(), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = await response.json() as JsonObject;
+        if (!response.ok || payload.reachable === false) {
+          throw new Error(text(payload.error, "Global search is unavailable"));
+        }
+        const hits = Array.isArray(payload.results)
+          ? payload.results.filter((hit): hit is SearchHit =>
+              hit !== null && typeof hit === "object" &&
+              typeof (hit as SearchHit).id === "string")
+          : [];
+        setRemoteSearchHits(hits);
+        setSearchHint(text(payload.hint, ""));
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setRemoteSearchHits([]);
+          setSearchHint(error instanceof Error ? error.message : "Global search failed");
+        }
+      } finally {
+        if (!controller.signal.aborted) setSearchLoading(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, profile, connected]);
+
+  useEffect(() => {
+    if (!connected) {
+      setWeb4Summary(null);
+      return;
+    }
+    const controller = new AbortController();
+    const loadSummary = async () => {
+      try {
+        const url = new URL("/api/web4/summary", window.location.origin);
+        url.searchParams.set("network", profile.toLowerCase());
+        const response = await fetch(url.toString(), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = await response.json() as JsonObject;
+        if (!response.ok) throw new Error(text(payload.error, "Web4 summary unavailable"));
+        if (payload.network_id && payload.network_id !== networkId) {
+          throw new Error("Web4 summary network identity does not match the selected network.");
+        }
+        if (!controller.signal.aborted) setWeb4Summary(payload);
+      } catch {
+        if (!controller.signal.aborted) setWeb4Summary(null);
+      }
+    };
+    void loadSummary();
+    return () => controller.abort();
+  }, [profile, connected, networkId]);
 
   useEffect(() => {
     let stopped = false;
@@ -464,6 +569,25 @@ export function PublicExplorer({
     window.location.href = "/?network=" + next.toLowerCase();
   }
 
+  function selectSearchResult(hit: { id: string; title: string; subtitle: string; category: string }) {
+    const category = hit.category;
+    const nextSection: Section =
+      ["space", "region", "wallet"].includes(category) ? "structure" :
+      ["token", "contract", "loan", "deeco"].includes(category) ? "economy" :
+      ["node", "peer", "participant", "signer"].includes(category) ? "infrastructure" :
+      ["program", "event", "certificate", "transaction"].includes(category) ? "ledger" :
+      category === "person" || category === "entity" || category === "agent" ? "web4" : "overview";
+    setSection(nextSection);
+    setQuery("");
+    const value = { id: hit.id, name: hit.title, title: hit.title, category, subtitle: hit.subtitle };
+    setDetail({ kind: category, value });
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", nextSection);
+    url.searchParams.set("network", profile.toLowerCase());
+    url.searchParams.set("id", hit.id);
+    window.history.replaceState({}, "", url.toString());
+  }
+
   function selectRecord(kind: string, value: JsonObject) {
     setDetail({ kind, value });
     const url = new URL(window.location.href);
@@ -588,17 +712,33 @@ export function PublicExplorer({
           {query.trim() && connected ? (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <div className="border-b border-slate-100 px-5 py-4">
-                <h2 className="text-sm font-semibold">Search results</h2>
-                <p className="mt-1 text-xs text-slate-500">{searchResults.length.toLocaleString()} matching public records in the loaded network snapshot</p>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold">Global network search</h2>
+                  {searchLoading ? <span className="text-[10px] text-slate-400">Searching…</span> :
+                    <span className="font-mono text-[10px] text-slate-400">{displayedSearchResults.length.toLocaleString()} results</span>}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Searches public records and identifier lookups on the selected network</p>
               </div>
-              {searchResults.length ? searchResults.map((item, index) => (
-                <button key={getId(item) + index} type="button" onClick={() => selectRecord("record", item)}
+              {displayedSearchResults.length ? displayedSearchResults.map((item, index) => (
+                <button key={item.id + ":" + index} type="button" onClick={() => selectSearchResult(item)}
                   className="flex w-full items-center justify-between border-b border-slate-100 px-5 py-3 text-left hover:bg-slate-50">
-                  <div className="min-w-0"><div className="truncate text-xs font-semibold">{primary(item)}</div>
-                    <div className="mt-1 truncate font-mono text-[10px] text-slate-400">{secondary(item)}</div></div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-xs font-semibold">{item.title}</span>
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-500">{item.category}</span>
+                      {item.exact ? <span className="shrink-0 text-[9px] font-semibold text-emerald-700">EXACT</span> : null}
+                    </div>
+                    <div className="mt-1 truncate font-mono text-[10px] text-slate-400">{item.subtitle || item.id}</div>
+                  </div>
                   <ChevronRight className="h-4 w-4 text-slate-300" />
                 </button>
-              )) : <div className="px-5 py-8 text-center text-xs text-slate-500">No matching records in the current snapshot.</div>}
+              )) : (
+                <div className="px-5 py-8 text-center text-xs text-slate-500">
+                  {searchLoading ? "Searching the selected network…" : searchHint || "No matching records were returned."}
+                </div>
+              )}
+              {searchHint && displayedSearchResults.length > 0 ?
+                <p className="border-t border-slate-100 px-5 py-3 text-[10px] text-slate-400">{searchHint}</p> : null}
             </section>
           ) : null}
 
