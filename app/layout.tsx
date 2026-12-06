@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Evechain Explorer",
+  title: "Evechain Explorer — Web4 Network Intelligence",
   description:
-    "Evechain Explorer connecting to the authoritative Rust node runtime, Web4 network, and Vector Language verifier.",
+    "Evechain Explorer with Eve network intelligence for the Web4 Rust protocol core, BFT consensus, Spaces & Regions, Vector economy, vContracts, vLoans, and Vector Language.",
   openGraph: {
-    title: "Evechain Explorer",
+    title: "Evechain Explorer — Web4 Network Intelligence",
     description:
-      "Evechain Explorer for the authoritative Rust protocol core, BFT consensus network, and Vector Language.",
+      "Evechain Explorer with Eve network intelligence for the Web4 Rust protocol core, BFT consensus, and Vector Language.",
   },
 };
 
@@ -19,7 +19,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-slate-900">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-blue-100 selection:text-slate-900">
         {children}
       </body>
     </html>

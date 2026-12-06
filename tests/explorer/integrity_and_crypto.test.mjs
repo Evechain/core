@@ -612,3 +612,146 @@ test("API routes enforce admin auth, unwrap ledger events, and strip deprecated 
   assert.doesNotMatch(tokensPanelSrc, /\/api\/tokens\/transport/);
 });
 
+test("Client crypto canonicalWeb4ReadBytesClient matches Rust web4_read_signing_bytes and signs validly", async () => {
+  const {
+    DOM_WEB4_READ_V1,
+    canonicalWeb4ReadBytesClient,
+    signWeb4ReadRequestClient,
+    derivePublicKeyFromPrivateHex,
+  } = await import(path.join(ROOT, "lib/client-crypto.ts"));
+
+  assert.equal(DOM_WEB4_READ_V1, "vnetwork/web4/read/v1");
+  const seed = "33".repeat(32);
+  const pub = await derivePublicKeyFromPrivateHex(seed);
+  const bytes = canonicalWeb4ReadBytesClient({
+    networkId: "evechain-main-1",
+    actorPubkey: pub,
+    resourceKind: "ENTITY",
+    resourceId: "ent_alpha",
+    timestampMs: 1_700_000_123_456,
+  });
+  const expectedJson = JSON.stringify({
+    actor_pubkey: pub,
+    domain: "vnetwork/web4/read/v1",
+    network_id: "evechain-main-1",
+    resource_scope: {
+      resource_id: "ent_alpha",
+      resource_kind: "ENTITY",
+    },
+    timestamp_ms: 1_700_000_123_456,
+  });
+  assert.equal(Buffer.from(bytes).toString("utf8"), expectedJson);
+
+  const req = await signWeb4ReadRequestClient({
+    privateKeyHex: seed,
+    actorPubkey: pub,
+    networkId: "evechain-main-1",
+    resourceKind: "ENTITY",
+    resourceId: "ent_alpha",
+    timestampMs: 1_700_000_123_456,
+  });
+  assert.equal(verifyEd25519(pub, bytes, req.signature), true);
+});
+
+test("Explorer mapper: 15. maps Rust ParticipantRecord, NodeRecord, ConnectedPeers, ConsensusSummary & TokenVector", () => {
+  const snap = buildValidExplorerSnapshot();
+  snap.data.status.height = 12;
+  snap.data.status.epoch = 2;
+  snap.data.status.current_round = 3;
+  snap.data.status.quorum_threshold_bps = 6667;
+  snap.data.status.required_quorum_weight = 67;
+  snap.data.status.total_signer_weight = 100;
+  snap.data.participants = [
+    {
+      participant_id: "prt_alice",
+      public_key_hex: "22".repeat(32),
+      display_name: "Alice Validator",
+      node_id: "nod_alpha",
+      node_kind: "VALIDATOR",
+      status: "ACTIVE",
+      signer_eligible: true,
+      joined_at_ms: 1_700_000_000_000,
+      scope: {
+        grants: [
+          { level: "NETWORK", target_id: null, granted_by: "genesis", granted_at_ms: 1_700_000_000_000, revoked: false },
+        ],
+      },
+    },
+  ];
+  snap.data.nodes = [
+    {
+      node_id: "nod_alpha",
+      node_pubkey_hex: "11".repeat(32),
+      participant_id: "prt_alice",
+      node_kind: "VALIDATOR",
+      advertised_addresses: ["/ip4/127.0.0.1/tcp/7001"],
+      protocol_version: "1.0.0",
+      sync_height: 12,
+      healthy: true,
+      signer_eligible: true,
+      scopes: ["NETWORK"],
+      joined_at_ms: 1_700_000_000_000,
+      last_seen_ms: 1_700_000_050_000,
+    },
+  ];
+  snap.data.peers = {
+    connected_p2p_peers: [
+      {
+        peer_id: "12D3KooWPeerAlpha",
+        node_id: "nod_beta",
+        addresses: ["/ip4/10.0.0.2/tcp/7001"],
+        sync_height: 12,
+        agent_version: "evechain/1.0",
+        connected: true,
+        last_seen_ms: 1_700_000_050_000,
+      },
+    ],
+    local_node: {
+      node_id: "nod_alpha",
+      peer_id: "12D3KooWLocalAlpha",
+      node_kind: "VALIDATOR",
+      listen_addresses: ["/ip4/0.0.0.0/tcp/7001"],
+      height: 12,
+    },
+  };
+  snap.data.wallets[0].authorized_keys = [
+    {
+      public_key_hex: "55".repeat(32),
+      role: "TRADER",
+      permissions: ["TRANSFER"],
+      allowed_token_ids: ["tok_vec"],
+      max_amount_per_op: "100",
+      revoked: false,
+      added_by: "22".repeat(32),
+      added_at_ms: 1_700_000_010_000,
+    },
+  ];
+
+  const props = mapNetworkSnapshotToWorkbenchProps(snap);
+  assert.equal(props.initialParticipants[0].identity_pubkey, "22".repeat(32));
+  assert.equal(props.initialParticipants[0].scopes.length, 1);
+  assert.equal(props.initialParticipants[0].active, true);
+  assert.equal(props.initialNodes[0].listen_addr, "/ip4/127.0.0.1/tcp/7001");
+  assert.equal(props.initialNodes[0].sync_height, 12);
+  assert.equal(props.initialPeers?.length, 1);
+  assert.equal(props.localNodePeer?.peer_id, "12D3KooWLocalAlpha");
+  assert.equal(props.consensusSummary?.height, 12);
+  assert.equal(props.initialWallets[0].authorized_keys?.length, 1);
+  assert.deepEqual(props.initialTokens[0].balances[0].vector, {
+    token: "700",
+    auth_ratio_au: 950,
+    energy: "100",
+  });
+});
+
+test("Eve branding separation preserves AtlasWorkbench component while removing visible Atlas strings", () => {
+  const workbenchSrc = readFileSync(path.join(ROOT, "components/AtlasWorkbench.tsx"), "utf8");
+  const dagSrc = readFileSync(path.join(ROOT, "components/DagInspectorPanel.tsx"), "utf8");
+  assert.match(workbenchSrc, /export function AtlasWorkbench/);
+  assert.doesNotMatch(workbenchSrc, /ATLAS VECTOR NETWORK/);
+  assert.doesNotMatch(workbenchSrc, /Atlas Workbench/);
+  assert.doesNotMatch(dagSrc, /ATLAS_ADMIN_TOKEN/);
+  assert.doesNotMatch(dagSrc, /atlas-backup\.db/);
+});
+
+

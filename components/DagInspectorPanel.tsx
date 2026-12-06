@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Database, Search, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Database, GitCommitHorizontal, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import {
   extractOperationLabel,
   formatTimestampMs,
   shortenHash,
 } from "@/lib/format";
+import { HashChip, VerificationTag } from "./StatusBadge";
 import type {
   CanonicalEventDto,
+  ReconstructionReportDto,
   SnapshotDto,
   VectorRecordDto,
 } from "@/lib/types";
@@ -17,6 +19,7 @@ interface DagInspectorPanelProps {
   events: CanonicalEventDto[];
   records: VectorRecordDto[];
   snapshots: SnapshotDto[];
+  focusId?: string | null;
   hasSession: boolean;
   adminToken: string;
   onAdminTokenChange: (token: string) => void;
@@ -25,10 +28,19 @@ interface DagInspectorPanelProps {
   onCreateBackup: (filename?: string, adminToken?: string) => Promise<void>;
 }
 
+const TX_LIFECYCLE_STAGES = [
+  "SUBMITTED",
+  "PENDING",
+  "VALIDATED",
+  "COMMITTED",
+  "FINALIZED",
+] as const;
+
 export function DagInspectorPanel({
   events,
   records,
   snapshots,
+  focusId,
   hasSession,
   adminToken,
   onAdminTokenChange,
@@ -41,8 +53,15 @@ export function DagInspectorPanel({
   const [lookupResult, setLookupResult] = useState<{
     record: VectorRecordDto | null;
     event: CanonicalEventDto | null;
+    statusLabel?: string;
+    receipt?: Record<string, unknown> | null;
   } | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
+
+  const [extraEvents, setExtraEvents] = useState<CanonicalEventDto[]>([]);
+  const [eventsOffset, setEventsOffset] = useState(0);
+  const [loadingMoreEvents, setLoadingMoreEvents] = useState(false);
+
   const [selectedPayload, setSelectedPayload] = useState<unknown>(
     events[events.length - 1] ?? records[records.length - 1] ?? null,
   );
@@ -52,17 +71,53 @@ export function DagInspectorPanel({
   const [backupFilename, setBackupFilename] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const orderedEvents = [...events].reverse();
-  const filteredEvents = orderedEvents.filter((ev) => {
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      ev.event_hash.toLowerCase().includes(q) ||
-      ev.event_id.toLowerCase().includes(q) ||
-      ev.entity_id.toLowerCase().includes(q) ||
-      extractOperationLabel(ev.operation).toLowerCase().includes(q)
+  // Entity State Reconstruction state
+  const [reconKind, setReconKind] = useState("wallet");
+  const [reconId, setReconId] = useState("");
+  const [reconLoading, setReconLoading] = useState(false);
+  const [reconError, setReconError] = useState<string | null>(null);
+  const [reconReport, setReconReport] = useState<ReconstructionReportDto | null>(null);
+
+  const combinedEvents = useMemo(() => {
+    const map = new Map<string, CanonicalEventDto>();
+    for (const ev of extraEvents) map.set(ev.event_hash, ev);
+    for (const ev of events) map.set(ev.event_hash, ev);
+    return Array.from(map.values()).sort((a, b) => a.logical_clock - b.logical_clock);
+  }, [events, extraEvents]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const ev = combinedEvents.find(
+      (e) => e.event_hash === focusId || e.event_id === focusId,
     );
-  });
+    if (ev) {
+      setSelectedTitle(`Event #${ev.logical_clock} · ${extractOperationLabel(ev.operation)}`);
+      setSelectedPayload(ev);
+      return;
+    }
+    const snap = snapshots.find((s) => s.snapshot_id === focusId);
+    if (snap) {
+      setSelectedTitle(`Certificate ${shortenHash(snap.snapshot_id, 10, 6)}`);
+      setSelectedPayload(snap);
+      return;
+    }
+    if (focusId.startsWith("tx_") || focusId.startsWith("evt_") || focusId.length === 64) {
+      setLookupId(focusId);
+    }
+  }, [focusId, combinedEvents, snapshots]);
+
+  const orderedEvents = useMemo(() => [...combinedEvents].reverse(), [combinedEvents]);
+  const filteredEvents = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    if (!q) return orderedEvents;
+    return orderedEvents.filter(
+      (ev) =>
+        ev.event_hash.toLowerCase().includes(q) ||
+        ev.event_id.toLowerCase().includes(q) ||
+        ev.entity_id.toLowerCase().includes(q) ||
+        extractOperationLabel(ev.operation).toLowerCase().includes(q),
+    );
+  }, [orderedEvents, filterQuery]);
 
   const orderedRecords = [...records].reverse();
   const filteredRecords = orderedRecords.filter((rec) => {
@@ -77,6 +132,53 @@ export function DagInspectorPanel({
     );
   });
 
+  // Visual DAG layout for the latest 14 events
+  const dagLayout = useMemo(() => {
+    const slice = combinedEvents.slice(-14);
+    const byHash = new Map<string, { ev: CanonicalEventDto; x: number; y: number }>();
+    slice.forEach((ev, idx) => {
+      const col = idx % 7;
+      const row = Math.floor(idx / 7);
+      byHash.set(ev.event_hash, {
+        ev,
+        x: 68 + col * 112,
+        y: 54 + row * 96,
+      });
+    });
+    const edges: Array<{ x1: number; y1: number; x2: number; y2: number; key: string }> = [];
+    for (const node of byHash.values()) {
+      for (const pHash of node.ev.parent_hashes ?? []) {
+        const parent = byHash.get(pHash);
+        if (parent) {
+          edges.push({
+            x1: parent.x,
+            y1: parent.y,
+            x2: node.x,
+            y2: node.y,
+            key: `${parent.ev.event_hash}-${node.ev.event_hash}`,
+          });
+        }
+      }
+    }
+    return { nodes: Array.from(byHash.values()), edges };
+  }, [combinedEvents]);
+
+  async function loadPage(nextOffset: number) {
+    setLoadingMoreEvents(true);
+    try {
+      const res = await fetch(`/api/events?limit=50&offset=${nextOffset}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { events?: CanonicalEventDto[] };
+        if (Array.isArray(data.events) && data.events.length > 0) {
+          setExtraEvents((prev) => [...prev, ...data.events!]);
+          setEventsOffset(nextOffset + data.events.length);
+        }
+      }
+    } finally {
+      setLoadingMoreEvents(false);
+    }
+  }
+
   async function handleLookup(e: FormEvent) {
     e.preventDefault();
     const id = lookupId.trim();
@@ -87,19 +189,55 @@ export function DagInspectorPanel({
       const data = (await res.json()) as {
         record?: VectorRecordDto | null;
         event?: CanonicalEventDto | null;
+        status?: string;
+        receipt?: Record<string, unknown> | null;
         error?: string;
       };
       if (!res.ok) {
-        setLookupError(data.error ?? "Not found");
+        setLookupError(data.error ?? "Transaction / event not found");
         setLookupResult(null);
         return;
       }
-      const result = { record: data.record ?? null, event: data.event ?? null };
+      const result = {
+        record: data.record ?? null,
+        event: data.event ?? null,
+        statusLabel:
+          data.status ??
+          (data.event?.certified ? "FINALIZED" : data.event ? "COMMITTED" : undefined),
+        receipt: data.receipt ?? null,
+      };
       setLookupResult(result);
       setSelectedTitle(`Transaction Lookup: ${shortenHash(id, 12, 8)}`);
-      setSelectedPayload(result);
+      setSelectedPayload(data);
     } catch (err) {
       setLookupError(err instanceof Error ? err.message : "Lookup failed");
+    }
+  }
+
+  async function handleReconstruct(e: FormEvent) {
+    e.preventDefault();
+    if (!reconId.trim()) return;
+    setReconLoading(true);
+    setReconError(null);
+    setReconReport(null);
+    try {
+      const res = await fetch("/api/reconstruction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entity_kind: reconKind, entity_id: reconId.trim() }),
+      });
+      const data = (await res.json()) as ReconstructionReportDto & { error?: string };
+      if (!res.ok) {
+        setReconError(data.error ?? "Reconstruction unavailable");
+        return;
+      }
+      setReconReport(data);
+      setSelectedTitle(`Reconstructed ${data.entity_kind}: ${data.entity_id}`);
+      setSelectedPayload(data);
+    } catch (err) {
+      setReconError(err instanceof Error ? err.message : "Reconstruction failed");
+    } finally {
+      setReconLoading(false);
     }
   }
 
@@ -142,7 +280,7 @@ export function DagInspectorPanel({
               type="text"
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
-              placeholder="Inspect by recordId, event_hash, event_id, or request_id..."
+              placeholder="Inspect by tx_..., event_hash, event_id, or request_id..."
               className="w-full border border-slate-300 bg-white py-2 pl-8 pr-3 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
@@ -168,12 +306,115 @@ export function DagInspectorPanel({
           <div className="text-xs text-red-700 lg:col-span-2">{lookupError}</div>
         )}
         {lookupResult && !lookupError && (
-          <div className="font-mono text-xs text-emerald-700 lg:col-span-2">
-            Match loaded in inspector ({lookupResult.record ? "VectorRecord" : ""}{" "}
-            {lookupResult.event ? "CanonicalEvent" : ""})
+          <div className="space-y-2 border-t border-slate-100 pt-3 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-emerald-700">
+              <span>
+                Transaction Match Loaded ({lookupResult.record ? "VectorRecord" : ""}{" "}
+                {lookupResult.event ? "CanonicalEvent" : ""})
+              </span>
+              {lookupResult.statusLabel && <VerificationTag status={lookupResult.statusLabel} />}
+            </div>
+            <div className="grid grid-cols-5 gap-1 font-mono text-[10px]">
+              {TX_LIFECYCLE_STAGES.map((stage, idx) => {
+                const currentIdx = TX_LIFECYCLE_STAGES.indexOf(
+                  (lookupResult.statusLabel ?? "").toUpperCase() as (typeof TX_LIFECYCLE_STAGES)[number],
+                );
+                const passed = currentIdx >= idx;
+                return (
+                  <div
+                    key={stage}
+                    className={`border px-2 py-1 text-center ${
+                      passed
+                        ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-900"
+                        : "border-slate-200 bg-slate-50 text-slate-400"
+                    }`}
+                  >
+                    {stage}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Interactive Event DAG SVG */}
+      <section className="border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <GitCommitHorizontal className="h-4 w-4 text-blue-600" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Canonical Event DAG Ancestry Graph (Latest {dagLayout.nodes.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                BLAKE3 parent-linked transitions; click any vertex to inspect full payload and proofs
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPage(eventsOffset)}
+            disabled={loadingMoreEvents}
+            className="inline-flex items-center gap-1 border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loadingMoreEvents ? "animate-spin" : ""}`} />
+            <span>{loadingMoreEvents ? "Loading..." : "Load More Events"}</span>
+          </button>
+        </div>
+
+        {dagLayout.nodes.length === 0 ? (
+          <div className="px-5 py-6 text-xs text-slate-500">
+            No canonical events available to plot in DAG view.
+          </div>
+        ) : (
+          <div className="overflow-x-auto bg-slate-50/40 p-3">
+            <svg viewBox="0 0 820 190" className="h-44 w-full min-w-[640px]" role="img" aria-label="Event DAG visualization">
+              {dagLayout.edges.map((edge) => (
+                <line
+                  key={edge.key}
+                  x1={edge.x1}
+                  y1={edge.y1}
+                  x2={edge.x2}
+                  y2={edge.y2}
+                  stroke="#94a3b8"
+                  strokeWidth={1.5}
+                />
+              ))}
+              {dagLayout.nodes.map(({ ev, x, y }) => {
+                const label = extractOperationLabel(ev.operation);
+                return (
+                  <g
+                    key={ev.event_hash}
+                    onClick={() => {
+                      setSelectedTitle(`Event #${ev.logical_clock} · ${label}`);
+                      setSelectedPayload(ev);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <rect
+                      x={x - 48}
+                      y={y - 20}
+                      width={96}
+                      height={40}
+                      rx={2}
+                      fill={ev.certified ? "#ecfdf5" : "#ffffff"}
+                      stroke={ev.certified ? "#10b981" : "#cbd5e1"}
+                      strokeWidth={1.2}
+                    />
+                    <text x={x} y={y - 3} textAnchor="middle" className="fill-slate-900 font-mono text-[10px] font-semibold">
+                      #{ev.logical_clock}
+                    </text>
+                    <text x={x} y={y + 11} textAnchor="middle" className="fill-slate-600 font-mono text-[8.5px]">
+                      {label.slice(0, 14)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         {/* Events & Records Tables */}
@@ -285,6 +526,71 @@ export function DagInspectorPanel({
               </table>
             </div>
           </section>
+
+          {/* Deterministic Entity State Reconstruction Verifier */}
+          <section className="border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Entity State Reconstruction Verifier (/v1/reconstruction/verify)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Replays canonical ledger events from genesis for a single entity and compares live vs reconstructed state digests
+              </p>
+            </div>
+            <form onSubmit={handleReconstruct} className="grid grid-cols-1 gap-3 p-5 text-xs sm:grid-cols-4">
+              <select
+                value={reconKind}
+                onChange={(e) => setReconKind(e.target.value)}
+                className="border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs"
+              >
+                <option value="wallet">wallet</option>
+                <option value="token">token</option>
+                <option value="region">region</option>
+                <option value="space">space</option>
+                <option value="contract">contract</option>
+                <option value="loan">loan</option>
+                <option value="participant">participant</option>
+                <option value="node">node</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={reconId}
+                onChange={(e) => setReconId(e.target.value)}
+                placeholder="Entity ID (e.g. wlt_... or tok_...)"
+                className="border border-slate-300 px-3 py-2 font-mono text-xs sm:col-span-2"
+              />
+              <button
+                type="submit"
+                disabled={reconLoading}
+                className="bg-slate-900 px-3 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {reconLoading ? "Replaying..." : "Verify Reconstruction"}
+              </button>
+            </form>
+            {reconError && <div className="px-5 pb-4 text-xs text-red-700">{reconError}</div>}
+            {reconReport && (
+              <div className="border-t border-slate-200 bg-slate-50/60 px-5 py-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-slate-900">
+                    {reconReport.entity_kind} · {reconReport.entity_id}
+                  </span>
+                  <VerificationTag status={reconReport.verified ? "VERIFIED" : "INVALID"} />
+                </div>
+                <div className="mt-2 space-y-1 font-mono text-[11px] text-slate-600">
+                  <div>
+                    Events: {reconReport.entity_event_count} entity / {reconReport.total_events_replayed} total
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Live Hash:</span>
+                    <HashChip value={reconReport.live_hash} head={12} tail={8} />
+                    <span>Reconstructed:</span>
+                    <HashChip value={reconReport.reconstructed_hash} head={12} tail={8} />
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Right Detail & Snapshots Column */}
@@ -352,7 +658,7 @@ export function DagInspectorPanel({
                 type="password"
                 value={adminToken}
                 onChange={(e) => onAdminTokenChange(e.target.value)}
-                placeholder="X-Admin-Token (ATLAS_ADMIN_TOKEN)"
+                placeholder="X-Admin-Token (Server Admin Token)"
                 className="w-full border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
               />
               <div className="flex gap-2">
@@ -360,7 +666,7 @@ export function DagInspectorPanel({
                   type="text"
                   value={backupFilename}
                   onChange={(e) => setBackupFilename(e.target.value)}
-                  placeholder="atlas-backup.db (optional)"
+                  placeholder="evechain-backup.db (optional)"
                   className="min-w-0 flex-1 border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-600 focus:outline-none"
                 />
                 <button

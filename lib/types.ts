@@ -35,6 +35,7 @@ export interface NodeStatusDto {
   network_mode: string;
   node_id: string;
   node_pubkey: string;
+  peer_id?: string;
   storage_engine: string;
   db_path: string;
   db_integrity_ok: boolean;
@@ -44,6 +45,22 @@ export interface NodeStatusDto {
   verification_status: VerificationStatus;
   replay_status: VerificationStatus;
   key_storage_mode?: string;
+  genesis_commitment?: string;
+  height?: number;
+  epoch?: number;
+  current_round?: number;
+  expected_proposer_signer_id?: string | null;
+  quorum_threshold_bps?: number;
+  required_quorum_weight?: number;
+  total_signer_weight?: number;
+  signer_set_hash?: string | null;
+  connected_peers?: number;
+  web4_enabled?: boolean;
+  discovery_mode?: string;
+  bootstrap_peers?: string[];
+  proposals_committed?: number;
+  proposals_rejected?: number;
+  supports_cast?: number;
   vector_count: number;
   record_count: number;
   event_count: number;
@@ -92,11 +109,18 @@ export interface RegionDto {
   metadata: Record<string, string>;
 }
 
+export interface TokenVectorDto {
+  token: string;
+  auth_ratio_au: number | null;
+  energy: string;
+}
+
 export interface TokenBalanceDto {
   token_id: string;
   wallet_id: string;
   owner_pubkey: string;
   balance: string;
+  vector?: TokenVectorDto;
   updated_at_ms: number;
   version: number;
 }
@@ -138,6 +162,19 @@ export interface WalletReceivePolicyDto {
   allowed_senders?: string[];
 }
 
+export interface WalletKeyBindingDto {
+  public_key_hex: string;
+  role: string;
+  permissions: string[];
+  allowed_token_ids: string[];
+  max_amount_per_op?: string | null;
+  expires_at_ms?: number | null;
+  revoked: boolean;
+  revoked_at_ms?: number | null;
+  added_by: string;
+  added_at_ms: number;
+}
+
 export interface WalletDto {
   wallet_id: string;
   public_key_hex: string;
@@ -147,6 +184,8 @@ export interface WalletDto {
   ghost?: boolean;
   creator_wallet_id: string | null;
   receive_policy?: WalletReceivePolicyDto;
+  authorized_keys?: WalletKeyBindingDto[];
+  approval_threshold?: number;
   created_at_ms: number;
   auth_ratio: number | null;
   balances: TokenBalanceDto[];
@@ -180,6 +219,10 @@ export interface TokenDto {
   space_id?: string | null;
   ghost?: boolean;
   decimals: number;
+  dimensions?: number;
+  unlimited_supply?: boolean;
+  initial_vector?: TokenVectorDto;
+  external_monetary_value?: string | null;
   max_supply: string;
   total_supply: string;
   minted_supply: string;
@@ -204,13 +247,21 @@ export interface ParticipantScopeDto {
   granted_by?: string;
   granted_at_ms?: number;
   expires_at_ms?: number | null;
+  revoked?: boolean;
+  authorization_basis?: string;
 }
 
 export interface ParticipantDto {
   participant_id: string;
   identity_pubkey: string;
   display_name: string;
+  node_id?: string;
+  node_pubkey_hex?: string;
+  node_kind?: string;
+  status?: string;
+  signer_eligible?: boolean;
   created_at_ms: number;
+  last_seen_ms?: number;
   scopes: ParticipantScopeDto[];
   active: boolean;
 }
@@ -218,11 +269,38 @@ export interface ParticipantDto {
 export interface NodeDto {
   node_id: string;
   operator_pubkey: string;
+  node_pubkey_hex?: string;
+  participant_id?: string | null;
+  node_kind?: string;
   listen_addr: string;
+  advertised_addresses?: string[];
+  protocol_version?: string;
+  sync_height?: number;
+  healthy?: boolean;
+  signer_eligible?: boolean;
   roles: string[];
   region_id: string | null;
   active: boolean;
   joined_at_ms: number;
+  last_seen_ms?: number;
+}
+
+export interface ConnectedPeerDto {
+  peer_id: string;
+  node_id: string | null;
+  addresses: string[];
+  sync_height: number;
+  agent_version: string;
+  connected: boolean;
+  last_seen_ms: number;
+}
+
+export interface LocalNodePeerDto {
+  node_id: string;
+  peer_id: string;
+  node_kind: string;
+  listen_addresses: string[];
+  height: number;
 }
 
 export interface ContractDto {
@@ -233,6 +311,11 @@ export interface ContractDto {
   creator_pubkey: string;
   rules: Record<string, unknown>;
   actions: unknown[];
+  authorized_actors?: string[];
+  max_executions?: number | null;
+  expires_at_ms?: number | null;
+  min_auth_ratio_bps?: number;
+  execution_history?: string[];
   execution_count: number;
   active: boolean;
   state_data?: Record<string, unknown>;
@@ -241,12 +324,22 @@ export interface ContractDto {
   version: number;
 }
 
+export interface LoanRepaymentRecordDto {
+  amount: string;
+  actor_pubkey: string;
+  timestamp_ms: number;
+}
+
 export interface LoanDto {
   loan_id: string;
   name: string;
   token_id: string;
+  collateral_token_id?: string;
   lender_wallet_id: string;
   borrower_wallet_id: string;
+  lender_pubkey?: string;
+  borrower_pubkey?: string;
+  creator_pubkey?: string;
   principal: string;
   disbursed_amount?: string;
   collateral_locked: string;
@@ -255,6 +348,7 @@ export interface LoanDto {
   interest_bps: number;
   maturity_at_ms?: number | null;
   defaulted?: boolean;
+  repayment_history?: LoanRepaymentRecordDto[];
   status: string;
   created_at_ms: number;
   version: number;
@@ -358,6 +452,7 @@ export interface VectorRecordDto {
 }
 
 export interface CanonicalEventDto {
+  sequence?: number;
   event_id: string;
   parent_hashes: string[];
   entity_kind?: string;
@@ -382,9 +477,20 @@ export interface CanonicalEventDto {
   actor_public_key: string;
   logical_clock: number;
   timestamp: number;
+  before_hash?: string;
+  after_hash?: string;
   payload_hash: string;
   event_hash: string;
   signature: string | null;
+  payload?: Record<string, unknown> | null;
+}
+
+export interface CertificateSupportDto {
+  signer_id: string;
+  signer_pubkey_hex?: string;
+  weight?: number;
+  signature?: string;
+  timestamp_ms?: number;
 }
 
 export interface SnapshotDto {
@@ -393,6 +499,13 @@ export interface SnapshotDto {
   event_root: string | null;
   proposal_digest?: string;
   verification_status?: VerificationStatus;
+  verification_reason?: string | null;
+  epoch?: number;
+  round?: number;
+  quorum_threshold_bps?: number;
+  approving_weight?: number;
+  total_weight?: number;
+  supports?: CertificateSupportDto[];
   replay_hash: string;
   event_count: number;
   logical_clock: number;
@@ -419,6 +532,36 @@ export interface SignerNodeDto {
   weight: number;
   active: boolean;
   joined_at_ms: number;
+}
+
+export interface EquivocationEvidenceDto {
+  signer_id: string;
+  signer_pubkey_hex?: string;
+  height?: number;
+  round?: number;
+  first_digest?: string;
+  second_digest?: string;
+  detected_at_ms?: number;
+  reason?: string;
+}
+
+export interface ConsensusSummaryDto {
+  network_id: string;
+  genesis_commitment: string;
+  height: number;
+  epoch: number;
+  current_round: number;
+  expected_proposer_signer_id: string | null;
+  signer_set_hash: string | null;
+  quorum_threshold_bps: number;
+  required_weight: number;
+  total_active_weight: number;
+  certificate_count: number;
+  equivocation_count: number;
+  equivocation_store_ok: boolean;
+  proposals_committed: number;
+  proposals_rejected: number;
+  supports_cast: number;
 }
 
 export interface EventAttestationDto {
@@ -457,4 +600,91 @@ export interface SyncBundle {
   signers: SignerNodeDto[];
   events: unknown[];
   attestations: EventAttestationDto[];
+}
+
+export interface ReconstructionReportDto {
+  entity_kind: string;
+  entity_id: string;
+  verified: boolean;
+  live_hash: string;
+  reconstructed_hash: string;
+  total_events_replayed: number;
+  entity_event_count: number;
+  reconstructed_state: unknown;
+  state_root: string;
+}
+
+export interface DeEcoBasketItemDto {
+  token_id: string;
+  weight_bps: number;
+  base_price: string | number;
+}
+
+export interface DeEcoMarketStateDto {
+  market_id: string;
+  demand_index_bps: number;
+  supply_index_bps: number;
+  indicative_price_index_bps: number;
+  last_shock?: string | null;
+  last_shock_magnitude_bps: number;
+  updated_at_ms: number;
+}
+
+export interface DeEcoEconomyDto {
+  schema_version: number;
+  economy_id: string;
+  name: string;
+  space_id: string;
+  region_id?: string | null;
+  base_token_id: string;
+  treasury_wallet_id: string;
+  reserve_wallet_id: string;
+  owner_pubkey: string;
+  policy: {
+    allow_imports: boolean;
+    allow_exports: boolean;
+    import_tariff_bps: number;
+    export_levy_bps: number;
+    minimum_reserve_ratio_bps: number;
+    target_inflation_bps: number;
+    maximum_price_shock_bps: number;
+    maximum_credit_to_gdp_bps: number;
+    minimum_price_reporters: number;
+    maximum_trade_value?: string | number | null;
+    blocked_token_ids: string[];
+    blocked_counterparty_economies: string[];
+  };
+  cpi_basket: DeEcoBasketItemDto[];
+  ppi_basket: DeEcoBasketItemDto[];
+  production: Array<Record<string, unknown>>;
+  trades: Array<Record<string, unknown>>;
+  markets: Record<string, DeEcoMarketStateDto>;
+  created_at_ms: number;
+  updated_at_ms: number;
+  version: number;
+}
+
+export interface DeEcoMacroReportDto {
+  economy_id: string;
+  as_of_ms: number;
+  cpi_index_bps: string | number | null;
+  ppi_index_bps: string | number | null;
+  inflation_rate_bps: string | number | null;
+  producer_price_change_bps: string | number | null;
+  nominal_gdp: string | number;
+  real_gdp: string | number;
+  exports_value: string | number;
+  imports_value: string | number;
+  trade_balance: string | number;
+  tariff_and_levy_revenue: string | number;
+  global_money_supply: string | number;
+  local_circulating_money_supply: string | number;
+  reserve_balance: string | number;
+  reserve_ratio_bps: string | number | null;
+  outstanding_credit: string | number;
+  overdue_credit: string | number;
+  defaulted_loans: number;
+  credit_to_gdp_bps: string | number | null;
+  market_count: number;
+  data_quality: string[];
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { FileCode2, Landmark, Layers, Play } from "lucide-react";
 import { formatTimestampMs, shortenHash } from "@/lib/format";
 import { signTransactionEnvelopeClient } from "@/lib/client-crypto";
+import { HashChip, VerificationTag } from "./StatusBadge";
 import type {
   BrowserSignerKey,
   ContractDto,
@@ -22,6 +23,7 @@ interface VectorsPanelProps {
   contracts: ContractDto[];
   loans: LoanDto[];
   initialVectors?: VectorStateDto[];
+  focusId?: string | null;
   signerKeys: Record<string, BrowserSignerKey>;
   activeSignerId: string | null;
   onOpenWallets: () => void;
@@ -39,6 +41,7 @@ export function VectorsPanel({
   contracts,
   loans,
   initialVectors = [],
+  focusId,
   signerKeys,
   activeSignerId,
   onOpenWallets,
@@ -49,6 +52,9 @@ export function VectorsPanel({
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<OpMode>("create_contract");
   const [submitting, setSubmitting] = useState(false);
+
+  const [inspectedContract, setInspectedContract] = useState<ContractDto | null>(contracts[0] ?? null);
+  const [inspectedLoan, setInspectedLoan] = useState<LoanDto | null>(loans[0] ?? null);
 
   // CreateContract fields
   const [contractName, setContractName] = useState("");
@@ -98,6 +104,21 @@ export function VectorsPanel({
   }, [loadVectors]);
 
   useEffect(() => {
+    if (!focusId) return;
+    const cMatch = contracts.find((c) => c.contract_id === focusId);
+    if (cMatch) {
+      setInspectedContract(cMatch);
+      setSelectedContractId(cMatch.contract_id);
+      return;
+    }
+    const lMatch = loans.find((l) => l.loan_id === focusId);
+    if (lMatch) {
+      setInspectedLoan(lMatch);
+      setSelectedLoanId(lMatch.loan_id);
+    }
+  }, [focusId, contracts, loans]);
+
+  useEffect(() => {
     if (contracts.length > 0 && !selectedContractId) {
       setSelectedContractId(contracts[0].contract_id);
     }
@@ -108,6 +129,32 @@ export function VectorsPanel({
       setSelectedLoanId(loans[0].loan_id);
     }
   }, [loans, selectedLoanId]);
+
+  async function inspectLiveContract(contract: ContractDto) {
+    setInspectedContract(contract);
+    try {
+      const res = await fetch(`/api/contracts/${encodeURIComponent(contract.contract_id)}`);
+      if (res.ok) {
+        const data = (await res.json()) as { contract?: ContractDto };
+        if (data.contract) setInspectedContract(data.contract);
+      }
+    } catch {
+      // Keep local snapshot fallback
+    }
+  }
+
+  async function inspectLiveLoan(loan: LoanDto) {
+    setInspectedLoan(loan);
+    try {
+      const res = await fetch(`/api/loans/${encodeURIComponent(loan.loan_id)}`);
+      if (res.ok) {
+        const data = (await res.json()) as { loan?: LoanDto };
+        if (data.loan) setInspectedLoan(data.loan);
+      }
+    } catch {
+      // Keep local snapshot fallback
+    }
+  }
 
   async function handleSignedSubmit(e: FormEvent) {
     e.preventDefault();
@@ -297,7 +344,7 @@ export function VectorsPanel({
                 vContracts Registry ({contracts.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Deterministic multi-party state machines with escrow balance custody
+                Deterministic multi-party state machines with escrow custody (click row to inspect rules &amp; history)
               </p>
             </div>
           </div>
@@ -316,29 +363,84 @@ export function VectorsPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {contracts.map((c) => (
-                    <tr key={c.contract_id} className="hover:bg-slate-50">
-                      <td className="px-5 py-2.5">
-                        <div className="font-semibold text-slate-900">{c.name}</div>
-                        <div className="font-mono text-[11px] text-slate-400">{c.contract_id}</div>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-600">
-                        {c.region_id ? shortenHash(c.region_id, 10, 6) : "NETWORK"}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums text-slate-700">
-                        {c.execution_count} · {c.active ? "ACTIVE" : "CLOSED"}
-                      </td>
-                      <td className="px-5 py-2.5 text-right font-mono text-[11px] text-slate-600">
-                        {Object.keys(c.escrow_balances ?? {}).length > 0
-                          ? Object.entries(c.escrow_balances ?? {})
-                              .map(([k, v]) => `${shortenHash(k, 8, 4)}:${v}`)
-                              .join(", ")
-                          : `v${c.version} · ${formatTimestampMs(c.created_at_ms)}`}
-                      </td>
-                    </tr>
-                  ))}
+                  {contracts.map((c) => {
+                    const selected = inspectedContract?.contract_id === c.contract_id;
+                    return (
+                      <tr
+                        key={c.contract_id}
+                        onClick={() => void inspectLiveContract(c)}
+                        className={`cursor-pointer ${selected ? "bg-blue-50/50" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-5 py-2.5">
+                          <div className="font-semibold text-slate-900">{c.name}</div>
+                          <div className="font-mono text-[11px] text-slate-400">{c.contract_id}</div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-slate-600">
+                          {c.region_id ? shortenHash(c.region_id, 10, 6) : "NETWORK"}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono tabular-nums text-slate-700">
+                          {c.execution_count}{c.max_executions ? ` / ${c.max_executions}` : ""} ·{" "}
+                          <VerificationTag status={c.active ? "ACTIVE" : "CLOSED"} />
+                        </td>
+                        <td className="px-5 py-2.5 text-right font-mono text-[11px] text-slate-600">
+                          {Object.keys(c.escrow_balances ?? {}).length > 0
+                            ? Object.entries(c.escrow_balances ?? {})
+                                .map(([k, v]) => `${shortenHash(k, 8, 4)}:${v}`)
+                                .join(", ")
+                            : `v${c.version} · ${formatTimestampMs(c.created_at_ms)}`}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {inspectedContract && (
+            <div className="border-t border-slate-200 bg-slate-50/60 p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                <div>
+                  <span className="font-semibold text-slate-900">Contract Detail · {inspectedContract.name}</span>
+                  <div className="font-mono text-[11px] text-slate-500">
+                    creator={shortenHash(inspectedContract.creator_pubkey, 10, 6)} · min_auth_ratio={inspectedContract.min_auth_ratio_bps ?? "—"} bps
+                  </div>
+                </div>
+                <HashChip value={inspectedContract.contract_id} head={12} tail={8} />
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="border border-slate-200 bg-white p-3">
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Rules &amp; State Data
+                  </div>
+                  <pre className="max-h-36 overflow-auto font-mono text-[11px] text-slate-700">
+                    {JSON.stringify(
+                      {
+                        rules: inspectedContract.rules,
+                        state_data: inspectedContract.state_data ?? {},
+                        authorized_actors: inspectedContract.authorized_actors ?? [],
+                      },
+                      null,
+                      2,
+                    )}
+                  </pre>
+                </div>
+                <div className="border border-slate-200 bg-white p-3">
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Escrow &amp; Execution History ({inspectedContract.execution_history?.length ?? 0})
+                  </div>
+                  <pre className="max-h-36 overflow-auto font-mono text-[11px] text-slate-700">
+                    {JSON.stringify(
+                      {
+                        escrow_balances: inspectedContract.escrow_balances ?? {},
+                        execution_history: inspectedContract.execution_history ?? [],
+                      },
+                      null,
+                      2,
+                    )}
+                  </pre>
+                </div>
+              </div>
             </div>
           )}
         </section>
@@ -352,7 +454,7 @@ export function VectorsPanel({
                 vLoans Registry ({loans.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Escrowed principal, locked collateral, deterministic repayment &amp; liquidation
+                Escrowed principal, locked collateral, interest accrual &amp; repayment schedule
               </p>
             </div>
           </div>
@@ -371,28 +473,84 @@ export function VectorsPanel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {loans.map((l) => (
-                    <tr key={l.loan_id} className="hover:bg-slate-50">
-                      <td className="px-5 py-2.5">
-                        <div className="font-semibold text-slate-900">{l.name}</div>
-                        <div className="font-mono text-[11px] text-slate-400">
-                          {l.loan_id} · {l.interest_bps} bps
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
-                        {shortenHash(l.lender_wallet_id, 8, 4)} -&gt; {shortenHash(l.borrower_wallet_id, 8, 4)}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums text-slate-800">
-                        {l.principal} / {l.repaid_amount}
-                      </td>
-                      <td className="px-5 py-2.5 text-right font-mono tabular-nums">
-                        <span className="font-semibold text-slate-900">{l.collateral_locked}</span>{" "}
-                        <span className="text-slate-500">· {l.status}</span>
-                      </td>
-                    </tr>
-                  ))}
+                  {loans.map((l) => {
+                    const selected = inspectedLoan?.loan_id === l.loan_id;
+                    return (
+                      <tr
+                        key={l.loan_id}
+                        onClick={() => void inspectLiveLoan(l)}
+                        className={`cursor-pointer ${selected ? "bg-blue-50/50" : "hover:bg-slate-50"}`}
+                      >
+                        <td className="px-5 py-2.5">
+                          <div className="font-semibold text-slate-900">{l.name}</div>
+                          <div className="font-mono text-[11px] text-slate-400">
+                            {l.loan_id} · {l.interest_bps} bps
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
+                          {shortenHash(l.lender_wallet_id, 8, 4)} -&gt; {shortenHash(l.borrower_wallet_id, 8, 4)}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono tabular-nums text-slate-800">
+                          {l.principal} / {l.repaid_amount}
+                        </td>
+                        <td className="px-5 py-2.5 text-right font-mono tabular-nums">
+                          <span className="font-semibold text-slate-900">{l.collateral_locked}</span>{" "}
+                          <span className="text-slate-500">· {l.defaulted ? "DEFAULTED" : l.status}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {inspectedLoan && (
+            <div className="border-t border-slate-200 bg-slate-50/60 p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                <div>
+                  <span className="font-semibold text-slate-900">Loan Detail · {inspectedLoan.name}</span>
+                  <div className="font-mono text-[11px] text-slate-500">
+                    token={inspectedLoan.token_id} · collateral_token={inspectedLoan.collateral_token_id ?? inspectedLoan.token_id} · accrued_interest={inspectedLoan.accrued_interest ?? "0"}
+                  </div>
+                </div>
+                <VerificationTag status={inspectedLoan.defaulted ? "INVALID" : inspectedLoan.status} />
+              </div>
+
+              {(() => {
+                const principal = Number(inspectedLoan.principal) || 0;
+                const repaid = Number(inspectedLoan.repaid_amount) || 0;
+                const pct = principal > 0 ? Math.min(100, Math.round((repaid / principal) * 100)) : 0;
+                return (
+                  <div className="mb-3">
+                    <div className="mb-1 flex justify-between font-mono text-[11px] text-slate-600">
+                      <span>Repayment Progress</span>
+                      <span>
+                        {repaid} / {principal} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full bg-slate-200">
+                      <div className="h-2 bg-emerald-600" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {(inspectedLoan.repayment_history?.length ?? 0) > 0 && (
+                <div className="border border-slate-200 bg-white">
+                  <div className="border-b border-slate-200 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase text-slate-500">
+                    Repayment History ({inspectedLoan.repayment_history?.length})
+                  </div>
+                  <div className="max-h-32 divide-y divide-slate-100 overflow-auto font-mono text-[11px]">
+                    {inspectedLoan.repayment_history?.map((rh, i) => (
+                      <div key={i} className="flex justify-between px-3 py-1.5">
+                        <span>+{rh.amount} by {shortenHash(rh.actor_pubkey, 8, 4)}</span>
+                        <span className="text-slate-500">{formatTimestampMs(rh.timestamp_ms)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
