@@ -1,7 +1,5 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { getNetworkApiUrl } from "./network-proxy";
 
 export {
@@ -66,14 +64,6 @@ export function requireAdminToken(
   return { ok: true };
 }
 
-export function getDataDir(): string {
-  const configured = readCleanEnv("ATLAS_DATA_DIR");
-  if (configured) {
-    return path.resolve(configured);
-  }
-  return path.join(process.cwd(), "data");
-}
-
 export function logServerEvent(
   level: "info" | "warn" | "error",
   event: string,
@@ -91,18 +81,14 @@ export function logServerEvent(
 }
 
 export function resolveSafeBackupPath(rawFilename?: string): string {
-  const backupDir = path.resolve(getDataDir(), "backups");
-  fs.mkdirSync(backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const candidate = path.basename((rawFilename ?? "").trim() || `atlas-backup-${stamp}.db`);
+  const supplied = (rawFilename ?? "").trim();
+  const candidate =
+    (supplied || `atlas-backup-${stamp}.db`).split(/[\\/]/).pop() ?? "";
   const sanitized = candidate.replace(/[^a-zA-Z0-9._-]/g, "_");
   const withExt = sanitized.endsWith(".db") ? sanitized : `${sanitized}.db`;
   if (!withExt || withExt === ".db" || withExt.startsWith(".")) {
     throw new Error("Invalid backup filename");
   }
-  const dest = path.resolve(backupDir, withExt);
-  if (!dest.startsWith(`${backupDir}${path.sep}`)) {
-    throw new Error("Backup path escapes permitted backup directory");
-  }
-  return dest;
+  return `backups/${withExt}`;
 }

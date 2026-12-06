@@ -14,7 +14,7 @@ permissions:
 # Keep one active validation pipeline per PR/branch. New pushes cancel
 # both stale in-progress and queued runs so only the newest source revision runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -134,12 +134,11 @@ jobs:
           ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
           node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
           python3 -m unittest discover -s tests/cross_language -p "test_*.py"
-      - name: Validate Next.js Explorer TypeScript, Lint, and Build
+      - name: Validate Explorer TypeScript and lint
         run: |
           cd app
-          ./node_modules/.bin/tsc --noEmit
+          npm run typecheck
           npm run lint
-          npm run build
       - name: Validate Evebook parity, shell scripts syntax & safety
         run: |
           bash scripts/sync-evebook.sh --check
@@ -150,6 +149,37 @@ jobs:
       - name: Validate config TOML manifests
         run: |
           python3 -c 'import glob, tomllib; [tomllib.load(open(p, "rb")) for p in glob.glob("config/*.toml")]'
+
+  explorer-cloudflare-vinext:
+    name: Explorer Cloudflare Workers compatibility and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js for Cloudflare CLI
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.22.1"
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+      - name: Install Explorer dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: Check Next.js API compatibility with vinext
+        working-directory: app
+        run: bun run check:compat
+      - name: Validate Cloudflare typed deployment configuration
+        working-directory: app
+        run: npx @vinext/cloudflare deploy --dry-run
+      - name: Build Cloudflare Worker (RSC, SSR, and client environments)
+        working-directory: app
+        run: bun run build:vinext
+      - name: Type-check generated Worker bindings and application
+        working-directory: app
+        run: bun run typecheck
 
   live-four-node-acceptance:
     name: Live four-node network acceptance

@@ -112,3 +112,6 @@ data/
 /app/.wrangler/
 /app/.vercel/
 /app/out/
+
+/app/.cloudflare/
+/app/.dev.vars*
