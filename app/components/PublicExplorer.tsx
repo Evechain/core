@@ -428,7 +428,7 @@ export function PublicExplorer({
   }
 
   async function runReconstruction() {
-    if (!detail) return;
+    if (!detail || !["space", "region", "wallet", "token", "contract", "loan"].includes(detail.kind)) return;
     const kind = text(detail.value.entity_kind ?? detail.kind).toLowerCase();
     const id = getId(detail.value);
     setVerifying(true);
@@ -637,7 +637,7 @@ export function PublicExplorer({
                 </section>
               </div>
               <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
+                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n              <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
                 <RecordList title="Network infrastructure" description="Nodes and peer connections reported by the selected network" items={[...nodes, ...peers]} empty="No node or peer records were returned by the network snapshot." onSelect={(item) => selectRecord("node", item)} />
               </div>
             </>
@@ -756,7 +756,7 @@ export function PublicExplorer({
                   <pre className="mt-4 max-h-[420px] overflow-auto rounded-xl bg-slate-950 p-4 text-[10px] leading-5 text-slate-200">{JSON.stringify(verification, null, 2)}</pre>
                 </section>
               ) : null}
-              {detail ? (
+              {detail && ["space", "region", "wallet", "token", "contract", "loan"].includes(detail.kind) ? (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div><h2 className="text-sm font-semibold">Reconstruct selected record</h2>
