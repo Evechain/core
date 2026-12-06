@@ -1,6 +1,6 @@
 # Evechain Explorer
 
-This directory is the standalone Explorer application inside the Evechain Core monorepo. Its App Router routes live in `src/app/`; shared React components and services live in `components/` and `lib/`.
+The public Evechain Explorer is a read-only observer of the Beta and Live networks. It displays network identity, public infrastructure, protocol records, canonical ledger activity and verification evidence. It is not a participant wallet, signer console, node operator dashboard or transaction submission client.
 
 ## Local development
 
@@ -12,19 +12,33 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Before changing framework or Cloudflare packages, run the compatibility scanner:
+For a local node, set `EVECHAIN_API_URL=http://127.0.0.1:8080` in a private `.env.local`. This single-endpoint override is accepted only when `NODE_ENV=development`.
+
+## Beta and Live API configuration
+
+Production deployments require two separate, publicly reachable HTTPS API endpoints:
+
+| Variable | Purpose |
+| --- | --- |
+| `EVECHAIN_BETA_API_URL` | API endpoint for the Beta network |
+| `EVECHAIN_LIVE_API_URL` | API endpoint for the Live network |
+
+Configure both variables in the Cloudflare Workers Build environment. The Beta and Live endpoints must be node-embedded public APIs attached to synchronized Evechain nodes. The standalone API executable has no consensus backend and must not be used as a network data source.
+
+The Explorer validates the returned network profile, network ID and genesis commitment before showing any network records. A profile mismatch or missing identity makes that endpoint unavailable in the interface. Production does not fall back to `127.0.0.1` or to a generic endpoint that could mix Beta and Live data.
+
+## Build and checks
 
 ```sh
 bun run check:compat
+bun run typecheck
+bun run lint
+bun run build:vinext
 ```
 
-The app is built with vinext and Vite. The Next.js package remains installed for the framework's public TypeScript declarations and import compatibility; vinext/Vite owns development, production builds and Worker deployment. `bun run build:vinext` creates the Cloudflare Workers build output; `bun run typecheck` checks the TypeScript project.
+The application is built with vinext and Vite. The Next.js package remains installed for public TypeScript declarations and import compatibility; vinext/Vite owns development, production builds and Worker deployment.
 
 ## Cloudflare Workers Builds
-
-The Worker name is `core`, matching the existing Worker name in the Cloudflare build log.
-
-Configure the Cloudflare Workers Build project as follows:
 
 | Setting | Value |
 | --- | --- |
@@ -33,39 +47,12 @@ Configure the Cloudflare Workers Build project as follows:
 | Deploy command | `bun run deploy:vinext` |
 | Preview command | `bun run preview:vinext` |
 
-Workers Builds runs the deploy/preview command itself, and those commands build the appropriate production or Preview output. Do not keep `bun run build` as the separate Workers Builds build command; the vinext deploy command owns that build.
+Configure production for `main` only and enable Preview builds for pull requests and other branches. Feature branches must deploy to Preview, never production.
 
-Configure the two branch triggers as well:
+## Data and verification model
 
-| Trigger | Branch selection | Command |
-| --- | --- | --- |
-| Production | `main` only | `bun run deploy:vinext` |
-| Preview | All non-`main` branches | `bun run preview:vinext` |
+The interface reads the node's public explorer snapshot and paginated canonical ledger event endpoint. Activity updates are polled and deduplicated by stable event identifiers; the history API remains the source of catch-up after missed updates. The Explorer does not treat an unreachable endpoint as an empty network.
 
-Enable Preview builds for pull requests. A feature-branch commit should use the Preview trigger; it should not be sent to the production trigger. Cloudflare's Builds configuration is separate from this repository, so verify the production branch and Preview trigger in the Worker project's **Settings → Build** page.
+A verification result is shown only when the upstream API provides the required evidence. Missing proof material is not represented as a successful verification. Projection and Web4 record sections disclose when the current authoritative snapshot does not expose their detailed records rather than fabricating data from compatibility libraries.
 
-These Git/CI settings are stored by Cloudflare Workers Builds, not in the Git repository. Confirm them under the Worker `core` in **Settings → Build**; a repository commit cannot change the connected root directory or command fields. To inspect a failing build, open **Deployment → View Build History** on that same Worker and open the build ID linked from the GitHub check. The Worker is configured in `cloudflare.config.ts`; the Vite plugin and vinext integration are in `vite.config.ts`. The config intentionally starts with no response cache, no data cache and no image optimizer: this Explorer reads live network state and does not currently use Next.js ISR or `next/image`.
-
-### Runtime configuration
-
-Set `EVECHAIN_API_URL` as a Workers Builds environment variable to the publicly reachable HTTPS API endpoint of the Evechain node. The fallback `http://127.0.0.1:8080` is for local development only and will not reach a separate node from a deployed Worker.
-
-Administrative endpoints remain disabled unless `ATLAS_ADMIN_TOKEN` or `NETWORK_ADMIN_TOKEN` is supplied as a Workers Builds secret. When present at build/deploy time, the config declares it as a Worker secret binding. Keep these values out of source control and logs. The config only declares the optional secret bindings when the corresponding build secret is present.
-
-For local Cloudflare development, use a private `.dev.vars` file in this directory. Do not commit it.
-
-### Backup behavior
-
-The Explorer backup endpoint is intentionally a `501` response directing operators to `scripts/backup.sh` on the host that owns the node's WAL and checkpoint storage. The Worker cannot provide the node's durable filesystem. The path helper is now pure string validation and does not create directories or write to a local filesystem.
-
-## Compatibility and rollout
-
-vinext is an actively developed compatibility layer and its Cloudflare integration is still evolving. CI runs `vinext check`, a Cloudflare/Vite production build and TypeScript checks, but a successful build is not a substitute for a Cloudflare account deployment and application smoke test. Deploy a Worker Preview first, verify the dashboard and API connectivity, then switch production traffic deliberately.
-
-The Cloudflare project uses the typed `cloudflare.config.ts` format and explicitly targets the account that owns the existing `core` Worker (overridable with `CLOUDFLARE_ACCOUNT_ID`). Cloudflare's current Workers Builds defaults (`npx wrangler deploy` and `npx wrangler preview`) do not deploy that format; use the commands in the table above.
-
-## References
-
-- [vinext Cloudflare deployment](https://vinext.dev/docs/deploying/cloudflare)
-- [vinext compatibility scanner](https://github.com/cloudflare/vinext)
-- [Cloudflare typed Worker configuration](https://developers.cloudflare.com/workers/configuration/cloudflare-config/)
+The Worker cannot access a node's durable filesystem. Backups and operator maintenance belong on the host running the node, outside this public Explorer.
