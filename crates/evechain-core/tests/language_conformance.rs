@@ -173,6 +173,7 @@ fn make_dev_engine() -> (
         advertised_addresses: vec![],
         participant_signature: participant_kp.sign(&join_bytes).unwrap(),
         node_signature: node_kp.sign(&join_bytes).unwrap(),
+        challenge: None,
         scope_authorizations: vec![governance_auth, scope_auth],
     };
     let (_, _, prop, _) = engine
@@ -517,6 +518,7 @@ fn test_open_join_cannot_self_escalate_scope() {
         advertised_addresses: vec![],
         participant_signature: rogue_p.sign(&bytes).unwrap(),
         node_signature: rogue_n.sign(&bytes).unwrap(),
+        challenge: None,
         scope_authorizations: vec![],
     };
     let (participant, _, prop, _) = engine
@@ -836,6 +838,7 @@ fn test_live_profile_disallows_atlas_bootstrap() {
                 advertised_addresses: vec![],
                 participant_signature: actor_kp.sign(&join_bytes).unwrap(),
                 node_signature: node_kp.sign(&join_bytes).unwrap(),
+                challenge: None,
                 scope_authorizations: vec![scope_auth],
             },
             "val_1",

@@ -240,6 +240,7 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
                 advertised_addresses: vec![],
                 participant_signature: owner_kp.sign(&join_bytes).unwrap(),
                 node_signature: node_kp.sign(&join_bytes).unwrap(),
+                challenge: None,
                 scope_authorizations: vec![governance_auth, auth],
             },
             "val_1",

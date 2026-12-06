@@ -107,6 +107,7 @@ fn test_rejects_legacy_uncertified_snapshot_and_wal_divergence() {
         advertised_addresses: vec![],
         participant_signature: p_kp.sign(&join_bytes).unwrap(),
         node_signature: n_kp.sign(&join_bytes).unwrap(),
+        challenge: None,
         scope_authorizations: vec![],
     };
     let (_, _, prop, _) = engine

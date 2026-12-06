@@ -171,6 +171,10 @@ pub struct JoinNetworkRequest {
     pub node_signature: String,
     #[serde(default)]
     pub scope_authorizations: Vec<SignedScopeAuthorization>,
+    /// Complete challenge envelope lets the scheduled proposer verify a join
+    /// even when challenge issuance and submission reach different RPC nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<ParticipantChallenge>,
 }
 
 const NETWORK_GOVERNANCE_BASES: [&str; 2] = ["network_governance", "genesis_governance"];
@@ -336,9 +340,23 @@ pub fn verify_and_register_participant(
     req: &JoinNetworkRequest,
     timestamp_ms: u64,
 ) -> EResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
-    let challenge = state.challenges.remove(&req.challenge_id).ok_or_else(|| {
-        EvechainError::Authorization("unknown or already used challenge_id".to_string())
-    })?;
+    let stored_challenge = state.challenges.remove(&req.challenge_id);
+    let challenge = match (stored_challenge, req.challenge.as_ref()) {
+        (Some(stored), Some(supplied)) if stored != *supplied => {
+            return Err(EvechainError::Authorization(
+                "supplied join challenge does not match the challenge issued by this node"
+                    .to_string(),
+            ));
+        }
+        (Some(stored), _) => stored,
+        (None, Some(supplied)) => supplied.clone(),
+        (None, None) => {
+            return Err(EvechainError::Authorization(
+                "unknown or already used challenge_id; include the original challenge envelope when submitting through another RPC node"
+                    .to_string(),
+            ));
+        }
+    };
 
     if timestamp_ms > challenge.expires_at_ms {
         return Err(EvechainError::Authorization(

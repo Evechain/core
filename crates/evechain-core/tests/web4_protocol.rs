@@ -57,6 +57,7 @@ fn web4_state_with_person() -> (
             .sign(&signing_bytes)
             .expect("participant signature"),
         node_signature: node_key.sign(&signing_bytes).expect("node signature"),
+        challenge: None,
         scope_authorizations: Vec::new(),
     };
     verify_and_register_participant(&mut state, &request, 100).expect("participant join");

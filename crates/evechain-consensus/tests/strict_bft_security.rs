@@ -457,6 +457,7 @@ fn ordinary_signed_operation_is_reexecuted_before_signer_support() {
         advertised_addresses: vec![],
         participant_signature: actor.sign(&join_bytes).unwrap(),
         node_signature: node.sign(&join_bytes).unwrap(),
+        challenge: None,
         scope_authorizations: vec![],
     };
     verify_and_register_participant(&mut state, &join, 1_001).unwrap();
@@ -578,6 +579,7 @@ fn signer_reexecutes_and_accepts_a_valid_signed_participant_join() {
         advertised_addresses: vec![],
         participant_signature: actor.sign(&join_bytes).unwrap(),
         node_signature: node.sign(&join_bytes).unwrap(),
+        challenge: None,
         scope_authorizations: vec![],
     };
 

@@ -156,6 +156,7 @@ fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, Ke
                 advertised_addresses: vec![],
                 participant_signature: actor_kp.sign(&join_bytes).unwrap(),
                 node_signature: node_kp.sign(&join_bytes).unwrap(),
+                challenge: None,
                 scope_authorizations: vec![auth],
             },
             "val_1",
