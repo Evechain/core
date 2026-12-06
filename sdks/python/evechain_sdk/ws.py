@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import socket
 import ssl
@@ -18,6 +19,7 @@ from typing import Any, Callable, Dict, Optional
 
 _MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 _WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_LOGGER = logging.getLogger(__name__)
 
 
 def _read_exact(reader: Any, size: int) -> bytes:
@@ -105,6 +107,14 @@ def _validate_upgrade(reader: Any, key: str) -> None:
         raise ConnectionError("Evechain endpoint returned an invalid WebSocket upgrade response")
 
 
+def _verified_tls_context(context: Optional[ssl.SSLContext] = None) -> ssl.SSLContext:
+    """Return a certificate-verifying context that refuses TLS versions below 1.2."""
+    tls_context = context or ssl.create_default_context()
+    if tls_context.minimum_version < ssl.TLSVersion.TLSv1_2:
+        tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return tls_context
+
+
 def subscribe_events_thread(
     base_url: str,
     on_event: Callable[[Dict[str, Any]], None],
@@ -133,7 +143,7 @@ def subscribe_events_thread(
         try:
             sock = socket.create_connection((host, port), timeout=10)
             if parsed.scheme == "https":
-                context = ssl_context or ssl.create_default_context()
+                context = _verified_tls_context(ssl_context)
                 sock = context.wrap_socket(sock, server_hostname=host)
 
             key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -205,12 +215,12 @@ def subscribe_events_thread(
                 try:
                     reader.close()
                 except OSError:
-                    pass
+                    _LOGGER.debug("failed to close WebSocket reader cleanly", exc_info=True)
             if sock is not None:
                 try:
                     sock.close()
                 except OSError:
-                    pass
+                    _LOGGER.debug("failed to close WebSocket socket cleanly", exc_info=True)
 
     thread = threading.Thread(target=_run, daemon=True, name="evechain-websocket-events")
     thread.start()

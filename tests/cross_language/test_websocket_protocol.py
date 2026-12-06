@@ -55,6 +55,25 @@ class WebSocketProtocolTests(unittest.TestCase):
             b'{"amount":340282366920938463463374607431768211455}',
         )
 
+    def test_default_tls_context_requires_tls_1_2_or_newer(self):
+        from evechain_sdk.ws import _verified_tls_context
+
+        context = _verified_tls_context()
+        self.assertGreaterEqual(
+            context.minimum_version,
+            __import__("ssl").TLSVersion.TLSv1_2,
+        )
+
+    def test_supplied_tls_context_is_strengthened_to_tls_1_2(self):
+        import ssl
+        from evechain_sdk.ws import _verified_tls_context
+
+        supplied = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        supplied.minimum_version = ssl.TLSVersion.TLSv1
+        secured = _verified_tls_context(supplied)
+        self.assertIs(secured, supplied)
+        self.assertGreaterEqual(secured.minimum_version, ssl.TLSVersion.TLSv1_2)
+
     def test_rejects_masked_server_frame(self):
         with self.assertRaises(ValueError):
             _read_server_frame(io.BytesIO(bytes((0x81, 0x80))))
