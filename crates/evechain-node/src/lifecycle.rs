@@ -76,6 +76,28 @@ fn validate_join_request_for_round_change(
     Ok(())
 }
 
+/// Verify the join's self-contained challenge proof before routing it to the
+/// elected proposer. State-dependent membership and scope checks stay on the
+/// proposer so a slightly lagging RPC node cannot reject a valid new join.
+fn verify_join_request_proof(
+    state: &NetworkLedgerState,
+    req: &JoinNetworkRequest,
+    timestamp_ms: u64,
+) -> VResult<()> {
+    let challenge = state
+        .challenges
+        .get(&req.challenge_id)
+        .cloned()
+        .or_else(|| req.challenge.clone())
+        .ok_or_else(|| {
+            EvechainError::Authorization(
+                "join challenge is not available; send the challenge envelope returned by the API"
+                    .to_string(),
+            )
+        })?;
+    verify_participant_join_intent(&challenge, req, &state.network_id, timestamp_ms)
+}
+
 /// Validate a program on cloned state before allowing it to trigger a view change.
 /// The placeholder proposer signature is never persisted or broadcast.
 fn validate_program_submission_for_round_change(
@@ -1405,7 +1427,7 @@ async fn run_node_loop(
                         let _ = reply.send(Ok(ch));
                     }
                     NodeCommand::JoinParticipant { req, forward_hops, reply } => {
-                        if let Err(error) = validate_join_request_for_round_change(&engine.state, &req, now) {
+                        if let Err(error) = verify_join_request_proof(&engine.state, &req, now) {
                             let _ = reply.send(Err(ApiError::from(error)));
                             continue;
                         }
@@ -1453,7 +1475,17 @@ async fn run_node_loop(
                                         PendingApiForward::Join(reply),
                                     );
                                 }
-                                Err(error) => { let _ = reply.send(Err(error)); }
+                                Err(error) => {
+                                    match validate_join_request_for_round_change(&engine.state, &req, now) {
+                                        Ok(()) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -1547,23 +1579,11 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
-                            match validate_program_submission_for_round_change(&engine, &req, now) {
-                                Ok(Ok(())) => {}
-                                Ok(Err(failed_submission)) => {
-                                    let detail = failed_submission.error_message.unwrap_or_else(|| {
-                                        "program did not pass staged validation".to_string()
-                                    });
-                                    let _ = reply.send(Err(ApiError::new(
-                                        StatusCode::BAD_REQUEST,
-                                        "PROGRAM_VALIDATION_FAILED",
-                                        detail,
-                                    )));
-                                    continue;
-                                }
-                                Err(error) => {
-                                    let _ = reply.send(Err(ApiError::from(error)));
-                                    continue;
-                                }
+                            if let Err(error) =
+                                evechain_api::authentication::verify_program_submission_auth(&req)
+                            {
+                                let _ = reply.send(Err(error));
+                                continue;
                             }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
@@ -1593,7 +1613,27 @@ async fn run_node_loop(
                                         PendingApiForward::Program(reply),
                                     );
                                 }
-                                Err(error) => { let _ = reply.send(Err(error)); }
+                                Err(error) => {
+                                    match validate_program_submission_for_round_change(&engine, &req, now) {
+                                        Ok(Ok(())) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Ok(Err(failed_submission)) => {
+                                            let detail = failed_submission.error_message.unwrap_or_else(|| {
+                                                "program did not pass staged validation".to_string()
+                                            });
+                                            let _ = reply.send(Err(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "PROGRAM_VALIDATION_FAILED",
+                                                detail,
+                                            )));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -1703,15 +1743,6 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
-                            if let Err(error) = validate_signed_operation_for_round_change(
-                                &engine,
-                                &env,
-                                &req.operation,
-                                now,
-                            ) {
-                                let _ = reply.send(Err(ApiError::from(error)));
-                                continue;
-                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1740,7 +1771,22 @@ async fn run_node_loop(
                                         PendingApiForward::Transaction(reply),
                                     );
                                 }
-                                Err(error) => { let _ = reply.send(Err(error)); }
+                                Err(error) => {
+                                    match validate_signed_operation_for_round_change(
+                                        &engine,
+                                        &env,
+                                        &req.operation,
+                                        now,
+                                    ) {
+                                        Ok(()) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
+                                }
                             }
                             continue;
                         }
