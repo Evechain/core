@@ -1177,6 +1177,8 @@ async fn run_node_loop(
     let mut quorum_tracker = QuorumTracker::new();
     let mut pending_proposals: BTreeMap<String, ConsensusProposal> = BTreeMap::new();
     let mut pending_waiters: BTreeMap<String, PendingWaiter> = BTreeMap::new();
+    let mut pending_api_forwards: HashMap<request_response::OutboundRequestId, PendingApiForward> =
+        HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
@@ -1336,6 +1338,11 @@ async fn run_node_loop(
             Some(cmd) = cmd_rx.recv() => {
                 let now = now_ms();
                 match cmd {
+                    NodeCommand::SendP2pResponse { channel, response } => {
+                        if swarm.behaviour_mut().sync.send_response(channel, response).is_err() {
+                            tracing::debug!("forwarded API response channel was already closed");
+                        }
+                    }
                     NodeCommand::ConnectPeer { multiaddr, reply } => {
                         match multiaddr.parse::<Multiaddr>() {
                             Ok(ma) => {
