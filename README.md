@@ -32,11 +32,11 @@ Ask the network operator for its **HTTPS RPC endpoint** and exact **network ID**
 
     console.log({ network: network.network_id, participant });
 
-The example creates a new in-memory client identity for demonstration. A production application must retrieve an existing participant/node keypair from a credential manager and reconstruct it with the SDK's key-import method. Do not generate a new identity on each launch or serialize raw SDK key objects to plaintext JSON. See [Identity and key custody](docs/developers/IDENTITY_AND_KEY_CUSTODY.md). Membership, scopes and operations are validated by the network; installing an SDK does not bypass authorization.
+The example creates a client identity. A production application must persist that identity securely and reuse it across restarts. Do not generate a new identity on each launch. Membership, scopes and operations are validated by the network; installing an SDK does not bypass authorization.
 
 The SDK connects to an existing network over its API. Your application does not need to run a validator, download the ledger or compile the node. This is the normal path for websites, backend services, desktop/mobile applications and integrations.
 
-See the [SDK installation guides](docs/sdk/README.md) for language-specific instructions, the [network operations guide](docs/developers/NETWORK_OPERATIONS.md) for common protocol tasks, and the [operation reference](docs/reference/OPERATIONS.md) for every typed write operation.
+See the [SDK installation guides](docs/sdk/README.md) for language-specific instructions.
 
 ## Build Agent applications with Evechain Bots
 
@@ -58,7 +58,7 @@ The released container image includes `evechain-node` and the `eve` CLI:
 
 The GHCR package must be set to **Public** for anonymous pulls. If Docker reports an authorization error, the image package is private; an organization maintainer must change its visibility in [Evechain package settings](https://github.com/orgs/Evechain/packages) or the operator must authenticate with a token allowed to read the package.
 
-To join an existing network as a node operator, obtain the exact shared genesis, compatible node configuration, bootstrap multiaddresses and enrollment/allowlist procedure from the network operator. Generate and protect your own private node identity on the host that will run it. Follow [Run a node](docs/developers/RUN_A_NODE.md).
+To join an existing network, obtain its exact shared genesis, node configuration, bootstrap multiaddresses and node-specific identity material from the network operator. Follow [Run a node](docs/developers/RUN_A_NODE.md).
 
 A full node or bootstrap seed is not automatically a consensus signer. Signer membership requires explicit authorization through genesis or a certified membership transition. Keep node, participant, agent and signer keys separate.
 
@@ -106,9 +106,5 @@ The drain-policy template is intentionally unconfigured. Generated private-key e
 | [Evechain/bots](https://github.com/Evechain/bots) | Agent runtime, model providers, local memory, device tools and Agent developer integration |
 | [Evechain/evebook](https://github.com/Evechain/evebook) | Evebook and Vector Language compiler/tooling |
 | [Evechain/docs](https://github.com/Evechain/docs) | Protocol, developer and operator documentation |
-
-## Project metadata
-
-The machine-readable [repository metadata](repository-metadata.yml) describes the project scope, component ownership, data classification, security-framework references and assurance boundaries. Frameworks are listed as reference material only; their inclusion does not claim certification, audit completion or regulatory compliance.
 
 See [Architecture](ARCHITECTURE.md), the [documentation index](docs/README.md), and [Security](SECURITY.md).
