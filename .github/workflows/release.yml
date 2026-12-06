@@ -484,9 +484,12 @@ jobs:
               printf '\n\n## Downloadable build artifacts\n\n'
               printf 'The original release is immutable. Download the platform archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\n' "$ASSET_URL"
             } > "$RUNNER_TEMP/original-release-notes.md"
-            # GitHub permits editing release notes on an immutable release;
-            # asset files and the original tag are deliberately untouched.
-            gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/original-release-notes.md" --repo "$REPOSITORY"
+            # Some repositories lock all metadata on immutable releases.
+            # The asset release is already published; keep that success even
+            # if GitHub refuses this optional cross-link update.
+            if ! gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/original-release-notes.md" --repo "$REPOSITORY"; then
+              echo "::warning::The companion assets release is published, but GitHub refused to update the immutable original release notes. Companion URL: $ASSET_URL"
+            fi
           fi
 
           echo "Build assets published at $ASSET_URL"
