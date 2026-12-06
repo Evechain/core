@@ -4,6 +4,10 @@ const apiUrl =
   process.env.EVECHAIN_API_URL?.trim() || "http://127.0.0.1:8080";
 
 export default defineConfig({
+  // This is the account that owns the existing Cloudflare Worker "core".
+  // Keep it overridable for deployments migrated to another Cloudflare account.
+  accountId:
+    process.env.CLOUDFLARE_ACCOUNT_ID ?? "6453cbcbcf07f497921785a013e0c091",
   worker: defineWorker({
     name: "core",
     entrypoint: "vinext/server/fetch-handler",

@@ -35,7 +35,7 @@ Configure the Cloudflare Workers Build project as follows:
 
 Workers Builds runs the deploy/preview command itself, and those commands build the appropriate production or Preview output. Do not keep `bun run build` as the separate Workers Builds build command; the vinext deploy command owns that build.
 
-The Worker is configured in `cloudflare.config.ts`; the Vite plugin and vinext integration are in `vite.config.ts`. The config intentionally starts with no response cache, no data cache and no image optimizer: this Explorer reads live network state and does not currently use Next.js ISR or `next/image`.
+These Git/CI settings are stored by Cloudflare Workers Builds, not in the Git repository. Confirm them under the Worker `core` in **Settings → Build**; a repository commit cannot change the connected root directory or command fields. To inspect a failing build, open **Deployment → View Build History** on that same Worker and open the build ID linked from the GitHub check. The Worker is configured in `cloudflare.config.ts`; the Vite plugin and vinext integration are in `vite.config.ts`. The config intentionally starts with no response cache, no data cache and no image optimizer: this Explorer reads live network state and does not currently use Next.js ISR or `next/image`.
 
 ### Runtime configuration
 
@@ -53,7 +53,7 @@ The Explorer backup endpoint is intentionally a `501` response directing operato
 
 vinext is an actively developed compatibility layer and its Cloudflare integration is still evolving. CI runs `vinext check`, a Cloudflare/Vite production build and TypeScript checks, but a successful build is not a substitute for a Cloudflare account deployment and application smoke test. Deploy a Worker Preview first, verify the dashboard and API connectivity, then switch production traffic deliberately.
 
-The Cloudflare project uses the typed `cloudflare.config.ts` format. Cloudflare's current Workers Builds defaults (`npx wrangler deploy` and `npx wrangler preview`) do not deploy that format; use the commands in the table above.
+The Cloudflare project uses the typed `cloudflare.config.ts` format and explicitly targets the account that owns the existing `core` Worker (overridable with `CLOUDFLARE_ACCOUNT_ID`). Cloudflare's current Workers Builds defaults (`npx wrangler deploy` and `npx wrangler preview`) do not deploy that format; use the commands in the table above.
 
 ## References
 
