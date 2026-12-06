@@ -344,23 +344,22 @@ pub fn verify_and_register_participant(
     req: &JoinNetworkRequest,
     timestamp_ms: u64,
 ) -> EResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
-    let stored_challenge = state.challenges.remove(&req.challenge_id);
-    let challenge = match (stored_challenge, req.challenge.as_ref()) {
-        (Some(stored), Some(supplied)) if stored != *supplied => {
-            return Err(EvechainError::Authorization(
-                "supplied join challenge does not match the challenge issued by this node"
-                    .to_string(),
-            ));
-        }
-        (Some(stored), _) => stored,
-        (None, Some(supplied)) => supplied.clone(),
-        (None, None) => {
-            return Err(EvechainError::Authorization(
-                "unknown or already used challenge_id; include the original challenge envelope when submitting through another RPC node"
-                    .to_string(),
-            ));
-        }
-    };
+    let challenge = state.challenges.remove(&req.challenge_id).ok_or_else(|| {
+        EvechainError::Authorization(
+            "unknown or already used challenge_id; request a fresh challenge from the network RPC"
+                .to_string(),
+        )
+    })?;
+    if req
+        .challenge
+        .as_ref()
+        .is_some_and(|supplied| supplied != &challenge)
+    {
+        return Err(EvechainError::Authorization(
+            "supplied join challenge does not match the challenge issued by the scheduled proposer"
+                .to_string(),
+        ));
+    }
 
     if timestamp_ms > challenge.expires_at_ms {
         return Err(EvechainError::Authorization(

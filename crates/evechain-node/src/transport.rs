@@ -40,6 +40,12 @@ pub enum P2pSyncRequest {
     RelayProgramSubmission {
         request_json: serde_json::Value,
     },
+    /// Obtain a challenge from the scheduled proposer, which records it in
+    /// the state used to validate the subsequent participant join.
+    RelayIssueChallenge {
+        network_id: String,
+        forward_hops: u8,
+    },
     /// Signed application requests sent only to a peer that advertises
     /// api-forward-v1 in its Identify agent metadata.
     RelayJoinParticipant {
@@ -61,6 +67,7 @@ pub enum P2pSyncRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForwardedApiKind {
+    Challenge,
     Join,
     Program,
     Transaction,
