@@ -152,7 +152,7 @@ def subscribe_events_thread(
 
             fragmented = bytearray()
             fragmented_opcode = 0
-            while not stop.is_set():
+            while True:
                 fin, opcode, payload = _read_server_frame(reader)
                 if opcode == 0x8:
                     _send_client_frame(sock, 0x8, payload)
