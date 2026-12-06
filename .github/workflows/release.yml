@@ -386,31 +386,24 @@ jobs:
             fi
           fi
 
-          ASSET_RELEASE_API="repos/$REPOSITORY/releases/tags/$ASSET_TAG"
+          RELEASES_API="repos/$REPOSITORY/releases?per_page=100"
+          COMPANION_RELEASES="$RUNNER_TEMP/releases.json"
           COMPANION_RELEASE="$RUNNER_TEMP/companion-release.json"
+          COMPANION_RELEASE_ID=""
 
-          if gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE" 2>/dev/null; then
-            DRAFT="$(jq -r '.draft' "$COMPANION_RELEASE")"
-            if [[ "$DRAFT" != "true" ]]; then
-              # A published companion is immutable too. Never try to replace
-              # its assets; verify that the complete expected set is present.
-              while IFS= read -r asset; do
-                if ! jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null; then
-                  echo "Published companion release is missing $asset; refusing to mutate an immutable release." >&2
-                  exit 1
-                fi
-              done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
-              echo "All expected assets already exist in the published companion release."
-            else
-              echo "Resuming the existing draft companion release."
-              gh release upload "$ASSET_TAG" release-assets/* --clobber --repo "$REPOSITORY"
-              gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE"
-              while IFS= read -r asset; do
-                jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
-              done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
-              gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
-            fi
-          else
+          # Draft releases are deliberately exposed by GitHub under an
+          # untagged URL. The release-by-tag endpoint may return 404 until
+          # publication, so locate drafts through the releases collection
+          # and perform subsequent reads/updates by immutable release ID.
+          find_companion_release() {
+            gh api "$RELEASES_API" > "$COMPANION_RELEASES"
+            jq -c --arg tag "$ASSET_TAG" \
+              '[.[] | select(.tag_name == $tag)] | max_by(.id) // empty' \
+              "$COMPANION_RELEASES"
+          }
+
+          EXISTING_RELEASE="$(find_companion_release)"
+          if [[ -z "$EXISTING_RELEASE" ]]; then
             echo "Creating draft artifact release $ASSET_TAG."
             gh release create "$ASSET_TAG" \
               --repo "$REPOSITORY" \
@@ -420,24 +413,67 @@ jobs:
               --title "Evechain $RELEASE_TAG — downloadable build assets" \
               --notes "Supplemental build artifacts for the immutable Evechain $RELEASE_TAG release. These files were built from source tag $RELEASE_TAG ($RELEASE_COMMIT). The original release and tag remain unchanged."
 
-            # The draft must be visible before the upload API can be used.
+            # gh release create intentionally returns an untagged URL for a
+            # draft. Resolve the release by its tag_name in the collection.
             for attempt in $(seq 1 15); do
-              if gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE" 2>/dev/null; then
-                break
-              fi
+              EXISTING_RELEASE="$(find_companion_release)"
+              [[ -n "$EXISTING_RELEASE" ]] && break
               sleep 2
             done
-            test -s "$COMPANION_RELEASE"
+            if [[ -z "$EXISTING_RELEASE" ]]; then
+              echo "GitHub created no draft release with tag_name=$ASSET_TAG." >&2
+              exit 1
+            fi
+          fi
 
+          printf '%s\n' "$EXISTING_RELEASE" > "$COMPANION_RELEASE"
+          COMPANION_RELEASE_ID="$(jq -r '.id' "$COMPANION_RELEASE")"
+          COMPANION_DRAFT="$(jq -r '.draft' "$COMPANION_RELEASE")"
+          COMPANION_TARGET="$(jq -r '.target_commitish // ""' "$COMPANION_RELEASE")"
+
+          if [[ "$COMPANION_TARGET" != "$RELEASE_COMMIT" ]]; then
+            echo "Refusing companion release $COMPANION_RELEASE_ID: target is $COMPANION_TARGET, expected $RELEASE_COMMIT." >&2
+            exit 1
+          fi
+
+          if [[ "$COMPANION_DRAFT" == "true" ]]; then
+            echo "Uploading and verifying assets in draft release ID $COMPANION_RELEASE_ID."
             gh release upload "$ASSET_TAG" release-assets/* --clobber --repo "$REPOSITORY"
-            gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE"
+          else
+            echo "Companion release is already published; verifying its immutable assets."
+          fi
 
-            while IFS= read -r asset; do
-              jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
-            done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
+          # Always use the release ID for draft verification. A draft's
+          # untagged browser URL is expected and its by-tag lookup is not
+          # reliable until GitHub publishes the release.
+          gh api "repos/$REPOSITORY/releases/$COMPANION_RELEASE_ID" > "$COMPANION_RELEASE"
 
-            # Only publish after every archive, wheel, and checksum is present.
-            gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
+          while IFS= read -r asset; do
+            if ! jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null; then
+              echo "Companion release is missing expected asset: $asset" >&2
+              exit 1
+            fi
+          done < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
+
+          if [[ "$(jq -r '.draft' "$COMPANION_RELEASE")" == "true" ]]; then
+            # Publish by release ID; publishing materializes the release tag.
+            printf '%s\n' '{"draft":false}' > "$RUNNER_TEMP/publish-release.json"
+            gh api --method PATCH "repos/$REPOSITORY/releases/$COMPANION_RELEASE_ID" \
+              --input "$RUNNER_TEMP/publish-release.json" > "$COMPANION_RELEASE"
+          fi
+
+          if [[ "$(jq -r '.draft' "$COMPANION_RELEASE")" != "false" ]]; then
+            echo "GitHub did not publish companion release ID $COMPANION_RELEASE_ID." >&2
+            exit 1
+          fi
+
+          # Publishing must materialize the companion tag at the original
+          # source commit. Verify the remote ref without modifying it.
+          git fetch --no-tags origin "refs/tags/$ASSET_TAG:refs/tags/$ASSET_TAG"
+          PUBLISHED_COMMIT="$(git rev-parse "refs/tags/$ASSET_TAG^{commit}")"
+          if [[ "$PUBLISHED_COMMIT" != "$RELEASE_COMMIT" ]]; then
+            echo "Companion tag points to $PUBLISHED_COMMIT, expected $RELEASE_COMMIT." >&2
+            exit 1
           fi
 
           ASSET_URL="https://github.com/$REPOSITORY/releases/tag/$ASSET_TAG"
