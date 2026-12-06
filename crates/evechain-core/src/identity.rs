@@ -990,13 +990,19 @@ mod onboarding_regressions {
         let error = verify_and_register_participant(&mut state, &request, 100)
             .expect_err("a self-supplied challenge must not authorize enrollment");
         assert!(
-            error.to_string().contains("unknown or already used challenge_id"),
+            error
+                .to_string()
+                .contains("unknown or already used challenge_id"),
             "unexpected error: {error}"
         );
         assert!(!state
             .participants
             .contains_key(&derive_participant_id(&request.participant_pubkey)));
-        assert!(!state.nodes.contains_key(&derive_node_id(&request.node_pubkey)));
+        assert!(
+            !state
+                .nodes
+                .contains_key(&derive_node_id(&request.node_pubkey))
+        );
     }
 
     #[test]
