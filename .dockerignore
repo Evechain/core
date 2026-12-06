@@ -22,3 +22,15 @@ deploy/live
 *.key
 *.pem
 *.log
+
+# Other generated node data and local sandbox state
+data
+.devnet
+.sandbox
+deploy/testnet
+deploy/production
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite*
