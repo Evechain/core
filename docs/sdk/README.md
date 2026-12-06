@@ -30,7 +30,7 @@ TypeScript example:
 
     console.log({ network: network.network_id, participant });
 
-Use the endpoint and network ID supplied by the operator. Persist identity material securely between application restarts; do not generate a new identity on every launch. Membership, scopes and operations are checked by Core. SDK installation does not confer network authority.
+Use the endpoint and network ID supplied by the operator. `ClientIdentity.generate()` creates a new identity in memory; it is not a persistent keystore. Store participant/node key material in an operating-system credential store, KMS or HSM, then reconstruct the identity with the SDK's `fromKeys` / `from_keys` / `IdentityFromKeys` method. Do not serialize raw identity objects to plaintext JSON. The Rust SDK additionally supports Core's Argon2id/AES-256-GCM encrypted key envelope. See [Identity and key custody](../developers/IDENTITY_AND_KEY_CUSTODY.md). Membership, scopes and operations are checked by Core. SDK installation does not confer network authority.
 
 ## Build Agent applications with Evechain Bots
 

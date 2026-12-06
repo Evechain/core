@@ -45,9 +45,13 @@ TypeScript example:
 
 A production application must persist its identity securely and reuse it across restarts. Never store private keys in source control, logs, browser telemetry, model prompts or untrusted services.
 
-The SDK performs network/protocol checks, challenge-response onboarding and request signing. Core validates membership, scopes and operation authority. An accepted HTTP request is not necessarily a finalized network transaction. See the [SDK overview](../sdk/README.md).
+The SDK performs network/protocol checks, challenge-response onboarding and request signing. Core validates membership, scopes and operation authority. An accepted HTTP request is not necessarily a finalized network transaction. See the [SDK overview](../sdk/README.md) and [identity/key custody](IDENTITY_AND_KEY_CUSTODY.md).
 
-## 4. Build an Agent application
+## 4. Learn to operate the network
+
+The [Network operations guide](NETWORK_OPERATIONS.md) covers reading state, submitting all typed operation variants, running Evebook programs, subscribing to events, operating nodes, deploying networks, and recovery.
+
+## 5. Build an Agent application
 
 Use [Evechain Bots](https://github.com/Evechain/bots) for Agent runtime, model-provider integration, encrypted local state, device tools and mobile host integration.
 
@@ -55,7 +59,7 @@ Use [Evechain Bots](https://github.com/Evechain/bots) for Agent runtime, model-p
 
 The Core SDK handles signed network operations; Bots supplies Agent execution and host integration. Core remains authoritative for Entity/Agent records, assignments, capabilities and finality. Consult the Bots repository for current package versions and feature coverage.
 
-## 5. Run a node (optional)
+## 6. Run a node (optional)
 
 An application participant does not need to run a node. To provide network infrastructure, use the released container image and obtain the exact shared genesis, compatible node configuration and bootstrap multiaddresses from the network operator. Generate your own private node identity locally.
 
@@ -63,7 +67,7 @@ An application participant does not need to run a node. To provide network infra
 
 Follow [Run a node](RUN_A_NODE.md). A full node is not automatically a consensus signer.
 
-## 6. Develop Core or run the local sandbox
+## 7. Develop Core or run the local sandbox
 
 Use a source checkout only when developing Core itself or when a local four-node test network is required.
 
@@ -77,7 +81,7 @@ The sandbox creates four local signer nodes, uses network ID `vector-sandbox-1` 
 
     ./scripts/sandbox-down.sh
 
-## 7. Validate Core changes
+## 8. Validate Core changes
 
     bun install --frozen-lockfile
     cargo check --workspace --all-targets --all-features
