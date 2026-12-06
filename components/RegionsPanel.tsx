@@ -1,15 +1,23 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Ghost, Globe, Lock, Plus } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { GitBranch, Ghost, Globe, Lock, Plus } from "lucide-react";
 import { formatTimestampMs, shortenHash } from "@/lib/format";
 import { signTransactionEnvelopeClient } from "@/lib/client-crypto";
-import type { BrowserSignerKey, RegionDto, SpaceDto } from "@/lib/types";
+import { HashChip } from "./StatusBadge";
+import type {
+  BrowserSignerKey,
+  HierarchyCommitmentsDto,
+  RegionDto,
+  SpaceDto,
+} from "@/lib/types";
 
 interface RegionsPanelProps {
   networkId: string;
   spaces: SpaceDto[];
   regions: RegionDto[];
+  hierarchyCommitments?: HierarchyCommitmentsDto | null;
+  focusId?: string | null;
   signerKeys: Record<string, BrowserSignerKey>;
   activeSignerId: string | null;
   onOpenWallets: () => void;
@@ -21,6 +29,8 @@ export function RegionsPanel({
   networkId,
   spaces,
   regions,
+  hierarchyCommitments,
+  focusId,
   signerKeys,
   activeSignerId,
   onOpenWallets,
@@ -37,10 +47,26 @@ export function RegionsPanel({
   const [ghostMode, setGhostMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const [selectedSpace, setSelectedSpace] = useState<SpaceDto | null>(spaces[0] ?? null);
   const [selectedRegion, setSelectedRegion] = useState<RegionDto | null>(regions[0] ?? null);
   const [liveCheckResult, setLiveCheckResult] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!focusId) return;
+    const regMatch = regions.find((r) => r.region_id === focusId);
+    if (regMatch) {
+      setSelectedRegion(regMatch);
+      setLiveCheckResult(null);
+      return;
+    }
+    const spcMatch = spaces.find((s) => s.space_id === focusId);
+    if (spcMatch) {
+      setSelectedSpace(spcMatch);
+    }
+  }, [focusId, regions, spaces]);
+
   const activeSigner = activeSignerId ? signerKeys[activeSignerId] : null;
+  const ghostRegions = regions.filter((r) => !r.space_id || r.ghost);
 
   async function handleCreateSignedEntity(e: FormEvent) {
     e.preventDefault();
@@ -135,6 +161,139 @@ export function RegionsPanel({
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
       <div className="space-y-6 xl:col-span-2">
+        {/* Interactive Hierarchy Tree */}
+        <section className="border border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <GitBranch className="h-4 w-4 text-blue-600" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Ownership Hierarchy Tree ({networkId})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Network -&gt; Spaces -&gt; Regions (plus parentless Ghost branches)
+                </p>
+              </div>
+            </div>
+            {hierarchyCommitments && (
+              <div className="hidden items-center gap-2 text-xs sm:flex">
+                <span className="text-slate-400">Net Root</span>
+                <HashChip value={hierarchyCommitments.network_commitment} head={8} tail={6} />
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 p-5 text-xs">
+            {spaces.length === 0 && ghostRegions.length === 0 ? (
+              <div className="text-slate-500">No hierarchy entities registered on node.</div>
+            ) : (
+              <>
+                {spaces.map((sp) => {
+                  const childRegions = regions.filter((r) => r.space_id === sp.space_id);
+                  const spCommit = hierarchyCommitments?.space_commitments?.[sp.space_id];
+                  return (
+                    <div key={sp.space_id} className="border border-slate-200 bg-slate-50/40">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSpace(sp)}
+                        className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left ${
+                          selectedSpace?.space_id === sp.space_id ? "bg-blue-50/60" : "hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                            SPACE
+                          </span>
+                          <span className="font-semibold text-slate-900">{sp.name}</span>
+                          <span className="font-mono text-[11px] text-slate-500">{sp.space_id}</span>
+                          {sp.ghost && (
+                            <span className="border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono text-[10px] text-purple-800">
+                              GHOST
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 font-mono text-[11px] text-slate-500">
+                          <span>{childRegions.length} regions</span>
+                          {spCommit && <span>commit {shortenHash(spCommit, 8, 6)}</span>}
+                        </div>
+                      </button>
+
+                      {childRegions.length > 0 && (
+                        <div className="space-y-1.5 border-t border-slate-200 bg-white px-4 py-2.5 pl-8">
+                          {childRegions.map((reg) => {
+                            const regCommit = hierarchyCommitments?.region_commitments?.[reg.region_id];
+                            return (
+                              <button
+                                key={reg.region_id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRegion(reg);
+                                  setLiveCheckResult(null);
+                                }}
+                                className={`flex w-full flex-wrap items-center justify-between gap-2 border px-3 py-2 text-left ${
+                                  selectedRegion?.region_id === reg.region_id
+                                    ? "border-blue-300 bg-blue-50/50"
+                                    : "border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-[10px] text-slate-400">└─ REG</span>
+                                  <span className="font-semibold text-slate-900">
+                                    {reg.region_name}
+                                    {reg.region_prefix ? ` (${reg.region_prefix})` : ""}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-slate-500">
+                                    {reg.region_id}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500">
+                                  <span>{reg.visibility}</span>
+                                  {regCommit && <span>· {shortenHash(regCommit, 6, 4)}</span>}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {ghostRegions.length > 0 && (
+                  <div className="border border-purple-200 bg-purple-50/30 p-3">
+                    <div className="mb-2 flex items-center gap-1.5 font-mono text-[11px] font-semibold text-purple-900">
+                      <Ghost className="h-3.5 w-3.5" />
+                      <span>Parentless Ghost Regions (Bound Directly to Network Scope)</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {ghostRegions.map((reg) => (
+                        <button
+                          key={reg.region_id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRegion(reg);
+                            setLiveCheckResult(null);
+                          }}
+                          className={`flex w-full items-center justify-between border bg-white px-3 py-2 text-left ${
+                            selectedRegion?.region_id === reg.region_id
+                              ? "border-purple-400 bg-purple-50/60"
+                              : "border-purple-200 hover:bg-purple-50/40"
+                          }`}
+                        >
+                          <span className="font-mono font-semibold text-slate-900">
+                            {reg.region_name} · {reg.region_id}
+                          </span>
+                          <span className="font-mono text-[11px] text-purple-700">GHOST SCOPE</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+
         <section className="border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
             <div>
@@ -157,7 +316,13 @@ export function RegionsPanel({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {spaces.map((sp) => (
-                    <tr key={sp.space_id} className="hover:bg-slate-50">
+                    <tr
+                      key={sp.space_id}
+                      onClick={() => setSelectedSpace(sp)}
+                      className={`cursor-pointer ${
+                        selectedSpace?.space_id === sp.space_id ? "bg-blue-50/60" : "hover:bg-slate-50"
+                      }`}
+                    >
                       <td className="px-5 py-2.5 font-semibold text-slate-900">{sp.name}</td>
                       <td className="px-4 py-2.5 font-mono text-slate-700">{sp.space_id}</td>
                       <td className="px-4 py-2.5 font-mono uppercase text-slate-600">
@@ -254,7 +419,7 @@ export function RegionsPanel({
             <div className="divide-y divide-slate-100 px-5 text-xs">
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Canonical ID</span>
-                <code className="font-mono text-slate-900">{selectedRegion.region_id}</code>
+                <HashChip value={selectedRegion.region_id} full />
               </div>
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Parent Space</span>
@@ -263,22 +428,24 @@ export function RegionsPanel({
                 </code>
               </div>
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
+                <span className="text-slate-500">Hierarchy Commitment</span>
+                <HashChip
+                  value={hierarchyCommitments?.region_commitments?.[selectedRegion.region_id]}
+                  head={14}
+                  tail={10}
+                />
+              </div>
+              <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Creator Public Key</span>
-                <code className="break-all font-mono text-slate-700">
-                  {selectedRegion.creator_public_key}
-                </code>
+                <HashChip value={selectedRegion.creator_public_key} head={14} tail={10} />
               </div>
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Creation Event</span>
-                <code className="break-all font-mono text-slate-700">
-                  {selectedRegion.trigger_event_hash ?? "Unavailable"}
-                </code>
+                <HashChip value={selectedRegion.trigger_event_hash} head={14} tail={10} />
               </div>
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Certified Quorum Certificate</span>
-                <code className="break-all font-mono text-slate-700">
-                  {selectedRegion.creation_proof_hash ?? "Unverified / Unavailable"}
-                </code>
+                <HashChip value={selectedRegion.creation_proof_hash} head={14} tail={10} />
               </div>
               <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
                 <span className="text-slate-500">Auth Ratio</span>

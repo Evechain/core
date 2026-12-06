@@ -1,37 +1,46 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Coins,
+  Compass,
   Cpu,
   GitBranch,
   Globe,
   KeyRound,
+  Menu,
   Network,
+  Radio,
+  RefreshCw,
+  Scale,
+  Search,
+  Server,
+  ShieldCheck,
   Terminal,
   Wallet,
-  Menu,
-  RefreshCw,
-  ShieldCheck,
   X,
 } from "lucide-react";
-import { shortenHash } from "@/lib/format";
 import type { WorkbenchInitialProps } from "@/lib/server/snapshot-mapper";
 import type {
   BrowserSignerKey,
   CanonicalEventDto,
+  ConnectedPeerDto,
+  ConsensusSummaryDto,
   ContractDto,
   DrainRewardDto,
+  EquivocationEvidenceDto,
   GhostAssessmentDto,
   HierarchyCommitmentsDto,
   LoanDto,
+  LocalNodePeerDto,
   NodeDto,
   NodeStatusDto,
   ParticipantDto,
   ProgramDto,
   RegionDto,
   ReplayDto,
+  SignerNodeDto,
   SnapshotDto,
   SpaceDto,
   TokenDto,
@@ -39,27 +48,56 @@ import type {
   VectorStateDto,
   WalletDto,
 } from "@/lib/types";
+import { ActivityPanel } from "./ActivityPanel";
+import { ConsensusPanel } from "./ConsensusPanel";
 import { DagInspectorPanel } from "./DagInspectorPanel";
+import { EveIntelligencePanel, type ExplorerTabId } from "./EveIntelligencePanel";
+import { GlobalSearchModal } from "./GlobalSearchModal";
+import { NodesPanel } from "./NodesPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { RegionsPanel } from "./RegionsPanel";
 import { SandboxPanel } from "./SandboxPanel";
+import { VerificationTag } from "./StatusBadge";
 import { TokensPanel } from "./TokensPanel";
 import { VectorsPanel } from "./VectorsPanel";
 import { WalletsPanel } from "./WalletsPanel";
 import { Web4Panel } from "./Web4Panel";
 
-type NavTab = "overview" | "regions" | "wallets" | "tokens" | "vectors" | "dag" | "sandbox" | "web4";
+interface NavItem {
+  id: ExplorerTabId;
+  label: string;
+  group: "Intelligence" | "Infrastructure" | "Economy" | "Ledger";
+  icon: typeof Activity;
+}
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Activity }> = [
-  { id: "overview", label: "Overview", icon: Activity },
-  { id: "regions", label: "Spaces & Regions", icon: Globe },
-  { id: "wallets", label: "Wallets & Signers", icon: Wallet },
-  { id: "tokens", label: "Tokens & Drain", icon: Coins },
-  { id: "vectors", label: "Vectors, Contracts & Loans", icon: Network },
-  { id: "dag", label: "DAG & Consensus", icon: GitBranch },
-  { id: "sandbox", label: "Vector Language (.vx)", icon: Terminal },
-  { id: "web4", label: "Web4 Principals & Agents", icon: ShieldCheck },
+const NAV_ITEMS: NavItem[] = [
+  { id: "eve", label: "Eve Intelligence", group: "Intelligence", icon: Compass },
+  { id: "overview", label: "Network Overview", group: "Intelligence", icon: Activity },
+  { id: "nodes", label: "Nodes & Peers", group: "Infrastructure", icon: Server },
+  { id: "consensus", label: "BFT Consensus", group: "Infrastructure", icon: Scale },
+  { id: "web4", label: "Web4 Principals", group: "Infrastructure", icon: ShieldCheck },
+  { id: "regions", label: "Spaces & Regions", group: "Economy", icon: Globe },
+  { id: "wallets", label: "Wallets & Signers", group: "Economy", icon: Wallet },
+  { id: "tokens", label: "Tokens & DeEco", group: "Economy", icon: Coins },
+  { id: "vectors", label: "Contracts & Loans", group: "Economy", icon: Network },
+  { id: "dag", label: "Event DAG & Proofs", group: "Ledger", icon: GitBranch },
+  { id: "sandbox", label: "Vector Language (.vx)", group: "Ledger", icon: Terminal },
+  { id: "activity", label: "Activity Feed", group: "Ledger", icon: Radio },
 ];
+
+const NAV_GROUPS: Array<NavItem["group"]> = [
+  "Intelligence",
+  "Infrastructure",
+  "Economy",
+  "Ledger",
+];
+
+const VALID_TABS = new Set<ExplorerTabId>(NAV_ITEMS.map((item) => item.id));
+
+export interface AtlasWorkbenchProps extends WorkbenchInitialProps {
+  initialTab?: string;
+  initialFocusId?: string;
+}
 
 export function AtlasWorkbench({
   initialStatus,
@@ -69,8 +107,13 @@ export function AtlasWorkbench({
   initialTokens,
   initialVectors,
   initialRewards,
+  initialSigners,
   initialParticipants,
   initialNodes,
+  initialPeers = [],
+  localNodePeer: initialLocalNodePeer = null,
+  consensusSummary: initialConsensusSummary = null,
+  equivocations: initialEquivocations = [],
   initialContracts,
   initialLoans,
   initialPrograms,
@@ -80,9 +123,18 @@ export function AtlasWorkbench({
   initialRecords,
   initialSnapshots,
   drainPolicy,
-}: WorkbenchInitialProps) {
-  const [activeTab, setActiveTab] = useState<NavTab>("overview");
+  initialTab,
+  initialFocusId,
+}: AtlasWorkbenchProps) {
+  const resolvedInitialTab: ExplorerTabId =
+    initialTab && VALID_TABS.has(initialTab as ExplorerTabId)
+      ? (initialTab as ExplorerTabId)
+      : "eve";
+
+  const [activeTab, setActiveTab] = useState<ExplorerTabId>(resolvedInitialTab);
+  const [focusId, setFocusId] = useState<string | null>(initialFocusId ?? null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const [status, setStatus] = useState<NodeStatusDto>(initialStatus);
   const [spaces, setSpaces] = useState<SpaceDto[]>(initialSpaces);
@@ -91,8 +143,17 @@ export function AtlasWorkbench({
   const [tokens, setTokens] = useState<TokenDto[]>(initialTokens);
   const [vectors, setVectors] = useState<VectorStateDto[]>(initialVectors);
   const [rewards, setRewards] = useState<DrainRewardDto[]>(initialRewards);
+  const [signers, setSigners] = useState<SignerNodeDto[]>(initialSigners);
   const [participants, setParticipants] = useState<ParticipantDto[]>(initialParticipants);
   const [nodes, setNodes] = useState<NodeDto[]>(initialNodes);
+  const [peers, setPeers] = useState<ConnectedPeerDto[]>(initialPeers);
+  const [localNodePeer, setLocalNodePeer] = useState<LocalNodePeerDto | null>(initialLocalNodePeer);
+  const [consensusSummary, setConsensusSummary] = useState<ConsensusSummaryDto | null>(
+    initialConsensusSummary,
+  );
+  const [equivocations, setEquivocations] = useState<EquivocationEvidenceDto[]>(
+    initialEquivocations,
+  );
   const [contracts, setContracts] = useState<ContractDto[]>(initialContracts);
   const [loans, setLoans] = useState<LoanDto[]>(initialLoans);
   const [programs, setPrograms] = useState<ProgramDto[]>(initialPrograms);
@@ -113,6 +174,33 @@ export function AtlasWorkbench({
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
 
+  const navigateTo = useCallback((tab: ExplorerTabId, nextFocusId?: string) => {
+    setActiveTab(tab);
+    setFocusId(nextFocusId ?? null);
+    setSidebarOpen(false);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tab);
+      if (nextFocusId) {
+        url.searchParams.set("id", nextFocusId);
+      } else {
+        url.searchParams.delete("id");
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   const notify = useCallback((kind: "success" | "error", message: string) => {
     setToast({ kind, message });
     setTimeout(() => {
@@ -124,9 +212,9 @@ export function AtlasWorkbench({
     setRefreshing(true);
     try {
       const [explorerRes, vectorsRes, recordsRes] = await Promise.all([
-        fetch("/api/explorer"),
-        fetch("/api/vectors"),
-        fetch("/api/records"),
+        fetch("/api/explorer", { cache: "no-store" }),
+        fetch("/api/vectors", { cache: "no-store" }),
+        fetch("/api/records", { cache: "no-store" }),
       ]);
 
       if (explorerRes.ok) {
@@ -137,8 +225,13 @@ export function AtlasWorkbench({
           setRegions(d.mapped.initialRegions);
           setWallets(d.mapped.initialWallets);
           setTokens(d.mapped.initialTokens);
+          setSigners(d.mapped.initialSigners);
           setParticipants(d.mapped.initialParticipants);
           setNodes(d.mapped.initialNodes);
+          setPeers(d.mapped.initialPeers ?? []);
+          setLocalNodePeer(d.mapped.localNodePeer ?? null);
+          setConsensusSummary(d.mapped.consensusSummary ?? null);
+          setEquivocations(d.mapped.equivocations ?? []);
           setContracts(d.mapped.initialContracts);
           setLoans(d.mapped.initialLoans);
           setPrograms(d.mapped.initialPrograms);
@@ -185,14 +278,16 @@ export function AtlasWorkbench({
   }
 
   async function handleCreateSnapshot() {
-    const res = await fetch("/api/snapshot", { method: "POST" });
-    const data = (await res.json()) as { snapshot?: SnapshotDto; error?: string };
-    if (!res.ok || !data.snapshot) {
-      notify("error", data.error ?? "Snapshot inspection failed");
+    const res = await fetch("/api/snapshot", { cache: "no-store" });
+    const data = (await res.json()) as { snapshots?: SnapshotDto[]; error?: string };
+    if (!res.ok) {
+      notify("error", data.error ?? "Certificate inspection failed");
       return;
     }
+    if (data.snapshots) setSnapshots(data.snapshots);
     await refreshAll();
-    notify("success", `Checkpoint ${shortenHash(data.snapshot.snapshot_id, 10, 6)} verified`);
+    const count = data.snapshots?.length ?? 0;
+    notify("success", `Verified ${count} consensus checkpoint(s) against live state`);
   }
 
   async function handleCreateBackup(filename?: string, explicitAdminToken?: string) {
@@ -215,7 +310,45 @@ export function AtlasWorkbench({
   }
 
   const activeSigner = activeSignerId ? signerKeys[activeSignerId] : null;
-  const activeNav = NAV_ITEMS.find((i) => i.id === activeTab)!;
+  const activeNav = NAV_ITEMS.find((i) => i.id === activeTab) ?? NAV_ITEMS[0];
+
+  function renderNavGroups(closeDrawer?: boolean) {
+    return (
+      <div className="space-y-4 p-3">
+        {NAV_GROUPS.map((groupName) => (
+          <div key={groupName}>
+            <div className="mb-1 px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+              {groupName}
+            </div>
+            <div className="space-y-0.5">
+              {NAV_ITEMS.filter((i) => i.group === groupName).map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      navigateTo(item.id);
+                      if (closeDrawer) setSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -225,36 +358,16 @@ export function AtlasWorkbench({
           <div className="border-b border-slate-200 px-5 py-4">
             <div className="flex items-center gap-2">
               <Cpu className="h-4 w-4 text-blue-600" />
-              <span className="text-xs font-bold tracking-wide text-slate-900">
-                ATLAS VECTOR NETWORK
+              <span className="text-xs font-bold tracking-wide text-slate-950">
+                EVECHAIN EXPLORER
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-slate-500">
-              Evechain Core · {status.kernel_version}
+              Eve · Web4 Network Intelligence
             </div>
           </div>
 
-          <nav className="space-y-0.5 p-3" aria-label="Primary Navigation">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <nav aria-label="Primary Navigation">{renderNavGroups(false)}</nav>
         </div>
 
         <div className="border-t border-slate-200 p-4">
@@ -264,7 +377,7 @@ export function AtlasWorkbench({
           </div>
           <button
             type="button"
-            onClick={() => setActiveTab("wallets")}
+            onClick={() => navigateTo("wallets")}
             className="mt-2.5 flex w-full items-center justify-center gap-1.5 border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
             <KeyRound className="h-3.5 w-3.5 text-blue-600" />
@@ -280,11 +393,11 @@ export function AtlasWorkbench({
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="relative z-50 flex w-64 flex-col justify-between bg-white">
+          <aside className="relative z-50 flex w-64 flex-col justify-between overflow-y-auto bg-white">
             <div>
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-                <span className="text-xs font-bold tracking-wide text-slate-900">
-                  ATLAS VECTOR NETWORK
+                <span className="text-xs font-bold tracking-wide text-slate-950">
+                  EVECHAIN EXPLORER
                 </span>
                 <button
                   type="button"
@@ -294,35 +407,14 @@ export function AtlasWorkbench({
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <nav className="space-y-0.5 p-3">
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setSidebarOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium ${
-                        active ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
+              <nav>{renderNavGroups(true)}</nav>
             </div>
             <div className="border-t border-slate-200 p-4">
               <button
                 type="button"
                 onClick={() => {
                   setSidebarOpen(false);
-                  setActiveTab("wallets");
+                  navigateTo("wallets");
                 }}
                 className="w-full border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
               >
@@ -346,33 +438,32 @@ export function AtlasWorkbench({
               <Menu className="h-4 w-4" />
             </button>
             <div className="truncate text-xs">
-              <span className="text-slate-400">ATLAS VECTOR NETWORK</span>
+              <span className="font-semibold text-slate-400">EVE</span>
               <span className="mx-2 text-slate-300">/</span>
-              <span className="font-semibold text-slate-900">{activeNav.label}</span>
+              <span className="font-semibold text-slate-950">{activeNav.label}</span>
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 font-mono text-[11px] text-slate-500 md:flex">
-            <span>{regions[0]?.region_prefix ?? "NET"}</span>
+          <div className="hidden items-center gap-3 font-mono text-[11px] text-slate-500 xl:flex">
+            <span>{status.network_name}</span>
             <span>·</span>
             <span>{status.event_count} events</span>
             <span>·</span>
-            <span
-              className={
-                status.replay_status === "VERIFIED"
-                  ? "text-emerald-700"
-                  : status.replay_status === "INVALID"
-                    ? "text-red-700"
-                    : status.replay_status === "UNAVAILABLE"
-                      ? "text-slate-500"
-                      : "text-amber-700"
-              }
-            >
-              replay {status.replay_status.toLowerCase()}
-            </span>
+            <VerificationTag status={status.verification_status} />
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="inline-flex items-center gap-2 border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Search network...</span>
+              <kbd className="hidden border border-slate-200 bg-white px-1 font-mono text-[10px] text-slate-400 sm:inline">
+                ⌘K
+              </kbd>
+            </button>
             <button
               type="button"
               onClick={() => void refreshAll()}
@@ -380,11 +471,11 @@ export function AtlasWorkbench({
               className="inline-flex items-center gap-1.5 whitespace-nowrap border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("wallets")}
+              onClick={() => navigateTo("wallets")}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs font-medium transition-colors ${
                 activeSigner
                   ? "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -392,7 +483,7 @@ export function AtlasWorkbench({
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" />
-              <span>{activeSigner ? `Signer: ${activeSigner.label}` : "Unlock Signer"}</span>
+              <span>{activeSigner ? activeSigner.label : "Unlock Signer"}</span>
             </button>
           </div>
         </header>
@@ -410,6 +501,27 @@ export function AtlasWorkbench({
         )}
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+          {activeTab === "eve" && (
+            <EveIntelligencePanel
+              status={status}
+              spaces={spaces}
+              regions={regions}
+              wallets={wallets}
+              tokens={tokens}
+              participants={participants}
+              nodes={nodes}
+              peers={peers}
+              localNodePeer={localNodePeer}
+              signers={signers}
+              consensusSummary={consensusSummary}
+              contracts={contracts}
+              loans={loans}
+              ghostAssessment={ghostAssessment}
+              events={events}
+              snapshots={snapshots}
+              onNavigate={navigateTo}
+            />
+          )}
           {activeTab === "overview" && (
             <OverviewPanel
               status={status}
@@ -419,6 +531,8 @@ export function AtlasWorkbench({
               tokens={tokens}
               participants={participants}
               nodes={nodes}
+              peers={peers}
+              consensusSummary={consensusSummary}
               contracts={contracts}
               loans={loans}
               ghostAssessment={ghostAssessment}
@@ -429,8 +543,30 @@ export function AtlasWorkbench({
               onRunReplay={handleRunReplay}
               onCreateSnapshot={handleCreateSnapshot}
               onCreateBackup={() => handleCreateBackup()}
-              onNavigate={(tab) => setActiveTab(tab)}
-              onOpenAuth={() => setActiveTab("wallets")}
+              onNavigate={navigateTo}
+              onOpenAuth={() => navigateTo("wallets")}
+            />
+          )}
+          {activeTab === "nodes" && (
+            <NodesPanel
+              status={status}
+              nodes={nodes}
+              peers={peers}
+              localNodePeer={localNodePeer}
+              participants={participants}
+              adminToken={adminToken}
+              onAdminTokenChange={setAdminToken}
+              onRefresh={refreshAll}
+              onNotify={notify}
+            />
+          )}
+          {activeTab === "consensus" && (
+            <ConsensusPanel
+              status={status}
+              consensusSummary={consensusSummary}
+              signers={signers}
+              certificates={snapshots}
+              equivocations={equivocations}
             />
           )}
           {activeTab === "regions" && (
@@ -438,9 +574,11 @@ export function AtlasWorkbench({
               networkId={status.network_name}
               spaces={spaces}
               regions={regions}
+              hierarchyCommitments={hierarchyCommitments}
+              focusId={focusId}
               signerKeys={signerKeys}
               activeSignerId={activeSignerId}
-              onOpenWallets={() => setActiveTab("wallets")}
+              onOpenWallets={() => navigateTo("wallets")}
               onRefresh={refreshAll}
               onNotify={notify}
             />
@@ -450,6 +588,7 @@ export function AtlasWorkbench({
               networkId={status.network_name}
               wallets={wallets}
               regions={regions}
+              focusId={focusId}
               signerKeys={signerKeys}
               activeSignerId={activeSignerId}
               onSelectSigner={(id) => {
@@ -471,9 +610,10 @@ export function AtlasWorkbench({
               wallets={wallets}
               rewards={rewards}
               drainPolicy={drainPolicy}
+              focusId={focusId}
               signerKeys={signerKeys}
               activeSignerId={activeSignerId}
-              onOpenWallets={() => setActiveTab("wallets")}
+              onOpenWallets={() => navigateTo("wallets")}
               onRefresh={refreshAll}
               onNotify={notify}
             />
@@ -487,9 +627,10 @@ export function AtlasWorkbench({
               contracts={contracts}
               loans={loans}
               initialVectors={vectors}
+              focusId={focusId}
               signerKeys={signerKeys}
               activeSignerId={activeSignerId}
-              onOpenWallets={() => setActiveTab("wallets")}
+              onOpenWallets={() => navigateTo("wallets")}
               onRefresh={refreshAll}
               onNotify={notify}
             />
@@ -499,10 +640,11 @@ export function AtlasWorkbench({
               events={events}
               records={records}
               snapshots={snapshots}
+              focusId={focusId}
               hasSession={true}
               adminToken={adminToken}
               onAdminTokenChange={setAdminToken}
-              onOpenAuth={() => setActiveTab("wallets")}
+              onOpenAuth={() => navigateTo("wallets")}
               onCreateSnapshot={handleCreateSnapshot}
               onCreateBackup={handleCreateBackup}
             />
@@ -511,16 +653,39 @@ export function AtlasWorkbench({
             <SandboxPanel
               networkId={status.network_name}
               programs={programs}
+              focusId={focusId}
               signerKeys={signerKeys}
               activeSignerId={activeSignerId}
-              onOpenWallets={() => setActiveTab("wallets")}
+              onOpenWallets={() => navigateTo("wallets")}
               onRefresh={refreshAll}
               onNotify={notify}
             />
           )}
-          {activeTab === "web4" && <Web4Panel />}
+          {activeTab === "web4" && (
+            <Web4Panel
+              networkId={status.network_name}
+              signerKeys={signerKeys}
+              activeSignerId={activeSignerId}
+              focusId={focusId}
+              onOpenWallets={() => navigateTo("wallets")}
+              onRefresh={refreshAll}
+              onNotify={notify}
+            />
+          )}
+          {activeTab === "activity" && (
+            <ActivityPanel events={events} onRefresh={refreshAll} />
+          )}
         </main>
       </div>
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelectHit={(tab, id) => {
+          navigateTo(tab, id);
+          setSearchOpen(false);
+        }}
+      />
     </div>
   );
 }

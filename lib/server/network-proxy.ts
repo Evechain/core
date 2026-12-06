@@ -15,10 +15,12 @@ export function getNetworkApiUrl(): string {
 
 export async function fetchNetworkApiJson<T = Record<string, unknown>>(
   endpointPath: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
   const endpoint = getNetworkApiUrl();
   try {
     const res = await fetch(`${endpoint}${endpointPath}`, {
+      headers: extraHeaders,
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
@@ -47,12 +49,13 @@ export async function fetchNetworkApiJson<T = Record<string, unknown>>(
 export async function postNetworkApiJson<T = Record<string, unknown>>(
   endpointPath: string,
   payload: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
   const endpoint = getNetworkApiUrl();
   try {
     const res = await fetch(`${endpoint}${endpointPath}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...extraHeaders },
       body: JSON.stringify(payload),
       cache: "no-store",
       signal: AbortSignal.timeout(8000),

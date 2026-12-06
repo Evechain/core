@@ -367,3 +367,57 @@ export async function signProgramSubmissionClient(params: {
     signature,
   };
 }
+
+export const DOM_WEB4_READ_V1 = "vnetwork/web4/read/v1";
+
+export function canonicalWeb4ReadBytesClient(params: {
+  networkId: string;
+  actorPubkey: string;
+  resourceKind: string;
+  resourceId: string;
+  timestampMs: number;
+}): Uint8Array {
+  return utf8ToBytes(
+    sortedJsonStringifyClient({
+      actor_pubkey: params.actorPubkey,
+      domain: DOM_WEB4_READ_V1,
+      network_id: params.networkId,
+      resource_scope: {
+        resource_id: params.resourceId,
+        resource_kind: params.resourceKind,
+      },
+      timestamp_ms: params.timestampMs,
+    }),
+  );
+}
+
+export async function signWeb4ReadRequestClient(params: {
+  privateKeyHex: string;
+  actorPubkey: string;
+  networkId: string;
+  resourceKind?: string;
+  resourceId: string;
+  timestampMs?: number;
+}): Promise<{
+  network_id: string;
+  actor_pubkey: string;
+  timestamp_ms: number;
+  signature: string;
+}> {
+  const timestampMs = params.timestampMs ?? Date.now();
+  const bytes = canonicalWeb4ReadBytesClient({
+    networkId: params.networkId,
+    actorPubkey: params.actorPubkey,
+    resourceKind: params.resourceKind ?? "ENTITY",
+    resourceId: params.resourceId,
+    timestampMs,
+  });
+  const signature = await signBytesWithPrivateKey(params.privateKeyHex, bytes);
+  return {
+    network_id: params.networkId,
+    actor_pubkey: params.actorPubkey,
+    timestamp_ms: timestampMs,
+    signature,
+  };
+}
+

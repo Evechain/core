@@ -1,20 +1,27 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { KeyRound, Plus, ShieldCheck } from "lucide-react";
-import { shortenHash } from "@/lib/format";
+import { useEffect, useState, type FormEvent } from "react";
+import { History, KeyRound, Plus, ShieldCheck } from "lucide-react";
+import { extractOperationLabel, formatTimestampMs, shortenHash } from "@/lib/format";
 import {
   derivePublicKeyFromPrivateHex,
   deriveWalletIdClient,
   generateBrowserKeypair,
   signTransactionEnvelopeClient,
 } from "@/lib/client-crypto";
-import type { BrowserSignerKey, RegionDto, WalletDto } from "@/lib/types";
+import { HashChip, VerificationTag } from "./StatusBadge";
+import type {
+  BrowserSignerKey,
+  CanonicalEventDto,
+  RegionDto,
+  WalletDto,
+} from "@/lib/types";
 
 interface WalletsPanelProps {
   networkId: string;
   wallets: WalletDto[];
   regions: RegionDto[];
+  focusId?: string | null;
   signerKeys: Record<string, BrowserSignerKey>;
   activeSignerId: string | null;
   onSelectSigner: (walletId: string) => void;
@@ -27,6 +34,7 @@ export function WalletsPanel({
   networkId,
   wallets,
   regions,
+  focusId,
   signerKeys,
   activeSignerId,
   onSelectSigner,
@@ -45,6 +53,59 @@ export function WalletsPanel({
 
   const [issuedCustody, setIssuedCustody] = useState<BrowserSignerKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const [selectedWalletId, setSelectedWalletId] = useState<string | null>(
+    wallets[0]?.wallet_id ?? null,
+  );
+  const [walletHistory, setWalletHistory] = useState<CanonicalEventDto[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusId && wallets.some((w) => w.wallet_id === focusId)) {
+      setSelectedWalletId(focusId);
+    }
+  }, [focusId, wallets]);
+
+  const selectedWallet =
+    wallets.find((w) => w.wallet_id === selectedWalletId) ?? wallets[0] ?? null;
+
+  useEffect(() => {
+    if (!selectedWallet) {
+      setWalletHistory([]);
+      return;
+    }
+    let cancelled = false;
+    async function loadHistory(walletId: string) {
+      setLoadingHistory(true);
+      setHistoryError(null);
+      try {
+        const res = await fetch(`/api/wallets/${encodeURIComponent(walletId)}/transactions`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as { events?: CanonicalEventDto[]; error?: string };
+        if (!cancelled) {
+          if (!res.ok) {
+            setHistoryError(data.error ?? "Wallet transaction history unavailable");
+            setWalletHistory([]);
+          } else {
+            setWalletHistory(data.events ?? []);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setHistoryError(err instanceof Error ? err.message : "Failed to load transactions");
+          setWalletHistory([]);
+        }
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    }
+    void loadHistory(selectedWallet.wallet_id);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedWallet?.wallet_id]);
 
   const activeSigner = activeSignerId ? signerKeys[activeSignerId] : null;
 
@@ -117,6 +178,7 @@ export function WalletsPanel({
           wallet_id: data.entity_id,
           label: cleanName,
         });
+        setSelectedWalletId(data.entity_id);
       }
       setLabel("");
       await onRefresh();
@@ -215,7 +277,7 @@ export function WalletsPanel({
           <div className="border-b border-slate-200 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-slate-900">Ledger Wallets &amp; Matching Signers</h2>
             <p className="text-xs text-slate-500">
-              Wallets authorize keys on-chain via signed Ed25519 envelopes
+              Click any wallet row to inspect authorized keys, receive policy, 3D vector balances, and transaction history
             </p>
           </div>
 
@@ -226,18 +288,25 @@ export function WalletsPanel({
                   <th className="px-5 py-2.5">Wallet / Label</th>
                   <th className="px-4 py-2.5">Wallet ID</th>
                   <th className="px-4 py-2.5">Auth Ratio</th>
-                  <th className="px-4 py-2.5 text-right">Balances</th>
+                  <th className="px-4 py-2.5 text-right">Balances / Keys</th>
                   <th className="px-5 py-2.5 text-right">Signer Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {wallets.map((w) => {
                   const matchingKey = Object.values(signerKeys).find(
-                    (k) => k.wallet_id === w.wallet_id || k.public_key_hex.toLowerCase() === w.public_key_hex.toLowerCase(),
+                    (k) =>
+                      k.wallet_id === w.wallet_id ||
+                      k.public_key_hex.toLowerCase() === w.public_key_hex.toLowerCase(),
                   );
-                  const isSelected = Boolean(matchingKey && activeSignerId === matchingKey.wallet_id);
+                  const isActiveSigner = Boolean(matchingKey && activeSignerId === matchingKey.wallet_id);
+                  const isRowSelected = selectedWallet?.wallet_id === w.wallet_id;
                   return (
-                    <tr key={w.wallet_id} className="hover:bg-slate-50">
+                    <tr
+                      key={w.wallet_id}
+                      onClick={() => setSelectedWalletId(w.wallet_id)}
+                      className={`cursor-pointer ${isRowSelected ? "bg-blue-50/50" : "hover:bg-slate-50"}`}
+                    >
                       <td className="px-5 py-3">
                         <div className="font-semibold text-slate-900">
                           {w.label} {w.ghost ? "· GHOST" : ""}
@@ -272,20 +341,23 @@ export function WalletsPanel({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
-                        {w.balances.length} token(s)
+                        {w.balances.length} tok · {w.authorized_keys?.length ?? 0} keys
                       </td>
                       <td className="px-5 py-3 text-right">
                         {matchingKey ? (
                           <button
                             type="button"
-                            onClick={() => onSelectSigner(matchingKey.wallet_id)}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onSelectSigner(matchingKey.wallet_id);
+                            }}
                             className={`border px-2.5 py-1 text-xs font-medium ${
-                              isSelected
+                              isActiveSigner
                                 ? "border-emerald-600 bg-emerald-600 text-white"
                                 : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                             }`}
                           >
-                            {isSelected ? "Active Signer" : "Select Signer"}
+                            {isActiveSigner ? "Active Signer" : "Select Signer"}
                           </button>
                         ) : (
                           <span className="font-mono text-[11px] text-slate-400">Locked (Import Key)</span>
@@ -298,6 +370,128 @@ export function WalletsPanel({
             </table>
           </div>
         </section>
+
+        {/* Selected Wallet Detail Inspector */}
+        {selectedWallet && (
+          <section className="border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Wallet Inspector · {selectedWallet.label}
+                </h3>
+                <p className="font-mono text-[11px] text-slate-500">{selectedWallet.wallet_id}</p>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-mono text-slate-500">
+                  Threshold {selectedWallet.approval_threshold ?? 1}
+                </span>
+                <VerificationTag status={selectedWallet.receive_policy?.mode ?? "OPEN"} />
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100 px-5 text-xs">
+              <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
+                <span className="text-slate-500">Owner Public Key</span>
+                <HashChip value={selectedWallet.public_key_hex} head={14} tail={10} />
+              </div>
+              <div className="flex flex-col justify-between gap-1 py-2.5 sm:flex-row">
+                <span className="text-slate-500">Scope Binding</span>
+                <span className="font-mono text-slate-800">
+                  space={selectedWallet.space_id || "NETWORK"} · region={selectedWallet.region_id || "GHOST"}
+                </span>
+              </div>
+              <div className="py-3">
+                <div className="mb-2 font-medium text-slate-700">
+                  Authorized Key Bindings ({selectedWallet.authorized_keys?.length ?? 0})
+                </div>
+                {(selectedWallet.authorized_keys?.length ?? 0) === 0 ? (
+                  <div className="font-mono text-[11px] text-slate-400">
+                    No delegated sub-keys attached; primary owner pubkey authorizes operations.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200">
+                    <table className="w-full border-collapse text-left text-[11px]">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                          <th className="px-3 py-1.5">Public Key</th>
+                          <th className="px-3 py-1.5">Role / Permissions</th>
+                          <th className="px-3 py-1.5">Token Limit</th>
+                          <th className="px-3 py-1.5 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-mono">
+                        {selectedWallet.authorized_keys?.map((kb) => (
+                          <tr key={`${kb.public_key_hex}-${kb.added_at_ms}`}>
+                            <td className="px-3 py-1.5 text-slate-800">
+                              {shortenHash(kb.public_key_hex, 10, 6)}
+                            </td>
+                            <td className="px-3 py-1.5 text-slate-600">
+                              {kb.role} [{kb.permissions.join(", ") || "ALL"}]
+                            </td>
+                            <td className="px-3 py-1.5 text-slate-600">
+                              {kb.max_amount_per_op ?? "unlimited"}
+                            </td>
+                            <td className="px-3 py-1.5 text-right">
+                              <VerificationTag status={kb.revoked ? "REVOKED" : "ACTIVE"} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="py-3">
+                <div className="mb-2 font-medium text-slate-700">
+                  3D Vector Token Balances [token, auth_ratio_au, energy] ({selectedWallet.balances.length})
+                </div>
+                {selectedWallet.balances.length === 0 ? (
+                  <div className="font-mono text-[11px] text-slate-400">Zero token balances held.</div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {selectedWallet.balances.map((b) => (
+                      <div key={`${b.token_id}-${b.version}`} className="border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px]">
+                        <div className="font-semibold text-slate-900">{b.token_id}</div>
+                        <div className="mt-0.5 text-slate-700">
+                          [{b.vector?.token ?? b.balance}, {b.vector?.auth_ratio_au ?? "—"}, {b.vector?.energy ?? "0"}]
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="py-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                    <History className="h-3.5 w-3.5 text-blue-600" />
+                    Wallet Ledger Events ({walletHistory.length})
+                  </span>
+                  {loadingHistory && <span className="font-mono text-[11px] text-slate-400">Loading...</span>}
+                </div>
+                {historyError ? (
+                  <div className="font-mono text-[11px] text-slate-500">{historyError}</div>
+                ) : walletHistory.length === 0 ? (
+                  <div className="font-mono text-[11px] text-slate-400">No ledger events indexed for this wallet.</div>
+                ) : (
+                  <div className="max-h-44 divide-y divide-slate-100 overflow-auto border border-slate-200">
+                    {walletHistory.map((ev) => (
+                      <div key={ev.event_hash} className="flex items-center justify-between px-3 py-1.5 font-mono text-[11px]">
+                        <span className="font-medium text-slate-900">
+                          #{ev.logical_clock} · {extractOperationLabel(ev.operation)}
+                        </span>
+                        <span className="text-slate-500">
+                          {shortenHash(ev.event_hash, 8, 6)} · {formatTimestampMs(ev.timestamp)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
       </div>
 
       <div className="space-y-6">

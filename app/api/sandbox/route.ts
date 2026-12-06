@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return NextResponse.json({
     mode: "vector-language",
-    modes: ["compile", "submit"],
+    modes: ["parse", "validate", "compile", "submit"],
   });
 }
 
@@ -70,6 +70,42 @@ export async function POST(request: Request) {
     return NextResponse.json({
       mode: "submit",
       submission: upstream.data,
+    });
+  }
+
+  if (body.action === "parse") {
+    const upstream = await postNetworkApiJson("/v1/language/parse", {
+      file_name: fileName,
+      source_bytes: sourceBytes,
+      modules,
+    });
+    if (!upstream.ok) {
+      return NextResponse.json(
+        { error: upstream.error ?? "Rust Vector Language parser unavailable" },
+        { status: upstream.status },
+      );
+    }
+    return NextResponse.json({
+      mode: "parse",
+      parsed: upstream.data,
+    });
+  }
+
+  if (body.action === "validate") {
+    const upstream = await postNetworkApiJson("/v1/language/validate", {
+      file_name: fileName,
+      source_bytes: sourceBytes,
+      modules,
+    });
+    if (!upstream.ok) {
+      return NextResponse.json(
+        { error: upstream.error ?? "Rust Vector Language validator unavailable" },
+        { status: upstream.status },
+      );
+    }
+    return NextResponse.json({
+      mode: "validate",
+      validated: upstream.data,
     });
   }
 

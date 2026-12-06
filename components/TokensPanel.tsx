@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { ArrowRightLeft, Flame, Plus } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ArrowRightLeft, BarChart3, Flame, Plus, RefreshCw } from "lucide-react";
 import {
   deriveTransferScopeClient,
   formatTimestampMs,
@@ -12,8 +12,11 @@ import {
   shortenHash,
 } from "@/lib/format";
 import { signTransactionEnvelopeClient } from "@/lib/client-crypto";
+import { HashChip, VerificationTag } from "./StatusBadge";
 import type {
   BrowserSignerKey,
+  DeEcoEconomyDto,
+  DeEcoMacroReportDto,
   DrainPolicyDto,
   DrainRewardDto,
   TokenDto,
@@ -26,6 +29,7 @@ interface TokensPanelProps {
   wallets: WalletDto[];
   rewards: DrainRewardDto[];
   drainPolicy?: DrainPolicyDto | null;
+  focusId?: string | null;
   signerKeys: Record<string, BrowserSignerKey>;
   activeSignerId: string | null;
   onOpenWallets: () => void;
@@ -41,6 +45,7 @@ export function TokensPanel({
   wallets,
   rewards,
   drainPolicy,
+  focusId,
   signerKeys,
   activeSignerId,
   onOpenWallets,
@@ -64,6 +69,71 @@ export function TokensPanel({
   const [newTokenPolicy, setNewTokenPolicy] = useState("Bounded vector token");
   const [newTokenDrainBps, setNewTokenDrainBps] = useState("100");
   const [ghostToken, setGhostToken] = useState(false);
+
+  // DeEco Macro-Economy state
+  const [economies, setEconomies] = useState<DeEcoEconomyDto[]>([]);
+  const [selectedEconomyId, setSelectedEconomyId] = useState<string>("");
+  const [macroReport, setMacroReport] = useState<DeEcoMacroReportDto | null>(null);
+  const [deecoStatus, setDeecoStatus] = useState<string | null>(null);
+  const [loadingDeeco, setLoadingDeeco] = useState(false);
+
+  useEffect(() => {
+    if (focusId && tokens.some((t) => t.token_id === focusId)) {
+      setSelectedTokenId(focusId);
+    }
+  }, [focusId, tokens]);
+
+  const loadDeeco = useCallback(async () => {
+    setLoadingDeeco(true);
+    setDeecoStatus(null);
+    try {
+      const res = await fetch("/api/deeco", { cache: "no-store" });
+      const data = (await res.json()) as { economies?: DeEcoEconomyDto[]; error?: string };
+      if (!res.ok) {
+        setEconomies([]);
+        setDeecoStatus(data.error ?? "DeEco endpoint unavailable");
+        return;
+      }
+      const list = data.economies ?? [];
+      setEconomies(list);
+      if (list.length > 0 && !selectedEconomyId) {
+        setSelectedEconomyId(list[0].economy_id);
+      }
+    } catch (err) {
+      setEconomies([]);
+      setDeecoStatus(err instanceof Error ? err.message : "Failed to load DeEco economies");
+    } finally {
+      setLoadingDeeco(false);
+    }
+  }, [selectedEconomyId]);
+
+  useEffect(() => {
+    void loadDeeco();
+  }, [loadDeeco]);
+
+  useEffect(() => {
+    if (!selectedEconomyId) {
+      setMacroReport(null);
+      return;
+    }
+    let cancelled = false;
+    async function loadReport(economyId: string) {
+      try {
+        const res = await fetch(`/api/deeco/${encodeURIComponent(economyId)}`, { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { macro_report?: DeEcoMacroReportDto | null };
+        if (!cancelled) {
+          setMacroReport(data.macro_report ?? null);
+        }
+      } catch {
+        if (!cancelled) setMacroReport(null);
+      }
+    }
+    void loadReport(selectedEconomyId);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEconomyId]);
 
   const activeToken =
     tokens.find((t) => t.token_id === selectedTokenId) ?? tokens[0] ?? null;
@@ -231,6 +301,49 @@ export function TokensPanel({
   }
 
   const walletMap = new Map(wallets.map((w) => [w.wallet_id, w]));
+  const selectedEconomy = economies.find((e) => e.economy_id === selectedEconomyId) ?? economies[0] ?? null;
+
+  const supplyBuckets = activeToken
+    ? [
+        {
+          label: "Wallets",
+          raw: Number(activeToken.conservation.wallet_balances_total ?? 0),
+          display: activeToken.conservation.wallet_balances_total ?? "0",
+          color: "bg-blue-600",
+        },
+        {
+          label: "Escrow",
+          raw: Number(activeToken.conservation.escrow_balances_total ?? 0),
+          display: activeToken.conservation.escrow_balances_total ?? "0",
+          color: "bg-indigo-500",
+        },
+        {
+          label: "Collateral",
+          raw: Number(activeToken.conservation.locked_collateral_total ?? 0),
+          display: activeToken.conservation.locked_collateral_total ?? "0",
+          color: "bg-emerald-600",
+        },
+        {
+          label: "Reserve",
+          raw: Number(activeToken.conservation.reserve_balances_total ?? 0),
+          display: activeToken.conservation.reserve_balances_total ?? "0",
+          color: "bg-teal-600",
+        },
+        {
+          label: "Ghost Custody",
+          raw: Number(activeToken.conservation.ghost_custody_balances_total ?? 0),
+          display: activeToken.conservation.ghost_custody_balances_total ?? "0",
+          color: "bg-purple-600",
+        },
+        {
+          label: "Unknown Bucket",
+          raw: Number(activeToken.conservation.unknown_account_balances_total ?? 0),
+          display: activeToken.conservation.unknown_account_balances_total ?? "0",
+          color: "bg-red-600",
+        },
+      ]
+    : [];
+  const totalBucketSum = supplyBuckets.reduce((acc, b) => acc + Math.max(0, b.raw), 0);
 
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
@@ -249,7 +362,7 @@ export function TokensPanel({
                   <th className="px-5 py-2.5">Token</th>
                   <th className="px-4 py-2.5">Token ID</th>
                   <th className="px-4 py-2.5 text-right">Circulating</th>
-                  <th className="px-4 py-2.5 text-right">Ghost Custody / Burned</th>
+                  <th className="px-4 py-2.5 text-right">Burned / Fees</th>
                   <th className="px-5 py-2.5 text-right">Conservation</th>
                 </tr>
               </thead>
@@ -280,23 +393,11 @@ export function TokensPanel({
                         {formatTokenUnitsClient(tok.total_supply, tok.decimals)}
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
-                        {formatTokenUnitsClient(tok.conservation.ghost_custody_balances_total ?? "0", tok.decimals)} /{" "}
-                        {formatTokenUnitsClient(tok.burned_supply, tok.decimals)}
+                        {formatTokenUnitsClient(tok.burned_supply, tok.decimals)} /{" "}
+                        {formatTokenUnitsClient(tok.drained_fees_collected ?? "0", tok.decimals)}
                       </td>
-                      <td className="px-5 py-3 text-right font-mono font-medium">
-                        <span
-                          className={
-                            tok.conservation.verification_status === "VERIFIED"
-                              ? "text-emerald-700"
-                              : tok.conservation.verification_status === "INVALID"
-                                ? "text-red-700"
-                                : tok.conservation.verification_status === "UNAVAILABLE"
-                                  ? "text-slate-500"
-                                  : "text-amber-700"
-                          }
-                        >
-                          {tok.conservation.verification_status}
-                        </span>
+                      <td className="px-5 py-3 text-right">
+                        <VerificationTag status={tok.conservation.verification_status} />
                       </td>
                     </tr>
                   );
@@ -306,6 +407,99 @@ export function TokensPanel({
           </div>
         </section>
 
+        {/* Supply Conservation & 3D Vector Balance Breakdown */}
+        {activeToken && (
+          <section className="border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Supply Conservation &amp; 3D Vector Ledger · {activeToken.symbol}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Balances are 3D vectors [token, auth_ratio_au, energy]; only dim 0 transfers across wallets
+                </p>
+              </div>
+              <VerificationTag status={activeToken.conservation.verification_status} />
+            </div>
+
+            <div className="space-y-4 p-5 text-xs">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between font-mono text-[11px]">
+                  <span className="text-slate-600">
+                    Sum of Account Balances: {formatTokenUnitsClient(activeToken.conservation.sum_of_balances, activeToken.decimals)} {activeToken.symbol}
+                  </span>
+                  <span className="text-slate-500">
+                    Burned (permanent supply reduction): {formatTokenUnitsClient(activeToken.burned_supply, activeToken.decimals)} · Drained Fees (redistributed): {formatTokenUnitsClient(activeToken.drained_fees_collected ?? "0", activeToken.decimals)}
+                  </span>
+                </div>
+                <div className="flex h-3 w-full overflow-hidden border border-slate-200 bg-slate-100">
+                  {totalBucketSum > 0 &&
+                    supplyBuckets
+                      .filter((b) => b.raw > 0)
+                      .map((b) => (
+                        <div
+                          key={b.label}
+                          title={`${b.label}: ${b.display}`}
+                          className={`h-full ${b.color}`}
+                          style={{ width: `${Math.max(2, (b.raw / totalBucketSum) * 100)}%` }}
+                        />
+                      ))}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] sm:grid-cols-3 lg:grid-cols-6">
+                  {supplyBuckets.map((b) => (
+                    <div key={b.label} className="border border-slate-200 bg-slate-50 p-2">
+                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                        <span className={`inline-block h-2 w-2 ${b.color}`} />
+                        <span>{b.label}</span>
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-slate-900">
+                        {formatTokenUnitsClient(b.display, activeToken.decimals)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {activeToken.balances.length > 0 && (
+                <div className="max-h-56 overflow-auto border border-slate-200">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="sticky top-0 bg-slate-50">
+                      <tr className="border-b border-slate-200 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                        <th className="px-4 py-2">Account / Wallet</th>
+                        <th className="px-4 py-2 text-right">Dim 0: Token</th>
+                        <th className="px-4 py-2 text-right">Dim 1: Auth AU</th>
+                        <th className="px-4 py-2 text-right">Dim 2: Energy</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono">
+                      {activeToken.balances.map((bal) => {
+                        const wlt = walletMap.get(bal.wallet_id);
+                        return (
+                          <tr key={`${bal.wallet_id}-${bal.version}`} className="hover:bg-slate-50">
+                            <td className="px-4 py-2 text-slate-800">
+                              {wlt ? `${wlt.label} (${shortenHash(bal.wallet_id, 8, 4)})` : bal.wallet_id}
+                            </td>
+                            <td className="px-4 py-2 text-right font-semibold tabular-nums text-slate-900">
+                              {bal.vector?.token ?? bal.balance}
+                            </td>
+                            <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                              {bal.vector?.auth_ratio_au ?? "—"}
+                            </td>
+                            <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                              {bal.vector?.energy ?? "0"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Drain Fee Reward Ledger */}
         {activeToken && (
           <section className="border border-slate-200 bg-white">
             <div className="border-b border-slate-200 px-5 py-3.5">
@@ -357,6 +551,115 @@ export function TokensPanel({
             )}
           </section>
         )}
+
+        {/* DeEco Macro-Economies */}
+        <section className="border border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-blue-600" />
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  DeEco Macro-Economies ({economies.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Deterministic CPI/PPI baskets, trade policy, monetary supply &amp; credit telemetry
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadDeeco()}
+              disabled={loadingDeeco}
+              className="inline-flex items-center gap-1 border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingDeeco ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {deecoStatus ? (
+            <div className="px-5 py-5 text-xs text-slate-500">{deecoStatus}</div>
+          ) : economies.length === 0 ? (
+            <div className="px-5 py-5 text-xs text-slate-500">
+              No DeEco macro-economies registered on this node yet.
+            </div>
+          ) : (
+            <div className="space-y-4 p-5 text-xs">
+              <div className="flex flex-wrap gap-2">
+                {economies.map((eco) => (
+                  <button
+                    key={eco.economy_id}
+                    type="button"
+                    onClick={() => setSelectedEconomyId(eco.economy_id)}
+                    className={`border px-3 py-1.5 font-mono text-xs ${
+                      selectedEconomy?.economy_id === eco.economy_id
+                        ? "border-blue-600 bg-blue-50 font-semibold text-blue-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {eco.name} ({eco.economy_id})
+                  </button>
+                ))}
+              </div>
+
+              {selectedEconomy && (
+                <div className="space-y-4 border-t border-slate-100 pt-4">
+                  <div className="grid grid-cols-2 gap-3 font-mono sm:grid-cols-4">
+                    <div className="border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">Base Token</div>
+                      <HashChip value={selectedEconomy.base_token_id} head={8} tail={4} />
+                    </div>
+                    <div className="border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">Tariff / Levy</div>
+                      <div className="font-semibold text-slate-900">
+                        {selectedEconomy.policy.import_tariff_bps} / {selectedEconomy.policy.export_levy_bps} bps
+                      </div>
+                    </div>
+                    <div className="border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">Min Reserve Ratio</div>
+                      <div className="font-semibold text-slate-900">
+                        {selectedEconomy.policy.minimum_reserve_ratio_bps} bps
+                      </div>
+                    </div>
+                    <div className="border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">Target Inflation</div>
+                      <div className="font-semibold text-slate-900">
+                        {selectedEconomy.policy.target_inflation_bps} bps
+                      </div>
+                    </div>
+                  </div>
+
+                  {macroReport && (
+                    <div className="grid grid-cols-2 gap-3 font-mono sm:grid-cols-4">
+                      <div className="border border-slate-200 p-2.5">
+                        <div className="text-[10px] text-slate-500">CPI / PPI Index</div>
+                        <div className="font-semibold text-slate-900">
+                          {macroReport.cpi_index_bps ?? "—"} / {macroReport.ppi_index_bps ?? "—"} bps
+                        </div>
+                      </div>
+                      <div className="border border-slate-200 p-2.5">
+                        <div className="text-[10px] text-slate-500">Nominal / Real GDP</div>
+                        <div className="font-semibold text-slate-900">
+                          {macroReport.nominal_gdp} / {macroReport.real_gdp}
+                        </div>
+                      </div>
+                      <div className="border border-slate-200 p-2.5">
+                        <div className="text-[10px] text-slate-500">Trade Balance</div>
+                        <div className="font-semibold text-slate-900">{macroReport.trade_balance}</div>
+                      </div>
+                      <div className="border border-slate-200 p-2.5">
+                        <div className="text-[10px] text-slate-500">Reserve / Credit</div>
+                        <div className="font-semibold text-slate-900">
+                          {macroReport.reserve_ratio_bps ?? "—"} bps · {macroReport.defaulted_loans} def
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       <section className="h-fit border border-slate-200 bg-white">

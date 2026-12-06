@@ -1,15 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, Check, Copy, Database, Layers, RefreshCw, ShieldCheck } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Compass,
+  Database,
+  Layers,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 import {
   extractOperationLabel,
   formatTimestampMs,
   formatTokenUnitsClient,
   shortenHash,
 } from "@/lib/format";
+import type { ExplorerTabId } from "./EveIntelligencePanel";
+import { HashChip, VerificationTag } from "./StatusBadge";
 import type {
   CanonicalEventDto,
+  ConnectedPeerDto,
+  ConsensusSummaryDto,
   ContractDto,
   GhostAssessmentDto,
   HierarchyCommitmentsDto,
@@ -33,6 +45,8 @@ interface OverviewPanelProps {
   tokens: TokenDto[];
   participants: ParticipantDto[];
   nodes: NodeDto[];
+  peers?: ConnectedPeerDto[];
+  consensusSummary?: ConsensusSummaryDto | null;
   contracts: ContractDto[];
   loans: LoanDto[];
   ghostAssessment: GhostAssessmentDto | null;
@@ -43,7 +57,7 @@ interface OverviewPanelProps {
   onRunReplay: () => Promise<ReplayDto | null>;
   onCreateSnapshot: () => Promise<void>;
   onCreateBackup: () => Promise<void>;
-  onNavigate: (tab: "regions" | "wallets" | "tokens" | "vectors" | "dag") => void;
+  onNavigate: (tab: ExplorerTabId, focusId?: string) => void;
   onOpenAuth: () => void;
 }
 
@@ -62,6 +76,8 @@ export function OverviewPanel({
   tokens,
   participants,
   nodes,
+  peers = [],
+  consensusSummary,
   contracts,
   loans,
   ghostAssessment,
@@ -77,18 +93,7 @@ export function OverviewPanel({
 }: OverviewPanelProps) {
   const [replayResult, setReplayResult] = useState<ReplayDto | null>(null);
   const [replaying, setReplaying] = useState(false);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [busyOp, setBusyOp] = useState<string | null>(null);
-
-  async function copyValue(key: string, val: string) {
-    try {
-      await navigator.clipboard?.writeText(val);
-    } catch {
-      // Clipboard API may be restricted in sandboxed iframes
-    }
-    setCopiedField(key);
-    setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 1500);
-  }
 
   async function handleReplay() {
     setReplaying(true);
@@ -127,12 +132,55 @@ export function OverviewPanel({
   }
 
   const primaryToken = tokens[0] ?? null;
-  const recentEvents = [...events].reverse().slice(0, 6);
+  const recentEvents = useMemo(() => [...events].reverse().slice(0, 8), [events]);
+
+  const opBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ev of events) {
+      const op = extractOperationLabel(ev.operation);
+      counts.set(op, (counts.get(op) ?? 0) + 1);
+    }
+    const sorted = Array.from(counts.entries())
+      .map(([op, count]) => ({ op, count }))
+      .sort((a, b) => b.count - a.count);
+    const total = events.length || 1;
+    return sorted.slice(0, 6).map((item) => ({
+      ...item,
+      pct: Math.round((item.count / total) * 100),
+    }));
+  }, [events]);
+
+  const latestEventRoot = snapshots[0]?.event_root ?? null;
 
   return (
     <div className="space-y-6">
+      {/* Eve Quick Banner */}
+      <section className="flex flex-wrap items-center justify-between gap-4 border border-slate-200 bg-white px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center border border-blue-200 bg-blue-50 text-blue-700">
+            <Compass className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-slate-900">
+              Evechain Explorer · {status.network_name}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500">
+              profile={status.network_mode} · protocol={status.protocol_version ?? "unknown"} · kernel={status.kernel_version}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate("eve")}
+          className="inline-flex items-center gap-1.5 border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
+        >
+          <span>Open Eve Intelligence Graph</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </section>
+
       {/* KPI Metric Strip — Flat 1px grid */}
-      <div className="grid grid-cols-2 border border-slate-200 bg-white lg:grid-cols-4">
+      <div className="grid grid-cols-2 border border-slate-200 bg-white lg:grid-cols-5">
         <button
           type="button"
           onClick={() => onNavigate("regions")}
@@ -145,7 +193,7 @@ export function OverviewPanel({
             {spaces.length}
             <span className="ml-1.5 text-sm font-normal text-slate-400">/ {status.region_count}</span>
           </div>
-          <div className="mt-1 font-mono text-[11px] text-slate-500">
+          <div className="mt-1 truncate font-mono text-[11px] text-slate-500">
             {regions[0] ? `${regions[0].region_name} · ${regions[0].region_prefix ?? "—"}` : "No regions"}
           </div>
         </button>
@@ -156,46 +204,62 @@ export function OverviewPanel({
           className="border-b border-slate-200 p-4 text-left transition-colors hover:bg-slate-50 lg:border-b-0 lg:border-r"
         >
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Wallets / Participants
+            Wallets / Contracts
           </div>
           <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900">
             {status.wallet_count}
-            <span className="ml-1.5 text-sm font-normal text-slate-400">/ {participants.length}</span>
+            <span className="ml-1.5 text-sm font-normal text-slate-400">/ {contracts.length}</span>
           </div>
           <div className="mt-1 font-mono text-[11px] text-slate-500">
-            {nodes.length} nodes · {contracts.length} contracts · {loans.length} loans
+            {tokens.length} tokens · {loans.length} loans
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigate("dag")}
-          className="border-r border-slate-200 p-4 text-left transition-colors hover:bg-slate-50"
+          onClick={() => onNavigate("nodes")}
+          className="border-b border-r border-slate-200 p-4 text-left transition-colors hover:bg-slate-50 lg:border-b-0"
         >
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Event DAG / Balance Vectors
+            Nodes / P2P Peers
           </div>
           <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900">
-            {status.event_count}
-            <span className="ml-1.5 text-sm font-normal text-slate-400">/ {status.vector_count}</span>
+            {nodes.length}
+            <span className="ml-1.5 text-sm font-normal text-slate-400">/ {peers.length}</span>
           </div>
           <div className="mt-1 font-mono text-[11px] text-slate-500">
-            Clock {status.state_root.logical_clock} · {snapshots.length} certs
+            {participants.length} registered participants
           </div>
         </button>
 
-        <div className="p-4">
+        <button
+          type="button"
+          onClick={() => onNavigate("consensus")}
+          className="border-r border-slate-200 p-4 text-left transition-colors hover:bg-slate-50"
+        >
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Deterministic Replay & State
+            Consensus / Events
+          </div>
+          <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900">
+            {consensusSummary?.height ?? status.height ?? status.state_root.logical_clock}
+            <span className="ml-1.5 text-sm font-normal text-slate-400">/ {status.event_count}</span>
+          </div>
+          <div className="mt-1 font-mono text-[11px] text-slate-500">
+            {status.signer_count} signers · {snapshots.length} certs
+          </div>
+        </button>
+
+        <div className="col-span-2 border-t border-slate-200 p-4 lg:col-span-1 lg:border-t-0">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Deterministic State
           </div>
           <div
-            className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${statusTextClass(status.verification_status)}`}
+            className={`mt-1.5 font-mono text-xl font-semibold tabular-nums ${statusTextClass(status.verification_status)}`}
           >
             {status.verification_status}
           </div>
           <div className="mt-1 font-mono text-[11px] text-slate-500">
-            {status.storage_engine} · wal {status.wal_consistency_ok ? "ok" : "unverified"} · eq{" "}
-            {status.equivocation_count}
+            {status.storage_engine} · eq {status.equivocation_count}
           </div>
         </div>
       </div>
@@ -205,9 +269,9 @@ export function OverviewPanel({
         <section className="border border-slate-200 bg-white xl:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Node Identity & State Root</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Node Identity, Commitments &amp; State Root</h2>
               <p className="text-xs text-slate-500">
-                {status.network_name} · {status.network_mode}
+                Cryptographic digests reported by authoritative node runtime
               </p>
             </div>
             <button
@@ -223,46 +287,30 @@ export function OverviewPanel({
 
           <div className="divide-y divide-slate-100">
             {[
-              { key: "node_id", label: "Node Identifier", value: status.node_id || "—" },
-              {
-                key: "node_pubkey",
-                label: "Node Ed25519 Pubkey",
-                value: status.node_pubkey || "—",
-              },
-              {
-                key: "root_hash",
-                label: "Canonical State Root",
-                value: status.state_root.root_hash,
-              },
-              { key: "replay_hash", label: "DAG Replay Digest", value: status.replay_hash },
-              {
-                key: "storage",
-                label: "Storage Engine",
-                value: `${status.storage_engine} (replay: ${status.replay_status}, equivocations: ${status.equivocation_count})`,
-              },
+              { label: "Node Identifier", value: status.node_id || "" },
+              { label: "Node Ed25519 Pubkey", value: status.node_pubkey || "" },
+              { label: "Genesis Commitment", value: status.genesis_commitment || "" },
+              { label: "Canonical State Root", value: status.state_root.root_hash },
+              { label: "DAG Replay Digest", value: status.replay_hash },
+              { label: "Event History Root", value: latestEventRoot || "" },
             ].map((item) => (
               <div
-                key={item.key}
-                className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                key={item.label}
+                className="flex flex-col gap-1 px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <span className="text-xs font-medium text-slate-500">{item.label}</span>
-                <div className="flex items-center gap-2">
-                  <code className="break-all font-mono text-xs text-slate-800">{item.value}</code>
-                  <button
-                    type="button"
-                    onClick={() => copyValue(item.key, item.value)}
-                    className="shrink-0 p-1 text-slate-400 hover:text-slate-700"
-                    title="Copy value"
-                  >
-                    {copiedField === item.key ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
+                <HashChip value={item.value} head={16} tail={12} />
               </div>
             ))}
+            <div className="flex flex-col gap-1 px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-xs font-medium text-slate-500">Storage &amp; Proofs</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-700">
+                <span>{status.storage_engine}</span>
+                <span>· WAL {status.wal_consistency_ok ? "OK" : "UNVERIFIED"}</span>
+                <span>· Replay</span>
+                <VerificationTag status={status.replay_status} />
+              </div>
+            </div>
           </div>
 
           {replayResult && (
@@ -322,22 +370,14 @@ export function OverviewPanel({
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3 text-xs">
-                  <span className="text-slate-500">Max Cap</span>
+                  <span className="text-slate-500">Drained Fees Collected</span>
                   <span className="font-mono tabular-nums text-slate-700">
-                    {formatTokenUnitsClient(primaryToken.max_supply, primaryToken.decimals)}
+                    {formatTokenUnitsClient(primaryToken.drained_fees_collected ?? "0", primaryToken.decimals)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3 text-xs">
                   <span className="text-slate-500">Supply Conservation</span>
-                  <span
-                    className={`font-mono font-medium ${statusTextClass(primaryToken.conservation.verification_status)}`}
-                  >
-                    {primaryToken.conservation.verification_status === "VERIFIED"
-                      ? "CONSERVED (VERIFIED)"
-                      : primaryToken.conservation.verification_status === "INVALID"
-                        ? "VIOLATION (INVALID)"
-                        : primaryToken.conservation.verification_status}
-                  </span>
+                  <VerificationTag status={primaryToken.conservation.verification_status} />
                 </div>
                 <div className="flex items-center justify-between py-3 text-xs">
                   <span className="text-slate-500">Active Holders</span>
@@ -348,7 +388,7 @@ export function OverviewPanel({
               </div>
             ) : (
               <div className="p-5 text-xs text-slate-500">
-                No vector tokens registered yet. Issue a token in Tokens &amp; Drain.
+                No vector tokens registered yet. Issue a token in Tokens, Supply &amp; DeEco.
               </div>
             )}
           </div>
@@ -365,7 +405,7 @@ export function OverviewPanel({
                 className="inline-flex items-center justify-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-50"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
-                {busyOp === "snapshot" ? "Saving..." : "Check Certs"}
+                {busyOp === "snapshot" ? "Checking..." : "Check Certs"}
               </button>
               <button
                 type="button"
@@ -381,31 +421,25 @@ export function OverviewPanel({
         </section>
       </div>
 
-      {/* Hierarchy Commitments & Ghost Entity Risk Assessment */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      {/* Hierarchy Commitments, Ghost Entity Risk, & Operation Breakdown */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <section className="border border-slate-200 bg-white">
           <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-3.5">
             <Layers className="h-4 w-4 text-blue-600" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Hierarchy Commitments</h2>
-              <p className="text-xs text-slate-500">
-                Network -&gt; Space -&gt; Region -&gt; Wallet -&gt; Token BLAKE3 commitment chain
-              </p>
+              <p className="text-xs text-slate-500">Network -&gt; Space -&gt; Region -&gt; Wallet -&gt; Token</p>
             </div>
           </div>
           {hierarchyCommitments ? (
             <div className="divide-y divide-slate-100 px-5 text-xs">
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-slate-500">Network Commitment</span>
-                <code className="font-mono text-slate-800">
-                  {shortenHash(hierarchyCommitments.network_commitment, 14, 10)}
-                </code>
+                <HashChip value={hierarchyCommitments.network_commitment} head={10} tail={8} />
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <span className="text-slate-500">Ghost Ledger Commitment</span>
-                <code className="font-mono text-slate-800">
-                  {shortenHash(hierarchyCommitments.ghost_commitment, 14, 10)}
-                </code>
+                <span className="text-slate-500">Ghost Commitment</span>
+                <HashChip value={hierarchyCommitments.ghost_commitment} head={10} tail={8} />
               </div>
               <div className="grid grid-cols-4 gap-2 py-3 text-center font-mono">
                 <div className="border border-slate-100 bg-slate-50 p-2">
@@ -446,41 +480,62 @@ export function OverviewPanel({
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Ghost Entity Risk Inspection</h2>
-              <p className="text-xs text-slate-500">
-                Authoritative tracking of parentless &amp; ghost-flagged entities under Network scope
-              </p>
+              <p className="text-xs text-slate-500">Parentless &amp; ghost-flagged entities</p>
             </div>
           </div>
           {ghostAssessment ? (
             <div className="space-y-3 p-5 text-xs">
-              <div className="grid grid-cols-2 gap-3 font-mono sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 font-mono sm:grid-cols-4">
                 <div className="border border-slate-200 bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Total Ghost</div>
+                  <div className="text-[10px] text-slate-500">Total</div>
                   <div className="font-semibold text-slate-900">{ghostAssessment.total_ghost_entities}</div>
                 </div>
                 <div className="border border-slate-200 bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Parentless Reg</div>
+                  <div className="text-[10px] text-slate-500">Regions</div>
                   <div className="font-semibold text-slate-900">{ghostAssessment.parentless_regions.length}</div>
                 </div>
                 <div className="border border-slate-200 bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Parentless Wlt</div>
+                  <div className="text-[10px] text-slate-500">Wallets</div>
                   <div className="font-semibold text-slate-900">{ghostAssessment.parentless_wallets.length}</div>
                 </div>
                 <div className="border border-slate-200 bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Parentless Tok</div>
+                  <div className="text-[10px] text-slate-500">Tokens</div>
                   <div className="font-semibold text-slate-900">{ghostAssessment.parentless_tokens.length}</div>
                 </div>
               </div>
               <div className="font-mono text-[11px] text-slate-600">
-                Risk Flags:{" "}
-                {ghostAssessment.risk_flags.length > 0
-                  ? ghostAssessment.risk_flags.join(", ")
-                  : "NONE"}
+                Flags: {ghostAssessment.risk_flags.length > 0 ? ghostAssessment.risk_flags.join(", ") : "NONE"}
               </div>
             </div>
           ) : (
             <div className="px-5 py-6 text-xs text-slate-500">
               No Ghost Entity risk assessment available (node disconnected or proofs absent).
+            </div>
+          )}
+        </section>
+
+        <section className="border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-slate-900">Event Operation Distribution</h2>
+            <p className="text-xs text-slate-500">Breakdown across {events.length} loaded events</p>
+          </div>
+          {opBreakdown.length === 0 ? (
+            <div className="px-5 py-6 text-xs text-slate-500">No events loaded yet.</div>
+          ) : (
+            <div className="space-y-2.5 p-5 text-xs">
+              {opBreakdown.map((row) => (
+                <div key={row.op} className="space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="truncate font-medium text-slate-800">{row.op}</span>
+                    <span className="tabular-nums text-slate-500">
+                      {row.count} ({row.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full bg-slate-100">
+                    <div className="h-1.5 bg-blue-600" style={{ width: `${Math.max(4, row.pct)}%` }} />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
@@ -495,13 +550,22 @@ export function OverviewPanel({
               BLAKE3-hashed transitions ordered by logical clock
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("dag")}
-            className="text-xs font-medium text-blue-600 hover:text-blue-700"
-          >
-            Inspect Full DAG
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate("activity")}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              Live Activity Feed
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("dag")}
+              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+            >
+              Inspect Full DAG
+            </button>
+          </div>
         </div>
 
         {recentEvents.length === 0 ? (
@@ -517,13 +581,17 @@ export function OverviewPanel({
                   <th className="px-4 py-2.5">Operation</th>
                   <th className="px-4 py-2.5">Entity</th>
                   <th className="px-4 py-2.5">Event Hash</th>
-                  <th className="px-4 py-2.5">Region / Kind</th>
+                  <th className="px-4 py-2.5">Proof</th>
                   <th className="px-5 py-2.5 text-right">Timestamp</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {recentEvents.map((ev) => (
-                  <tr key={ev.event_hash} className="hover:bg-slate-50/80">
+                  <tr
+                    key={ev.event_hash}
+                    onClick={() => onNavigate("dag", ev.event_hash)}
+                    className="cursor-pointer hover:bg-slate-50/80"
+                  >
                     <td className="px-5 py-2.5 font-mono tabular-nums text-slate-600">
                       #{ev.logical_clock}
                     </td>
@@ -536,10 +604,10 @@ export function OverviewPanel({
                     <td className="px-4 py-2.5 font-mono text-slate-700">
                       {shortenHash(ev.event_hash, 12, 8)}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-slate-500">
-                      {ev.region_id
-                        ? shortenHash(ev.region_id, 10, 6)
-                        : ev.entity_kind ?? "—"}
+                    <td className="px-4 py-2.5">
+                      <VerificationTag
+                        status={ev.verification_status ?? (ev.certified ? "VERIFIED" : "UNVERIFIED")}
+                      />
                     </td>
                     <td className="px-5 py-2.5 text-right font-mono tabular-nums text-slate-500">
                       {formatTimestampMs(ev.timestamp)}
