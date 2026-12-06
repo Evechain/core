@@ -1,24 +1,88 @@
-# Evechain Network Architecture Guide
+# Architecture
 
-See `docs/final-product/FINAL_ARCHITECTURE.md` for the complete system specification.
+Evechain Core is the reference implementation of the Evechain Web4 protocol. The Rust protocol crates define the canonical data model and accepted state transitions; the node coordinates peers, signers and durable state; the API, SDKs, CLI and Explorer expose network functionality to applications and operators.
 
-## Layer Responsibilities
+This document describes the implementation in this repository. It is not a proposal for future components and does not imply that every configured network is deployed or independently operated.
 
-1. **Language Frontend (`vendor/vectorspace`, `v-langx` v1.2.0)**: Parses `.vx` programs and `.vdx` declarative modules, enforces `.vdx` hash pinning and 3D scalar transfer rules, and produces deterministic `CompiledProgram` artifacts (`compiled_program_hash`).
-2. **Protocol Authority (`crates/evechain-core`)**: Validates participant scopes, nonces, and replay resistance; executes `.vx` operations on cloned state for atomic zero-partial-state rollback; and provides deterministic event-sourced entity reconstruction and ledger proof checks.
-3. **BFT Consensus (`crates/evechain-consensus`)**: Enforces signer eligibility, independent signer recompilation & re-execution of `ProgramSourceBundle`, equivocation checks, and `>= 2/3` (`6667` bps) Quorum Certificate finality.
-4. **Durable Storage (`crates/evechain-storage`)**: Maintains append-only `events.wal`, `consensus_commits.wal`, atomic state snapshots, and startup profile/network identity verification.
-5. **Multi-Node Networking (`crates/evechain-node`)**: Runs `libp2p` discovery/gossip/sync, consensus loops, and public/private API services.
-6. **SDKs & Explorer (`sdks/*`, `crates/evechain-cli`, `app/*`)**: Thin cryptographic clients with distinct Node, Participant, Wallet, and Signer keys; zero authoritative ledger re-implementation outside Rust.
-7. **Legacy Facade (`src/*`, `include/evechain_core.h`)**: Preserved top-level compatibility crate (`evechain`).
+## The commit path
 
+A write moves through several distinct trust boundaries:
 
-## Web4 Is the Network Protocol
+1. **Client construction.** An SDK, CLI or application creates a typed operation or a signed Evebook program submission. It binds the request to a network ID, actor public key, unique request ID and actor nonce.
+2. **API admission.** The node's HTTP API parses the request, verifies its signature envelope and forwards the command to the node runtime. The API is an interface, not the authority that commits state.
+3. **Proposal staging.** The node/runtime arranges execution through the current proposal path. The core applies the operation against a staged copy of the pre-state and derives candidate events and a post-state root.
+4. **Independent signer checks.** Signers check the proposal's network, genesis, protocol version, epoch, signer-set and consensus-parameter commitments, proposer eligibility, parent commitment and pre-state root. For source programs, each signer independently recompiles the submitted source and module bundle, re-executes it and checks the resulting event commitments and post-state root.
+5. **Quorum and finality.** The consensus layer verifies signed supports from active members and accumulates their configured weights. A quorum certificate is created only when the proposal has the required approving weight. The certificate is checked against the active membership and the proposal's committed context.
+6. **Durable commit and publication.** The storage layer writes the event and consensus history and the associated commit metadata/checkpoint. The node then exposes the committed result through transaction/program status and event delivery.
 
-Web4 is not a separate product, optional application layer or parallel network. **Evechain is the Web4 network.** Its authoritative state machine treats Persons, Entities, Agents, Participants, Nodes, Spaces, Regions, Wallets, Tokens, Contracts and network events as parts of one shared protocol. The Rust kernel, BFT consensus, durable event history, P2P replication, APIs, SDKs, Vector Language and Explorer all implement or expose that same network.
+This is a responsibility map, not a promise that every handler follows a single synchronous call stack. Exact ordering, retry behavior and error handling are implemented in the node runtime, engine, consensus gate and storage code.
 
-New network genesis enables Web4 and commits that choice into its genesis hash and state root. A participant join provisions the participant's Person, personal Entity and pending-key Personal Agent atomically. Entity-scoped READ, WRITE, OWN and ACT capabilities, separate agent keys, assignment, revocation, operation validation and deterministic replay are enforced by the same protocol and consensus path.
+## Crate boundaries
 
-The historical `web4_enabled` genesis field exists only for backward compatibility with pre-Web4 ledgers. A node loading an old genesis must preserve its committed protocol history; changing an environment variable cannot turn that historical ledger into Web4. New genesis creation, including local, Beta and Live provisioning, defaults to Web4 and has no opt-out. Existing networks need a separately certified, quorum-approved migration before they can become Web4 networks.
+| Crate / area | What it owns |
+|---|---|
+| evechain-types | Shared identifiers, canonical encoding, Ed25519 helpers, protocol operations, state/event/consensus types, Web4 and DeEco models |
+| evechain-core | Genesis and ledger state, authorization, semantic validation, state transitions, Evebook program execution, events, proofs, replay and reconstruction |
+| evechain-consensus | Signer membership and epochs, proposer eligibility, proposal/support checks, equivocation detection, round changes and quorum certificates |
+| evechain-storage | Persistent metadata, event WAL, consensus commit WAL, certified checkpoints, indexes, commit markers and recovery |
+| evechain-node | Node identity, P2P transport/discovery, peer registry, bootstrap, replication, signer coordination, metrics, health and lifecycle |
+| evechain-api | Axum HTTP/WebSocket server, route handlers, signed-request extraction, CORS, TLS, request-size and rate-limit middleware |
+| evechain-cli | The eve command-line application for local identity, connection, onboarding, language, submission, ledger and Web4 operations |
+| evechain-sdk | Async Rust API client, protected client keys, signing, nonce reservation and stream consumption |
 
-See [Web4 Protocol Foundation](docs/web4/WEB4_PROTOCOL_FOUNDATION.md). The device-side V-SAA reasoning runtime is separate from this repository; core supplies the Person, Entity, Agent, assignment and capability protocol primitives it can use.
+The root package (src/) remains a compatibility/native-facing Rust library with FFI and optional Python exposure. It is not the module path to use when reasoning about the newer split protocol engine: the current protocol boundaries are the crates listed above. The separately vendored evebook-language package is built from vendor/evebook; it is a compiler dependency, not another ledger engine.
+
+## Data model
+
+### Network hierarchy and value
+
+The core state contains Spaces, Regions, Wallets and Tokens, together with participant/node membership and additional protocol entities such as contracts, loans and DeEco economies. A Token balance is represented by a three-dimensional vector:
+
+```text
+[token, auth_ratio_au, energy]
+```
+
+The first component is transferable. AuthRatio and Energy do not move with a wallet-to-wallet token transfer; dedicated protocol operations govern changes to these dimensions. Supply-conservation checks are applied to token supply and balance movements.
+
+Transfers also depend on the relative hierarchy of sender and recipient. The network's drain policy defines four transfer scopes: same wallet, different wallets in one Region, different Regions in one Space, and different Spaces. Each scope must be explicitly configured in genesis. An unconfigured rate is a validation failure.
+
+### Web4 principals and authority
+
+Web4 distinguishes a Person, Entity or Agent principal from the network's Participant and Node records. Participants are enrolled into network scopes; Nodes provide infrastructure; Persons, Entities and Agents participate in application-level identity and authority.
+
+A Person is linked to a participant and receives a personal Entity and a personal Agent record during the canonical join bootstrap. That Agent begins in PENDING_KEY and cannot act until an independent Agent public key is enrolled with proof-of-possession. Entities track creator, owner, controller, parent and lifecycle metadata. An Agent may be assigned to an Entity under a versioned assignment; it does not become its owner.
+
+Capabilities are scoped to exact Entity resources in Web4 v1 and separate READ, WRITE, OWN and ACT rights. Grants can ALLOW or DENY and can impose operation, time, amount and delegation constraints. Explicit DENY takes precedence; OWN does not automatically confer ACT.
+
+The network-side model is in crates/evechain-types/src/web4.rs and the authoritative rules are in crates/evechain-core/src/web4.rs. Device-side Agent execution and model integration live in the separate [Evechain Bots repository](https://github.com/Evechain/bots).
+
+## Consensus model
+
+Consensus is weighted, signature-based BFT with explicit network and signer context. A proposal binds at least the network ID, genesis commitment, protocol version, height, round, epoch, signer-set hash, consensus-parameter hash, parent commitment, pre/post state roots, operation scope and ordered events. Signers verify the proposal and its state transition before publishing support.
+
+The default quorum threshold is 6,667 basis points (66.67%) of active signer weight. The threshold is committed through the network consensus parameters and cannot be treated as a local node preference. The implementation also tracks signer epochs, round changes and equivocation evidence. A round-change support is not interchangeable with an approval for the proposal itself.
+
+Live genesis validation requires at least four active signers, unique node identities and a weight distribution in which no one active signer holds more than one third of total active weight. The current provisioning script and supplied deployment manifests are narrower: they are built for exactly four initial signers. Operational independence still has to be provided by network operators.
+
+## Event history and recovery
+
+A LedgerEvent binds its sequence and parent hashes, network/entity/operation metadata, actor key, logical clock, timestamp, payload hash, before/after hashes and event hash. Canonical serialization and BLAKE3 are used to derive and verify the commitments.
+
+Committed writes are represented in both event and consensus history. The storage implementation uses an event WAL, a consensus-commit WAL, pending/committed transaction markers and certified checkpoints. Recovery verifies genesis and consensus context, checks the event chain and exact event/commit alignment, verifies certificates, and replays committed proposals to reconstruct state. A trailing incomplete final WAL write can be quarantined under the narrowly defined recovery rule; corruption in a committed prefix is not silently repaired.
+
+Do not edit WAL files or replace a node's genesis as a routine repair procedure. Follow the [recovery guide](docs/operations/NODE_RECOVERY.md).
+
+## Interfaces and non-authoritative components
+
+- **HTTP/WebSocket API:** the API embedded in evechain-node is the network-facing API. The standalone evechain-api executable has no attached consensus backend; it must not be presented as a full network RPC.
+- **SDKs:** Rust, JavaScript, TypeScript, Python and Go clients handle transport, canonical request construction and signing. They do not bypass node validation, membership or consensus.
+- **CLI:** eve is an API client and local language/identity utility. evechain-node is the separate infrastructure executable.
+- **Explorer:** the Next.js application presents network and ledger information through APIs. It is not a validator and does not own authoritative state.
+- **Native bindings:** the bindings/ area and root compatibility crate expose integration surfaces; they do not replace the split protocol crates.
+- **Bots:** the separate project runs device-side Agents and connects their actions to Core through the network API. Model output remains untrusted input.
+
+## Version and change boundaries
+
+The current protocol version is vector-network/2.0.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
+
+For contributor workflows and required CI, see [CONTRIBUTING.md](CONTRIBUTING.md) and [the engineering references](docs/engineering/README.md).

@@ -1,3 +1,6 @@
+use evechain_api::SignedOperationHttpRequest;
+use evechain_core::identity::JoinNetworkRequest;
+use evechain_core::language::SubmitProgramRequest;
 use evechain_storage::CommittedProposalRecord;
 use evechain_types::*;
 use serde::{Deserialize, Serialize};
@@ -37,6 +40,37 @@ pub enum P2pSyncRequest {
     RelayProgramSubmission {
         request_json: serde_json::Value,
     },
+    /// Obtain a challenge from the scheduled proposer, which records it in
+    /// the state used to validate the subsequent participant join.
+    RelayIssueChallenge {
+        network_id: String,
+        forward_hops: u8,
+    },
+    /// Signed application requests sent only to a peer that advertises
+    /// api-forward-v1 in its Identify agent metadata.
+    RelayJoinParticipant {
+        network_id: String,
+        forward_hops: u8,
+        request: Box<JoinNetworkRequest>,
+    },
+    RelayProgramSubmissionV1 {
+        network_id: String,
+        forward_hops: u8,
+        request: Box<SubmitProgramRequest>,
+    },
+    RelaySignedOperation {
+        network_id: String,
+        forward_hops: u8,
+        request: Box<SignedOperationHttpRequest>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForwardedApiKind {
+    Challenge,
+    Join,
+    Program,
+    Transaction,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,5 +92,9 @@ pub enum P2pSyncResponse {
     ProgramForwardResult {
         ok: bool,
         response: serde_json::Value,
+    },
+    ForwardedApiResult {
+        kind: ForwardedApiKind,
+        result: serde_json::Value,
     },
 }

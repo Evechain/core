@@ -77,8 +77,8 @@ Write nonces are persisted per network and participant under ~/.evechain/nonces 
 Python 3.10 or newer. The core package does not require third-party runtime dependencies.
 
 - [SDK guide](https://github.com/Evechain/core/blob/main/docs/sdk/PYTHON.md)
-- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/DEVELOPER_QUICKSTART.md)
-- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/API.md)
+- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/developers/QUICKSTART.md)
+- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/reference/HTTP_API.md)
 - [Source and examples](https://github.com/Evechain/core/tree/main/sdks/python)
 
 License: MIT OR Apache-2.0, as declared in package metadata.

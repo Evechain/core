@@ -1,5 +1,5 @@
 # Public Bootstrap / Seed Node Configuration Example
-# Seed nodes assist peer discovery and relay but hold zero unilateral ledger authority.
+# Seed nodes assist peer discovery but do not run a libp2p relay server.
 
 network_id = "vector-main"
 network_name = "Evechain Live"
@@ -11,7 +11,7 @@ node_kind = "BOOTSTRAP_SEED"
 enable_p2p = true
 enable_public_api = true
 enable_signer = false
-enable_relay_server = true
+enable_relay_server = false
 
 p2p_listen_addresses = ["/ip4/0.0.0.0/tcp/7001"]
 advertised_addresses = ["/dns4/seed1.evechain.example/tcp/7001"]

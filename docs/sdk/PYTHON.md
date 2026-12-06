@@ -1,52 +1,49 @@
-# Evechain Python SDK (`evechain_sdk`)
+# Python SDK
 
-## Overview
+The official Python client is published as evechain-sdk from sdks/python. It supports Python 3.10 and newer. The SDK implements canonical JSON, BLAKE3, Ed25519 signing, HTTP transport, participant onboarding, protocol operations, Evebook submission and event streaming using its Python implementation.
 
-`evechain_sdk` (`sdks/python`) is a self-contained Python 3.10+ SDK implementing pure Python BLAKE3, RFC 8032 Ed25519 (with optional `evechain_native` PyO3 acceleration via `bindings/python`), canonical JSON serialization, `.vdx` import resolution, HTTP transport, and RFC 6455 WebSocket event streaming using Python standard library modules (`urllib`, `socket`, `hashlib`, `hmac`).
+## Install
 
-## Live Workflow (`examples/python/workflow.py`)
-
-```bash
-EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
-EVECHAIN_NETWORK_ID=vector-devnet-1 \
-python3 examples/python/workflow.py
+```sh
+python -m pip install evechain-sdk==0.2.0
 ```
 
+The optional native extra installs the evechain-native binding when that package is available:
+
+```sh
+python -m pip install "evechain-sdk[native]==0.2.0"
+```
+
+## Connect
+
 ```python
+import os
 from evechain_sdk import ClientIdentity, EvechainClient
 
-identity = ClientIdentity.generate("py-participant")
-client = EvechainClient("http://127.0.0.1:18081", identity, expected_network_id="vector-devnet-1")
-client.connect()
-client.join(["NETWORK", "SPACE", "REGION", "WALLET", "TOKEN"])
-sub = client.submit_vx_file("examples/vector-language/create-token.vx")
-print(sub["status"], sub["final_state_root"])
+endpoint = os.environ["EVECHAIN_ENDPOINT"]
+network_id = os.environ["EVECHAIN_NETWORK_ID"]
+
+identity = ClientIdentity.generate("python-service")
+client = EvechainClient(endpoint, identity, expected_network_id=network_id)
+
+network = client.connect()
+participant = client.join(["NETWORK"])
+
+print(network["network_id"], participant)
 ```
 
-## Actor-scoped signed operations
+Use the operator's endpoint and network ID. Persist the same participant/node identity securely and restore it after restart; do not generate a fresh identity for each process.
 
-The default `submit_operation` signs as the participant in `ClientIdentity`. Use `submit_operation_as` for a separately enrolled agent or another authorized actor. The exported `NetworkOperationSigner` protocol accepts a public-key property and a synchronous Ed25519 signing method, so it can be implemented by a local key wrapper, HSM adapter or remote signing client.
+## Signed operations
 
-```python
-from evechain_sdk import NetworkOperationSigner
+The default submit_operation path signs with the participant key. For another enrolled actor, use the actor-specific submission method with a NetworkOperationSigner implementation that exposes the actor public key and performs Ed25519 signing. This can be backed by a managed key service. Core verifies the enrolled key and the full operation authorization; the SDK does not grant capabilities.
 
-class ManagedAgentSigner:
-    public_key_hex = "64-character-ed25519-public-key-hex"
+The exact payload shapes are defined by crates/evechain-types and the [operation reference](../reference/OPERATIONS.md).
 
-    def sign(self, message: bytes) -> str:
-        return key_service.sign_ed25519(self.public_key_hex, message)
+## Durable nonce reservations
 
-receipt = client.submit_operation_as(
-    {"op": "UpdateEntityMetadata", "payload": {
-        "entity_id": "ent_example",
-        "metadata": {"status": "active"},
-    }},
-    ManagedAgentSigner(),
-)
-```
+The client stores reservations per network and actor under the user's Evechain directory by default. A custom nonce_store_path can be supplied when constructing EvechainClient. Reservation is persisted before the HTTP operation, so a lost response does not reset the counter on process restart. Back up and protect nonce state, and avoid using one identity concurrently with independent stores.
 
-Each actor uses its own durable nonce sequence. The node verifies that the actor is enrolled and authorized, and applies the same operation validation and consensus rules as participant-signed writes.
+## Development
 
-## Durable request nonces
-
-The Python client persists nonce reservations per network and participant under `~/.evechain/nonces` before sending signed writes. A custom file may be supplied with `nonce_store_path=...` when constructing `EvechainClient`. Reservation is persisted before the HTTP operation, so a lost response will not reset the counter on process restart.
+The Python package source is sdks/python. The runnable example is examples/python/workflow.py. The CI suite runs Python SDK tests and cross-language parity checks; run both when changing signing, numeric conversion or canonical serialization.

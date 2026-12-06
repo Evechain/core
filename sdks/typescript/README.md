@@ -78,8 +78,8 @@ The published dist directory contains ESM output, source maps and .d.ts declarat
 ## Documentation
 
 - [SDK guide](https://github.com/Evechain/core/blob/main/docs/sdk/TYPESCRIPT.md)
-- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/DEVELOPER_QUICKSTART.md)
-- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/API.md)
+- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/developers/QUICKSTART.md)
+- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/reference/HTTP_API.md)
 - [Source and examples](https://github.com/Evechain/core/tree/main/sdks/typescript)
 
 License: MIT OR Apache-2.0, as declared in package metadata.

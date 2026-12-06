@@ -18,6 +18,7 @@ import {
   EvechainClient as JsEvechainClient,
 } from "../../sdks/javascript/index.js";
 import {
+  canonicalJsonBytes as jsBrowserCanonicalBytesForPrototypeTest,
   browserKeypairFromPrivateHex as jsBrowserFromPriv,
   canonicalProgramSubmitObject as jsBrowserProgramObj,
   canonicalAgentKeyEnrollmentObject as jsBrowserAgentPopObj,
@@ -558,6 +559,20 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
       resourceScope: { resource_kind: "ENTITY", resource_id: "ent_parity" },
       timestampMs: 123456,
     };
+    const prototypePayload = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}'
+    );
+    const expectedPrototypeJson =
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}';
+    assert.equal(
+      Buffer.from(canonicalJsonBytes(prototypePayload)).toString("utf8"),
+      expectedPrototypeJson,
+    );
+    assert.equal(
+      Buffer.from(browserCanonicalJsonBytes(prototypePayload)).toString("utf8"),
+      expectedPrototypeJson,
+    );
+    assert.equal(({}).polluted, undefined);
     const tsRead = Buffer.from(canonicalJsonBytes(canonicalWeb4ReadObject(readPayload))).toString("utf8");
     const browserRead = Buffer.from(browserCanonicalJsonBytes(browserWeb4ReadObject(readPayload))).toString("utf8");
     assert.equal(browserRead, tsRead);
@@ -577,3 +592,47 @@ test("JS, Browser-JS, TS, and Browser-TS expose full contracts, loans, explorer,
 });
 
 
+
+
+test("canonical JSON treats prototype-sensitive property names as ordinary data", () => {
+  const payload = JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}',
+  );
+  const expected =
+    '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}';
+  assert.equal(Buffer.from(jsCanonicalJsonBytes(payload)).toString("utf8"), expected);
+  assert.equal(Buffer.from(jsBrowserCanonicalBytesForPrototypeTest(payload)).toString("utf8"), expected);
+  assert.equal(({}).polluted, undefined);
+});
+
+test("JavaScript and browser canonicalization reject unsafe integers instead of signing rounded values", async () => {
+  const unsafeInteger = Number.MAX_SAFE_INTEGER + 1;
+  assert.throws(
+    () => jsCanonicalJsonBytes({ amount: unsafeInteger }),
+    /safe-integer range/,
+  );
+  assert.throws(
+    () => jsTransferObj({
+      networkId: "vector-devnet-1",
+      tokenId: "tok_large",
+      fromWalletId: "wal_a",
+      toWalletId: "wal_b",
+      amount: unsafeInteger,
+    }),
+    /safe integer/,
+  );
+  assert.throws(
+    () => jsBrowserTransferObj({
+      networkId: "vector-devnet-1",
+      tokenId: "tok_large",
+      fromWalletId: "wal_a",
+      toWalletId: "wal_b",
+      amount: unsafeInteger,
+    }),
+    /safe integer/,
+  );
+  assert.throws(
+    () => jsCanonicalJsonBytes({ amount: Number.POSITIVE_INFINITY }),
+    /non-finite/,
+  );
+});

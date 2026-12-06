@@ -17,6 +17,17 @@ type NetworkInfo struct {
 	AllowBootstrapAtlas  bool     `json:"allow_bootstrap_atlas"`
 }
 
+// ParticipantChallenge is the complete server-issued enrollment challenge.
+// Keep every field when forwarding the envelope so another proposer can verify
+// a join even when issuance and submission reach different RPC nodes.
+type ParticipantChallenge struct {
+	ChallengeID string `json:"challenge_id"`
+	NetworkID   string `json:"network_id"`
+	Nonce       string `json:"nonce"`
+	IssuedAtMs  uint64 `json:"issued_at_ms"`
+	ExpiresAtMs uint64 `json:"expires_at_ms"`
+}
+
 type CreatedEntitySummary struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`

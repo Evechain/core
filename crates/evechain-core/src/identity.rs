@@ -33,7 +33,11 @@ pub fn verify_participant_join_intent(
     network_id: &str,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    if challenge.challenge_id != req.challenge_id
+    if req
+        .challenge
+        .as_ref()
+        .is_some_and(|supplied| supplied != challenge)
+        || challenge.challenge_id != req.challenge_id
         || challenge.network_id != network_id
         || challenge.nonce.len() != 64
         || !challenge.nonce.bytes().all(|b| b.is_ascii_hexdigit())
@@ -171,6 +175,10 @@ pub struct JoinNetworkRequest {
     pub node_signature: String,
     #[serde(default)]
     pub scope_authorizations: Vec<SignedScopeAuthorization>,
+    /// Complete challenge envelope lets the scheduled proposer verify a join
+    /// even when challenge issuance and submission reach different RPC nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<ParticipantChallenge>,
 }
 
 const NETWORK_GOVERNANCE_BASES: [&str; 2] = ["network_governance", "genesis_governance"];
@@ -337,8 +345,21 @@ pub fn verify_and_register_participant(
     timestamp_ms: u64,
 ) -> EResult<(ParticipantRecord, NodeRecord, LedgerEvent)> {
     let challenge = state.challenges.remove(&req.challenge_id).ok_or_else(|| {
-        EvechainError::Authorization("unknown or already used challenge_id".to_string())
+        EvechainError::Authorization(
+            "unknown or already used challenge_id; request a fresh challenge from the network RPC"
+                .to_string(),
+        )
     })?;
+    if req
+        .challenge
+        .as_ref()
+        .is_some_and(|supplied| supplied != &challenge)
+    {
+        return Err(EvechainError::Authorization(
+            "supplied join challenge does not match the challenge issued by the scheduled proposer"
+                .to_string(),
+        ));
+    }
 
     if timestamp_ms > challenge.expires_at_ms {
         return Err(EvechainError::Authorization(
@@ -942,7 +963,7 @@ mod onboarding_regressions {
         )
         .expect("canonical join message");
         JoinNetworkRequest {
-            challenge_id: challenge.challenge_id,
+            challenge_id: challenge.challenge_id.clone(),
             participant_pubkey: participant.public_key_hex.clone(),
             node_pubkey: node.public_key_hex.clone(),
             display_name: "regression-participant".to_string(),
@@ -953,8 +974,33 @@ mod onboarding_regressions {
                 .sign(&message)
                 .expect("participant test signature"),
             node_signature: node.sign(&message).expect("node test signature"),
+            challenge: Some(challenge),
             scope_authorizations: Vec::new(),
         }
+    }
+
+    #[test]
+    fn client_supplied_challenge_cannot_replace_an_rpc_issued_challenge() {
+        let (mut state, _) = test_state();
+        let participant = KeypairMaterial::generate("self-issued-challenge-participant");
+        let node = KeypairMaterial::generate("self-issued-challenge-node");
+        let request = join_request(&mut state, &participant, &node, 100);
+        state.challenges.remove(&request.challenge_id);
+
+        let error = verify_and_register_participant(&mut state, &request, 100)
+            .expect_err("a self-supplied challenge must not authorize enrollment");
+        assert!(
+            error
+                .to_string()
+                .contains("unknown or already used challenge_id"),
+            "unexpected error: {error}"
+        );
+        assert!(!state
+            .participants
+            .contains_key(&derive_participant_id(&request.participant_pubkey)));
+        assert!(!state
+            .nodes
+            .contains_key(&derive_node_id(&request.node_pubkey)));
     }
 
     #[test]

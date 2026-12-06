@@ -1,16 +1,46 @@
-# Vector Language (`v-langx` v1.2.0) Specification
+# Vector Language specification
 
-Vector Language (`.vx` executable programs and `.vdx` reusable declarative definition modules) is parsed and compiled by `vendor/vectorspace` (`v-langx` v1.2.0).
+This page documents the language constraints exposed by the current Evechain integration. The vendored compiler is the executable grammar reference; this guide should be updated with any compiler release that changes accepted syntax or semantics.
 
-## File Kinds
-- **`.vx` (Executable Program)**: Declares optional `import` modules, network hierarchy creation (`space create`, `region create`, `wallet create`, `token create`), transfers (`transfer`), vContracts (`contract create`, `contract execute`), vLoans (`loan create`, `loan execute`), and proof/reconstruction checks (`verify proof network`, `reconstruct`).
-- **`.vdx` (Declarative Definition Module)**: Reusable declarations (`space create`, `region create`, `wallet create`, `token create`, `contract create`, `loan create`, `certify`). **Runtime execution ops** (`transfer`, `drain`, `contract execute`, `loan execute`, `connect`, `join`) are rejected at compile time in `.vdx` files.
+## File kinds
 
-## Token Vector Dimension Invariants
-Every token uses a 3-dimensional vector `[token, authratio(au), energy]`:
-- `dimensions = 3;` is mandatory.
-- **Dimension 0 (`token`)**: The sole transferable dimension.
-- **Dimension 1 (`authratio(au)`)** & **Dimension 2 (`energy`)**: Protocol-governed dimensions; direct mutation or array-form transfers (e.g., `amount [10, 5, 1]`) are rejected at compile time and runtime.
+| File | Role | Execution rules |
+|---|---|---|
+| .vx | Executable program | May contain supported setup, validation and execution operations |
+| .vdx | Declarative module | May define reusable declarations; runtime execution operations are rejected during compilation |
 
-## ATLAS Bootstrap Rule
-Creating `ATLAS` / `Atlas Core Space` / `Atlas Genesis Region` is permitted in `SANDBOX` and `BETA` profiles, and strictly rejected in `LIVE` unless explicitly authorized in `GenesisConfig.allow_bootstrap_atlas`.
+A .vdx module is not an alternate executable entry point. It is resolved as a dependency of a program and becomes part of the submitted, hash-committed source bundle.
+
+## Compiler compatibility
+
+The current wire compatibility identifiers are:
+- Language: v-langx/1.2.0
+- Compiler: vectorspace-compiler/1.2.0
+- Rust package: evebook-language
+- Source: vendor/evebook
+
+The package name and the compatibility strings serve different purposes. Signers compare the compatibility strings carried in the program bundle with the compiler built into the node. A source file compiled with incompatible language/compiler versions is not accepted as equivalent merely because its syntax looks similar.
+
+## Token vector constraints
+
+A Token balance has three dimensions:
+
+```text
+[token, auth_ratio_au, energy]
+```
+
+The dimension count is three. Dimension 0, token, is the transferable quantity. AuthRatio and Energy are protocol-governed and do not move as part of wallet-to-wallet transfer. Array-form transfers that attempt to move all three dimensions are rejected. Dedicated operations control permitted changes to the non-transferable dimensions.
+
+## Declarative module rules
+
+A .vdx module may contribute reusable declarations and certification-style definitions supported by the compiler. Runtime operations such as transfer, drain, contract execution, loan execution, connect and participant join are not permitted as module instructions. Compiler semantic checks also enforce typed aliases and deterministic expression handling.
+
+The exact set of grammar productions, keywords, argument forms and diagnostics is defined by vendor/evebook/src. Do not use this page as a substitute for the compiler when authoring a new construct.
+
+## ATLAS bootstrap
+
+The ATLAS bootstrap fixture is permitted by the development profiles where genesis authorizes it. A Live network rejects it unless the shared genesis explicitly enables the bootstrap flag. A local environment setting cannot override the genesis commitment.
+
+## Determinism
+
+A program's output depends on its source, resolved module contents, compiler/language version, execution parameters and pre-state. Do not introduce wall-clock reads, arbitrary network fetches, unpinned module content or host-dependent execution into the consensus path.

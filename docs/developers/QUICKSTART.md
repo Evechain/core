@@ -1,108 +1,93 @@
-# Developer Quickstart
+# Developer quickstart
 
-**Evechain is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
+This guide is for application developers who want to use an existing Evechain network. **You do not need to clone Core, install Rust, run a node or download the ledger to use an SDK.**
 
-## Start a local four-node network
+## 1. Obtain network access details
 
-Install Rust stable (including rustfmt and clippy), Node.js 22, Python 3 and Go 1.22. From the repository root:
+Ask the network operator for the HTTPS API endpoint, exact network ID and profile, supported protocol release, membership scopes required by your application, and the procedure for obtaining any additional Wallet or Entity authority.
 
-```bash
+Never guess the network ID or substitute a local sandbox endpoint for a production endpoint.
+
+## 2. Install an SDK
+
+The currently versioned package examples are for 0.2.0.
+
+| Language | Package | Install |
+|---|---|---|
+| TypeScript | @evechain/ts-sdk | npm install @evechain/ts-sdk@0.2.0 |
+| JavaScript | @evechain/sdk | npm install @evechain/sdk@0.2.0 |
+| Python | evechain-sdk | python -m pip install evechain-sdk==0.2.0 |
+| Go | github.com/evechain/core/sdks/go | go get github.com/evechain/core/sdks/go@v0.2.0 |
+| Rust | evechain-sdk | cargo add evechain-sdk@0.2.0 |
+
+The SDK uses the network's API. Installing a package does not create a node, enroll a participant or grant a capability.
+
+## 3. Connect and request membership
+
+TypeScript example:
+
+```ts
+import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
+
+const endpoint = process.env.EVECHAIN_ENDPOINT;
+const networkId = process.env.EVECHAIN_NETWORK_ID;
+
+if (!endpoint || !networkId) {
+  throw new Error("EVECHAIN_ENDPOINT and EVECHAIN_NETWORK_ID are required");
+}
+
+const identity = ClientIdentity.generate("example-service");
+const client = new EvechainClient(endpoint, identity, networkId);
+
+const network = await client.connect();
+const participant = await client.join(["NETWORK"]);
+
+console.log(network.network_id, participant);
+```
+
+connect() checks the remote protocol version and expected network ID. join() performs the participant challenge-response flow. The operator may need to approve or grant scopes before the participant can perform scoped operations.
+
+This example creates keys in memory and is suitable only as a starting point. Persist the participant and node identity material securely and reconstruct the same identity after restart. Do not create a different identity every time the application starts. See [Identity and key custody](IDENTITY_AND_KEY_CUSTODY.md).
+
+## 4. Submit operations and programs
+
+Use the SDK's typed methods or generic signed operation method for protocol writes. Hierarchy creation, wallet-key management, token operations, contracts, loans, Web4 operations and DeEco actions are represented by the NetworkOperation enum. Its exact variants and payloads are documented in the [operation reference](../reference/OPERATIONS.md).
+
+For multi-step deterministic source programs, use .vx files and the pinned Evebook compiler. Reusable declarative modules use .vdx; imports are content-pinned and bundled with the submission. See [Evebook and Vector Language](../language/README.md).
+
+A successful HTTP response can mean the request has been admitted or staged; it does not by itself establish finality. Read the transaction/program status and verify the returned certificate and state root where the application requires independent confirmation. Do not blindly retry an uncertain write with a new nonce.
+
+## 5. Build an Agent application
+
+Core implements network-side Person, Entity and Agent records, Agent key enrollment, Entity assignments and capability enforcement. The separate [Evechain Bots](https://github.com/Evechain/bots) project provides the device-side Agent runtime, model adapters, local memory and host/tool integration.
+
+A model response is untrusted application input. The network authorizes an Agent by its enrolled key, assignment and capability grants, not by the model's intention or the tool it claims to have called.
+
+## 6. Run a node only when you need to
+
+An application participant does not need to operate a node. To provide network infrastructure, obtain the exact shared genesis and operator-approved configuration and run the release evechain-node image/binary. Generate your own node identity locally; do not ask for another operator's private identity. A full node or bootstrap seed is not automatically a consensus signer.
+
+See [Run a node](RUN_A_NODE.md) and the [node configuration reference](../operations/NODE_CONFIGURATION.md).
+
+## 7. Develop Core or run the local sandbox
+
+A source checkout is for contributors and protocol integration testing:
+
+```sh
+git clone https://github.com/Evechain/core.git
+cd core
+
 cargo build --workspace
 ./scripts/sandbox-up.sh
 ./scripts/health-check.sh
 ```
 
-Confirm the local API:
+The sandbox creates four local signer nodes on vector-sandbox-1 and uses loopback API endpoints http://127.0.0.1:18081 through http://127.0.0.1:18084. It is local development infrastructure, not Beta or Live. Stop it with:
 
-```bash
-curl -fsS http://127.0.0.1:18081/healthz
-curl -fsS http://127.0.0.1:18081/v1/network/info
+```sh
+./scripts/sandbox-down.sh
 ```
 
-Stop the development network with `./scripts/sandbox-down.sh`. This is a disposable local sandbox, not a public Live network.
+## 8. Validate a Core change
 
-## Connect and join
-
-```ts
-import { ClientIdentity, EvechainClient } from "./sdks/typescript/src/index.js";
-
-const client = new EvechainClient(
-  process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081",
-  ClientIdentity.generate("developer-example"),
-  process.env.EVECHAIN_EVECHAIN_ID ?? "vector-sandbox-1",
-);
-await client.connect();
-const membership = await client.join(["NETWORK"]);
-console.log(membership);
-```
-
-Persist the identity securely; creating a new identity on every restart creates a new participant. Never send private keys or seed material to an LLM.
-
-## Create network objects
-
-All writes use signed operations, the Rust state machine, authorization and consensus.
-
-```ts
-const spaceReceipt = await client.createSpace("Developer Space", "PUBLIC", false);
-console.log(spaceReceipt);
-
-// Use the actual committed Space ID returned by the network receipt.
-const regionReceipt = await client.createRegion(
-  "<committed-space-id>",
-  "Builders",
-  { prefix: "BLD", title: "Builder Region", visibility: "PUBLIC", section: 1 },
-);
-console.log(regionReceipt);
-
-const entityId = "ent_" + crypto.randomUUID().replaceAll("-", "");
-const entityReceipt = await client.createEntity(
-  entityId,
-  "PROJECT",
-  "Open Research",
-  null,
-  { purpose: "developer workspace" },
-);
-console.log(entityReceipt);
-```
-
-Space creation requires network-governance authority. Region creation requires an existing parent Space and the corresponding Space/Region authority. Ghost creation is a special higher-risk operation, not a permission bypass. Verify finality before relying on a transaction receipt.
-
-## Web4 Entities and Agents
-
-A Web4-enabled network provisions a Person, personal Entity and personal Agent as part of participant join. Additional Agents are first-class protocol principals: register the Agent, enroll its own Ed25519 public key with proof-of-possession, assign it to an Entity, and grant exact-scope capabilities.
-
-READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. The device-side V-SAA runtime is maintained separately; verify its current repository location before integrating it. Its implementation is not part of this core repository.
-
-## API overview
-
-| Purpose | Endpoint |
-|---|---|
-| Health/readiness | `GET /healthz`, `GET /readyz` |
-| Network info/status | `GET /v1/network/info`, `GET /v1/network/status` |
-| Participant challenge/join | `POST /v1/participants/challenge`, `POST /v1/participants/join` |
-| Signed writes | `POST /v1/transactions` |
-| List Spaces/Regions | `GET /v1/spaces`, `GET /v1/regions` |
-| Web4 operation/summary | `POST /v1/web4/operations`, `GET /v1/web4/summary` |
-| Signed Entity/Person reads | `POST /v1/web4/read/entities/{id}`, `POST /v1/web4/read/persons/{id}` |
-| Ledger | `GET /v1/ledger/events?limit=100&offset=0` |
-| Live event stream | `GET /v1/ws` (WebSocket) |
-
-Public event delivery does not grant permission to private Entity data. Private reads still require signed READ authorization.
-
-## Run a node or deploy Live
-
-To join an existing network, obtain its exact network ID, shared genesis, compatible node configuration and bootstrap addresses from an operator. Follow [Run a Node](RUN_A_NODE.md) and [Live Deployment](../operations/LIVE_DEPLOYMENT.md).
-
-Production Live requires independent signer operators/failure domains, reachable DNS and P2P, TLS, durable storage, monitoring, backups, restore drills, incident response and approved economic policy. A one-host Compose topology is staging only.
-
-## Validate changes
-
-```bash
-cargo fmt --check --package evechain
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-node --test tests/cross_language/sdk_parity.test.mjs
-```
-
-Never weaken CI or bypass state-transition, authorization, replay, consensus or SDK parity tests.
+The required matrix is defined by .github/workflows/ci.yml. At minimum, run the Rust workspace checks and relevant language/compiler or cross-SDK checks for the area you changed. See [Contributing](../../CONTRIBUTING.md); do not treat an incomplete local run as a passing CI result.

@@ -9,7 +9,7 @@ use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
 use crate::synchronization::reconcile_sync_commits;
-use crate::transport::{P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
+use crate::transport::{ForwardedApiKind, P2pGossipMessage, P2pSyncRequest, P2pSyncResponse};
 use async_trait::async_trait;
 use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
@@ -20,7 +20,8 @@ use evechain_consensus::{
 };
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::identity::{
-    commit_participant_join_intent_event, verify_and_register_participant, JoinNetworkRequest,
+    commit_participant_join_intent_event, verify_and_register_participant,
+    verify_participant_join_intent, JoinNetworkRequest,
 };
 use evechain_core::language::SubmitProgramRequest;
 use evechain_core::ledger::LedgerProofReport;
@@ -35,7 +36,7 @@ use libp2p::{
     gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
     PeerId,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,11 +66,35 @@ fn validate_join_request_for_round_change(
         .get(&req.challenge_id)
         .cloned()
         .ok_or_else(|| {
-            EvechainError::Authorization("unknown or already used challenge_id".to_string())
+            EvechainError::Authorization(
+                "challenge was not issued by this node; obtain it from the network RPC".to_string(),
+            )
         })?;
     commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
     verify_and_register_participant(&mut staged, req, timestamp_ms)?;
     Ok(())
+}
+
+/// Verify the join's self-contained challenge proof before routing it to the
+/// elected proposer. State-dependent membership and scope checks stay on the
+/// proposer so a slightly lagging RPC node cannot reject a valid new join.
+fn verify_join_request_proof(
+    state: &NetworkLedgerState,
+    req: &JoinNetworkRequest,
+    timestamp_ms: u64,
+) -> VResult<()> {
+    let challenge = state
+        .challenges
+        .get(&req.challenge_id)
+        .cloned()
+        .or_else(|| req.challenge.clone())
+        .ok_or_else(|| {
+            EvechainError::Authorization(
+                "join challenge is not available; send the challenge envelope returned by the API"
+                    .to_string(),
+            )
+        })?;
+    verify_participant_join_intent(&challenge, req, &state.network_id, timestamp_ms)
 }
 
 /// Validate a program on cloned state before allowing it to trigger a view change.
@@ -112,26 +137,6 @@ fn validate_signed_operation_for_round_change(
         .map(|_| ())
 }
 
-fn ensure_scheduled_proposer(
-    membership: &SignerMembership,
-    signer_id: &str,
-    round: u64,
-) -> Result<(), ApiError> {
-    let expected = proposer_for_round(membership, round).map_err(ApiError::from)?;
-    if expected.signer_id != signer_id {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "NOT_SCHEDULED_PROPOSER",
-            format!(
-                "request reached signer '{}' but round {round} is assigned to signer '{}'; submit through the elected signer's endpoint",
-                signer_id,
-                expected.signer_id
-            ),
-        ));
-    }
-    Ok(())
-}
-
 fn bind_proposal_to_round(
     proposal: &mut ConsensusProposal,
     round: u64,
@@ -157,19 +162,27 @@ fn bind_proposal_to_round(
 
 pub enum NodeCommand {
     IssueChallenge {
+        forward_hops: u8,
         reply: oneshot::Sender<Result<ParticipantChallenge, ApiError>>,
     },
     JoinParticipant {
         req: JoinNetworkRequest,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<serde_json::Value, ApiError>>,
     },
     SubmitProgram {
         req: SubmitProgramRequest,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<ProgramSubmission, ApiError>>,
     },
     SubmitSignedOp {
         req: Box<SignedOperationHttpRequest>,
+        forward_hops: u8,
         reply: oneshot::Sender<Result<TransactionReceipt, ApiError>>,
+    },
+    SendP2pResponse {
+        channel: request_response::ResponseChannel<P2pSyncResponse>,
+        response: P2pSyncResponse,
     },
     ConnectPeer {
         multiaddr: String,
@@ -198,6 +211,222 @@ enum PendingKind {
         tx_id: String,
         reply: oneshot::Sender<Result<TransactionReceipt, ApiError>>,
     },
+}
+
+const MAX_API_FORWARD_HOPS: u8 = 2;
+
+enum PendingApiForward {
+    Challenge(oneshot::Sender<Result<ParticipantChallenge, ApiError>>),
+    Join(oneshot::Sender<Result<serde_json::Value, ApiError>>),
+    Program(oneshot::Sender<Result<ProgramSubmission, ApiError>>),
+    Transaction(oneshot::Sender<Result<TransactionReceipt, ApiError>>),
+}
+
+impl PendingApiForward {
+    fn complete(self, kind: ForwardedApiKind, result: serde_json::Value) {
+        match (self, kind) {
+            (Self::Challenge(reply), ForwardedApiKind::Challenge) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (Self::Join(reply), ForwardedApiKind::Join) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (Self::Program(reply), ForwardedApiKind::Program) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (Self::Transaction(reply), ForwardedApiKind::Transaction) => {
+                let _ = reply.send(decode_forwarded_api_result(result));
+            }
+            (pending, received_kind) => {
+                let error = ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    "PROPOSER_FORWARD_RESPONSE_MISMATCH",
+                    format!("received unexpected forwarded API response kind {received_kind:?}"),
+                );
+                match pending {
+                    Self::Challenge(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                    Self::Join(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                    Self::Program(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                    Self::Transaction(reply) => {
+                        let _ = reply.send(Err(error));
+                    }
+                }
+            }
+        }
+    }
+
+    fn fail(self, error: ApiError) {
+        match self {
+            Self::Challenge(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Join(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Program(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Transaction(reply) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+}
+
+fn forwarded_api_result<T: serde::Serialize>(result: Result<T, ApiError>) -> serde_json::Value {
+    match result {
+        Ok(data) => serde_json::json!({"ok": true, "data": data}),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": {
+                "status": error.status.as_u16(),
+                "code": error.code,
+                "message": error.message,
+                "details": error.details,
+            }
+        }),
+    }
+}
+
+fn decode_forwarded_api_result<T: serde::de::DeserializeOwned>(
+    result: serde_json::Value,
+) -> Result<T, ApiError> {
+    if result.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+        let data = result.get("data").cloned().ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_PROPOSER_RESPONSE",
+                "forwarded proposer response is missing its data field",
+            )
+        })?;
+        return serde_json::from_value(data).map_err(|error| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_PROPOSER_RESPONSE",
+                format!("could not decode forwarded proposer result: {error}"),
+            )
+        });
+    }
+
+    let error = result.get("error").cloned().unwrap_or_default();
+    let status = error
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok())
+        .and_then(|value| StatusCode::from_u16(value).ok())
+        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let code = error
+        .get("code")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("PROPOSER_REQUEST_FAILED");
+    let message = error
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("the scheduled proposer rejected the forwarded request");
+    let mut api_error = ApiError::new(status, code, message);
+    if let Some(details) = error.get("details").filter(|value| !value.is_null()) {
+        api_error = api_error.with_details(details.clone());
+    }
+    Err(api_error)
+}
+
+fn api_forward_error(error: ApiError) -> serde_json::Value {
+    forwarded_api_result::<serde_json::Value>(Err(error))
+}
+
+fn send_forwarded_api_error(
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    channel: request_response::ResponseChannel<P2pSyncResponse>,
+    kind: ForwardedApiKind,
+    error: ApiError,
+) {
+    let response = P2pSyncResponse::ForwardedApiResult {
+        kind,
+        result: api_forward_error(error),
+    };
+    let _ = swarm.behaviour_mut().sync.send_response(channel, response);
+}
+
+async fn scheduled_proposer_peer(
+    membership: &SignerMembership,
+    peers: &Arc<RwLock<PeerRegistry>>,
+    round: u64,
+    local_node_id: &str,
+) -> Result<(PeerId, ConsensusSigner), ApiError> {
+    let expected = proposer_for_round(membership, round)
+        .map_err(ApiError::from)?
+        .clone();
+    if expected.node_id == local_node_id {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PROPOSER_SIGNER_UNAVAILABLE",
+            format!(
+                "this node has the scheduled proposer node ID {} but does not hold signer key {}",
+                expected.node_id, expected.signer_id
+            ),
+        )
+        .with_details(serde_json::json!({
+            "expected_signer_id": expected.signer_id,
+            "expected_node_id": expected.node_id,
+            "round": round,
+        })));
+    }
+    let registry = peers.read().await;
+    let peer = registry.peers.values().find(|peer| {
+        peer.connected
+            && peer.node_id.as_deref() == Some(expected.node_id.as_str())
+            && PeerRegistry::supports_api_forward(&peer.agent_version)
+    });
+    let peer_id = peer
+        .and_then(|peer| peer.peer_id.parse::<PeerId>().ok())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "PROPOSER_UNAVAILABLE",
+                format!(
+                    "scheduled proposer {} (node {}) is not connected or does not advertise api-forward-v1",
+                    expected.signer_id, expected.node_id
+                ),
+            )
+            .with_details(serde_json::json!({
+                "expected_signer_id": expected.signer_id,
+                "expected_node_id": expected.node_id,
+                "round": round,
+            }))
+        })?;
+    Ok((peer_id, expected))
+}
+
+fn spawn_remote_api_response<T>(
+    cmd_tx: mpsc::Sender<NodeCommand>,
+    channel: request_response::ResponseChannel<P2pSyncResponse>,
+    kind: ForwardedApiKind,
+    reply: oneshot::Receiver<Result<T, ApiError>>,
+) where
+    T: serde::Serialize + Send + 'static,
+{
+    tokio::spawn(async move {
+        let result = reply.await.unwrap_or_else(|_| {
+            Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "NODE_COMMAND_DROPPED",
+                "the scheduled proposer dropped the forwarded request",
+            ))
+        });
+        let response = P2pSyncResponse::ForwardedApiResult {
+            kind,
+            result: forwarded_api_result(result),
+        };
+        let _ = cmd_tx
+            .send(NodeCommand::SendP2pResponse { channel, response })
+            .await;
+    });
 }
 
 #[derive(Clone)]
@@ -346,6 +575,8 @@ impl NetworkNodeBackend for NodeHandle {
             "listen_addresses": *addrs,
             "advertised_addresses": self.config.advertised_addresses,
             "bootstrap_peers": self.config.bootstrap_peers,
+            "discovery_mode": self.config.discovery_mode,
+            "public_api_url": self.config.public_api_url,
             "height": state.height,
             "epoch": state.signer_epoch,
             "current_round": round,
@@ -518,7 +749,10 @@ impl NetworkNodeBackend for NodeHandle {
     async fn issue_challenge(&self) -> Result<ParticipantChallenge, ApiError> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::IssueChallenge { reply: tx })
+            .send(NodeCommand::IssueChallenge {
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -542,7 +776,11 @@ impl NetworkNodeBackend for NodeHandle {
     ) -> Result<serde_json::Value, ApiError> {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::JoinParticipant { req, reply: tx })
+            .send(NodeCommand::JoinParticipant {
+                req,
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -569,7 +807,11 @@ impl NetworkNodeBackend for NodeHandle {
             .fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
-            .send(NodeCommand::SubmitProgram { req, reply: tx })
+            .send(NodeCommand::SubmitProgram {
+                req,
+                forward_hops: 0,
+                reply: tx,
+            })
             .await
             .map_err(|_| {
                 ApiError::new(
@@ -599,6 +841,7 @@ impl NetworkNodeBackend for NodeHandle {
         self.cmd_tx
             .send(NodeCommand::SubmitSignedOp {
                 req: Box::new(req),
+                forward_hops: 0,
                 reply: tx,
             })
             .await
@@ -741,7 +984,10 @@ pub async fn start_node_runtime(
     cfg: NodeConfig,
     explicit_genesis: Option<GenesisConfig>,
     shutdown: ShutdownSignal,
-) -> Result<(NodeHandle, tokio::task::JoinHandle<()>), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<
+    (NodeHandle, tokio::task::JoinHandle<VResult<()>>),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
     cfg.validate()?;
     if requires_shared_genesis(cfg.profile)
         && explicit_genesis.is_none()
@@ -830,7 +1076,7 @@ pub async fn start_node_runtime(
     let handle = NodeHandle {
         config: cfg.clone(),
         identity: identity.clone(),
-        cmd_tx,
+        cmd_tx: cmd_tx.clone(),
         shared_state: shared_state.clone(),
         shared_peers: shared_peers.clone(),
         shared_membership: shared_membership.clone(),
@@ -863,6 +1109,7 @@ pub async fn start_node_runtime(
         metrics,
         ws_tx,
         listen_addrs,
+        cmd_tx.clone(),
         cmd_rx,
         shutdown,
     ));
@@ -889,9 +1136,10 @@ async fn run_node_loop(
     metrics: Arc<NodeMetrics>,
     ws_tx: broadcast::Sender<NetworkWsEvent>,
     listen_addrs: Arc<RwLock<Vec<String>>>,
+    cmd_tx: mpsc::Sender<NodeCommand>,
     mut cmd_rx: mpsc::Receiver<NodeCommand>,
     shutdown: ShutdownSignal,
-) {
+) -> VResult<()> {
     let agent =
         PeerRegistry::parse_agent_header(&cfg.network_id, &identity.node_id, engine.state.height);
     let consensus_topic =
@@ -917,14 +1165,28 @@ async fn run_node_loop(
 
     if cfg.enable_p2p {
         let _ = swarm.behaviour_mut().gossipsub.subscribe(&consensus_topic);
-        if let Ok(addrs) = parse_listen_multiaddrs(&cfg.p2p_listen_addresses) {
-            for addr in addrs {
-                if let Err(e) = swarm.listen_on(addr.clone()) {
-                    tracing::warn!(%addr, error = %e, "failed to listen on multiaddr");
-                }
+        let listen_addrs = parse_listen_multiaddrs(&cfg.p2p_listen_addresses)?;
+        for addr in listen_addrs {
+            if let Err(error) = swarm.listen_on(addr.clone()) {
+                shutdown.trigger();
+                return Err(EvechainError::Storage(format!(
+                    "failed to bind configured P2P listen multiaddress {addr}: {error}"
+                )));
             }
         }
-        if let Ok(boot_addrs) = parse_bootstrap_multiaddrs(&cfg.bootstrap_peers) {
+
+        for raw in &cfg.advertised_addresses {
+            let addr: Multiaddr = raw.parse().map_err(|error| {
+                EvechainError::Validation(format!(
+                    "invalid advertised P2P multiaddress '{raw}': {error}"
+                ))
+            })?;
+            swarm.add_external_address(addr.clone());
+            tracing::info!(%addr, "registered externally advertised P2P address");
+        }
+
+        if cfg.discovery_mode != "none" {
+            let boot_addrs = parse_bootstrap_multiaddrs(&cfg.bootstrap_peers)?;
             for ma in boot_addrs {
                 if let Some(peer_id) = extract_peer_id(&ma) {
                     if peer_id != identity.libp2p_peer_id {
@@ -932,19 +1194,28 @@ async fn run_node_loop(
                             .behaviour_mut()
                             .kademlia
                             .add_address(&peer_id, ma.clone());
-                        let _ = swarm.dial(ma);
+                        if let Err(error) = swarm.dial(ma.clone()) {
+                            tracing::warn!(%ma, %error, "failed to dial configured bootstrap peer");
+                        }
                     }
-                } else {
-                    let _ = swarm.dial(ma);
+                } else if let Err(error) = swarm.dial(ma.clone()) {
+                    tracing::warn!(%ma, %error, "failed to dial configured bootstrap address");
                 }
             }
         }
-        let _ = swarm.behaviour_mut().kademlia.bootstrap();
+
+        if matches!(cfg.discovery_mode.as_str(), "hybrid" | "kademlia") {
+            if let Err(error) = swarm.behaviour_mut().kademlia.bootstrap() {
+                tracing::debug!(%error, discovery_mode = %cfg.discovery_mode, "Kademlia bootstrap deferred until a peer is connected");
+            }
+        }
     }
 
     let mut quorum_tracker = QuorumTracker::new();
     let mut pending_proposals: BTreeMap<String, ConsensusProposal> = BTreeMap::new();
     let mut pending_waiters: BTreeMap<String, PendingWaiter> = BTreeMap::new();
+    let mut pending_api_forwards: HashMap<request_response::OutboundRequestId, PendingApiForward> =
+        HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
@@ -1104,6 +1375,11 @@ async fn run_node_loop(
             Some(cmd) = cmd_rx.recv() => {
                 let now = now_ms();
                 match cmd {
+                    NodeCommand::SendP2pResponse { channel, response } => {
+                        if swarm.behaviour_mut().sync.send_response(channel, response).is_err() {
+                            tracing::debug!("forwarded API response channel was already closed");
+                        }
+                    }
                     NodeCommand::ConnectPeer { multiaddr, reply } => {
                         match multiaddr.parse::<Multiaddr>() {
                             Ok(ma) => {
@@ -1147,38 +1423,129 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::IssueChallenge { reply } => {
-                        let ch = engine.issue_challenge(now);
-                        *shared_state.write().await = engine.state.clone();
-                        let _ = reply.send(Ok(ch));
-                    }
-                    NodeCommand::JoinParticipant { req, reply } => {
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "join must be submitted to an active signer endpoint",
-                            )));
-                            continue;
-                        };
+                    NodeCommand::IssueChallenge { forward_hops, reply } => {
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            match validate_join_request_for_round_change(&engine.state, &req, now) {
-                                Ok(()) => {
-                                    // Only a fully authenticated and authorized join may
-                                    // trigger a bounded view-change timer.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during challenge forwarding; retry the request",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            )
+                            .await
+                            {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayIssueChallenge {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Challenge(reply),
+                                    );
                                 }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                Err(error) => {
+                                    let _ = reply.send(Err(error));
                                 }
                             }
                             continue;
                         }
+
+                        let challenge = engine.issue_challenge(now);
+                        *shared_state.write().await = engine.state.clone();
+                        let _ = reply.send(Ok(challenge));
+                    }
+                    NodeCommand::JoinParticipant { req, forward_hops, reply } => {
+                        if let Err(error) = verify_join_request_proof(&engine.state, &req, now) {
+                            let _ = reply.send(Err(ApiError::from(error)));
+                            continue;
+                        }
+
+                        let membership = shared_membership.read().await.clone();
+                        let round = current_round.load(Ordering::Relaxed);
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let error = ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                );
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayJoinParticipant {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: Box::new(req),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Join(reply),
+                                    );
+                                }
+                                Err(error) => {
+                                    match validate_join_request_for_round_change(&engine.state, &req, now) {
+                                        Ok(()) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
                         match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
                             Ok((participant, node, mut proposal, receipt)) => {
                                 if let Err(error) = bind_proposal_to_round(
@@ -1243,43 +1610,84 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::SubmitProgram { req, reply } => {
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "program submission requires an active signer proposer endpoint",
-                            )));
-                            continue;
-                        };
+                    NodeCommand::SubmitProgram { req, forward_hops, reply } => {
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            match validate_program_submission_for_round_change(&engine, &req, now) {
-                                Ok(Ok(())) => {
-                                    // Only an authenticated, authorized, executable program
-                                    // can trigger a bounded view-change timer.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if let Err(error) =
+                                evechain_api::authentication::verify_program_submission_auth(&req)
+                            {
+                                let _ = reply.send(Err(error));
+                                continue;
+                            }
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelayProgramSubmissionV1 {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: Box::new(req),
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Program(reply),
+                                    );
                                 }
-                                Ok(Err(failed_submission)) => {
-                                    let detail = failed_submission.error_message.unwrap_or_else(|| {
-                                        "program did not pass staged validation".to_string()
-                                    });
-                                    let _ = reply.send(Err(ApiError::new(
-                                        StatusCode::BAD_REQUEST,
-                                        "PROGRAM_VALIDATION_FAILED",
-                                        detail,
-                                    )));
-                                }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                Err(error) => {
+                                    match validate_program_submission_for_round_change(&engine, &req, now) {
+                                        Ok(Ok(())) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Ok(Err(failed_submission)) => {
+                                            let detail = failed_submission.error_message.unwrap_or_else(|| {
+                                                "program did not pass staged validation".to_string()
+                                            });
+                                            let _ = reply.send(Err(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "PROGRAM_VALIDATION_FAILED",
+                                                detail,
+                                            )));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
                                 }
                             }
                             continue;
                         }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
                         match engine.stage_program_submission(&req, None, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(Ok(mut staged)) => {
                                 if let Err(error) = bind_proposal_to_round(
@@ -1359,45 +1767,80 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    NodeCommand::SubmitSignedOp { req, reply } => {
+                    NodeCommand::SubmitSignedOp { req, forward_hops, reply } => {
                         let env = match req.verify_and_extract_envelope() {
-                            Ok(e) => e,
-                            Err(err) => {
-                                let _ = reply.send(Err(err));
+                            Ok(envelope) => envelope,
+                            Err(error) => {
+                                let _ = reply.send(Err(error));
                                 continue;
                             }
                         };
-                        let Some((signer_id, signer_provider)) = (&identity.signer_id, &identity.signer_provider)
-                            .into_opt_pair()
-                        else {
-                            let _ = reply.send(Err(ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "NOT_SIGNER",
-                                "transaction requires an active signer proposer endpoint",
-                            )));
-                            continue;
-                        };
                         let membership = shared_membership.read().await.clone();
                         let round = current_round.load(Ordering::Relaxed);
-                        if let Err(error) = ensure_scheduled_proposer(&membership, signer_id, round) {
-                            match validate_signed_operation_for_round_change(
-                                &engine,
-                                &env,
-                                &req.operation,
-                                now,
-                            ) {
-                                Ok(()) => {
-                                    // Do not let an unauthorized signed payload force a
-                                    // round change merely by reaching a non-leader endpoint.
-                                    arm_round_change_deadline(&mut round_deadline_ms, now);
-                                    let _ = reply.send(Err(error));
+                        let expected = match proposer_for_round(&membership, round) {
+                            Ok(signer) => signer.clone(),
+                            Err(error) => {
+                                let _ = reply.send(Err(ApiError::from(error)));
+                                continue;
+                            }
+                        };
+                        let local_is_proposer =
+                            identity.signer_id.as_deref() == Some(expected.signer_id.as_str())
+                                && identity.signer_provider.is_some();
+
+                        if !local_is_proposer {
+                            if forward_hops >= MAX_API_FORWARD_HOPS {
+                                let _ = reply.send(Err(ApiError::new(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    "PROPOSER_FORWARD_LIMIT",
+                                    "the scheduled proposer changed during request forwarding; retry against the public RPC endpoint",
+                                )));
+                                continue;
+                            }
+                            match scheduled_proposer_peer(
+                                &membership,
+                                &shared_peers,
+                                round,
+                                &identity.node_id,
+                            ).await {
+                                Ok((peer_id, _)) => {
+                                    let request_id = swarm.behaviour_mut().sync.send_request(
+                                        &peer_id,
+                                        P2pSyncRequest::RelaySignedOperation {
+                                            network_id: cfg.network_id.clone(),
+                                            forward_hops: forward_hops.saturating_add(1),
+                                            request: req,
+                                        },
+                                    );
+                                    pending_api_forwards.insert(
+                                        request_id,
+                                        PendingApiForward::Transaction(reply),
+                                    );
                                 }
-                                Err(validation_error) => {
-                                    let _ = reply.send(Err(ApiError::from(validation_error)));
+                                Err(error) => {
+                                    match validate_signed_operation_for_round_change(
+                                        &engine,
+                                        &env,
+                                        &req.operation,
+                                        now,
+                                    ) {
+                                        Ok(()) => {
+                                            arm_round_change_deadline(&mut round_deadline_ms, now);
+                                            let _ = reply.send(Err(error));
+                                        }
+                                        Err(validation_error) => {
+                                            let _ = reply.send(Err(ApiError::from(validation_error)));
+                                        }
+                                    }
                                 }
                             }
                             continue;
                         }
+
+                        let (signer_id, signer_provider) =
+                            (&identity.signer_id, &identity.signer_provider)
+                                .into_opt_pair()
+                                .expect("scheduled proposer must have its configured signer key");
                         match engine.stage_signed_operation(&env, &req.operation, signer_id, |b| signer_provider.sign(b), now) {
                             Ok(mut staged) => {
                                 if let Err(error) = bind_proposal_to_round(
@@ -1464,6 +1907,12 @@ async fn run_node_loop(
             event = swarm.select_next_some() => {
                 let now = now_ms();
                 match event {
+                    SwarmEvent::ListenerError { listener_id, error } => {
+                        shutdown.trigger();
+                        return Err(EvechainError::Storage(format!(
+                            "P2P listener {listener_id:?} failed: {error}"
+                        )));
+                    }
                     SwarmEvent::NewListenAddr { address, .. } => {
                         let full = format!("{}/p2p/{}", address, identity.libp2p_peer_id);
                         tracing::info!(addr = %full, "libp2p listening");
@@ -1502,6 +1951,15 @@ async fn run_node_loop(
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
                         match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
                             Ok((peer_node_id, peer_height)) => {
+                                if let Err(reason) = PeerRegistry::verify_identify_node_binding(
+                                    &peer_id,
+                                    &info.public_key,
+                                    &peer_node_id,
+                                ) {
+                                    tracing::warn!(%peer_id, %reason, "peer failed node identity binding");
+                                    let _ = swarm.disconnect_peer_id(peer_id);
+                                    continue;
+                                }
                                 let addrs: Vec<String> = info.listen_addrs.iter().map(|a| a.to_string()).collect();
                                 for a in &info.listen_addrs {
                                     swarm.behaviour_mut().kademlia.add_address(&peer_id, a.clone());
@@ -1567,10 +2025,7 @@ async fn run_node_loop(
                                     P2pSyncRequest::GetMissingCommits { network_id, from_height } => {
                                         let commits = if network_id == cfg.network_id {
                                             match storage.load_committed_proposals() {
-                                                Ok(all) => all
-                                                    .into_iter()
-                                                    .filter(|c| c.proposal.height >= from_height)
-                                                    .collect(),
+                                                Ok(all) => bounded_sync_commits(all, from_height),
                                                 Err(e) => {
                                                     storage_healthy.store(false, Ordering::Relaxed);
                                                     tracing::error!(error = %e, "failed to load committed proposals for sync response");
@@ -1709,6 +2164,224 @@ async fn run_node_loop(
                                             now,
                                         ).await;
                                     }
+                                    P2pSyncRequest::RelayIssueChallenge {
+                                        network_id,
+                                        forward_hops,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| {
+                                                PeerRegistry::supports_api_forward(&info.agent_version)
+                                            });
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded participant challenge belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded participant challenge has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Challenge,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx
+                                                .send(NodeCommand::IssueChallenge {
+                                                    forward_hops,
+                                                    reply,
+                                                })
+                                                .await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Challenge,
+                                                receiver,
+                                            );
+                                        }
+                                    }
+                                    P2pSyncRequest::RelayJoinParticipant {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded join belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded join has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Join,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::JoinParticipant {
+                                                req: *request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Join,
+                                                receiver,
+                                            );
+                                        }
+                                    }
+                                    P2pSyncRequest::RelayProgramSubmissionV1 {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded program belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded program has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Program,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::SubmitProgram {
+                                                req: *request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Program,
+                                                receiver,
+                                            );
+                                        }
+                                    }
+                                    P2pSyncRequest::RelaySignedOperation {
+                                        network_id,
+                                        forward_hops,
+                                        request,
+                                    } => {
+                                        let peer_supports_forwarding = shared_peers
+                                            .read()
+                                            .await
+                                            .peers
+                                            .get(&peer.to_string())
+                                            .is_some_and(|info| PeerRegistry::supports_api_forward(&info.agent_version));
+                                        let error = if network_id != cfg.network_id {
+                                            Some(ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                "NETWORK_MISMATCH",
+                                                "forwarded transaction belongs to a different network",
+                                            ))
+                                        } else if !(1..=MAX_API_FORWARD_HOPS).contains(&forward_hops) {
+                                            Some(ApiError::new(
+                                                StatusCode::BAD_REQUEST,
+                                                "INVALID_FORWARD_HOPS",
+                                                "forwarded transaction has an invalid hop count",
+                                            ))
+                                        } else if !peer_supports_forwarding {
+                                            Some(ApiError::new(
+                                                StatusCode::FORBIDDEN,
+                                                "PEER_FORWARDING_NOT_ADVERTISED",
+                                                "peer has not advertised the api-forward-v1 capability",
+                                            ))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(error) = error {
+                                            send_forwarded_api_error(
+                                                &mut swarm,
+                                                channel,
+                                                ForwardedApiKind::Transaction,
+                                                error,
+                                            );
+                                        } else {
+                                            let (reply, receiver) = oneshot::channel();
+                                            let _ = cmd_tx.send(NodeCommand::SubmitSignedOp {
+                                                req: request,
+                                                forward_hops,
+                                                reply,
+                                            }).await;
+                                            spawn_remote_api_response(
+                                                cmd_tx.clone(),
+                                                channel,
+                                                ForwardedApiKind::Transaction,
+                                                receiver,
+                                            );
+                                        }
+                                    }
                                     P2pSyncRequest::RelayProgramSubmission { .. } => {
                                         let _ = swarm.behaviour_mut().sync.send_response(
                                             channel,
@@ -1717,8 +2390,13 @@ async fn run_node_loop(
                                     }
                                 }
                             }
-                            request_response::Message::Response { response, .. } => {
-                                if let P2pSyncResponse::RoundChangeSupports { network_id, height, supports } = &response {
+                            request_response::Message::Response { request_id, response } => {
+                                if let P2pSyncResponse::ForwardedApiResult { kind, result } = response {
+                                    if let Some(pending) = pending_api_forwards.remove(&request_id) {
+                                        pending.complete(kind, result);
+                                    }
+                                } else {
+                                    if let P2pSyncResponse::RoundChangeSupports { network_id, height, supports } = &response {
                                     if network_id == &cfg.network_id && *height == engine.state.height.saturating_add(1) {
                                         let membership = shared_membership.read().await.clone();
                                         for support in supports.iter().cloned() {
@@ -1759,6 +2437,15 @@ async fn run_node_loop(
                                                     current_round.store(1, Ordering::Relaxed);
                                                     *shared_state.write().await = engine.state.clone();
                                                     tracing::info!(node_id = %identity.node_id, applied, height = engine.state.height, "synchronized verified commits from peer");
+                                                    if engine.state.height < head_height {
+                                                        swarm.behaviour_mut().sync.send_request(
+                                                            &peer,
+                                                            P2pSyncRequest::GetMissingCommits {
+                                                                network_id: cfg.network_id.clone(),
+                                                                from_height: engine.state.height.saturating_add(1),
+                                                            },
+                                                        );
+                                                    }
                                                 }
                                                 Ok(_) => {}
                                                 Err(e) => {
@@ -1771,7 +2458,19 @@ async fn run_node_loop(
                                         }
                                     }
                                 }
+                                }
                             }
+                        }
+                    }
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(
+                        request_response::Event::OutboundFailure { request_id, error, .. }
+                    )) => {
+                        if let Some(pending) = pending_api_forwards.remove(&request_id) {
+                            pending.fail(ApiError::new(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "PROPOSER_FORWARD_FAILED",
+                                format!("could not reach the scheduled proposer: {error}"),
+                            ));
                         }
                     }
                     _ => {}
@@ -1779,6 +2478,41 @@ async fn run_node_loop(
             }
         }
     }
+    Ok(())
+}
+
+const MAX_SYNC_BATCH_COMMITS: usize = 16;
+const MAX_SYNC_BATCH_BYTES: usize = 12 * 1024 * 1024;
+
+fn bounded_sync_commits(
+    mut records: Vec<CommittedProposalRecord>,
+    from_height: u64,
+) -> Vec<CommittedProposalRecord> {
+    records.sort_by_key(|record| record.proposal.height);
+    let mut selected = Vec::new();
+    let mut encoded_bytes = 0usize;
+
+    for record in records
+        .into_iter()
+        .filter(|record| record.proposal.height >= from_height)
+    {
+        if selected.len() >= MAX_SYNC_BATCH_COMMITS {
+            break;
+        }
+        let size = match serde_json::to_vec(&record) {
+            Ok(encoded) => encoded.len(),
+            Err(error) => {
+                tracing::error!(%error, "failed to size a committed record for P2P sync");
+                break;
+            }
+        };
+        if encoded_bytes.saturating_add(size) > MAX_SYNC_BATCH_BYTES {
+            break;
+        }
+        encoded_bytes = encoded_bytes.saturating_add(size);
+        selected.push(record);
+    }
+    selected
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2286,9 +3020,9 @@ async fn finalize_proposal_everywhere(
                         receipt.certificate_id = Some(qc.certificate_id.clone());
                         receipt.state_root = post_root.clone();
                         // Return the Web4 bootstrap created atomically by the
-                        // participant join. The caller can now bind its local V-SAA
-                        // runtime to the canonical Person, personal Entity and
-                        // pending-key Personal Agent without guessing derived IDs.
+                        // participant join. The caller can now bind Evechain Bots to the
+                        // canonical Person, personal Entity and pending-key Personal Agent
+                        // without guessing derived IDs.
                         let web4_identity = engine
                             .state
                             .persons
