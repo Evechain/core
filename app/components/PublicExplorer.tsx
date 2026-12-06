@@ -462,7 +462,7 @@ export function PublicExplorer({
       return;
     }
     let stopped = false;
-    let timer: number | undefined;
+    
 
     const syncPage = async (offset: number | null) => {
       const url = new URL("/api/events", window.location.origin);
@@ -486,7 +486,7 @@ export function PublicExplorer({
       setEvents((current) => {
         const combined = [...current, ...pageEvents];
         const seen = new Set<string>();
-        return combined.filter((event, index) => {
+        return combined.filter((event) => {
           const key = text(event.event_hash ?? event.event_id ??
             event.id ?? event.sequence ?? JSON.stringify(event));
           if (seen.has(key)) return false;
@@ -529,10 +529,10 @@ export function PublicExplorer({
     };
 
     void sync();
-    timer = window.setInterval(() => { void sync(); }, 10000);
+    const timer = window.setInterval(() => { void sync(); }, 10000);
     return () => {
       stopped = true;
-      if (timer !== undefined) window.clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, [profile, networkId, connected]);
 
