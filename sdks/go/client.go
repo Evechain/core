@@ -260,13 +260,13 @@ func (c *Client) JoinWithAuthorizations(scopes []string, scopeAuthorizations []m
 	if scopeAuthorizations == nil {
 		scopeAuthorizations = []map[string]any{}
 	}
-	var ch struct {
-		ChallengeID string `json:"challenge_id"`
-		NetworkID   string `json:"network_id"`
-		Nonce       string `json:"nonce"`
-	}
+	var ch ParticipantChallenge
 	if err := c.PostJSON("/v1/participants/challenge", map[string]any{}, &ch); err != nil {
 		return nil, err
+	}
+	if ch.ChallengeID == "" || ch.NetworkID != c.ConnectedNetworkID ||
+		ch.Nonce == "" || ch.IssuedAtMs == 0 || ch.ExpiresAtMs <= ch.IssuedAtMs {
+		return nil, fmt.Errorf("node returned an incomplete or invalid participant challenge")
 	}
 	msgBytes, err := CanonicalJSONBytes(map[string]any{
 		"challenge_id":       ch.ChallengeID,

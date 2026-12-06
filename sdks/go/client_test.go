@@ -282,3 +282,99 @@ func TestCanonicalJSONPreservesU128JsonNumber(t *testing.T) {
 		t.Fatalf("u128 JSON number was not preserved: got %s want %s", encoded, expected)
 	}
 }
+
+// TestJoinPreservesCompleteChallengeEnvelope verifies that the Go SDK forwards
+// every field from the server-issued challenge and signs the same join payload
+// expected by the Rust runtime.
+func TestJoinPreservesCompleteChallengeEnvelope(t *testing.T) {
+	identity, err := GenerateIdentity("go-join-challenge-envelope")
+	if err != nil {
+		t.Fatalf("GenerateIdentity failed: %v", err)
+	}
+
+	nonce := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	challenge := ParticipantChallenge{
+		ChallengeID: "chl_" + nonce[:24],
+		NetworkID:   "go-join-network",
+		Nonce:       nonce,
+		IssuedAtMs:  1700000000000,
+		ExpiresAtMs: 1700000300000,
+	}
+	var joinReceived bool
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/network/info":
+			_ = json.NewEncoder(w).Encode(NetworkInfo{
+				NetworkID:       challenge.NetworkID,
+				ProtocolVersion: ProtocolVersion,
+			})
+		case "/v1/participants/challenge":
+			_ = json.NewEncoder(w).Encode(challenge)
+		case "/v1/participants/join":
+			var request struct {
+				ChallengeID          string              `json:"challenge_id"`
+				ParticipantPubkey    string              `json:"participant_pubkey"`
+				NodePubkey           string              `json:"node_pubkey"`
+				RequestedScopes      []string            `json:"requested_scopes"`
+				ParticipantSignature string              `json:"participant_signature"`
+				NodeSignature        string              `json:"node_signature"`
+				Challenge            ParticipantChallenge `json:"challenge"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if request.Challenge != challenge || request.ChallengeID != challenge.ChallengeID {
+				http.Error(w, "join request omitted or changed challenge metadata", http.StatusUnprocessableEntity)
+				return
+			}
+			if request.ParticipantPubkey != identity.ParticipantKey.PublicKeyHex ||
+				request.NodePubkey != identity.NodeKey.PublicKeyHex {
+				http.Error(w, "join request identity mismatch", http.StatusUnprocessableEntity)
+				return
+			}
+			message, err := CanonicalJSONBytes(map[string]any{
+				"challenge_id":       challenge.ChallengeID,
+				"network_id":         challenge.NetworkID,
+				"node_pubkey":        request.NodePubkey,
+				"nonce":              challenge.Nonce,
+				"participant_pubkey": request.ParticipantPubkey,
+				"requested_scopes":   request.RequestedScopes,
+			})
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			participantOK, err := VerifyEd25519(request.ParticipantPubkey, message, request.ParticipantSignature)
+			if err != nil || !participantOK {
+				http.Error(w, "invalid participant join signature", http.StatusUnprocessableEntity)
+				return
+			}
+			nodeOK, err := VerifyEd25519(request.NodePubkey, message, request.NodeSignature)
+			if err != nil || !nodeOK {
+				http.Error(w, "invalid node join signature", http.StatusUnprocessableEntity)
+				return
+			}
+			joinReceived = true
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "JOINED"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, identity, challenge.NetworkID)
+	result, err := client.Join([]string{"NETWORK"})
+	if err != nil {
+		t.Fatalf("Join failed: %v", err)
+	}
+	if !joinReceived {
+		t.Fatal("server did not receive the complete signed join request")
+	}
+	if result["status"] != "JOINED" {
+		t.Fatalf("unexpected join result: %v", result)
+	}
+}
+
