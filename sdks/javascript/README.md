@@ -73,8 +73,8 @@ The SDK does not override network policy. The node validates signatures, scopes,
 - Node.js 20 or newer.
 - Modern browsers with Web Crypto Ed25519 and Web Locks support for browser writes.
 - [SDK guide](https://github.com/Evechain/core/blob/main/docs/sdk/JAVASCRIPT.md)
-- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/DEVELOPER_QUICKSTART.md)
-- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/API.md)
+- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/developers/QUICKSTART.md)
+- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/reference/HTTP_API.md)
 - [Source and examples](https://github.com/Evechain/core/tree/main/sdks/javascript)
 
 License: MIT OR Apache-2.0, as declared in package metadata.

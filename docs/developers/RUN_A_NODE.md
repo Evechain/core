@@ -1,65 +1,84 @@
-# Run an Evechain Node
+# Run a node
 
-This guide covers joining an existing, operator-provisioned network. It does not authorize a new signer or allow a node to invent another genesis.
+This guide covers joining an existing Evechain network as a node operator. It does not provision a new network or authorize a new consensus signer.
 
-## Node, participant and signer identities
+## Roles and identities
 
-- **Full node:** stores/verifies network state and syncs with peers; it is not automatically a consensus signer.
-- **Bootstrap seed:** helps nodes discover peers; it is not automatically a signer.
-- **Signer:** participates in consensus only when its public key is authorized by shared genesis or a certified signer-membership transition.
-- **Participant:** application-level identity enrolled through the challenge/join flow, distinct from the machine hosting the app.
+- **Full node:** runs the network software, stores and verifies network state, and synchronizes with peers.
+- **Bootstrap seed:** provides peer discovery/connectivity support. It is not automatically a signer.
+- **Signer:** participates in consensus only when its public key is authorized by the shared genesis or a certified signer-membership transition.
+- **Participant:** application-level membership associated with a client identity. It is separate from the host running a node.
+- **Agent:** an independently keyed protocol actor with explicit Entity assignments and capabilities.
 
-Keep node, participant and signer keys separate. Never copy a signer private key to another operator.
+Keep node, participant, agent and signer keys separate. Do not copy one operator's signer key to another host.
 
-## Obtain authenticated network material
+## Obtain network configuration
 
-Ask the network operator for the exact network ID and protocol version, shared public genesis, node-specific TOML, bootstrap multiaddresses and your own node-key passphrase. A signer key is separate and is issued only after the network authorizes the operator.
+Before starting, obtain the following from the network operator through an authenticated channel:
 
-Do not accept genesis from an untrusted URL or generate a private per-node genesis for an existing network.
+1. The exact network ID and protocol version.
+2. The network's shared public genesis file.
+3. A node-specific TOML configuration with storage path, node identity path, P2P listen/advertised addresses and bootstrap peers.
+4. The allowed API bind address and TLS/reverse-proxy arrangement.
+5. The required node profile and the passphrase handling procedure.
 
-## Build and initialize a node key
+Do not accept an arbitrary genesis file from an untrusted endpoint. Do not generate a separate genesis for a node joining an existing network.
 
-```bash
-git clone https://github.com/Evechain/core.git
-cd core
-cargo build --release -p evechain-node
-```
+## Build the node
 
-Keep the passphrase outside Git and protect it with strict filesystem permissions:
+From a reviewed source revision or official release:
 
-```bash
-umask 077
-printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/vnetwork/node-passphrase
-chmod 600 /secure/vnetwork/node-passphrase
+    git clone https://github.com/Evechain/core.git
+    cd core
+    cargo build --release -p evechain-node
 
-EVECHAIN_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
-  target/release/evechain-node init-key \
-  --node-key /secure/vnetwork/node-identity.json \
-  --profile live
-```
+The binary is target/release/evechain-node.
+
+## Create a node identity
+
+Store the passphrase file outside the repository. On Unix-like systems:
+
+    umask 077
+    install -d -m 700 /secure/evechain
+    printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/evechain/node-passphrase
+    chmod 600 /secure/evechain/node-passphrase
+
+    EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
+      target/release/evechain-node init-key \
+      --node-key /secure/evechain/node-identity.json \
+      --profile live
+
+This creates a node identity. It does not create a consensus signer membership. The profile must match the network and configuration supplied by the operator.
 
 ## Configure and start
 
-Use the node configuration supplied by the operator. Check that network ID/profile match the shared genesis, persistent storage is mounted, advertised P2P addresses are reachable, bootstrap peers are correct and public APIs are protected.
+The network operator should provide a node-specific configuration whose node_identity_path points to the identity created above. Keep storage on a persistent, access-controlled volume.
 
-```bash
-EVECHAIN_KEY_PASSPHRASE_FILE=/secure/vnetwork/node-passphrase \
-  target/release/evechain-node \
-  --config /secure/vnetwork/node.toml \
-  --genesis-file /secure/vnetwork/genesis.json \
-  run
-```
+    EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
+      target/release/evechain-node \
+      --config /secure/evechain/node.toml \
+      --genesis-file /secure/evechain/genesis.json \
+      run
 
-Verify health and network identity:
+The node validates the configured network identity against the supplied genesis. Do not edit genesis fields locally to make a configuration start.
 
-```bash
-curl -fsS https://your-node.example.net/healthz
-curl -fsS https://your-node.example.net/v1/network/info
-curl -fsS https://your-node.example.net/v1/network/status
-```
+## Verify connectivity
 
-## Live operations
+Use the API endpoint configured by the operator:
 
-A public Live network needs independent signer operators/failure domains, public DNS and P2P reachability, TLS, monitoring, durable WAL/snapshot storage, secure key custody, backups, recovery drills and incident response. Do not run all signers under one host/operator and call it decentralized.
+    curl -fsS https://node.example.net/healthz
+    curl -fsS https://node.example.net/readyz
+    curl -fsS https://node.example.net/v1/network/info
+    curl -fsS https://node.example.net/v1/network/status
 
-Follow [Live Deployment](../operations/LIVE_DEPLOYMENT.md) and [Node Recovery](../operations/NODE_RECOVERY.md). Web4 activation is committed in shared genesis; do not toggle an environment variable on an already running network.
+Replace the example host with the operator-provided endpoint. Do not expose signer administration or internal node APIs as public endpoints. Use TLS for public traffic and an explicit CORS allowlist for browser applications.
+
+## Becoming a signer
+
+Running a node does not confer signer privileges. Signer membership is determined by the network's genesis or by a certified membership operation under its governance rules. Signer key issuance, custody, operator independence, upgrades and recovery are coordinated by the network. Never self-register a signer or reuse another operator's private key.
+
+## Operations
+
+Production operation requires independent signer operators and failure domains, durable storage, protected key custody, peer reachability, TLS, monitoring, backups, tested restore procedures and an incident response plan. Passing the repository's deployment readiness workflow does not provision these external controls.
+
+See [Live deployment](../operations/LIVE_DEPLOYMENT.md), [node configuration](../reference/CONFIGURATION.md) and [security policy](../../SECURITY.md).

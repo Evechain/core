@@ -1,12 +1,26 @@
-# Evechain Node Configuration Reference
+# Node configuration
 
-`evechain-node` loads defaults, optional `--config <node.toml>`, and environment variable overrides. The executable name, crate identifiers and `EVECHAIN_*` environment variables remain compatibility-facing implementation names; the public product is Evechain:
+Node configuration is defined by NodeConfig in crates/evechain-node/src/config.rs. Start from the checked-in examples rather than copying an old environment-variable list:
 
-- `EVECHAIN_ID`, `EVECHAIN_NAME`, `EVECHAIN_PROFILE` (`SANDBOX` | `BETA` | `LIVE`)
-- `EVECHAIN_PROTOCOL_VERSION` (`vector-network/2.0.0`)
-- `EVECHAIN_NODE_KIND` (`VALIDATOR_NODE` | `FULL_NODE` | `BOOTSTRAP_SEED` | `LIGHT_PARTICIPANT`)
-- `EVECHAIN_ENABLE_P2P`, `EVECHAIN_ENABLE_PUBLIC_API`, `EVECHAIN_ENABLE_VALIDATOR`
-- `EVECHAIN_LISTEN_ADDRESSES` / `EVECHAIN_P2P_LISTEN_ADDRS`, `EVECHAIN_ADVERTISED_ADDRESSES`, `EVECHAIN_BOOTSTRAP_PEERS`
-- `EVECHAIN_PUBLIC_API_BIND` / `EVECHAIN_API_LISTEN_ADDR`, `EVECHAIN_PUBLIC_API`
-- `EVECHAIN_STORAGE_PATH`, `EVECHAIN_NODE_IDENTITY` / `EVECHAIN_IDENTITY_PATH`, `EVECHAIN_VALIDATOR_KEY_PATH`, `EVECHAIN_VALIDATOR_ID`
-- `EVECHAIN_GENESIS_FILE`, `EVECHAIN_ALLOW_BOOTSTRAP_ATLAS`, `EVECHAIN_TLS_CONFIGURATION`
+- config/node.example.toml
+- config/network.example.toml
+- config/bootstrap.example.toml
+- config/drain-policy.template.json
+
+The configuration covers network identity and profile, node name and kind, signer settings, P2P listen and advertised addresses, bootstrap peers, API bind address, storage path, node identity path, genesis path, key passphrase file, drain policy and TLS settings.
+
+The node loads a TOML file using --config or EVECHAIN_CONFIG_FILE. A genesis file can be supplied through --genesis-file or EVECHAIN_GENESIS_FILE. The CLI also accepts explicit overrides for network ID, storage path and public API bind address. Key passphrases should be supplied through a protected EVECHAIN_KEY_PASSPHRASE_FILE, not embedded in a checked-in file.
+
+The parser rejects unknown TOML fields. Validate configuration against the same release that will run it. Keep the node configuration, shared genesis, network ID and profile consistent; do not edit genesis locally to make a node join.
+
+## Network profiles and genesis
+
+The supported operational profiles are SANDBOX, BETA and LIVE. A node must load the exact genesis committed by its network. The profile and network ID in the node's settings must agree with that genesis.
+
+New network provisioning is performed by scripts/prepare-network-deployment.sh. It currently supports exactly four signers because the supplied Compose and Kubernetes deployment manifests are built around that topology. It requires an explicit drain policy; the repository template is deliberately unconfigured and must not be used unchanged. LIVE provisioning also requires RPC and P2P DNS names.
+
+## TLS and public API
+
+The node API can be bound to a local or private interface and placed behind a TLS-terminating reverse proxy. When TLS is enabled directly in the node configuration, certificate and private-key paths are required and validated. For reverse-proxy termination, configure the node and proxy together and expose only the intended public routes.
+
+Use the current examples and implementation as the authority for all fields. The relevant source is crates/evechain-node/src/config.rs; the API CORS policy is implemented in crates/evechain-api/src/server.rs.

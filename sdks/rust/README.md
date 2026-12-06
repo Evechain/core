@@ -54,8 +54,8 @@ Participant and node identities are distinct. The SDK protects signing-key mater
 Keep key material in an application secret store, use TLS for remote endpoints, and verify proofs/finality where required. The SDK does not bypass node policy, scope checks, capability grants or consensus.
 
 - [Rust SDK guide](https://github.com/Evechain/core/blob/main/docs/sdk/RUST.md)
-- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/DEVELOPER_QUICKSTART.md)
-- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/API.md)
+- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/developers/QUICKSTART.md)
+- [HTTP API reference](https://github.com/Evechain/core/blob/main/docs/reference/HTTP_API.md)
 - [Source and examples](https://github.com/Evechain/core/tree/main/sdks/rust)
 
 License: MIT OR Apache-2.0, as declared in package metadata.

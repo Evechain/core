@@ -1,108 +1,95 @@
-# Developer Quickstart
+# Developer quickstart
 
-**Evechain is Web4.** This is the one network protocol, node runtime, API, SDK set and Explorer. There is no separate Web4 network to connect to.
+This guide gets a developer from a clean checkout to a local Evechain network and a connected application. Use the operator guide when joining a separately operated network.
 
-## Start a local four-node network
+## Requirements
 
-Install Rust stable (including rustfmt and clippy), Node.js 22, Python 3 and Go 1.22. From the repository root:
+For the local Rust network:
 
-```bash
-cargo build --workspace
-./scripts/sandbox-up.sh
-./scripts/health-check.sh
-```
+- Rust stable, installed through rustup. The repository toolchain includes rustfmt and clippy.
+- Python 3, Bash and curl.
 
-Confirm the local API:
+For the full SDK and Explorer checks:
 
-```bash
-curl -fsS http://127.0.0.1:18081/healthz
-curl -fsS http://127.0.0.1:18081/v1/network/info
-```
+- Node.js 22 and Bun.
+- Python 3.11 for the CI parity environment.
+- Go 1.22.
+- Docker for container and deployment validation.
 
-Stop the development network with `./scripts/sandbox-down.sh`. This is a disposable local sandbox, not a public Live network.
+## 1. Build and start the sandbox
 
-## Connect and join
+    git clone https://github.com/Evechain/core.git
+    cd core
 
-```ts
-import { ClientIdentity, EvechainClient } from "./sdks/typescript/src/index.js";
+    cargo build --workspace
+    ./scripts/sandbox-up.sh
+    ./scripts/health-check.sh
 
-const client = new EvechainClient(
-  process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081",
-  ClientIdentity.generate("developer-example"),
-  process.env.EVECHAIN_EVECHAIN_ID ?? "vector-sandbox-1",
-);
-await client.connect();
-const membership = await client.join(["NETWORK"]);
-console.log(membership);
-```
+The sandbox creates four local signer nodes from a shared genesis and uses network ID vector-sandbox-1. Its APIs listen on 127.0.0.1:18081 through 127.0.0.1:18084.
 
-Persist the identity securely; creating a new identity on every restart creates a new participant. Never send private keys or seed material to an LLM.
+    curl -fsS http://127.0.0.1:18081/healthz
+    curl -fsS http://127.0.0.1:18081/readyz
+    curl -fsS http://127.0.0.1:18081/v1/network/info
+    curl -fsS http://127.0.0.1:18081/v1/network/status
 
-## Create network objects
+Stop the network with ./scripts/sandbox-down.sh. The sandbox stores generated state under .sandbox/; do not place unrelated files there. Use SANDBOX_DIR to select a separate path.
 
-All writes use signed operations, the Rust state machine, authorization and consensus.
+## 2. Connect an application
 
-```ts
-const spaceReceipt = await client.createSpace("Developer Space", "PUBLIC", false);
-console.log(spaceReceipt);
+The SDKs connect to an operator-provided HTTP endpoint and verify the expected network and protocol version. For TypeScript:
 
-// Use the actual committed Space ID returned by the network receipt.
-const regionReceipt = await client.createRegion(
-  "<committed-space-id>",
-  "Builders",
-  { prefix: "BLD", title: "Builder Region", visibility: "PUBLIC", section: 1 },
-);
-console.log(regionReceipt);
+    npm install @evechain/ts-sdk
 
-const entityId = "ent_" + crypto.randomUUID().replaceAll("-", "");
-const entityReceipt = await client.createEntity(
-  entityId,
-  "PROJECT",
-  "Open Research",
-  null,
-  { purpose: "developer workspace" },
-);
-console.log(entityReceipt);
-```
+    import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
 
-Space creation requires network-governance authority. Region creation requires an existing parent Space and the corresponding Space/Region authority. Ghost creation is a special higher-risk operation, not a permission bypass. Verify finality before relying on a transaction receipt.
+    const endpoint = process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081";
+    const networkId = process.env.EVECHAIN_NETWORK_ID ?? "vector-sandbox-1";
 
-## Web4 Entities and Agents
+    const identity = ClientIdentity.generate("local-developer-app");
+    const client = new EvechainClient(endpoint, identity, networkId);
 
-A Web4-enabled network provisions a Person, personal Entity and personal Agent as part of participant join. Additional Agents are first-class protocol principals: register the Agent, enroll its own Ed25519 public key with proof-of-possession, assign it to an Entity, and grant exact-scope capabilities.
+    const network = await client.connect();
+    const participant = await client.join(["NETWORK"]);
 
-READ, WRITE, OWN and ACT are independent rights. ACT should be restricted to an explicit list of permitted operations. A pending/un-enrolled Agent key cannot act. The device-side V-SAA runtime is maintained separately; verify its current repository location before integrating it. Its implementation is not part of this core repository.
+    console.log({ network: network.network_id, participant });
 
-## API overview
+Set EVECHAIN_ENDPOINT and EVECHAIN_NETWORK_ID for the network being used. Keep identity material private and persist it securely; do not generate a new identity on every application start. The SDK performs challenge-response onboarding and signs requests, while the node decides whether the requested scopes and operations are authorized.
 
-| Purpose | Endpoint |
-|---|---|
-| Health/readiness | `GET /healthz`, `GET /readyz` |
-| Network info/status | `GET /v1/network/info`, `GET /v1/network/status` |
-| Participant challenge/join | `POST /v1/participants/challenge`, `POST /v1/participants/join` |
-| Signed writes | `POST /v1/transactions` |
-| List Spaces/Regions | `GET /v1/spaces`, `GET /v1/regions` |
-| Web4 operation/summary | `POST /v1/web4/operations`, `GET /v1/web4/summary` |
-| Signed Entity/Person reads | `POST /v1/web4/read/entities/{id}`, `POST /v1/web4/read/persons/{id}` |
-| Ledger | `GET /v1/ledger/events?limit=100&offset=0` |
-| Live event stream | `GET /v1/ws` (WebSocket) |
+For the other client libraries, see the [SDK overview](../sdk/README.md) and the language-specific README files under sdks/.
 
-Public event delivery does not grant permission to private Entity data. Private reads still require signed READ authorization.
+## 3. Work with protocol objects
 
-## Run a node or deploy Live
+The SDKs expose helpers for signed operations and common protocol requests. Space creation is a network-governance operation; creating a Region requires an existing committed Space and appropriate authority. A successful HTTP response is not by itself proof of finality.
 
-To join an existing network, obtain its exact network ID, shared genesis, compatible node configuration and bootstrap addresses from an operator. Follow [Run a Node](RUN_A_NODE.md) and [Live Deployment](../operations/LIVE_DEPLOYMENT.md).
+For .vx programs, inspect the examples under examples/vector-language/ and use the CLI or SDK program-submission helpers. Use eve language check <file.vx> before submitting a program through the CLI.
 
-Production Live requires independent signer operators/failure domains, reachable DNS and P2P, TLS, durable storage, monitoring, backups, restore drills, incident response and approved economic policy. A one-host Compose topology is staging only.
+## 4. Run the CLI
 
-## Validate changes
+Build the CLI binary:
 
-```bash
-cargo fmt --check --package evechain
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-node --test tests/cross_language/sdk_parity.test.mjs
-```
+    cargo build --release -p evechain-cli
 
-Never weaken CI or bypass state-transition, authorization, replay, consensus or SDK parity tests.
+The executable is target/release/eve. Start with:
+
+    target/release/eve --help
+    target/release/eve identity --help
+    target/release/eve connect --help
+
+See the [CLI reference](../reference/CLI.md) for the implemented command tree. The CLI stores local client configuration and protected identity material; keep its state directory private.
+
+## 5. Join a network as a node
+
+An application participant and a node operator are different roles. To run a node on an existing network, request the exact shared genesis, node configuration, network ID, protocol version and bootstrap multiaddresses from that network's operators. Follow [Run a node](RUN_A_NODE.md).
+
+Do not substitute a locally generated genesis when joining an existing network. A node is not automatically a signer; signer membership must be explicitly authorized.
+
+## 6. Validate a change
+
+    bun install --frozen-lockfile
+    cargo check --workspace --all-targets --all-features
+    cargo test --workspace --all-features
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
+    cargo test --manifest-path vendor/evebook/Cargo.toml
+
+The full CI workflow also runs cross-language parity, Go builds/tests, Explorer TypeScript/lint/build, four-node acceptance and deployment readiness. Do not treat the commands above as a replacement for the complete workflow.

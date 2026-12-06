@@ -1,175 +1,141 @@
-# Evechain — Web4 Network
+# Evechain Core
 
-**Evechain is Web4.** Web4 is the entire Evechain network: identities, entities, agents, spaces, regions, wallets, tokens, contracts, consensus, durable event history, P2P transport, Vector Language, APIs, SDKs and Explorer. It is not a separate application, optional add-on or second network layered on top of Evechain.
+Evechain is a distributed network built around a deterministic Rust protocol core. This repository contains the node runtime, consensus and storage implementations, HTTP/WebSocket API, command-line tools, language and native bindings, client SDKs, examples, deployment assets and the network Explorer.
 
-This repository is Evechain’s protocol core and reference implementation. The Rust state machine is authoritative; nodes replicate it, independent signers finalize it, immutable events make it replayable, and SDKs let developers participate.
+The Rust implementation is authoritative for protocol validation and state transitions. SDKs and API clients submit signed requests; they do not maintain an alternative ledger or bypass node authorization and consensus.
 
-## Protocol capabilities
+## Choose a starting point
 
-- Person, Entity, Agent, Participant and Node identities with distinct roles.
-- Persistent agent principals assigned to Entities through explicit READ, WRITE, OWN and ACT capabilities.
-- Spaces, Regions, Wallets, Tokens, Contracts and network operations validated by one state machine.
-- Vector Language (.vx programs and .vdx modules).
-- BFT quorum certificates and finality.
-- Append-only event storage, durable commit records, snapshots, proofs and deterministic replay.
-- libp2p discovery, gossip, synchronization and public HTTP/WebSocket APIs.
-- Rust, TypeScript, JavaScript, Python and Go SDKs.
+| Goal | Start here |
+|---|---|
+| Build the repository and run a local network | [Developer quickstart](docs/developers/QUICKSTART.md) |
+| Connect an application to a network | [SDKs](docs/sdk/README.md) |
+| Run a node on an existing network | [Run a node](docs/developers/RUN_A_NODE.md) |
+| Provision a new Beta or Live network | [Live deployment guide](docs/operations/LIVE_DEPLOYMENT.md) |
+| Understand the implementation | [Architecture](docs/architecture/overview.md) |
+| Use the command-line tools | [CLI reference](docs/reference/CLI.md) |
+| Integrate with the HTTP API | [HTTP API reference](docs/reference/HTTP_API.md) |
+| Contribute changes | [Contributing](CONTRIBUTING.md) |
 
-See [Architecture](ARCHITECTURE.md) and [Web4 protocol details](docs/web4/WEB4_PROTOCOL_FOUNDATION.md). For current public naming and the compatibility identifiers intentionally retained in code, see [Evechain naming and compatibility](docs/BRANDING_AND_COMPATIBILITY.md).
+## Run the local development network
 
-New developers: follow the [Developer Quickstart](docs/developers/QUICKSTART.md), then the [Run a Node guide](docs/developers/RUN_A_NODE.md).
+Prerequisites: Rust stable (the repository toolchain includes rustfmt and clippy), Python 3, Bash and curl. Node.js, Bun and Go are needed for the full SDK and Explorer checks; Docker is only needed for container workflows.
 
-## Start a local network
+    git clone https://github.com/Evechain/core.git
+    cd core
 
-Install Rust stable with rustfmt and clippy, Node.js 22, Python 3 and Go 1.22 for the full cross-language suite.
+    cargo build --workspace
+    ./scripts/sandbox-up.sh
+    ./scripts/health-check.sh
 
-```bash
-git clone https://github.com/Evechain/core.git
-cd core
-cargo build --workspace
-./scripts/sandbox-up.sh
-./scripts/health-check.sh
-```
+The sandbox starts four local signer nodes and exposes their APIs on loopback ports 18081–18084. The default network ID is vector-sandbox-1. This is a disposable development network, not a public Beta or Live network.
 
-The sandbox starts a disposable four-node development network on local loopback ports. It is for development, not a public Live network. Stop it with:
+Check the first node:
 
-```bash
-./scripts/sandbox-down.sh
-```
+    curl -fsS http://127.0.0.1:18081/healthz
+    curl -fsS http://127.0.0.1:18081/v1/network/info
 
-Run automated checks before relying on a change:
+Stop the sandbox with:
 
-```bash
-cargo fmt --check --package evechain
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-node --test tests/cross_language/sdk_parity.test.mjs
-```
+    ./scripts/sandbox-down.sh
 
-## Build and run a node
+The sandbox owns its data under .sandbox/. Do not place unrelated files in that directory. The script checks its ownership markers before cleaning up.
 
-```bash
-cargo build --release -p evechain-node -p evechain-cli
-```
+## Connect an application
 
-Create a node identity using a passphrase file outside the repository. Never put a key, passphrase, secret or generated deployment directory in Git.
+The TypeScript SDK is published as @evechain/ts-sdk. The JavaScript SDK is published as @evechain/sdk.
 
-```bash
-umask 077
-printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/path/node-passphrase
-chmod 600 /secure/path/node-passphrase
-NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/evechain-node init-key \
-  --node-key /secure/path/node-identity.json \
-  --profile live
-```
+    npm install @evechain/ts-sdk
 
-To join an existing network, obtain its exact network ID, shared genesis, protocol-compatible node configuration and bootstrap multiaddresses from its operators. Start the node with that authenticated configuration and shared genesis:
+    import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
 
-```bash
-NETWORK_KEY_PASSPHRASE_FILE=/secure/path/node-passphrase \
-  target/release/evechain-node \
-  --config /secure/path/node.toml \
-  --genesis-file /secure/path/genesis.json \
-  run
-```
+    const endpoint = process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081";
+    const networkId = process.env.EVECHAIN_NETWORK_ID ?? "vector-sandbox-1";
 
-A node key, participant key and consensus signer key are different identities. A full node does not automatically become a signer. Signer membership must be authorized and committed through the network's approved genesis or signer-epoch process.
+    const identity = ClientIdentity.generate("example-application");
+    const client = new EvechainClient(endpoint, identity, networkId);
 
-## Use the SDK
+    const network = await client.connect();
+    const membership = await client.join(["NETWORK"]);
 
-The TypeScript SDK lives in `sdks/typescript`. Example source-level usage:
+    console.log({ network: network.network_id, membership });
 
-```ts
-import { ClientIdentity, VectorNetworkClient } from "./sdks/typescript/src/index.js";
+Use the API endpoint and network ID supplied by the operator of the network you intend to join. Persist and protect identity material across restarts; generating a new identity creates a different participant. See the [SDK guides](docs/sdk/README.md) for JavaScript, TypeScript, Python, Go and Rust.
 
-const identity = ClientIdentity.generate("my-app");
-const client = new VectorNetworkClient(
-  process.env.EVECHAIN_ENDPOINT!,
-  identity,
-  process.env.EVECHAIN_NETWORK_ID!,
-);
+## Run a node on an existing network
 
-const network = await client.connect();
-const participant = await client.join(["NETWORK"]);
-console.log({ network: network.network_id, participant });
-```
+A node operator must provide the network's exact public genesis file, compatible node configuration and bootstrap multiaddresses. Do not create a new genesis when joining an existing network.
 
-Persist encrypted identity material instead of regenerating keys on every restart. Never send private keys or seed material to an LLM.
+Build the node:
 
-## Create network objects
+    cargo build --release -p evechain-node
 
-All writes are signed operations. The Rust kernel validates authority, applies the state transition and routes the request through consensus. A successful HTTP response is not a substitute for checking the final receipt and quorum certificate.
+Create a node identity with a passphrase file stored outside the repository:
 
-```ts
-// Network governance authority is required to create a Space.
-const space = await client.createSpace("Research Space", "PUBLIC");
+    umask 077
+    install -d -m 700 /secure/evechain
+    printf '%s' "$NODE_KEY_PASSPHRASE" > /secure/evechain/node-passphrase
+    chmod 600 /secure/evechain/node-passphrase
 
-// A Region must reference a committed Space; the caller needs
-// the appropriate parent-Space or delegated Region authority.
-const region = await client.createRegion(
-  "<space-id-from-committed-receipt>",
-  "Builders",
-  { prefix: "BLD", visibility: "PUBLIC", section: 1 },
-);
+    EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
+      target/release/evechain-node init-key \
+      --node-key /secure/evechain/node-identity.json \
+      --profile live
 
-// Entity creation uses the same signed client and consensus path.
-const entity = await client.createEntity(
-  "ent_" + crypto.randomUUID().replaceAll("-", ""),
-  "PROJECT",
-  "Open Research",
-  null,
-  { purpose: "developer workspace" },
-);
-```
+Start the node with the configuration and shared genesis supplied by the operator:
 
-A participant join on a newly created Web4 network atomically provisions the participant's Person, personal Entity and pending-key personal Agent. An Agent requires an independently held key enrolled with proof-of-possession, an Entity assignment and explicit capabilities before it can act. READ, WRITE, OWN and ACT are separate rights.
+    EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
+      target/release/evechain-node \
+      --config /secure/evechain/node.toml \
+      --genesis-file /secure/evechain/genesis.json \
+      run
 
-## Web4 agents and V-SAA
+A full node or bootstrap seed is not automatically a consensus signer. Signer membership requires explicit authorization through genesis or a certified membership transition. Keep node, participant, agent and signer keys separate. The [node guide](docs/developers/RUN_A_NODE.md) explains the joining process and operational requirements.
 
-V-SAA is a separately maintained device-side agent runtime; it is not implemented inside this core repository. Its model adapter connects a DeepSeek 9B checkpoint through a separately hosted OpenAI-compatible inference endpoint. Participant and agent keys remain under device control. Local agent memory is encrypted on the user's device. Committed actions can be rebuilt from immutable event history; private thoughts, unsent chat and local files that never became events cannot be reconstructed from the ledger.
+## Provision a new network
 
-The model is an inference provider, not a signer or network authority. Device policy and network capability checks determine which actions are permitted. Users must approve sensitive actions, and the appropriate local key signs each network operation.
+New network genesis includes Web4 protocol state. The deployment provisioner currently targets the supplied four-signer deployment manifests and requires an explicit operator-approved drain policy. For a Live profile, real RPC and P2P DNS names are required.
 
-## Create a new Beta or Live network
+    cargo build --release -p evechain-node
 
-New genesis always includes Web4. The provisioner creates encrypted keys and shared genesis:
+    scripts/prepare-network-deployment.sh \
+      --profile LIVE \
+      --network-id evechain-live-1 \
+      --output-dir /secure/evechain/live \
+      --signers 4 \
+      --bootstrap-seeds 2 \
+      --rpc-domain rpc.example.net \
+      --public-host p2p.example.net \
+      --drain-policy-file /secure/evechain/approved-drain-policy.json
 
-```bash
-cargo build --release -p evechain-node
-scripts/prepare-network-deployment.sh \
-  --profile LIVE \
-  --network-id vector-main \
-  --output-dir deploy/live \
-  --signers 4 \
-  --bootstrap-seeds 1 \
-  --rpc-domain rpc.example.net \
-  --public-host p2p.example.net \
-  --drain-policy-file /secure/path/approved-drain-policy.json
+    scripts/live-preflight.sh /secure/evechain/live
 
-scripts/live-preflight.sh deploy/live
-```
+The template at config/drain-policy.template.json is intentionally unconfigured. Copy it to a protected location and have the network's governance process approve every transfer scope before provisioning. The generated directory contains encrypted private-key envelopes and passphrase files; treat the entire directory as secret material.
 
-Replace example domains and use an operator-approved drain policy. Keep generated output out of Git. The supplied manifests require four signers; they must be operated independently across separate hosts and failure domains. The single-host Docker Compose file is a staging example, not proof of production decentralization.
+The supplied Docker Compose topology is a deployment example, not independent fault tolerance. A public Live network requires separately controlled signer hosts and failure domains, reachable DNS/P2P, TLS, monitoring, secure backups, tested recovery and an operating governance process. See [Live deployment](docs/operations/LIVE_DEPLOYMENT.md).
 
-A public Live network also needs reachable DNS and P2P ports, TLS, monitoring, independent signer custody, backup and restore drills, incident response, governance, funding and named operators. CI can validate disposable deployments; CI cannot supply those external services or declare a public network live.
-
-## Repository map
+## Repository layout
 
 | Path | Responsibility |
 |---|---|
-| `crates/evechain-types` | Canonical protocol types, events and signed operations |
-| `crates/evechain-core` | State machine, validation, transitions, replay and reconstruction |
-| `crates/evechain-consensus` | Proposals, quorum certificates and signer membership |
-| `crates/evechain-storage` | Event/commit WALs, snapshots and recovery |
-| `crates/evechain-node` | Node lifecycle, libp2p, synchronization and signer runtime |
-| `crates/evechain-api` | HTTP and WebSocket API |
-| `crates/evechain-cli` | vn developer/operator CLI |
-| `sdks/` | Rust, TypeScript, JavaScript, Python and Go SDKs |
-| `vendor/vectorspace` | Pinned Vector Language frontend |
-| `app/`, `components/` | Network Explorer |
+| crates/evechain-types | Canonical protocol types, events, identities and operation models |
+| crates/evechain-core | Authoritative state machine, validation, transitions, replay and reconstruction |
+| crates/evechain-consensus | Proposals, signer membership, quorum certificates and finality |
+| crates/evechain-storage | Durable event/commit records, snapshots and recovery |
+| crates/evechain-node | Node lifecycle, P2P networking, replication and signer runtime |
+| crates/evechain-api | HTTP and WebSocket API |
+| crates/evechain-cli | The eve developer and operator CLI |
+| sdks/ | Rust, JavaScript, TypeScript, Python and Go client SDKs |
+| bindings/ | Native Node.js and Python bindings |
+| vendor/evebook | Pinned Evebook/Vector Language compiler dependency |
+| app/, components/, lib/ | Next.js network Explorer and server-side integration |
+| deploy/, config/, scripts/ | Deployment manifests, example configuration and operator tooling |
+| examples/, tests/ | Runnable integrations, parity tests and network acceptance tests |
 
-## Contributing
+See [Architecture](ARCHITECTURE.md) for dependency direction and [the documentation index](docs/README.md) for the complete guide map.
 
-Read [Security](SECURITY.md), [Architecture](ARCHITECTURE.md) and [the Web4 protocol document](docs/web4/WEB4_PROTOCOL_FOUNDATION.md) before changing consensus or protocol behavior. Add tests for validation, state transitions, replay, authorization and SDK parity. Never weaken CI gates to make a change appear successful.
+## Security and licensing
+
+Read [SECURITY.md](SECURITY.md) before handling node, participant, agent or signer keys. Never commit generated identities, passphrase files, production genesis material or deployment output.
+
+There is currently no repository-level LICENSE file or GitHub license declaration. Some individual packages declare their own license metadata; that does not establish a single license for every file in this repository. Confirm the applicable package terms and obtain maintainer guidance before redistributing repository-wide material.

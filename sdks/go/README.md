@@ -89,7 +89,7 @@ The client remains subject to protocol rules. The server validates the actor, si
 Use ReserveNonce() for code that constructs signed requests directly. It persists the reservation under ~/.evechain/nonces and reports persistence errors. Standard client writes use durable reservations automatically.
 
 - [SDK guide](https://github.com/Evechain/core/blob/main/docs/sdk/GO.md)
-- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/DEVELOPER_QUICKSTART.md)
+- [Developer quickstart](https://github.com/Evechain/core/blob/main/docs/developers/QUICKSTART.md)
 - [Source and examples](https://github.com/Evechain/core/tree/main/sdks/go)
 
 License: MIT OR Apache-2.0, as declared in package metadata.
