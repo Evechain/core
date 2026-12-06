@@ -321,6 +321,7 @@ export function AtlasWorkbench({
     }
 
     let disposed = false;
+    let rejectedNetwork = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let retryDelay = 1_000;
@@ -362,6 +363,7 @@ export function AtlasWorkbench({
           status.network_name &&
           streamNetworkId !== status.network_name
         ) {
+          rejectedNetwork = true;
           setStreamStatus("DISCONNECTED");
           socket?.close(4001, "Connected node reported a different network ID");
           return;
@@ -406,7 +408,7 @@ export function AtlasWorkbench({
       socket.onerror = () => socket?.close();
 
       socket.onclose = () => {
-        if (disposed) return;
+        if (disposed || rejectedNetwork) return;
         setStreamStatus("RECONNECTING");
         reconnectTimer = setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 30_000);
