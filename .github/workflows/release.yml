@@ -293,6 +293,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout immutable release source and tags
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref }}
+          fetch-depth: 0
+          persist-credentials: true
+
       - name: Download native library bundles
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -312,20 +319,20 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -n "$(find release-assets -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f \\( -name '*.zip' -o -name '*.tar.gz' \\) -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.whl' -print -quit)"
 
           (
             cd release-assets
-            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 \
-              | sort -z \
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 \\
+              | sort -z \\
               | xargs -0 sha256sum
           ) > release-assets/SHA256SUMS
 
           echo "Release payload:"
-          find release-assets -maxdepth 1 -type f -printf '%f\n' | sort
+          find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort
 
-      - name: Create the GitHub Release and attach build artifacts
+      - name: Publish artifacts without mutating an immutable release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }}
@@ -333,16 +340,104 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              --generate-notes \
-              --title "Evechain $RELEASE_TAG"
+          REPOSITORY="$GITHUB_REPOSITORY"
+          RELEASE_API="repos/$REPOSITORY/releases/tags/$RELEASE_TAG"
+          ORIGINAL_RELEASE="$RUNNER_TEMP/original-release.json"
+          gh api "$RELEASE_API" > "$ORIGINAL_RELEASE"
+
+          IMMUTABLE="$(jq -r '.immutable // false' "$ORIGINAL_RELEASE")"
+
+          if [[ "$IMMUTABLE" != "true" ]]; then
+            echo "$RELEASE_TAG is mutable; attaching assets directly."
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$REPOSITORY"
+            exit 0
           fi
 
-          gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          # A published immutable release cannot accept new assets. Preserve
+          # its tag and attestable state; publish the build payload under a
+          # companion tag that points to the exact same source commit.
+          ASSET_TAG="artifacts/$RELEASE_TAG"
+          RELEASE_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
+          if git show-ref --verify --quiet "refs/tags/$ASSET_TAG"; then
+            EXISTING_COMMIT="$(git rev-list -n 1 "$ASSET_TAG")"
+            if [[ "$EXISTING_COMMIT" != "$RELEASE_COMMIT" ]]; then
+              echo "Refusing to reuse $ASSET_TAG: it points to $EXISTING_COMMIT, expected $RELEASE_COMMIT." >&2
+              exit 1
+            fi
+          else
+            git tag "$ASSET_TAG" "$RELEASE_COMMIT"
+            git push origin "refs/tags/$ASSET_TAG"
+          fi
+
+          ASSET_RELEASE_API="repos/$REPOSITORY/releases/tags/$ASSET_TAG"
+          COMPANION_RELEASE="$RUNNER_TEMP/companion-release.json"
+
+          if gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE" 2>/dev/null; then
+            DRAFT="$(jq -r '.draft' "$COMPANION_RELEASE")"
+            if [[ "$DRAFT" != "true" ]]; then
+              # A published companion is immutable too. Never try to replace
+              # its assets; verify that the complete expected set is present.
+              while IFS= read -r asset; do
+                if ! jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null; then
+                  echo "Published companion release is missing $asset; refusing to mutate an immutable release." >&2
+                  exit 1
+                fi
+              done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+              echo "All expected assets already exist in the published companion release."
+            else
+              echo "Resuming the existing draft companion release."
+              gh release upload "$ASSET_TAG" release-assets/* --clobber --repo "$REPOSITORY"
+              gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE"
+              while IFS= read -r asset; do
+                jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
+              done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+              gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
+            fi
+          else
+            echo "Creating draft artifact release $ASSET_TAG."
+            gh release create "$ASSET_TAG" \\
+              --repo "$REPOSITORY" \\
+              --verify-tag \\
+              --draft \\
+              --prerelease \\
+              --title "Evechain $RELEASE_TAG — downloadable build assets" \\
+              --notes "Supplemental build artifacts for the immutable Evechain $RELEASE_TAG release. These files were built from source tag $RELEASE_TAG ($RELEASE_COMMIT). The original release and tag remain unchanged."
+
+            # The draft must be visible before the upload API can be used.
+            for attempt in $(seq 1 15); do
+              if gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE" 2>/dev/null; then
+                break
+              fi
+              sleep 2
+            done
+            test -s "$COMPANION_RELEASE"
+
+            gh release upload "$ASSET_TAG" release-assets/* --clobber --repo "$REPOSITORY"
+            gh api "$ASSET_RELEASE_API" > "$COMPANION_RELEASE"
+
+            while IFS= read -r asset; do
+              jq -e --arg name "$asset" '.assets | any(.name == $name)' "$COMPANION_RELEASE" >/dev/null
+            done < <(find release-assets -maxdepth 1 -type f -printf '%f\\n' | sort)
+
+            # Only publish after every archive, wheel, and checksum is present.
+            gh release edit "$ASSET_TAG" --draft=false --repo "$REPOSITORY"
+          fi
+
+          ASSET_URL="https://github.com/$REPOSITORY/releases/tag/$ASSET_TAG"
+          ORIGINAL_BODY="$(jq -r '.body // ""' "$ORIGINAL_RELEASE")"
+          if ! grep -Fq "$ASSET_URL" <<<"$ORIGINAL_BODY"; then
+            {
+              printf '%s\\n' "$ORIGINAL_BODY"
+              printf '\\n\\n## Downloadable build artifacts\\n\\n'
+              printf 'The original release is immutable. Download the platform archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\\n' "$ASSET_URL"
+            } > "$RUNNER_TEMP/original-release-notes.md"
+            # GitHub permits editing release notes on an immutable release;
+            # asset files and the original tag are deliberately untouched.
+            gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/original-release-notes.md" --repo "$REPOSITORY"
+          fi
+
+          echo "Build assets published at $ASSET_URL"
   publish-containers:
     name: Publish versioned GHCR container images
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
