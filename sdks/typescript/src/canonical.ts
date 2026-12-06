@@ -7,7 +7,7 @@ export function sortJsonValue(value: unknown): unknown {
     const entries: Array<[string, unknown]> = Object.keys(record)
       .sort()
       .filter((key) => record[key] !== undefined)
-      .map((key) => [key, sortJsonValue(record[key])]);
+      .map((key): [string, unknown] => [key, sortJsonValue(record[key])]);
     // Object.fromEntries defines own data properties; unlike assignment to
     // an ordinary object, "__proto__" cannot invoke a prototype setter.
     return Object.fromEntries(entries);
