@@ -2428,6 +2428,7 @@ async fn run_node_loop(
                                     if network_id == cfg.network_id {
                                         shared_peers.write().await.peers.entry(peer.to_string()).and_modify(|p| p.sync_height = head_height);
                                         if !commits.is_empty() {
+                                            let previous_height = engine.state.height;
                                             let membership_guard = shared_membership.read().await;
                                             match reconcile_sync_commits(&mut engine, &storage, &membership_guard, &commits, now) {
                                                 Ok(applied) if applied > 0 => {
@@ -2436,6 +2437,30 @@ async fn run_node_loop(
                                                     round_tracker.reset_for_next_height();
                                                     current_round.store(1, Ordering::Relaxed);
                                                     *shared_state.write().await = engine.state.clone();
+
+                                                    let synchronized_events: Vec<_> = commits
+                                                        .iter()
+                                                        .filter(|record| {
+                                                            record.proposal.height > previous_height
+                                                                && record.proposal.height <= engine.state.height
+                                                        })
+                                                        .flat_map(|record| record.proposal.events.iter().cloned())
+                                                        .collect();
+                                                    if !synchronized_events.is_empty() {
+                                                        let _ = ws_tx.send(NetworkWsEvent {
+                                                            event_type: "LEDGER_EVENTS_COMMITTED".to_string(),
+                                                            network_id: cfg.network_id.clone(),
+                                                            height: engine.state.height,
+                                                            data: serde_json::json!({
+                                                                "source": "peer_sync",
+                                                                "from_height": previous_height.saturating_add(1),
+                                                                "to_height": engine.state.height,
+                                                                "events": synchronized_events,
+                                                            }),
+                                                            timestamp_ms: now,
+                                                        });
+                                                    }
+
                                                     tracing::info!(node_id = %identity.node_id, applied, height = engine.state.height, "synchronized verified commits from peer");
                                                     if engine.state.height < head_height {
                                                         swarm.behaviour_mut().sync.send_request(
@@ -2994,6 +3019,24 @@ async fn finalize_proposal_everywhere(
                 },
             );
 
+            // Publish the canonical events only after the certified proposal has
+            // been durably persisted and promoted to shared state. WebSocket
+            // consumers use this as a notification and reconcile from the ledger API.
+            let _ = ws_tx.send(NetworkWsEvent {
+                event_type: "LEDGER_EVENTS_COMMITTED".to_string(),
+                network_id: cfg.network_id.clone(),
+                height: engine.state.height,
+                data: serde_json::json!({
+                    "source": "local_finality",
+                    "proposal_id": proposal_id,
+                    "certificate_id": qc.certificate_id.clone(),
+                    "state_root": post_root.clone(),
+                    "events": proposal.events.clone(),
+                }),
+                timestamp_ms: now,
+            });
+
+            // Keep the compact finality notification for existing SDK consumers.
             let _ = ws_tx.send(NetworkWsEvent {
                 event_type: "CONSENSUS_FINALITY".to_string(),
                 network_id: cfg.network_id.clone(),

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Activity, Pause, Play, Radio } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Activity, Radio, RefreshCw } from "lucide-react";
 import { extractOperationLabel, formatTimestampMs, shortenHash } from "@/lib/format";
 import { HashChip, VerificationTag } from "./StatusBadge";
 import type { CanonicalEventDto } from "@/lib/types";
@@ -9,22 +9,14 @@ import type { CanonicalEventDto } from "@/lib/types";
 interface ActivityPanelProps {
   events: CanonicalEventDto[];
   onRefresh: () => Promise<void>;
+  streamStatus: "CONNECTING" | "CONNECTED" | "RECONNECTING" | "DISCONNECTED";
 }
 
-export function ActivityPanel({ events, onRefresh }: ActivityPanelProps) {
+export function ActivityPanel({ events, onRefresh, streamStatus }: ActivityPanelProps) {
   const [kindFilter, setKindFilter] = useState("ALL");
   const [opFilter, setOpFilter] = useState("ALL");
   const [query, setQuery] = useState("");
-  const [livePolling, setLivePolling] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CanonicalEventDto | null>(null);
-
-  useEffect(() => {
-    if (!livePolling) return;
-    const timer = setInterval(() => {
-      void onRefresh();
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [livePolling, onRefresh]);
 
   const entityKinds = useMemo(() => {
     const set = new Set<string>();
@@ -71,9 +63,9 @@ export function ActivityPanel({ events, onRefresh }: ActivityPanelProps) {
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Network Activity Stream</h2>
               <p className="text-xs text-slate-500">
-                Mode:{" "}
+                Live feed:{" "}
                 <span className="font-mono font-semibold text-slate-800">
-                  {livePolling ? "LIVE POLLING (5s)" : "HISTORICAL SNAPSHOT"}
+                  {streamStatus}
                 </span>
                 {" · "}
                 {filtered.length} matching events
@@ -83,15 +75,11 @@ export function ActivityPanel({ events, onRefresh }: ActivityPanelProps) {
 
           <button
             type="button"
-            onClick={() => setLivePolling((p) => !p)}
-            className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-xs font-medium ${
-              livePolling
-                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
+            onClick={() => void onRefresh()}
+            className="inline-flex items-center gap-1.5 border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
-            {livePolling ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{livePolling ? "Pause Live Poll" : "Enable Live Poll"}</span>
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Refresh network view</span>
           </button>
         </div>
 

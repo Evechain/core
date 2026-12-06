@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Coins,
@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import type { WorkbenchInitialProps } from "@/lib/server/snapshot-mapper";
+import { mapLiveLedgerEvent } from "@/lib/live-event-mapper";
 import type {
   BrowserSignerKey,
   CanonicalEventDto,
@@ -97,6 +98,7 @@ const VALID_TABS = new Set<ExplorerTabId>(NAV_ITEMS.map((item) => item.id));
 export interface AtlasWorkbenchProps extends WorkbenchInitialProps {
   initialTab?: string;
   initialFocusId?: string;
+  initialWsUrl?: string | null;
 }
 
 export function AtlasWorkbench({
@@ -125,6 +127,7 @@ export function AtlasWorkbench({
   drainPolicy,
   initialTab,
   initialFocusId,
+  initialWsUrl,
 }: AtlasWorkbenchProps) {
   const resolvedInitialTab: ExplorerTabId =
     initialTab && VALID_TABS.has(initialTab as ExplorerTabId)
@@ -163,6 +166,10 @@ export function AtlasWorkbench({
   const [hierarchyCommitments, setHierarchyCommitments] =
     useState<HierarchyCommitmentsDto | null>(initialHierarchyCommitments);
   const [events, setEvents] = useState<CanonicalEventDto[]>(initialEvents);
+  const eventsRef = useRef<CanonicalEventDto[]>(initialEvents);
+  const [streamStatus, setStreamStatus] = useState<
+    "CONNECTING" | "CONNECTED" | "RECONNECTING" | "DISCONNECTED"
+  >(initialWsUrl ? "CONNECTING" : "DISCONNECTED");
   const [records, setRecords] = useState<VectorRecordDto[]>(initialRecords);
   const [snapshots, setSnapshots] = useState<SnapshotDto[]>(initialSnapshots);
 
@@ -237,6 +244,7 @@ export function AtlasWorkbench({
           setPrograms(d.mapped.initialPrograms);
           setGhostAssessment(d.mapped.ghostAssessment);
           setHierarchyCommitments(d.mapped.hierarchyCommitments);
+          eventsRef.current = d.mapped.initialEvents;
           setEvents(d.mapped.initialEvents);
           setSnapshots(d.mapped.initialSnapshots);
         }
@@ -259,6 +267,166 @@ export function AtlasWorkbench({
       setRefreshing(false);
     }
   }, [notify]);
+
+  const reconcileCanonicalEvents = useCallback(async () => {
+    let offset = eventsRef.current.reduce(
+      (highest, event) => Math.max(highest, event.sequence ?? 0),
+      0,
+    );
+    let pages = 0;
+
+    while (pages < 100) {
+      const response = await fetch(`/api/events?limit=500&offset=${offset}`, {
+        cache: "no-store",
+      });
+      const page = (await response.json()) as {
+        events?: unknown[];
+        has_more?: boolean;
+        next_offset?: number | null;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(page.error ?? "Unable to reconcile canonical ledger events");
+      }
+
+      const rawEvents = page.events ?? [];
+      if (rawEvents.length === 0) break;
+
+      const incoming = rawEvents
+        .map(mapLiveLedgerEvent)
+        .filter((event): event is CanonicalEventDto => event !== null);
+      if (incoming.length > 0) {
+        const byHash = new Map(
+          eventsRef.current.map((event) => [event.event_hash, event] as const),
+        );
+        for (const event of incoming) byHash.set(event.event_hash, event);
+        const merged = Array.from(byHash.values()).sort(
+          (a, b) => (a.sequence ?? a.logical_clock) - (b.sequence ?? b.logical_clock),
+        );
+        eventsRef.current = merged;
+        setEvents(merged);
+      }
+
+      const nextOffset = Number(page.next_offset ?? offset + rawEvents.length);
+      if (page.has_more !== true || nextOffset <= offset) break;
+      offset = nextOffset;
+      pages += 1;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!initialWsUrl) {
+      setStreamStatus("DISCONNECTED");
+      return;
+    }
+
+    let disposed = false;
+    let rejectedNetwork = false;
+    let initialSnapshotLoaded = initialStatus.node_id !== "offline";
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelay = 1_000;
+
+    const connect = () => {
+      if (disposed) return;
+      setStreamStatus(socket ? "RECONNECTING" : "CONNECTING");
+
+      try {
+        socket = new WebSocket(initialWsUrl);
+      } catch {
+        setStreamStatus("RECONNECTING");
+        reconnectTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+        return;
+      }
+
+      socket.onopen = () => {
+        retryDelay = 1_000;
+        setStreamStatus("CONNECTED");
+      };
+
+      socket.onmessage = (message) => {
+        let envelope: {
+          event_type?: string;
+          network_id?: string;
+          network?: { network_id?: string };
+        };
+        try {
+          envelope = JSON.parse(String(message.data)) as typeof envelope;
+        } catch {
+          return;
+        }
+
+        const streamNetworkId =
+          envelope.network_id ?? envelope.network?.network_id;
+        if (
+          streamNetworkId &&
+          status.network_name &&
+          streamNetworkId !== status.network_name
+        ) {
+          rejectedNetwork = true;
+          setStreamStatus("DISCONNECTED");
+          socket?.close(4001, "Connected node reported a different network ID");
+          return;
+        }
+
+        if (envelope.event_type === "CONNECTED") {
+          const catchUp = initialSnapshotLoaded
+            ? reconcileCanonicalEvents()
+            : refreshAll().then(() => {
+                initialSnapshotLoaded = true;
+                return reconcileCanonicalEvents();
+              });
+          void catchUp.catch((error) => {
+            notify(
+              "error",
+              error instanceof Error ? error.message : "Live ledger reconciliation failed",
+            );
+          });
+          return;
+        }
+
+        if (
+          envelope.event_type === "LEDGER_EVENTS_COMMITTED" ||
+          envelope.event_type === "CONSENSUS_FINALITY"
+        ) {
+          void reconcileCanonicalEvents().catch((error) => {
+            notify(
+              "error",
+              error instanceof Error ? error.message : "Live ledger reconciliation failed",
+            );
+          });
+          return;
+        }
+
+        if (envelope.event_type === "STREAM_LAGGED") {
+          void reconcileCanonicalEvents().catch((error) => {
+            notify(
+              "error",
+              error instanceof Error ? error.message : "Ledger recovery after stream lag failed",
+            );
+          });
+          socket?.close(4002, "Reconnecting after stream lag");
+        }
+      };
+
+      socket.onerror = () => socket?.close();
+
+      socket.onclose = () => {
+        if (disposed || rejectedNetwork) return;
+        setStreamStatus("RECONNECTING");
+        reconnectTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+      };
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      socket?.close(1000, "Explorer view closed");
+    };
+  }, [initialWsUrl, notify, reconcileCanonicalEvents, refreshAll, status.network_name]);
 
   async function handleRunReplay(): Promise<ReplayDto | null> {
     const res = await fetch("/api/replay");
@@ -673,7 +841,7 @@ export function AtlasWorkbench({
             />
           )}
           {activeTab === "activity" && (
-            <ActivityPanel events={events} onRefresh={refreshAll} />
+            <ActivityPanel events={events} onRefresh={refreshAll} streamStatus={streamStatus} />
           )}
         </main>
       </div>

@@ -96,7 +96,9 @@ curl "BASE_URL/v1/ledger/events?limit=100&offset=0"
 
 The default page size is 100 and the allowed limit is 1–1,000. Responses include count, total, offset, limit, has_more and next_offset. Continue while has_more is true; do not assume the full history fits in one response.
 
-The /v1/ws endpoint streams notifications. A client may receive a STREAM_LAGGED notice when its subscriber falls behind. Treat the stream as a notification channel, not an authoritative state store. Reconnect and reconcile from the HTTP state/events endpoints after a lag notice.
+The /v1/ws endpoint streams notifications. When a node durably commits a certified proposal locally, it publishes a `LEDGER_EVENTS_COMMITTED` message containing the network ID, committed height, source, proposal/certificate context and canonical LedgerEvent payloads. A node that applies commits received from a peer publishes the same event type with `source: "peer_sync"` and the newly synchronized events. The older `CONSENSUS_FINALITY` summary remains available for compatibility.
+
+A WebSocket message is a low-latency notification, not an authoritative state store or proof. Consumers should advance their cursor through GET /v1/ledger/events, deduplicate by event hash, and verify ledger proofs/certificates before labelling an event VERIFIED. If a subscriber receives STREAM_LAGGED, reconnect and reconcile from the last known event sequence. This also recovers events committed while a consumer was disconnected.
 
 ## Proposer routing
 

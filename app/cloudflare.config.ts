@@ -1,7 +1,6 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
-const apiUrl =
-  process.env.EVECHAIN_API_URL?.trim() || "http://127.0.0.1:8080";
+const apiUrl = process.env.EVECHAIN_API_URL?.trim();
 
 export default defineConfig({
   // This is the account that owns the existing Cloudflare Worker "core".
@@ -20,7 +19,7 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      EVECHAIN_API_URL: bindings.text(apiUrl),
+      ...(apiUrl ? { EVECHAIN_API_URL: bindings.text(apiUrl) } : {}),
       ...(process.env.ATLAS_ADMIN_TOKEN?.trim()
         ? { ATLAS_ADMIN_TOKEN: bindings.secret() }
         : {}),
