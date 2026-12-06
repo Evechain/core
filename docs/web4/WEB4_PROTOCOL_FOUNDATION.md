@@ -73,7 +73,7 @@ The Rust API exposes the following Web4-native endpoints:
 
 Signed READ requests use domain vnetwork/web4/read/v1 and bind network ID, actor public key, exact resource scope and timestamp. The API verifies the Ed25519 signature, bounded timestamp, active principal and effective READ authorization.
 
-Rust, JavaScript, TypeScript, Python and Go SDKs expose operation helpers and signed-read methods. The vn CLI exposes Web4 summary and JSON operation submission. The Explorer panel displays the live registry summary and requires a signed READ request before showing detailed Entity information. It does not store or request private keys.
+Rust, JavaScript, TypeScript, Python and Go SDKs expose operation helpers and signed-read methods. The `eve` CLI exposes Web4 summary and JSON operation submission. The Explorer panel displays the live registry summary and requires a signed READ request before showing detailed Entity information. It does not store or request private keys.
 
 ## 7. Validation expectations
 
@@ -83,7 +83,7 @@ The existing required CI jobs remain required: Rust formatting, Ubuntu/Windows/m
 
 ## 8. Deliberate non-goals and outstanding integration
 
-This milestone does not change the existing token vector dimensions, Energy semantics, supply accounting, loans, staking, projection, insurance or transport. It does not include the VSAA reasoning runtime, private memory, planning or LLM execution.
+This protocol milestone does not change existing token vector dimensions, Energy semantics, supply accounting, loans, staking, projection, insurance or transport. Device-side Agent execution, private memory, model planning and tool integration are maintained in the separate [Evechain Bots project](https://github.com/Evechain/bots), not in Core.
 
 The repository's vendored VectorSpace compiler is pinned at v-langx 1.2.0 and verified by scripts/sync-vectorspace.sh --check. This branch does not silently modify that pinned source. Full .vx/.vdx syntax for Web4 needs a separately versioned VectorSpace grammar release and coordinated compiler/SDK synchronization. CLI JSON operations are not a substitute for claiming that language integration is complete.
 

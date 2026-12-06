@@ -1,91 +1,83 @@
 # Developer quickstart
 
-This guide gets a developer from a clean checkout to a local Evechain network and a connected application. Use the operator guide when joining a separately operated network.
+**To join an existing Evechain network, install a client SDK and connect to the operator's API. You do not need to clone Core, install Rust, build the node or run a local validator.**
 
-## Requirements
+Cloning this repository is only needed when contributing to Core, changing protocol implementation or running the local multi-node development sandbox.
 
-The sandbox helper scripts target Bash and Unix-like tooling. On Windows, use WSL2 for the local sandbox or follow the node build/start instructions for your target environment.
+## 1. Get network details
 
-For the local Rust network:
+Ask the network operator for the RPC/API endpoint (preferably HTTPS), the exact network ID, any required membership scope authorizations and the supported protocol release.
 
-- Rust stable, installed through rustup. The repository toolchain includes rustfmt and clippy.
-- Python 3, Bash and curl.
+## 2. Install the SDK
 
-For the full SDK and Explorer checks:
+| Language | Install |
+|---|---|
+| TypeScript | `npm install @evechain/ts-sdk` |
+| JavaScript | `npm install @evechain/sdk` |
+| Python | `python -m pip install evechain-sdk` |
+| Go | `go get github.com/evechain/core/sdks/go@v0.2.0` |
+| Rust | `cargo add evechain-sdk@0.2.0` |
 
-- Node.js 22 and Bun.
-- Python 3.11 for the CI parity environment.
-- Go 1.22.
-- Docker for container and deployment validation.
+The SDKs are published packages. Installing one does not download the Core source or create a local network.
 
-## 1. Build and start the sandbox
+## 3. Connect and join
 
-    git clone https://github.com/Evechain/core.git
-    cd core
+Set the endpoint and network ID supplied by the operator:
 
-    cargo build --workspace
-    ./scripts/sandbox-up.sh
-    ./scripts/health-check.sh
+    export EVECHAIN_ENDPOINT="https://rpc.example.net"
+    export EVECHAIN_NETWORK_ID="your-network-id"
 
-The sandbox creates four local signer nodes from a shared genesis and uses network ID vector-sandbox-1. Its APIs listen on 127.0.0.1:18081 through 127.0.0.1:18084.
-
-    curl -fsS http://127.0.0.1:18081/healthz
-    curl -fsS http://127.0.0.1:18081/readyz
-    curl -fsS http://127.0.0.1:18081/v1/network/info
-    curl -fsS http://127.0.0.1:18081/v1/network/status
-
-Stop the network with ./scripts/sandbox-down.sh. The sandbox stores generated state under .sandbox/; do not place unrelated files there. Use SANDBOX_DIR to select a separate path.
-
-## 2. Connect an application
-
-The SDKs connect to an operator-provided HTTP endpoint and verify the expected network and protocol version. For TypeScript:
-
-    npm install @evechain/ts-sdk
+TypeScript example:
 
     import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
 
-    const endpoint = process.env.EVECHAIN_ENDPOINT ?? "http://127.0.0.1:18081";
-    const networkId = process.env.EVECHAIN_NETWORK_ID ?? "vector-sandbox-1";
-
-    const identity = ClientIdentity.generate("local-developer-app");
-    const client = new EvechainClient(endpoint, identity, networkId);
+    const identity = ClientIdentity.generate("my-application");
+    const client = new EvechainClient(
+      process.env.EVECHAIN_ENDPOINT!,
+      identity,
+      process.env.EVECHAIN_NETWORK_ID!,
+    );
 
     const network = await client.connect();
     const participant = await client.join(["NETWORK"]);
 
     console.log({ network: network.network_id, participant });
 
-Set EVECHAIN_ENDPOINT and EVECHAIN_NETWORK_ID for the network being used. Keep identity material private and persist it securely; do not generate a new identity on every application start. The SDK performs challenge-response onboarding and signs requests, while the node decides whether the requested scopes and operations are authorized.
+A production application must persist its identity securely and reuse it across restarts. Never store private keys in source control, logs, browser telemetry, model prompts or untrusted services.
 
-For the other client libraries, see the [SDK overview](../sdk/README.md) and the language-specific README files under sdks/.
+The SDK performs network/protocol checks, challenge-response onboarding and request signing. Core validates membership, scopes and operation authority. An accepted HTTP request is not necessarily a finalized network transaction. See the [SDK overview](../sdk/README.md).
 
-## 3. Work with protocol objects
+## 4. Build an Agent application
 
-The SDKs expose helpers for signed operations and common protocol requests. Space creation is a network-governance operation; creating a Region requires an existing committed Space and appropriate authority. A successful HTTP response is not by itself proof of finality.
+Use [Evechain Bots](https://github.com/Evechain/bots) for Agent runtime, model-provider integration, encrypted local state, device tools and mobile host integration.
 
-For .vx programs, inspect the examples under examples/vector-language/ and use the CLI or SDK program-submission helpers. Use eve language check <file.vx> before submitting a program through the CLI.
+    npm install @evechain/bots-sdk
 
-## 4. Run the CLI
+The Core SDK handles signed network operations; Bots supplies Agent execution and host integration. Core remains authoritative for Entity/Agent records, assignments, capabilities and finality. Consult the Bots repository for current package versions and feature coverage.
 
-Build the CLI binary:
+## 5. Run a node (optional)
 
-    cargo build --release -p evechain-cli
+An application participant does not need to run a node. To provide network infrastructure, use the released container image and obtain the exact shared genesis, compatible node configuration, bootstrap multiaddresses and node-specific identity material from the network operator.
 
-The executable is target/release/eve. Start with:
+    docker pull ghcr.io/evechain/evechain-node:0.2.0
 
-    target/release/eve --help
-    target/release/eve identity --help
-    target/release/eve connect --help
+Follow [Run a node](RUN_A_NODE.md). A full node is not automatically a consensus signer.
 
-See the [CLI reference](../reference/CLI.md) for the implemented command tree. The CLI stores local client configuration and protected identity material; keep its state directory private.
+## 6. Develop Core or run the local sandbox
 
-## 5. Join a network as a node
+Use a source checkout only when developing Core itself or when a local four-node test network is required.
 
-An application participant and a node operator are different roles. To run a node on an existing network, request the exact shared genesis, node configuration, network ID, protocol version and bootstrap multiaddresses from that network's operators. Follow [Run a node](RUN_A_NODE.md).
+    git clone https://github.com/Evechain/core.git
+    cd core
+    cargo build --workspace
+    ./scripts/sandbox-up.sh
+    ./scripts/health-check.sh
 
-Do not substitute a locally generated genesis when joining an existing network. A node is not automatically a signer; signer membership must be explicitly authorized.
+The sandbox creates four local signer nodes, uses network ID `vector-sandbox-1` and listens on loopback ports 18081–18084. It is not the public Beta or Live network. Stop it with:
 
-## 6. Validate a change
+    ./scripts/sandbox-down.sh
+
+## 7. Validate Core changes
 
     bun install --frozen-lockfile
     cargo check --workspace --all-targets --all-features
@@ -94,4 +86,4 @@ Do not substitute a locally generated genesis when joining an existing network. 
     cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
     cargo test --manifest-path vendor/evebook/Cargo.toml
 
-The full CI workflow also runs cross-language parity, Go builds/tests, Explorer TypeScript/lint/build, four-node acceptance and deployment readiness. Do not treat the commands above as a replacement for the complete workflow.
+These commands and the full CI workflow validate Core source changes. They are not prerequisites for installing an SDK or connecting to an existing network.

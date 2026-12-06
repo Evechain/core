@@ -10,7 +10,7 @@ Evechain is the public identity of the complete Web4 network. Web4 is the entire
 | [Evechain/docs](https://github.com/Evechain/docs) | Protocol specifications and developer/operator documentation |
 | [Evechain/evebook](https://github.com/Evechain/evebook) | Vector Language compiler, runtime and tooling |
 | [Evechain/Security](https://github.com/Evechain/Security) | Standalone supplemental security-boundary crate; not wired into core consensus/API at this point |
-| [Evechain/bots](https://github.com/Evechain/bots) | Entity automation project; currently a minimal scaffold |
+| [Evechain/bots](https://github.com/Evechain/bots) | Device-resident Agent runtime, model providers, local memory, device tools, mobile host and Agent integration SDKs |
 
 ## Current Evechain identifiers
 
@@ -46,4 +46,4 @@ Renaming these values in place would cause signatures to fail verification, deri
 
 Dated audit reports, previously recorded logs and archival prompt files may still refer to former repository/package names when recording what existed at the time. Active developer instructions, examples, deployment manifests and public package identifiers should use the current Evechain names.
 
-The V-SAA runtime is maintained separately from this core repository. The core implements the Person, Entity, Agent, assignment and capability protocol primitives; it does not itself include the V-SAA planner, LLM runtime or private agent-memory service.
+Agent execution is maintained in [Evechain Bots](https://github.com/Evechain/bots), not in this Core repository. Core owns the authoritative Person, Entity, Agent, assignment and capability protocol primitives. Bots provides the Agent runtime, model integration, local memory, device tools and host integration.

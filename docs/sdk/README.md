@@ -1,17 +1,53 @@
 # Evechain SDKs
 
-The repository maintains five client SDKs. They connect applications and agents to an operator-provided Evechain endpoint; authorization and state transitions remain enforced by the node and network consensus.
+Use a Core SDK to connect an application to an existing Evechain network. You do not need to clone this repository, build Core, run a local validator or download the network ledger. The client communicates with an API endpoint supplied by the network operator.
 
-| Language | Package / module | Source | Guide |
-|---|---|---|---|
-| Rust | evechain-sdk | sdks/rust | [Rust](RUST.md) |
-| JavaScript | @evechain/sdk | sdks/javascript | [JavaScript](JAVASCRIPT.md) |
-| TypeScript | @evechain/ts-sdk | sdks/typescript | [TypeScript](TYPESCRIPT.md) |
-| Python | evechain-sdk | sdks/python | [Python](PYTHON.md) |
-| Go | github.com/evechain/core/sdks/go | sdks/go | [Go](GO.md) |
+Obtain the network's HTTPS RPC endpoint and exact network ID, then install the SDK for your language.
 
-Install the package for your language, then construct a client with the endpoint and exact network ID supplied by the network operator. Call the SDK's connection check before writes. Keep identity material and durable nonce state private and persistent across restarts.
+| Language | Package / module | Install |
+|---|---|---|
+| Rust | evechain-sdk | `cargo add evechain-sdk@0.2.0` |
+| JavaScript | @evechain/sdk | `npm install @evechain/sdk` |
+| TypeScript | @evechain/ts-sdk | `npm install @evechain/ts-sdk` |
+| Python | evechain-sdk | `python -m pip install evechain-sdk` |
+| Go | github.com/evechain/core/sdks/go | `go get github.com/evechain/core/sdks/go@v0.2.0` |
 
-The SDKs share canonical signing and protocol behavior, but their method names and runtime requirements are language-specific. Use each language guide and the corresponding package README rather than copying code across languages.
+## Connect
 
-Release publication details are in [SDK releases](RELEASING.md). Runnable integration examples are under examples/{rust,javascript,typescript,python,go}/.
+TypeScript example:
+
+    import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
+
+    const identity = ClientIdentity.generate("my-application");
+    const client = new EvechainClient(
+      process.env.EVECHAIN_ENDPOINT!,
+      identity,
+      process.env.EVECHAIN_NETWORK_ID!,
+    );
+
+    const network = await client.connect();
+    const participant = await client.join(["NETWORK"]);
+
+    console.log({ network: network.network_id, participant });
+
+Use the endpoint and network ID supplied by the operator. Persist identity material securely between application restarts; do not generate a new identity on every launch. Membership, scopes and operations are checked by Core. SDK installation does not confer network authority.
+
+## Build Agent applications with Evechain Bots
+
+[Evechain/bots](https://github.com/Evechain/bots) is the separately maintained Agent runtime and developer integration project. Its TypeScript workspace provides Agent runtime, model adapters, encrypted device-local state, device-tool integration, mobile host components and signed Web4 network integration.
+
+Install the published Bots SDK:
+
+    npm install @evechain/bots-sdk
+
+Core owns network identity, Entity/Agent records, assignments, capabilities, transaction validation and ledger finality. Bots owns device-side Agent execution, model integration, local memory and host integration. Model output remains untrusted input and cannot grant network authority. Check the [Bots repository](https://github.com/Evechain/bots) for current package versions and language SDK feature coverage.
+
+## Core SDK guides
+
+- [Rust](RUST.md)
+- [JavaScript](JAVASCRIPT.md)
+- [TypeScript](TYPESCRIPT.md)
+- [Python](PYTHON.md)
+- [Go](GO.md)
+
+Runnable Core integration examples are under `examples/{rust,javascript,typescript,python,go}/`. Node software is optional for application participation. See [Run a node](../developers/RUN_A_NODE.md) for infrastructure setup. Release publication details are in [SDK releases](RELEASING.md).

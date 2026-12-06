@@ -7,7 +7,7 @@ Do not publish exploitable details, secret values, production credentials, signe
 ## Key separation and custody
 
 - Keep Person, Participant, Agent, Node and consensus signer keys distinct.
-- Private keys and passphrases must never be submitted to V-SAA, a hosted LLM, a browser extension, a chat transcript or a third-party service.
+- Private keys and passphrases must never be submitted to Evechain Bots model providers, a hosted LLM, a browser extension, a chat transcript or any third-party service.
 - Protect encrypted key envelopes and passphrase files separately. Use restrictive file permissions or hardware-backed/managed secret storage for server-side keys.
 - Never commit .env files, credentials, generated deployment directories, genesis secrets or production signer material.
 - Use independent operators and failure domains for Live signers. Multiple containers under one host or one administrator are not independent operators.

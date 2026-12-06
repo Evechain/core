@@ -42,7 +42,7 @@ Web4 is the Evechain network protocol as a whole. It models Persons, Entities, A
 
 New genesis creation enables Web4. The historical web4_enabled field remains part of legacy genesis decoding and replay. Editing that field or changing an environment variable is not a network migration. A deployed legacy network needs a separately reviewed, quorum-authorized migration procedure.
 
-The V-SAA reasoning runtime is not implemented in this repository. Core implements the network-side entity, agent, assignment and capability primitives; model inference and device-side agent runtime behavior are external.
+Agent execution is maintained separately in [Evechain Bots](https://github.com/Evechain/bots). Core implements the network-side Person, Entity, Agent, assignment and capability primitives; Bots provides device-side Agent execution, model adapters, local memory and host integration.
 
 ## Build and test boundaries
 
