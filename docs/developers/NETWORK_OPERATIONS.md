@@ -50,7 +50,9 @@ See the [language guide](../language/README.md) and [module-import rules](../lan
 
 ## Event streams and proofs
 
-GET /v1/ledger/events returns bounded pages of ledger events. Continue using the returned offset/has_more fields; do not assume one response contains the full history. The WebSocket endpoint /v1/ws provides event notifications, including a STREAM_LAGGED notice when a subscriber falls behind. A stream is not a substitute for querying authoritative state or verifying proofs: after a lag notice, reconnect and reconcile from the API.
+GET /v1/ledger/events returns bounded pages of canonical ledger events. Continue using the returned offset/has_more fields; do not assume one response contains the full history. The /v1/ws endpoint emits `LEDGER_EVENTS_COMMITTED` after durable local finality and after a node applies certified commits received through peer synchronization. The message includes the canonical event payloads and commit context. Existing `CONSENSUS_FINALITY` notifications remain for compatibility.
+
+Treat WebSocket messages as notifications, not an authoritative ledger or proof. Deduplicate by event hash, advance the cursor using the HTTP event page, and verify the corresponding ledger proofs/certificates before displaying VERIFIED. On STREAM_LAGGED or reconnect, resume from the last known sequence using the paginated HTTP API.
 
 Use the ledger proofs and replay routes for integrity checks, and the reconstruction endpoint for deterministic entity reconstruction. See [HTTP API](../reference/HTTP_API.md).
 
