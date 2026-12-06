@@ -14,8 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing immutable release tag whose build artifacts should be attached"
+        description: "Existing source release tag to package"
         required: true
+        type: string
+      asset_tag:
+        description: "Optional companion release tag for additional downloadable assets"
+        required: false
         type: string
 
 concurrency:
@@ -262,6 +266,105 @@ jobs:
           path: bindings/python/dist
           if-no-files-found: error
 
+      - name: Package Linux CLI and node tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tools/bin tools/config
+          install -m 0755 target/release/eve tools/bin/eve
+          install -m 0755 target/release/evechain-node tools/bin/evechain-node
+          install -m 0755 target/release/evechain-api tools/bin/evechain-api
+          cp config/node.example.toml config/network.example.toml config/bootstrap.example.toml config/drain-policy.template.json tools/config/
+          cat > tools/README.txt <<'EOF'
+Evechain command-line and node distribution
+
+bin/eve              Developer and application CLI
+bin/evechain-node    P2P node runtime
+bin/evechain-api     Standalone HTTP/WebSocket API process
+
+config/ contains public configuration examples only. It does not contain a
+network genesis, node identity, signer key, passphrase or production config.
+
+Application developers normally do not need these executables: install a
+published Core SDK and connect to an operator-provided endpoint. Node
+operators must obtain the exact network genesis and node configuration from
+the network operator. A node is not automatically a consensus signer.
+
+This archive targets Linux x86_64. Verify it against the SHA256SUMS file
+published with the release. Keep all keys and passphrases outside this archive.
+EOF
+          tar -czf evechain-tools-linux-x86_64.tar.gz -C tools .
+
+      - name: Package Windows CLI and node tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path tools\bin, tools\config | Out-Null
+          Copy-Item target\x86_64-pc-windows-gnu\release\eve.exe tools\bin\
+          Copy-Item target\x86_64-pc-windows-gnu\release\evechain-node.exe tools\bin\
+          Copy-Item target\x86_64-pc-windows-gnu\release\evechain-api.exe tools\bin\
+          Copy-Item config\node.example.toml, config\network.example.toml, config\bootstrap.example.toml, config\drain-policy.template.json tools\config\
+          @"
+Evechain command-line and node distribution
+
+bin\eve.exe              Developer and application CLI
+bin\evechain-node.exe    P2P node runtime
+bin\evechain-api.exe     Standalone HTTP/WebSocket API process
+
+config\ contains public configuration examples only. It does not contain
+network genesis, node identity, signer key, passphrase or production config.
+
+Application developers normally do not need these executables: install a
+published Core SDK and connect to an operator-provided endpoint. Node
+operators must obtain the exact network genesis and node configuration from
+the network operator. A node is not automatically a consensus signer.
+
+This archive targets Windows x86_64 (GNU toolchain). Verify it against
+SHA256SUMS. Keep all keys and passphrases outside this archive.
+"@ | Set-Content -Encoding utf8 tools\README.txt
+          Compress-Archive -Path tools\* -DestinationPath evechain-tools-windows-x86_64.zip
+
+      - name: Package macOS CLI and node tools
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          NATIVE_ARCH: \${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          case "$NATIVE_ARCH" in
+            X64) PACKAGE_ARCH="x86_64" ;;
+            ARM64) PACKAGE_ARCH="aarch64" ;;
+            *)
+              echo "Unsupported macOS runner architecture: $NATIVE_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          mkdir -p tools/bin tools/config
+          install -m 0755 target/release/eve tools/bin/eve
+          install -m 0755 target/release/evechain-node tools/bin/evechain-node
+          install -m 0755 target/release/evechain-api tools/bin/evechain-api
+          cp config/node.example.toml config/network.example.toml config/bootstrap.example.toml config/drain-policy.template.json tools/config/
+          cat > tools/README.txt <<EOF
+Evechain command-line and node distribution
+
+bin/eve              Developer and application CLI
+bin/evechain-node    P2P node runtime
+bin/evechain-api     Standalone HTTP/WebSocket API process
+
+config/ contains public configuration examples only. It does not contain
+network genesis, node identity, signer key, passphrase or production config.
+
+Application developers normally do not need these executables: install a
+published Core SDK and connect to an operator-provided endpoint. Node
+operators must obtain the exact network genesis and node configuration from
+the network operator. A node is not automatically a consensus signer.
+
+This archive targets macOS \${PACKAGE_ARCH}. Verify it against SHA256SUMS.
+Keep all keys and passphrases outside this archive.
+EOF
+          tar -czf "evechain-tools-macos-\${PACKAGE_ARCH}.tar.gz" -C tools .
       - name: Upload Windows native artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -284,6 +387,30 @@ jobs:
           path: evechain-core-macos-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
           if-no-files-found: error
 
+
+      - name: Upload Windows CLI and node tools
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evechain-tools-windows-x86_64
+          path: evechain-tools-windows-x86_64.zip
+          if-no-files-found: error
+
+      - name: Upload Linux CLI and node tools
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evechain-tools-linux-x86_64
+          path: evechain-tools-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+      - name: Upload macOS CLI and node tools
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evechain-tools-macos-\${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+          path: evechain-tools-macos-\${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}.tar.gz
+          if-no-files-found: error
 
   publish-github-release:
     name: Attach downloadable artifacts to the GitHub Release
@@ -314,6 +441,13 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Download CLI and node tool bundles
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: evechain-tools-*
+          path: release-assets
+          merge-multiple: true
+
       - name: Verify release payload and generate SHA-256 checksums
         shell: bash
         run: |
@@ -321,6 +455,9 @@ jobs:
 
           test -n "$(find release-assets -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          test -f release-assets/evechain-tools-linux-x86_64.tar.gz
+          test -f release-assets/evechain-tools-windows-x86_64.zip
+          test -n "$(find release-assets -maxdepth 1 -type f -name 'evechain-tools-macos-*.tar.gz' -print -quit)"
 
           (
             cd release-assets
@@ -339,6 +476,7 @@ jobs:
           # GITHUB_TOKEN cannot be granted that permission.
           GH_TOKEN: ${{ secrets.EVECHAIN_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           EVECHAIN_RELEASE_TOKEN: ${{ secrets.EVECHAIN_RELEASE_TOKEN }}
+          ASSET_TAG_OVERRIDE: ${{ inputs.asset_tag }}
           RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }}
         shell: bash
         run: |
@@ -370,7 +508,11 @@ jobs:
           # A published immutable release cannot accept new assets. Preserve
           # its tag and attestable state; publish the build payload under a
           # companion tag that points to the exact same source commit.
-          ASSET_TAG="assets-$RELEASE_TAG"
+          ASSET_TAG="${ASSET_TAG_OVERRIDE:-assets-$RELEASE_TAG}"
+          if [[ ! "$ASSET_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ || "$ASSET_TAG" == "$RELEASE_TAG" ]]; then
+            echo "Invalid companion asset tag: $ASSET_TAG" >&2
+            exit 1
+          fi
           RELEASE_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
           # Never push a git ref from this workflow: GitHub may reject such
@@ -482,7 +624,7 @@ jobs:
             {
               printf '%s\n' "$ORIGINAL_BODY"
               printf '\n\n## Downloadable build artifacts\n\n'
-              printf 'The original release is immutable. Download the platform archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\n' "$ASSET_URL"
+              printf 'The original release is immutable. Download the CLI and node tools, native library archives, Python native wheels, and SHA-256 checksums from the [supplemental assets release](%s).\n' "$ASSET_URL"
             } > "$RUNNER_TEMP/original-release-notes.md"
             # Some repositories lock all metadata on immutable releases.
             # The asset release is already published; keep that success even
