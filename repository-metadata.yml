@@ -114,12 +114,21 @@ security_and_compliance:
       control_mapping_status: "not-assessed"
   assurance:
     certifications: []
-    independent_assessments: []
+    independent_assessment_status: "not-asserted"
     formal_compliance_attestations: []
+    historical_review_records:
+      - path: "docs/maintainers/history/security-audit.md"
+        status: "historical-maintainer-record"
+      - path: "docs/maintainers/history/security-review.md"
+        status: "historical-maintainer-record"
+      - path: "docs/maintainers/history/security-remediation.md"
+        status: "historical-maintainer-record"
     statement: >-
       Listing a framework records a security reference, not implementation
       conformance, audit completion, certification or regulatory compliance.
-      No such status is asserted by this metadata file.
+      Historical review records are retained for engineering context and are
+      not current, independent or third-party assurance attestations. No
+      certification or formal compliance status is asserted by this manifest.
   security_documentation:
     policy: "SECURITY.md"
     vulnerability_reporting: "Use GitHub private vulnerability reporting as described in SECURITY.md."
