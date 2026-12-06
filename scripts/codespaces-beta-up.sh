@@ -73,7 +73,7 @@ JSON
 fi
 
 if [[ ! -s "$OUTPUT_DIR/genesis.json" ]]; then
-  if [[ -d "$OUTPUT_DIR" ]] && find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
+  if [[ -d "$OUTPUT_DIR" ]] && [[ -n "$(find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
     fail "$OUTPUT_DIR already contains partial or unrecognised data. I will not delete or regenerate key material automatically. Inspect it before continuing."
   fi
 
