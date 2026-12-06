@@ -6,9 +6,9 @@ export const dynamic = "force-dynamic";
 export async function POST() {
   return NextResponse.json(
     {
-      error:
-        "Supply transport is governed by the authoritative Rust kernel CreateToken/TransferToken/DrainToken protocol",
+      error: "The public Evechain Explorer is read-only. Use an independent participant application or SDK to submit network operations.",
+      code: "READ_ONLY_EXPLORER",
     },
-    { status: 410 },
+    { status: 405, headers: { Allow: "GET" } },
   );
 }
