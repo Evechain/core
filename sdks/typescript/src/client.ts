@@ -17,6 +17,7 @@ import type {
   NetworkInfo,
   NetworkOperation,
   NetworkStatus,
+  LedgerEventPage,
   Web4EntityType,
   Web4Right,
   Web4PrincipalRef,
@@ -443,7 +444,15 @@ export class EvechainClient {
   getContract(contractId: string): Promise<Record<string, unknown>> { return this.getJson(`/v1/contracts/${contractId}`); }
   listLoans(): Promise<unknown[]> { return this.getJson("/v1/loans"); }
   getLoan(loanId: string): Promise<Record<string, unknown>> { return this.getJson(`/v1/loans/${loanId}`); }
-  getLedgerEvents(): Promise<unknown[]> { return this.getJson("/v1/ledger/events"); }
+  getLedgerEvents(limit = 100, offset = 0): Promise<LedgerEventPage> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new RangeError("ledger event page limit must be between 1 and 1000");
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new RangeError("ledger event page offset must be a non-negative safe integer");
+    }
+    return this.getJson(`/v1/ledger/events?limit=${limit}&offset=${offset}`);
+  }
   getLedgerProofs(): Promise<Record<string, unknown>> { return this.getJson("/v1/ledger/proofs"); }
   verifyLedgerReplay(): Promise<Record<string, unknown>> { return this.getJson("/v1/ledger/replay"); }
   verifyTokenSupply(tokenId: string): Promise<Record<string, unknown>> { return this.getJson(`/v1/tokens/${tokenId}/supply`); }

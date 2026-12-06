@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -471,6 +472,34 @@ func (c *Client) SignTransferApproval(
 		return "", err
 	}
 	return cosignerKey.Sign(msgBytes)
+}
+
+func (c *Client) CreateSpace(name, visibility string, ghost bool) (map[string]any, error) {
+	if visibility == "" {
+		visibility = "PUBLIC"
+	}
+	return c.SubmitOperation(map[string]any{
+		"op": "CreateSpace",
+		"payload": map[string]any{"name": name, "visibility": visibility, "ghost": ghost},
+	})
+}
+
+// CreateRegion creates a Region under a Space. Nil prefix/title omit those
+// optional values; an empty visibility defaults to PUBLIC and section zero to 1.
+func (c *Client) CreateRegion(spaceID, name string, prefix, title *string, visibility string, section uint32, ghost bool) (map[string]any, error) {
+	if visibility == "" {
+		visibility = "PUBLIC"
+	}
+	if section == 0 {
+		section = 1
+	}
+	return c.SubmitOperation(map[string]any{
+		"op": "CreateRegion",
+		"payload": map[string]any{
+			"space_id": spaceID, "name": name, "prefix": prefix, "title": title,
+			"visibility": visibility, "section": section, "ghost": ghost,
+		},
+	})
 }
 
 func (c *Client) UpdateWalletReceivePolicy(walletID, mode string, allowedSenders []string) (map[string]any, error) {
@@ -956,9 +985,23 @@ func (c *Client) GetDeEcoMacroReport(economyID string) (map[string]any, error) {
 	return out, err
 }
 
+// GetLedgerEvents returns the first bounded page of ledger history.
 func (c *Client) GetLedgerEvents() (map[string]any, error) {
+	return c.GetLedgerEventsPage(100, 0)
+}
+
+func (c *Client) GetLedgerEventsPage(limit, offset int) (map[string]any, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("ledger event page limit must be between 1 and 1000")
+	}
+	if offset < 0 {
+		return nil, fmt.Errorf("ledger event page offset cannot be negative")
+	}
+	query := url.Values{}
+	query.Set("limit", strconv.Itoa(limit))
+	query.Set("offset", strconv.Itoa(offset))
 	var out map[string]any
-	err := c.GetJSON("/v1/ledger/events", &out)
+	err := c.GetJSON("/v1/ledger/events?"+query.Encode(), &out)
 	return out, err
 }
 

@@ -109,7 +109,6 @@ def subscribe_events_thread(
     base_url: str,
     on_event: Callable[[Dict[str, Any]], None],
     *,
-    stop_event: Optional[threading.Event] = None,
     on_error: Optional[Callable[[Exception], None]] = None,
     ssl_context: Optional[ssl.SSLContext] = None,
 ) -> threading.Thread:
@@ -127,7 +126,7 @@ def subscribe_events_thread(
     if parsed.query:
         request_path += "?" + parsed.query
     host_header = parsed.netloc or host
-    stop = stop_event or threading.Event()
+    stop = threading.Event()
 
     def _run() -> None:
         sock: Optional[socket.socket] = None

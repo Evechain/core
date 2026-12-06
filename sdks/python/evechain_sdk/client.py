@@ -388,6 +388,46 @@ class EvechainClient:
         )
         return cosigner_key.sign(msg)
 
+    def create_space(
+        self, name: str, visibility: str = "PUBLIC", ghost: bool = False
+    ) -> Dict[str, Any]:
+        """Create a Space using the caller's enrolled participant identity."""
+        return self.submit_operation(
+            {
+                "op": "CreateSpace",
+                "payload": {"name": name, "visibility": visibility, "ghost": ghost},
+            }
+        )
+
+    def create_region(
+        self,
+        space_id: str,
+        name: str,
+        *,
+        prefix: Optional[str] = None,
+        title: Optional[str] = None,
+        visibility: str = "PUBLIC",
+        section: int = 1,
+        ghost: bool = False,
+    ) -> Dict[str, Any]:
+        """Create a Region under a Space."""
+        if section < 1:
+            raise ValueError("section must be greater than or equal to 1")
+        return self.submit_operation(
+            {
+                "op": "CreateRegion",
+                "payload": {
+                    "space_id": space_id,
+                    "name": name,
+                    "prefix": prefix,
+                    "title": title,
+                    "visibility": visibility,
+                    "section": section,
+                    "ghost": ghost,
+                },
+            }
+        )
+
     def update_wallet_receive_policy(
         self,
         wallet_id: str,
@@ -799,8 +839,13 @@ class EvechainClient:
     def get_deeco_macro_report(self, economy_id: str) -> Dict[str, Any]:
         return self.get_json("/v1/deeco/" + urllib.parse.quote(economy_id, safe="") + "/report")
 
-    def get_ledger_events(self) -> Any:
-        return self.get_json("/v1/ledger/events")
+    def get_ledger_events(self, limit: int = 100, offset: int = 0) -> Dict[str, Any]:
+        if limit < 1 or limit > 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        if offset < 0:
+            raise ValueError("offset cannot be negative")
+        query = urllib.parse.urlencode({"limit": limit, "offset": offset})
+        return self.get_json("/v1/ledger/events?" + query)
 
     def get_ledger_proofs(self) -> Dict[str, Any]:
         return self.get_json("/v1/ledger/proofs")
@@ -823,8 +868,12 @@ class EvechainClient:
             {"entity_kind": entity_kind, "entity_id": entity_id},
         )
 
-    def subscribe_events(self, on_event: Callable[[Dict[str, Any]], None]) -> Any:
-        return subscribe_events_thread(self.base_url, on_event)
+    def subscribe_events(
+        self,
+        on_event: Callable[[Dict[str, Any]], None],
+        on_error: Optional[Callable[[Exception], None]] = None,
+    ) -> Any:
+        return subscribe_events_thread(self.base_url, on_event, on_error=on_error)
 
     def get_json(self, path: str) -> Any:
         req = urllib.request.Request(f"{self.base_url}{path}", method="GET")

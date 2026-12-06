@@ -45,6 +45,20 @@ export interface NetworkInfo {
   allow_bootstrap_atlas: boolean;
 }
 
+/** A bounded page returned by GET /v1/ledger/events. */
+export interface LedgerEventPage {
+  network_id: string;
+  height: number;
+  count: number;
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+  next_offset: number | null;
+  event_history_root: string;
+  events: Array<Record<string, unknown>>;
+}
+
 export interface NetworkStatus {
   network_id: string;
   profile: NetworkProfile;
