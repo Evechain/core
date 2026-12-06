@@ -48,7 +48,11 @@ These Git/CI settings are stored by Cloudflare Workers Builds, not in the Git re
 
 ### Runtime configuration
 
-Set `EVECHAIN_API_URL` as a Workers Builds environment variable to the publicly reachable HTTPS API endpoint of the Evechain node. The fallback `http://127.0.0.1:8080` is for local development only and will not reach a separate node from a deployed Worker.
+Set `EVECHAIN_API_URL` as a Workers Builds environment variable to the publicly reachable HTTPS endpoint of the API embedded in an `evechain-node` that is joined to the intended network. Do not point the Explorer at the detached `evechain-api` executable: it has no consensus backend and cannot serve canonical network state. The fallback `http://127.0.0.1:8080` is for local development only and will not reach a separate node from a deployed Worker.
+
+When an explicit upstream is configured, the browser subscribes to its `/v1/ws` endpoint. The node emits `LEDGER_EVENTS_COMMITTED` after durable local finality and when certified commits arrive through peer synchronization. The Explorer treats WebSocket messages as wake-up notifications and reconciles from the paginated `/v1/ledger/events` API; event hashes are used for deduplication. The WebSocket stream is not a replacement for ledger proofs or certificate verification. A missing upstream leaves the Explorer disconnected; it must not advertise a local fallback as a public network connection.
+
+This deployment configuration currently selects one upstream network per Worker through `EVECHAIN_API_URL`. Beta and Live need their respective real node API endpoints; they must not be inferred from placeholder hostnames or silently mixed.
 
 Administrative endpoints remain disabled unless `ATLAS_ADMIN_TOKEN` or `NETWORK_ADMIN_TOKEN` is supplied as a Workers Builds secret. When present at build/deploy time, the config declares it as a Worker secret binding. Keep these values out of source control and logs. The config only declares the optional secret bindings when the corresponding build secret is present.
 
