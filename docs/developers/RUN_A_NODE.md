@@ -16,6 +16,30 @@ Keep node, participant, Agent and signer keys separate. Do not copy one operator
 
 Before starting, obtain the exact network ID and protocol version, shared public genesis file, node-specific TOML configuration, bootstrap multiaddresses, allowed API bind/TLS arrangement, node identity and protected passphrase procedure from the network operator. Do not generate a separate genesis for a node joining an existing network.
 
+## Create a node identity locally
+
+Do not receive or reuse another operator's private node key. Generate a unique node identity on the host that will run the node. The signer key is separate; do not generate or activate signer material unless the network's governance process has authorized that role.
+
+Create a protected host directory and passphrase file. The container uses UID/GID 10001:
+
+    sudo install -d -o 10001 -g 10001 -m 0700 /secure/evechain
+    sudo install -o 10001 -g 10001 -m 0600 /dev/null /secure/evechain/node-passphrase
+
+Write the passphrase to that file using your approved host secret manager. Do not commit the file or put the passphrase in shell history.
+
+Run the node-key initializer from the published image:
+
+    docker run --rm \
+      --mount type=bind,src=/secure/evechain,dst=/secure/evechain \
+      --env EVECHAIN_KEY_PASSPHRASE_FILE=/secure/evechain/node-passphrase \
+      --entrypoint /usr/local/bin/evechain-node \
+      ghcr.io/evechain/evechain-node:0.2.0 \
+      init-key \
+      --node-key /secure/evechain/node-identity.json \
+      --profile LIVE
+
+The command writes a new encrypted node identity into the mounted directory. Configure `node_identity_path` in your TOML to `/etc/evechain/keys/node-identity.json` and mount that file read-only when starting the node. The network operator should receive the public peer/node metadata required by its enrollment policy, never your private key.
+
 ## Use the published container
 
 The versioned node image includes `evechain-node` and the `eve` CLI:

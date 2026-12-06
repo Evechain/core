@@ -57,7 +57,7 @@ The Core SDK handles signed network operations; Bots supplies Agent execution an
 
 ## 5. Run a node (optional)
 
-An application participant does not need to run a node. To provide network infrastructure, use the released container image and obtain the exact shared genesis, compatible node configuration, bootstrap multiaddresses and node-specific identity material from the network operator.
+An application participant does not need to run a node. To provide network infrastructure, use the released container image and obtain the exact shared genesis, compatible node configuration and bootstrap multiaddresses from the network operator. Generate your own private node identity locally.
 
     docker pull ghcr.io/evechain/evechain-node:0.2.0
 
