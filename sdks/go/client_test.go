@@ -267,3 +267,18 @@ func TestActorNonceReservationsUseIndependentDurableSequences(t *testing.T) {
 		t.Fatalf("expected agent nonce 3 after restart, got %d", agentThird)
 	}
 }
+
+
+func TestCanonicalJSONPreservesU128JsonNumber(t *testing.T) {
+	const maxU128 = "340282366920938463463374607431768211455"
+	encoded, err := CanonicalJSONBytes(map[string]any{
+		"amount": json.Number(maxU128),
+	})
+	if err != nil {
+		t.Fatalf("CanonicalJSONBytes rejected a decimal u128 json.Number: %v", err)
+	}
+	expected := `{"amount":` + maxU128 + `}`
+	if string(encoded) != expected {
+		t.Fatalf("u128 JSON number was not preserved: got %s want %s", encoded, expected)
+	}
+}

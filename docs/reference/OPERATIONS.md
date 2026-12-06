@@ -65,7 +65,12 @@ Wallet-key authorization is proof-of-possession based when the selected authoriz
 | `DrainToken` | `token_id`, `wallet_id`, `amount` | — |
 | `AdjustNonTransferableDimensions` | `token_id`, `wallet_id`, `reason` | `new_auth_ratio_au`, `new_energy` |
 
-Amounts, supplies and vector dimensions are unsigned protocol integers. Respect the limits and authorization rules enforced by the target operation. JavaScript numbers cannot exactly represent every 128-bit integer; do not pass an unsafe integer through a JS/TS number. The published SDKs should reject or avoid lossy numeric conversions rather than silently round a balance. Consult the exact SDK type and protocol release before handling values outside JavaScript's safe-integer range.
+Amounts, supplies and vector dimensions are unsigned protocol integers. Respect the limits and authorization rules enforced by the target operation. The language paths differ:
+
+- Rust represents these values as the protocol's `u128` type.
+- Python's integer type and canonical JSON encoder preserve the full unsigned 128-bit range.
+- Go callers can supply a `json.Number` containing the full decimal integer in the generic operation payload; `CanonicalJSONBytes` preserves it as an unquoted JSON number.
+- JavaScript, TypeScript and browser SDKs currently accept JSON numeric values only. Their canonicalization now rejects unsafe integer numbers rather than signing a rounded value. For amounts above `Number.MAX_SAFE_INTEGER`, use the Rust, Python or Go SDK until the JS/TS SDK gains a lossless raw-integer JSON transport. Do not send a decimal string unless the corresponding protocol field explicitly defines a string.
 
 ## Contracts and loans
 

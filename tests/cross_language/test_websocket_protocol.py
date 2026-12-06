@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sdks" / "python"))
 
+from evechain_sdk.canonical import canonical_json_bytes
 from evechain_sdk.ws import _read_server_frame, _validate_upgrade
 
 
@@ -46,6 +47,13 @@ class WebSocketProtocolTests(unittest.TestCase):
         self.assertTrue(fin)
         self.assertEqual(opcode, 0x1)
         self.assertEqual(decoded, payload)
+
+    def test_python_canonical_json_preserves_u128_integer(self):
+        max_u128 = 340282366920938463463374607431768211455
+        self.assertEqual(
+            canonical_json_bytes({"amount": max_u128}),
+            b'{"amount":340282366920938463463374607431768211455}',
+        )
 
     def test_rejects_masked_server_frame(self):
         with self.assertRaises(ValueError):
