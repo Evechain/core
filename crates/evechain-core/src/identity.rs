@@ -980,6 +980,26 @@ mod onboarding_regressions {
     }
 
     #[test]
+    fn client_supplied_challenge_cannot_replace_an_rpc_issued_challenge() {
+        let (mut state, _) = test_state();
+        let participant = KeypairMaterial::generate("self-issued-challenge-participant");
+        let node = KeypairMaterial::generate("self-issued-challenge-node");
+        let request = join_request(&mut state, &participant, &node, 100);
+        state.challenges.remove(&request.challenge_id);
+
+        let error = verify_and_register_participant(&mut state, &request, 100)
+            .expect_err("a self-supplied challenge must not authorize enrollment");
+        assert!(
+            error.to_string().contains("unknown or already used challenge_id"),
+            "unexpected error: {error}"
+        );
+        assert!(!state
+            .participants
+            .contains_key(&derive_participant_id(&request.participant_pubkey)));
+        assert!(!state.nodes.contains_key(&derive_node_id(&request.node_pubkey)));
+    }
+
+    #[test]
     fn genesis_signer_join_delegation_is_only_available_at_bootstrap() {
         let (mut state, signer) = test_state();
         let authorization = SignedScopeAuthorization {

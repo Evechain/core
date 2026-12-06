@@ -65,9 +65,11 @@ fn validate_join_request_for_round_change(
         .challenges
         .get(&req.challenge_id)
         .cloned()
-        .or_else(|| req.challenge.clone())
         .ok_or_else(|| {
-            EvechainError::Authorization("unknown or already used challenge_id".to_string())
+            EvechainError::Authorization(
+                "challenge was not issued by this node; obtain it from the network RPC"
+                    .to_string(),
+            )
         })?;
     commit_participant_join_intent_event(&mut staged, &challenge, req, timestamp_ms)?;
     verify_and_register_participant(&mut staged, req, timestamp_ms)?;
@@ -1545,12 +1547,6 @@ async fn run_node_loop(
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
                                 .expect("scheduled proposer must have its configured signer key");
-                        if !engine.state.challenges.contains_key(&req.challenge_id) {
-                            if let Some(challenge) = req.challenge.clone() {
-                                engine.state.challenges.insert(req.challenge_id.clone(), challenge);
-                                *shared_state.write().await = engine.state.clone();
-                            }
-                        }
                         match engine.stage_participant_join(&req, signer_id, |b| signer_provider.sign(b), now) {
                             Ok((participant, node, mut proposal, receipt)) => {
                                 if let Err(error) = bind_proposal_to_round(
