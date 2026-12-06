@@ -161,7 +161,11 @@ HOME="$CLI_HOME" "$VN_BIN" ledger replay | python3 -c 'import sys,json; d=json.l
 
 echo "STEP 6: Run ALL 5 live SDKs (Rust, JS, TS, Python, Go)"
 echo "=================================================================="
+# Send all five SDKs through node 2 while signer_1 on node 1 is the
+# round-1 proposer. The SDK workflows must succeed through the public RPC
+# request-forwarding path without pinning an application to a signer endpoint.
 EVECHAIN_ENDPOINT=http://127.0.0.1:18081 \
+EVECHAIN_WRITE_ENDPOINT=http://127.0.0.1:18082 \
 EVECHAIN_ENDPOINT_2=http://127.0.0.1:18082 \
 EVECHAIN_ENDPOINT_3=http://127.0.0.1:18083 \
 EVECHAIN_NETWORK_ID="$EVECHAIN_ID" \
