@@ -8,9 +8,7 @@ This index is the entry point for the Evechain Core documentation. The guides de
 |---|---|
 | Build the workspace and run a local four-node network | [Developer quickstart](developers/QUICKSTART.md) |
 | Join an existing network as a node operator | [Run a node](developers/RUN_A_NODE.md) |
-| Join as an application participant | [SDK overview](sdk/README.md) and [network operations](developers/NETWORK_OPERATIONS.md) |
-| Understand every protocol write operation | [Operation reference](reference/OPERATIONS.md) |
-| Manage participant/node/Agent keys safely | [Identity and key custody](developers/IDENTITY_AND_KEY_CUSTODY.md) |
+| Join as an application participant | [SDK overview](sdk/README.md) |
 | Provision a new Beta or Live network | [Live deployment](operations/LIVE_DEPLOYMENT.md) |
 | Understand protocol responsibilities and crate boundaries | [Architecture overview](architecture/overview.md) |
 | Inspect HTTP and WebSocket endpoints | [HTTP API reference](reference/HTTP_API.md) |
@@ -20,20 +18,14 @@ This index is the entry point for the Evechain Core documentation. The guides de
 ## Documentation areas
 
 - **[Architecture](architecture/overview.md)** — runtime components, authority boundaries and data flow.
-- **[Developers](developers/README.md)** — application onboarding, identity lifecycle, network operations and node participation.
+- **[Developers](developers/README.md)** — local setup, SDK onboarding and node participation.
 - **[SDKs](sdk/README.md)** — package names, installation and language-specific guides.
 - **[Language](language/README.md)** — Evebook/Vector Language syntax, compilation, modules and submission.
 - **[Operations](operations/README.md)** — deployment, configuration, monitoring and recovery.
-- **[Reference](reference/README.md)** — CLI, HTTP API, protocol operation payloads and configuration details.
+- **[Reference](reference/README.md)** — CLI, HTTP API and configuration details.
 - **[Web4](web4/WEB4_PROTOCOL_FOUNDATION.md)** — identities, entities, agents and capabilities.
 - **[Engineering](engineering/README.md)** — consensus and storage invariants, verification and testing strategy.
 - **[Maintainers](maintainers/README.md)** — repository maintenance and historical engineering records.
-
-## Project metadata and data classification
-
-The root [repository metadata manifest](../repository-metadata.yml) is the machine-readable record of this project's purpose, component boundaries, data sensitivity classifications, security-framework references and assurance status. It distinguishes public source material from credentials and production operational data that must never be committed.
-
-Framework references in the manifest are not certifications or compliance attestations. Control mappings and independent assessments are marked explicitly rather than implied.
 
 ## Source of truth
 
