@@ -356,7 +356,7 @@ jobs:
           # A published immutable release cannot accept new assets. Preserve
           # its tag and attestable state; publish the build payload under a
           # companion tag that points to the exact same source commit.
-          ASSET_TAG="artifacts/$RELEASE_TAG"
+          ASSET_TAG="assets-$RELEASE_TAG"
           RELEASE_COMMIT="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
           if git show-ref --verify --quiet "refs/tags/$ASSET_TAG"; then
