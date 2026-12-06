@@ -306,8 +306,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 match api_result {
                     Ok(Ok(())) => {
                         let _ = node_task.await;
-                        return Err(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::Other,
+                        return Err(Box::new(std::io::Error::other(
                             "API server exited unexpectedly",
                         )));
                     }
