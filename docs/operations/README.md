@@ -6,7 +6,7 @@ This section is for network operators and infrastructure maintainers.
 
 - [Live deployment](LIVE_DEPLOYMENT.md) — provision keys and genesis, run preflight, and deploy a Live topology.
 - [Public network deployment](public-network-deployment.md) — deployment model and external requirements.
-- [Node configuration](../reference/CONFIGURATION.md) — TOML examples, runtime inputs and profiles.
+- [Node configuration](NODE_CONFIGURATION.md) — supported TOML fields, profiles, P2P, TLS and key custody.
 - [Monitoring](NODE_MONITORING.md) — node and network monitoring.
 - [Recovery](NODE_RECOVERY.md) — node restart and recovery procedures.
 - [Network security](network-security.md) — key custody and network controls.
