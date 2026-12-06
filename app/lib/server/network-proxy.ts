@@ -16,8 +16,9 @@ export function parseExplorerNetworkProfile(value: string | null | undefined): E
  * deliberately not used: it can silently point one profile at the other.
  */
 export function getNetworkApiUrl(profile: ExplorerNetworkProfile = "BETA"): string | null {
-  const variable = profile === "LIVE" ? "EVECHAIN_LIVE_API_URL" : "EVECHAIN_BETA_API_URL";
-  const configured = process.env[variable]?.trim();
+  const configured = profile === "LIVE"
+    ? process.env.EVECHAIN_LIVE_API_URL?.trim()
+    : process.env.EVECHAIN_BETA_API_URL?.trim();
   if (configured && configured !== "null" && configured !== "undefined") {
     return configured.replace(/\/+$/, "");
   }
