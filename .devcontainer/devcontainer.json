@@ -1,0 +1,24 @@
+{
+  "name": "Evechain disposable Beta lab",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {
+      "version": "latest",
+      "moby": true,
+      "dockerDashComposeVersion": "v2"
+    },
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "os-provided",
+      "installTools": false
+    }
+  },
+  "forwardPorts": [8088],
+  "portsAttributes": {
+    "8088": {
+      "label": "Evechain read-only Beta API",
+      "onAutoForward": "notify",
+      "visibility": "private"
+    }
+  },
+  "shutdownAction": "stopContainer"
+}
