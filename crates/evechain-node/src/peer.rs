@@ -35,7 +35,9 @@ impl PeerRegistry {
         // field 1 (KeyType=Ed25519), field 2 (32-byte public key).
         let encoded = public_key.encode_protobuf();
         if encoded.len() != 36 || encoded[..4] != [0x08, 0x01, 0x12, 0x20] {
-            return Err("Evechain node transport identity must use a 32-byte Ed25519 key".to_string());
+            return Err(
+                "Evechain node transport identity must use a 32-byte Ed25519 key".to_string(),
+            );
         }
         let public_key_hex = hex::encode(&encoded[4..]);
         let derived_node_id = derive_node_id(&public_key_hex);
@@ -168,27 +170,24 @@ mod tests {
         let public_key_hex = hex::encode(&encoded[4..]);
         let node_id = evechain_types::derive_node_id(&public_key_hex);
 
-        assert!(PeerRegistry::verify_identify_node_binding(
-            &peer_id,
-            &public_key,
-            &node_id,
-        )
-        .is_ok());
-        assert!(PeerRegistry::verify_identify_node_binding(
-            &peer_id,
-            &public_key,
-            "nod_attacker_claim",
-        )
-        .is_err());
+        assert!(
+            PeerRegistry::verify_identify_node_binding(&peer_id, &public_key, &node_id,).is_ok()
+        );
+        assert!(
+            PeerRegistry::verify_identify_node_binding(
+                &peer_id,
+                &public_key,
+                "nod_attacker_claim",
+            )
+            .is_err()
+        );
 
         let other_peer = libp2p::identity::Keypair::generate_ed25519();
         let other_peer_id = libp2p::PeerId::from_public_key(&other_peer.public());
-        assert!(PeerRegistry::verify_identify_node_binding(
-            &other_peer_id,
-            &public_key,
-            &node_id,
-        )
-        .is_err());
+        assert!(
+            PeerRegistry::verify_identify_node_binding(&other_peer_id, &public_key, &node_id,)
+                .is_err()
+        );
     }
 
     #[test]
