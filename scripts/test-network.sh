@@ -194,13 +194,13 @@ PY
 echo "=================================================================="
 echo "STEP 7: Atomic rollback + hostile security rejection checks"
 echo "=================================================================="
-EVECHAIN_ENDPOINT=http://127.0.0.1:18081 EVECHAIN_EVECHAIN_ID="$EVECHAIN_ID" \
+EVECHAIN_ENDPOINT=http://127.0.0.1:18081 EVECHAIN_ID="$EVECHAIN_ID" \
 python3 - "$CLI_HOME" "$VN_BIN" "$SANDBOX_DIR" <<'PY'
 import json, os, pathlib, subprocess, sys, urllib.error, urllib.request
 
 cli_home, vn_bin, sandbox_dir = sys.argv[1:4]
 endpoint = os.environ["EVECHAIN_ENDPOINT"]
-network_id = os.environ["EVECHAIN_EVECHAIN_ID"]
+network_id = os.environ["EVECHAIN_ID"]
 
 def get_json(path):
     with urllib.request.urlopen(endpoint + path, timeout=15) as response:

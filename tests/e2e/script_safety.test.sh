@@ -63,7 +63,7 @@ kill "$SLEEPER_PID" 2>/dev/null || true
 wait "$SLEEPER_PID" 2>/dev/null || true
 SLEEPER_PID=""
 
-echo "[4/4] Verifying sandbox-up.sh rejects symlink/dangerous/unmanaged dirs before build..."
+echo "[4/7] Verifying sandbox-up.sh rejects symlink/dangerous/unmanaged dirs before build..."
 for bad in "/" "$ROOT" "$TMP_BASE/sym_dir" "$TMP_BASE/.."; do
   if SANDBOX_DIR="$bad" bash "$ROOT/scripts/sandbox-up.sh" 2>/dev/null; then
     echo "ERROR: sandbox-up.sh should have rejected SANDBOX_DIR=$bad" >&2
@@ -76,10 +76,23 @@ if SANDBOX_DIR="$UNOWNED" bash "$ROOT/scripts/sandbox-up.sh" 2>/dev/null; then
 fi
 [[ -f "$UNOWNED/important-user-file.txt" ]]
 
-echo "[5/6] Verifying vendored Evebook language compiler drift check..."
+echo "[5/7] Verifying sandbox-generated nodes do not request an unsupported relay server..."
+if grep -qE '^[[:space:]]*enable_relay_server[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$' "$ROOT/scripts/sandbox-up.sh"; then
+  echo "ERROR: sandbox-up.sh enables a relay server that this node binary does not implement." >&2
+  exit 1
+fi
+grep -qE '^[[:space:]]*enable_relay_server[[:space:]]*=[[:space:]]*false([[:space:]]*(#.*)?)?$' "$ROOT/scripts/sandbox-up.sh"
+
+if grep -q 'EVECHAIN_EVECHAIN_ID' "$ROOT/scripts/test-network.sh"; then
+  echo "ERROR: acceptance tests must use the canonical EVECHAIN_ID variable." >&2
+  exit 1
+fi
+grep -Fq 'network_id = os.environ["EVECHAIN_ID"]' "$ROOT/scripts/test-network.sh"
+
+echo "[6/7] Verifying vendored Evebook language compiler drift check..."
 bash "$ROOT/scripts/sync-evebook.sh" --check
 
-echo "[6/6] Verifying CI workflows have zero '|| true' bypasses and .env.example declares auth vars..."
+echo "[7/7] Verifying CI workflows have zero '|| true' bypasses and .env.example declares auth vars..."
 if grep -rnE '\|\|\s*true' "$ROOT/.github/workflows"; then
   echo "ERROR: found '|| true' bypass in GitHub Actions workflows" >&2
   exit 1
