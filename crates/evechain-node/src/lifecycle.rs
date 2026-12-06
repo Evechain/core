@@ -2286,9 +2286,9 @@ async fn finalize_proposal_everywhere(
                         receipt.certificate_id = Some(qc.certificate_id.clone());
                         receipt.state_root = post_root.clone();
                         // Return the Web4 bootstrap created atomically by the
-                        // participant join. The caller can now bind its local Evechain Bots runtime
-                        // runtime to the canonical Person, personal Entity and
-                        // pending-key Personal Agent without guessing derived IDs.
+                        // participant join. The caller can now bind Evechain Bots to the
+                        // canonical Person, personal Entity and pending-key Personal Agent
+                        // without guessing derived IDs.
                         let web4_identity = engine
                             .state
                             .persons
