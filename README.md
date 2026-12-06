@@ -1,5 +1,10 @@
 # Evechain Core
 
+[![CI](https://github.com/Evechain/core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/ci.yml)  
+[![SDK package validation](https://github.com/Evechain/core/actions/workflows/publish-sdks.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/publish-sdks.yml)  
+[![Release](https://github.com/Evechain/core/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/release.yml)  
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
+
 Evechain is a Web4 network: a shared protocol for identity, ownership, authority, economic state and network coordination. **Evechain Core is the reference implementation of that protocol.** It contains the Rust state machine, weighted BFT consensus, durable ledger storage, P2P node runtime, HTTP/WebSocket API and developer CLI, together with the SDKs and Explorer used to interact with a running network.
 
 The codebase is intended to be read as a working network implementation, not as a collection of independent product demos. Protocol types, state transitions, signer verification and recovery logic define what the network accepts. Client libraries and interfaces provide access to that implementation; they do not create a separate source of truth.
