@@ -35,6 +35,15 @@ Configure the Cloudflare Workers Build project as follows:
 
 Workers Builds runs the deploy/preview command itself, and those commands build the appropriate production or Preview output. Do not keep `bun run build` as the separate Workers Builds build command; the vinext deploy command owns that build.
 
+Configure the two branch triggers as well:
+
+| Trigger | Branch selection | Command |
+| --- | --- | --- |
+| Production | `main` only | `bun run deploy:vinext` |
+| Preview | All non-`main` branches | `bun run preview:vinext` |
+
+Enable Preview builds for pull requests. A feature-branch commit should use the Preview trigger; it should not be sent to the production trigger. Cloudflare's Builds configuration is separate from this repository, so verify the production branch and Preview trigger in the Worker project's **Settings → Build** page.
+
 These Git/CI settings are stored by Cloudflare Workers Builds, not in the Git repository. Confirm them under the Worker `core` in **Settings → Build**; a repository commit cannot change the connected root directory or command fields. To inspect a failing build, open **Deployment → View Build History** on that same Worker and open the build ID linked from the GitHub check. The Worker is configured in `cloudflare.config.ts`; the Vite plugin and vinext integration are in `vite.config.ts`. The config intentionally starts with no response cache, no data cache and no image optimizer: this Explorer reads live network state and does not currently use Next.js ISR or `next/image`.
 
 ### Runtime configuration
