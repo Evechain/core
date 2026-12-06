@@ -181,8 +181,12 @@ function RecordList({ title, description, items, empty, onSelect }: {
   );
 }
 
-function EventList({ events, onSelect }: {
-  events: JsonObject[]; onSelect: (event: JsonObject) => void;
+function EventList({ events, onSelect, onLoadOlder, loadingOlder, hasOlder }: {
+  events: JsonObject[];
+  onSelect: (event: JsonObject) => void;
+  onLoadOlder?: () => void;
+  loadingOlder?: boolean;
+  hasOlder?: boolean;
 }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -231,6 +235,14 @@ function EventList({ events, onSelect }: {
           })}
         </div>
       )}
+      {hasOlder && onLoadOlder ? (
+        <div className="border-t border-slate-100 px-5 py-3 text-center">
+          <button type="button" onClick={onLoadOlder} disabled={loadingOlder}
+            className="rounded-lg px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+            {loadingOlder ? "Loading older events…" : "Load older events"}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -254,6 +266,9 @@ export function PublicExplorer({
   const [deecoEconomies, setDeecoEconomies] = useState<JsonObject[]>([]);
   const [events, setEvents] = useState<JsonObject[]>([]);
   const eventCursor = useRef<number | null>(null);
+  const firstEventOffset = useRef<number | null>(null);
+  const [hasOlderEvents, setHasOlderEvents] = useState(false);
+  const [loadingOlderEvents, setLoadingOlderEvents] = useState(false);
   const [streamState, setStreamState] = useState<"STARTING" | "FOLLOWING" | "UNAVAILABLE">("STARTING");
   const [refreshing, setRefreshing] = useState(false);
   const [detail, setDetail] = useState<{ kind: string; value: JsonObject } | null>(null);
@@ -440,6 +455,8 @@ export function PublicExplorer({
   useEffect(() => {
     if (!connected) {
       eventCursor.current = null;
+      firstEventOffset.current = null;
+      setHasOlderEvents(false);
       setEvents([]);
       setStreamState("UNAVAILABLE");
       return;
@@ -479,6 +496,10 @@ export function PublicExplorer({
       });
       const pageOffset = asNumber(payload.offset) ?? 0;
       const count = asNumber(payload.count) ?? pageEvents.length;
+      if (firstEventOffset.current === null) {
+        firstEventOffset.current = pageOffset;
+        setHasOlderEvents(pageOffset > 0);
+      }
       eventCursor.current = pageOffset + count;
       setStreamState("FOLLOWING");
       setFeedError("");
@@ -554,6 +575,49 @@ export function PublicExplorer({
         error: error instanceof Error ? error.message : "Network refresh failed" });
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function loadOlderEvents() {
+    const firstOffset = firstEventOffset.current;
+    if (!connected || firstOffset === null || firstOffset <= 0 || loadingOlderEvents) return;
+    const offset = Math.max(firstOffset - 100, 0);
+    setLoadingOlderEvents(true);
+    try {
+      const url = new URL("/api/events", window.location.origin);
+      url.searchParams.set("network", profile.toLowerCase());
+      url.searchParams.set("limit", "100");
+      url.searchParams.set("offset", String(offset));
+      const response = await fetch(url.toString(), { cache: "no-store" });
+      const payload = await response.json() as JsonObject;
+      if (!response.ok || !Array.isArray(payload.events)) {
+        throw new Error(text(payload.error, "Older ledger events are unavailable"));
+      }
+      if (payload.network_id && payload.network_id !== networkId) {
+        throw new Error("The event page belongs to a different network; it was not added.");
+      }
+      const older = (payload.events as unknown[]).filter((value): value is JsonObject =>
+        value !== null && typeof value === "object" && !Array.isArray(value)
+      );
+      setEvents((current) => {
+        const combined = [...older, ...current];
+        const seen = new Set<string>();
+        return combined.filter((event) => {
+          const key = text(event.event_hash ?? event.event_id ??
+            event.id ?? event.sequence ?? JSON.stringify(event));
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      });
+      const pageOffset = asNumber(payload.offset) ?? offset;
+      firstEventOffset.current = pageOffset;
+      setHasOlderEvents(pageOffset > 0);
+      setFeedError("");
+    } catch (error) {
+      setFeedError(error instanceof Error ? error.message : "Unable to load older ledger events");
+    } finally {
+      setLoadingOlderEvents(false);
     }
   }
 
@@ -816,7 +880,7 @@ export function PublicExplorer({
                 </section>
               </div>
               <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} />
+                {feedError ? <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-800">{feedError}</p> : null}\n                <EventList events={allEvents} onSelect={(item) => selectRecord("event", item)} onLoadOlder={() => void loadOlderEvents()} loadingOlder={loadingOlderEvents} hasOlder={hasOlderEvents} />
                 <RecordList title="Network infrastructure" description="Nodes and peer connections reported by the selected network" items={[...nodes, ...peers]} empty="No node or peer records were returned by the network snapshot." onSelect={(item) => selectRecord("node", item)} />
               </div>
             </>
