@@ -82,9 +82,15 @@ impl PeerRegistry {
         self.peers.values().filter(|p| p.connected).count()
     }
 
+    /// Whether a peer advertises the proposer-forwarding RPC extension. Older
+    /// binaries remain connected but are never sent extension request variants.
+    pub fn supports_api_forward(agent: &str) -> bool {
+        agent.split('|').nth(5) == Some("api-forward-v1")
+    }
+
     pub fn parse_agent_header(network_id: &str, node_id: &str, height: u64) -> String {
         format!(
-            "evechain|{}|{}|{}|{}",
+            "evechain|{}|{}|{}|{}|api-forward-v1",
             network_id, PROTOCOL_VERSION, node_id, height
         )
     }
@@ -94,7 +100,7 @@ impl PeerRegistry {
         agent: &str,
     ) -> Result<(String, u64), String> {
         let parts: Vec<&str> = agent.split('|').collect();
-        if parts.len() != 5
+        if !(parts.len() == 5 || (parts.len() == 6 && parts[5] == "api-forward-v1"))
             || parts[0] != "evechain"
             || parts[1].trim().is_empty()
             || parts[3].trim().is_empty()
@@ -132,6 +138,7 @@ mod tests {
             PeerRegistry::check_agent_compatible("eve-live", &agent).unwrap(),
             ("nod_123".to_string(), 42)
         );
+        assert!(PeerRegistry::supports_api_forward(&agent));
     }
 
     #[test]
@@ -146,7 +153,10 @@ mod tests {
     fn rejects_missing_or_extra_peer_metadata_fields() {
         let missing = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123");
         let extra = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|42|extra");
+        let legacy = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|42");
         assert!(PeerRegistry::check_agent_compatible("eve-live", &missing).is_err());
         assert!(PeerRegistry::check_agent_compatible("eve-live", &extra).is_err());
+        assert!(PeerRegistry::check_agent_compatible("eve-live", &legacy).is_ok());
+        assert!(!PeerRegistry::supports_api_forward(&legacy));
     }
 }
