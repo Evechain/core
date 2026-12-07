@@ -33,17 +33,17 @@ pub async fn signer_membership_history(
         match status.get("genesis_signers").and_then(|value| {
             serde_json::from_value::<Vec<evechain_types::ConsensusSigner>>(value.clone()).ok()
         }) {
-        Some(signers) if !signers.is_empty() => signers,
-        _ => {
-            return (
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                axum::Json(serde_json::json!({
-                    "verified": false,
-                    "error": "genesis signer trust anchor is unavailable"
-                })),
-            );
-        }
-    };
+            Some(signers) if !signers.is_empty() => signers,
+            _ => {
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    axum::Json(serde_json::json!({
+                        "verified": false,
+                        "error": "genesis signer trust anchor is unavailable"
+                    })),
+                );
+            }
+        };
     let genesis_epoch = status
         .get("genesis_epoch")
         .and_then(|value| value.as_u64())
