@@ -342,15 +342,15 @@ mod tests {
 
     #[test]
     fn manifest_rejects_private_rpc_hosts_duplicate_peers_and_broken_sequence_links() {
-        let (mut private_host, keys, signers) = fixture();
+        let (mut private_host, _keys, signers) = fixture();
         private_host.rpc_endpoints[0].url = "https://127.0.0.1:8080".into();
         assert!(private_host.validate_for_signing(&signers, crate::now_ms()).is_err());
 
-        let (mut duplicate_peer, keys, signers) = fixture();
+        let (mut duplicate_peer, _keys, signers) = fixture();
         duplicate_peer.rpc_endpoints[1].peer_id = "peer-a".into();
         assert!(duplicate_peer.validate_for_signing(&signers, crate::now_ms()).is_err());
 
-        let (mut broken_sequence, keys, signers) = fixture();
+        let (mut broken_sequence, _keys, signers) = fixture();
         broken_sequence.sequence = 2;
         broken_sequence.previous_manifest_hash = None;
         assert!(broken_sequence.validate_for_signing(&signers, crate::now_ms()).is_err());
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn manifest_rejects_http_duplicate_endpoints_and_expired_documents() {
-        let (mut m,keys,signers)=fixture();
+        let (mut m,_keys,signers)=fixture();
         m.rpc_endpoints[0].url="http://rpc-a.example.org".into();
         assert!(m.validate_for_signing(&signers, crate::now_ms()).is_err());
         let (mut m, _keys, signers)=fixture();
