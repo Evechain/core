@@ -54,8 +54,6 @@ pub fn assemble_genesis_from_operator_metadata(
     let mut operator_ids = BTreeSet::new();
     let mut signer_ids = BTreeSet::new();
     let mut operator_records = Vec::with_capacity(files.len());
-    let mut peer_ids = BTreeSet::new();
-    let mut node_ids = BTreeSet::new();
     for path in files {
         let raw = fs::read_to_string(&path).map_err(|e| EvechainError::Storage(format!("read {:?}: {e}", path)))?;
         let metadata: Value = serde_json::from_str(&raw).map_err(|e| EvechainError::Validation(format!("invalid JSON in {:?}: {e}", path)))?;
@@ -87,6 +85,38 @@ pub fn assemble_genesis_from_operator_metadata(
         )))?;
         let node_pk = required_string(&metadata, "node_metadata.public_key_hex")?;
         let signer_pk = required_string(&metadata, "signer_metadata.public_key_hex")?;
+        let operator_signature = required_string(&metadata, "operator_signature")?;
+        let operator_payload = serde_json::json!({
+            "domain": "evechain/operator-metadata/v1",
+            "operator_id": operator_id,
+            "node_id": node_id,
+            "peer_id": peer_id,
+            "signer_id": signer_id,
+            "node_public_key_hex": node_pk.to_ascii_lowercase(),
+            "signer_public_key_hex": signer_pk.to_ascii_lowercase()
+        });
+        let operator_payload_bytes = evechain_types::canonical_json_bytes(&operator_payload)?;
+        evechain_types::verify_ed25519(node_pk, &operator_payload_bytes, operator_signature)
+            .map_err(|e| EvechainError::Authorization(format!(
+                "operator metadata signature is invalid in {}: {}",
+                path.display(), e
+            )))?;
+        let node_public_key_bytes = hex::decode(node_pk)
+            .map_err(|e| EvechainError::Validation(format!("invalid node public key in {}: {}", path.display(), e)))?;
+        if node_public_key_bytes.len() != 32 {
+            return Err(EvechainError::Validation(format!("node public key in {} must be 32 bytes", path.display())));
+        }
+        let mut node_key_protobuf = vec![0x08, 0x01, 0x12, 0x20];
+        node_key_protobuf.extend_from_slice(&node_public_key_bytes);
+        let node_public_key = libp2p::identity::PublicKey::try_decode_protobuf(&node_key_protobuf)
+            .map_err(|e| EvechainError::Validation(format!("invalid node transport public key in {}: {}", path.display(), e)))?;
+        let derived_peer_id = libp2p::PeerId::from_public_key(&node_public_key).to_string();
+        if derived_peer_id != peer_id {
+            return Err(EvechainError::Authorization(format!(
+                "peer ID does not match the node's authenticated Ed25519 identity in {}",
+                path.display()
+            )));
+        }
         if derive_node_id(node_pk) != node_id {
             return Err(EvechainError::Authorization(format!("node ID does not match node public key in {}", path.display())));
         }
@@ -112,6 +142,7 @@ pub fn assemble_genesis_from_operator_metadata(
             "peer_id": peer_id,
             "node_public_key_hex": node_pk,
             "signer_public_key_hex": signer_pk,
+            "operator_signature": operator_signature,
             "weight": weight
         }));
     }

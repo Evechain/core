@@ -168,6 +168,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             signer,
             &opts,
         )?;
+        if signer && operator_id.is_none() {
+            return Err(Box::new(EvechainError::Validation(
+                "signer identity provisioning requires --operator-id; shared genesis assembly requires an operator-signed public metadata record".to_string(),
+            )));
+        }
         if let Some(operator) = operator_id.as_deref() {
             if operator.trim().is_empty()
                 || operator.len() > 128
@@ -178,8 +183,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 )));
             }
         }
+        let operator_signature = if let Some(operator) = operator_id.as_deref() {
+            let signer_id = id.signer_id.as_deref().ok_or_else(|| {
+                EvechainError::Validation("operator-signed metadata requires an enabled signer identity".to_string())
+            })?;
+            let signer_public_key_hex = id.signer_metadata.as_ref()
+                .map(|metadata| metadata.public_key_hex.as_str())
+                .ok_or_else(|| EvechainError::Validation("signer public metadata is unavailable".to_string()))?;
+            let payload = serde_json::json!({
+                "domain": "evechain/operator-metadata/v1",
+                "operator_id": operator,
+                "node_id": id.node_id,
+                "peer_id": id.libp2p_peer_id.to_string(),
+                "signer_id": signer_id,
+                "node_public_key_hex": id.node_metadata.public_key_hex.to_ascii_lowercase(),
+                "signer_public_key_hex": signer_public_key_hex.to_ascii_lowercase()
+            });
+            let bytes = evechain_types::canonical_json_bytes(&payload)?;
+            Some(id.node_signer.sign(&bytes)?)
+        } else {
+            None
+        };
         let out = serde_json::json!({
+            "public_metadata_version": 1,
             "operator_id": operator_id,
+            "operator_signature": operator_signature,
             "node_id": id.node_id,
             "node_metadata": id.node_metadata,
             "peer_id": id.libp2p_peer_id.to_string(),

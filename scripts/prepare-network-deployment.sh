@@ -190,6 +190,7 @@ for i in $(seq 1 "$SIGNERS"); do
     --node-key "$dir/node-identity.json" \
     --signer-key "$dir/signer-key.json" \
     --signer \
+    --operator-id "local-provisioning-lab" \
     --profile "$(printf '%s' "$PROFILE" | tr '[:upper:]' '[:lower:]')" \
     > "$dir/init.json"
   chmod 0600 "$dir/node-identity.json" "$dir/signer-key.json" "$pass_file" "$dir/init.json"
