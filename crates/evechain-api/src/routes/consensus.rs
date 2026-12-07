@@ -23,7 +23,6 @@ pub async fn list_equivocations(State(app): State<ApiAppState>) -> Json<serde_js
     }))
 }
 
-
 /// Verify the append-only signer membership chain against the genesis signer set.
 pub async fn signer_membership_history(
     State(app): State<ApiAppState>,

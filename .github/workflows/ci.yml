@@ -36,6 +36,7 @@ jobs:
           # --all also formats local path dependencies, including the pinned
           # vendor/evebook snapshot. Check each first-party workspace package
           # explicitly so vendored source remains byte-for-byte pinned.
+          status=0
           for package in \
             evechain \
             evechain-types \
@@ -46,8 +47,11 @@ jobs:
             evechain-node \
             evechain-cli \
             evechain-sdk; do
-            cargo fmt --check --package "$package"
+            echo "::group::rustfmt --check --package $package"
+            cargo fmt --check --package "$package" || status=1
+            echo "::endgroup::"
           done
+          exit "$status"
 
   rust:
     name: Rust checks (${{ matrix.os }})
