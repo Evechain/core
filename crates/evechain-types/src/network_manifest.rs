@@ -306,6 +306,7 @@ mod tests {
     use crate::protocol_version::{NetworkProfile, PROTOCOL_VERSION};
 
     fn fixture() -> (NetworkManifest, Vec<KeypairMaterial>, Vec<ConsensusSigner>) {
+        let now = crate::now_ms();
         let keys: Vec<_> = (0..4).map(|_| KeypairMaterial::generate("signer")).collect();
         let signers: Vec<_> = keys.iter().enumerate().map(|(i,k)| ConsensusSigner {
             signer_id: format!("signer_{}",i+1), node_id: format!("node_{}",i+1),
@@ -315,7 +316,7 @@ mod tests {
             manifest_version:1, profile:NetworkProfile::Beta, network_id:"evechain-beta".into(),
             genesis_commitment:"a".repeat(64), protocol_version:PROTOCOL_VERSION.into(),
             signer_epoch:1, signer_set_hash:compute_signer_set_hash(&signers).unwrap(),
-            sequence:1, previous_manifest_hash:None, issued_at_ms:1000, expires_at_ms:2000,
+            sequence:1, previous_manifest_hash:None, issued_at_ms:now.saturating_sub(1000), expires_at_ms:now.saturating_add(60_000),
             rpc_endpoints:vec![
                 NetworkRpcEndpoint{url:"https://rpc-a.example.org".into(),operator_id:"op-a".into(),node_id:"node-a".into(),peer_id:"peer-a".into()},
                 NetworkRpcEndpoint{url:"https://rpc-b.example.org".into(),operator_id:"op-b".into(),node_id:"node-b".into(),peer_id:"peer-b".into()},
@@ -334,7 +335,7 @@ mod tests {
         assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
         m.sign("signer_3",&keys[2],&signers).unwrap();
         assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_ok());
-        assert!(m.validate_for_signing(&signers, 1500).is_ok());
+        assert!(m.validate_for_signing(&signers, crate::now_ms()).is_ok());
         assert!(m.verify(NetworkProfile::Beta,"twin-network",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
         assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"b".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
     }
@@ -343,34 +344,16 @@ mod tests {
     fn manifest_rejects_private_rpc_hosts_duplicate_peers_and_broken_sequence_links() {
         let (mut private_host, keys, signers) = fixture();
         private_host.rpc_endpoints[0].url = "https://127.0.0.1:8080".into();
-        for i in 0..3 {
-            private_host.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
-        }
-        assert!(private_host.verify(
-            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
-            PROTOCOL_VERSION, 1, &signers, 1500
-        ).is_err());
+        assert!(private_host.validate_for_signing(&signers, crate::now_ms()).is_err());
 
         let (mut duplicate_peer, keys, signers) = fixture();
         duplicate_peer.rpc_endpoints[1].peer_id = "peer-a".into();
-        for i in 0..3 {
-            duplicate_peer.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
-        }
-        assert!(duplicate_peer.verify(
-            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
-            PROTOCOL_VERSION, 1, &signers, 1500
-        ).is_err());
+        assert!(duplicate_peer.validate_for_signing(&signers, crate::now_ms()).is_err());
 
         let (mut broken_sequence, keys, signers) = fixture();
         broken_sequence.sequence = 2;
         broken_sequence.previous_manifest_hash = None;
-        for i in 0..3 {
-            broken_sequence.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
-        }
-        assert!(broken_sequence.verify(
-            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
-            PROTOCOL_VERSION, 1, &signers, 1500
-        ).is_err());
+        assert!(broken_sequence.validate_for_signing(&signers, crate::now_ms()).is_err());
     }
 
     #[test]
