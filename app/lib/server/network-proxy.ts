@@ -298,17 +298,20 @@ export async function verifyNetworkManifestDocument(
   const expectedEpoch = parsePositiveInteger(configuredNetworkValue(profile, "EXPECTED_SIGNER_EPOCH"), 1);
   const expectedSequence = parsePositiveInteger(configuredNetworkValue(profile, "EXPECTED_MANIFEST_SEQUENCE"), 1);
   const expectedPreviousHash = configuredNetworkValue(profile, "EXPECTED_PREVIOUS_MANIFEST_HASH")?.toLowerCase();
+  const expectedQuorum = parsePositiveInteger(configuredNetworkValue(profile, "EXPECTED_QUORUM_THRESHOLD_BPS"), BFT_QUORUM_BPS);
 
   if (!expectedNetworkId || !expectedGenesis || !/^[0-9a-f]{64}$/.test(expectedGenesis)) {
     throw new Error(profile + " expected network ID and independently pinned genesis commitment are required");
   }
-  if (expectedEpoch === null || expectedSequence === null) {
+  if (expectedEpoch === null || expectedSequence === null || expectedQuorum === null
+    || expectedQuorum < BFT_QUORUM_BPS || expectedQuorum > 10000) {
     throw new Error(profile + " trusted signer epoch or expected manifest sequence is invalid");
   }
   if (manifest.profile !== profile || manifest.network_id !== expectedNetworkId
     || manifest.genesis_commitment.toLowerCase() !== expectedGenesis
     || manifest.protocol_version !== expectedProtocol
-    || manifest.signer_epoch !== expectedEpoch) {
+    || manifest.signer_epoch !== expectedEpoch
+    || manifest.quorum_threshold_bps !== expectedQuorum) {
     throw new Error("Manifest profile, network ID, genesis, protocol or signer epoch does not match the trusted identity");
   }
   if (manifest.sequence !== expectedSequence) {

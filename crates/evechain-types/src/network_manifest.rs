@@ -143,9 +143,6 @@ impl NetworkManifest {
                 ));
             }
         }
-        if self.bootstrap_peers.len() < 2 {
-            return Err(VNetworkError::Validation("shared network manifest requires at least two independently operated bootstrap peers".into()));
-        }
         let mut bootstrap_seen = BTreeSet::new();
         for peer in &self.bootstrap_peers {
             if !peer.starts_with('/') || peer.chars().any(char::is_control)
@@ -273,6 +270,9 @@ impl NetworkManifest {
             return Err(VNetworkError::Validation(
                 "manifest sequence and previous_manifest_hash linkage are inconsistent".into()
             ));
+        }
+        if self.bootstrap_peers.len() < 2 {
+            return Err(VNetworkError::Validation("shared network manifest requires at least two independently operated bootstrap peers".into()));
         }
         let mut bootstrap_seen = BTreeSet::new();
         for peer in &self.bootstrap_peers {

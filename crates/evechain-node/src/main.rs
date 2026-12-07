@@ -310,7 +310,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let expires_at_ms = issued_at_ms.checked_add(validity_seconds.saturating_mul(1000))
             .ok_or_else(|| EvechainError::Validation("manifest expiry timestamp overflow".to_string()))?;
         let manifest = evechain_types::NetworkManifest {
-            manifest_version: 1,
+            manifest_version: 2,
             profile: genesis.profile,
             network_id: genesis.network_id.clone(),
             genesis_commitment: genesis.commitment_hash()?,
@@ -364,6 +364,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             || manifest.protocol_version != genesis.protocol_version
             || manifest.signer_epoch != genesis.genesis_epoch
             || manifest.signer_set_hash != signer_set_hash
+            || manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps
         {
             return Err(Box::new(EvechainError::ProfileMismatch(
                 "manifest identity, genesis commitment, epoch or signer-set hash does not match the supplied genesis".to_string(),
