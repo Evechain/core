@@ -96,15 +96,76 @@ impl NetworkManifest {
         }
         let mut urls = BTreeSet::new();
         let mut nodes = BTreeSet::new();
+        let mut peers = BTreeSet::new();
         for endpoint in &self.rpc_endpoints {
-            let parsed = url::Url::parse(&endpoint.url).map_err(|_| VNetworkError::Validation("manifest RPC URL is invalid".into()))?;
-            if parsed.scheme() != "https" || parsed.host_str().is_none()
-                || !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some()
-                || endpoint.operator_id.trim().is_empty() || endpoint.node_id.trim().is_empty()
+            let parsed = url::Url::parse(&endpoint.url)
+                .map_err(|_| VNetworkError::Validation("manifest RPC URL is invalid".into()))?;
+            let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+            let blocked_host = host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".internal");
+            let blocked_ip = host.parse::<std::net::IpAddr>().map(|ip| match ip {
+                std::net::IpAddr::V4(v4) => {
+                    v4.is_loopback()
+                        || v4.is_private()
+                        || v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_multicast()
+                        || v4 == std::net::Ipv4Addr::BROADCAST
+                        || v4.is_documentation()
+                }
+                std::net::IpAddr::V6(v6) => {
+                    let first = v6.segments()[0];
+                    v6.is_loopback()
+                        || v6.is_unspecified()
+                        || v6.is_multicast()
+                        || (first & 0xfe00) == 0xfc00
+                        || (first & 0xffc0) == 0xfe80
+                }
+            }).unwrap_or(false);
+            if parsed.scheme() != "https"
+                || parsed.host_str().is_none()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || parsed.fragment().is_some()
+                || parsed.query().is_some()
+                || !matches!(parsed.path(), "" | "/")
+                || blocked_host
+                || blocked_ip
+                || endpoint.operator_id.trim().is_empty()
+                || endpoint.node_id.trim().is_empty()
                 || endpoint.peer_id.trim().is_empty()
+                || endpoint.operator_id.chars().any(char::is_control)
+                || endpoint.node_id.chars().any(char::is_control)
+                || endpoint.peer_id.chars().any(char::is_control)
                 || !urls.insert(endpoint.url.trim_end_matches('/').to_ascii_lowercase())
-                || !nodes.insert(endpoint.node_id.as_str()) {
-                return Err(VNetworkError::Validation("manifest RPC endpoints must be unique HTTPS URLs with operator, node and peer identities".into()));
+                || !nodes.insert(endpoint.node_id.as_str())
+                || !peers.insert(endpoint.peer_id.as_str())
+            {
+                return Err(VNetworkError::Validation(
+                    "manifest RPC endpoints must be unique public HTTPS URLs without credentials, queries or fragments, and carry unique operator, node and peer identities".into()
+                ));
+            }
+        }
+        if (self.sequence == 1 && self.previous_manifest_hash.is_some())
+            || (self.sequence > 1 && self.previous_manifest_hash.as_deref().map(|hash| {
+                hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            }) != Some(false))
+        {
+            return Err(VNetworkError::Validation(
+                "manifest sequence and previous_manifest_hash linkage are inconsistent".into()
+            ));
+        }
+        let mut bootstrap_seen = BTreeSet::new();
+        for peer in &self.bootstrap_peers {
+            if !peer.starts_with('/')
+                || peer.chars().any(char::is_control)
+                || !bootstrap_seen.insert(peer.as_str())
+            {
+                return Err(VNetworkError::Validation(
+                    "bootstrap peer multiaddresses must be unique, non-empty multiaddress strings".into()
+                ));
             }
         }
         let signer_hash = compute_signer_set_hash(trusted_signers)?;
@@ -166,6 +227,45 @@ mod tests {
         assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_ok());
         assert!(m.verify(NetworkProfile::Beta,"twin-network",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
         assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"b".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+    }
+
+    #[test]
+    fn manifest_rejects_private_rpc_hosts_duplicate_peers_and_broken_sequence_links() {
+        let (mut private_host, keys, signers) = fixture();
+        private_host.rpc_endpoints[0].url = "https://127.0.0.1:8080".into();
+        for i in 0..3 {
+            private_host.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
+        }
+        assert!(private_host.verify(
+            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
+            PROTOCOL_VERSION, 1, &signers, 1500
+        ).is_err());
+
+        let (mut duplicate_peer, keys, signers) = fixture();
+        duplicate_peer.rpc_endpoints.push(NetworkRpcEndpoint {
+            url: "https://rpc-b.example.org".into(),
+            operator_id: "op-b".into(),
+            node_id: "node-b".into(),
+            peer_id: "peer-a".into(),
+        });
+        for i in 0..3 {
+            duplicate_peer.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
+        }
+        assert!(duplicate_peer.verify(
+            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
+            PROTOCOL_VERSION, 1, &signers, 1500
+        ).is_err());
+
+        let (mut broken_sequence, keys, signers) = fixture();
+        broken_sequence.sequence = 2;
+        broken_sequence.previous_manifest_hash = None;
+        for i in 0..3 {
+            broken_sequence.sign(&format!("signer_{}", i + 1), &keys[i], &signers).unwrap();
+        }
+        assert!(broken_sequence.verify(
+            NetworkProfile::Beta, "evechain-beta", &"a".repeat(64),
+            PROTOCOL_VERSION, 1, &signers, 1500
+        ).is_err());
     }
 
     #[test]
