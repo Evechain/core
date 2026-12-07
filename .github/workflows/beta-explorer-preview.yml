@@ -1,0 +1,76 @@
+name: Evechain Beta Explorer Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-beta-preview:
+    if: github.ref == 'refs/heads/lab/free-codespaces-beta'
+    runs-on: ubuntu-latest
+    environment: beta-preview
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      EVECHAIN_BETA_MANIFEST_URLS: ${{ vars.EVECHAIN_BETA_MANIFEST_URLS }}
+      EVECHAIN_BETA_EXPECTED_NETWORK_ID: ${{ vars.EVECHAIN_BETA_EXPECTED_NETWORK_ID }}
+      EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT: ${{ vars.EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT }}
+      EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION: ${{ vars.EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION }}
+      EVECHAIN_BETA_EXPECTED_QUORUM_THRESHOLD_BPS: ${{ vars.EVECHAIN_BETA_EXPECTED_QUORUM_THRESHOLD_BPS }}
+      EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH: ${{ vars.EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH }}
+      EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE: ${{ vars.EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE }}
+      EVECHAIN_BETA_EXPECTED_PREVIOUS_MANIFEST_HASH: ${{ vars.EVECHAIN_BETA_EXPECTED_PREVIOUS_MANIFEST_HASH }}
+      EVECHAIN_BETA_TRUSTED_SIGNERS_JSON: ${{ secrets.EVECHAIN_BETA_TRUSTED_SIGNERS_JSON }}
+      EVECHAIN_BETA_RPC_ALLOWED_HOSTS: ${{ vars.EVECHAIN_BETA_RPC_ALLOWED_HOSTS }}
+    steps:
+      - name: Checkout Beta branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.22.1"
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+      - name: Fail closed when Beta trust pins or Cloudflare credentials are missing
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for name in \
+            CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID \
+            EVECHAIN_BETA_MANIFEST_URLS EVECHAIN_BETA_EXPECTED_NETWORK_ID \
+            EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION \
+            EVECHAIN_BETA_EXPECTED_QUORUM_THRESHOLD_BPS EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH \
+            EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE EVECHAIN_BETA_TRUSTED_SIGNERS_JSON \
+            EVECHAIN_BETA_RPC_ALLOWED_HOSTS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required Beta Preview value: $name" >&2
+              exit 1
+            fi
+          done
+          [[ "$EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$EVECHAIN_BETA_EXPECTED_QUORUM_THRESHOLD_BPS" =~ ^(666[7-9]|66[7-9][0-9]|6[7-9][0-9]{2}|[7-9][0-9]{3}|10000)$ ]]
+          test -z "${EVECHAIN_LIVE_API_URLS:-}"
+          test -z "${EVECHAIN_LIVE_MANIFEST_URLS:-}"
+          test -z "${EVECHAIN_LIVE_EXPECTED_NETWORK_ID:-}"
+          python3 - <<'PY'
+          import json, os
+          signers = json.loads(os.environ["EVECHAIN_BETA_TRUSTED_SIGNERS_JSON"])
+          if not isinstance(signers, list) or len(signers) < 4:
+              raise SystemExit("Beta trust anchor must include at least four genesis signer records")
+          active = [s for s in signers if s.get("active") is True and int(s.get("weight", 0)) > 0]
+          if len(active) < 4:
+              raise SystemExit("Beta trust anchor must include at least four active weighted signers")
+          PY
+      - name: Install Explorer dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: Type-check Explorer
+        working-directory: app
+        run: bun run typecheck
+      - name: Deploy Cloudflare Worker Preview
+        working-directory: app
+        run: bun run preview:vinext
