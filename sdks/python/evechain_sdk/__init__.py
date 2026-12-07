@@ -1,6 +1,7 @@
 from .blake3 import blake3_bytes, blake3_hex
 from .canonical import canonical_json_bytes, canonical_json_string, sort_json_value
 from .client import EvechainClient, EvechainError
+from .network_discovery import DiscoveryError, NetworkDiscoveryOptions, VerifiedRPCProvider, discover_network
 from .crypto import (
     COMPILER_VERSION,
     DOM_TRANSFER_APPROVAL_V1,
