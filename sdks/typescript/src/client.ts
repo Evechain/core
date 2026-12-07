@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { blake3Hex } from "./blake3.js";
+import { discoverNetwork } from "./network-discovery.js";
+import type { NetworkDiscoveryOptions, DiscoveredNetwork } from "./network-discovery.js";
 import { canonicalJsonBytes } from "./canonical.js";
 import {
   ClientIdentity,
@@ -167,6 +169,16 @@ export async function loadModulesForSource(
 }
 
 export class EvechainClient {
+  static async fromDiscovery(
+    identity: ClientIdentity,
+    options: NetworkDiscoveryOptions,
+    nonceStorePath: string | null = null,
+  ): Promise<{ client: EvechainClient; network: DiscoveredNetwork }> {
+    const network = await discoverNetwork(options);
+    const client = new EvechainClient(network.base_url, identity, network.network_id, nonceStorePath);
+    return { client, network };
+  }
+
   readonly baseUrl: string;
   readonly identity: ClientIdentity;
   readonly expectedNetworkId: string | null;
@@ -757,7 +769,7 @@ export class EvechainClient {
   }
 
   async getJson<T = Record<string, unknown>>(endpointPath: string): Promise<T> {
-    const res = await fetch(`${this.baseUrl}${endpointPath}`);
+    const res = await fetch(`${this.baseUrl}${endpointPath}`, { redirect: "error", cache: "no-store" });
     const body = (await res.json()) as Record<string, unknown>;
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}: ${(body.error as string) ?? JSON.stringify(body)}`);
@@ -768,6 +780,7 @@ export class EvechainClient {
   async postJson<T = Record<string, unknown>>(endpointPath: string, payload: unknown): Promise<T> {
     const res = await fetch(`${this.baseUrl}${endpointPath}`, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     });
