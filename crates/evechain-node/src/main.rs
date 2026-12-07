@@ -52,6 +52,9 @@ enum Commands {
         /// Public operator identifier recorded by the shared genesis assembler.
         #[arg(long)]
         operator_id: Option<String>,
+        /// Consensus voting weight to publish in operator metadata.
+        #[arg(long, default_value_t = 100)]
+        weight: u64,
         #[arg(long, default_value_t = false)]
         signer: bool,
         #[arg(long, default_value = "sandbox")]
@@ -162,6 +165,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         signer_key,
         signer_id,
         operator_id,
+        weight,
         signer,
         profile,
     }) = cli.command
@@ -185,6 +189,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             signer,
             &opts,
         )?;
+        if weight == 0 {
+            return Err(Box::new(EvechainError::Validation(
+                "--weight must be a positive integer".to_string(),
+            )));
+        }
         if signer && operator_id.is_none() {
             return Err(Box::new(EvechainError::Validation(
                 "signer identity provisioning requires --operator-id; shared genesis assembly requires an operator-signed public metadata record".to_string(),
@@ -224,6 +233,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let out = serde_json::json!({
             "public_metadata_version": 1,
             "operator_id": operator_id,
+            "weight": weight,
             "operator_signature": operator_signature,
             "node_id": id.node_id,
             "node_metadata": id.node_metadata,

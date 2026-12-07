@@ -60,8 +60,17 @@ pub fn assemble_genesis_from_operator_metadata(
         if contains_secret_material(&metadata) {
             return Err(EvechainError::Authorization(format!("{} contains secret/private key material; provide only redacted public metadata", path.display())));
         }
+        if metadata.get("public_metadata_version").and_then(Value::as_u64) != Some(1) {
+            return Err(EvechainError::Validation(format!(
+                "{} has an unsupported or missing public_metadata_version (expected 1)",
+                path.display()
+            )));
+        }
         let operator_id = required_string(&metadata, "operator_id")?;
-        if operator_id.len() > 128 || operator_id.chars().any(char::is_control) {
+        if operator_id.len() > 128
+            || operator_id.trim() != operator_id
+            || operator_id.chars().any(char::is_control)
+        {
             return Err(EvechainError::Validation(format!(
                 "operator_id in {} must be at most 128 printable characters",
                 path.display()
@@ -126,7 +135,15 @@ pub fn assemble_genesis_from_operator_metadata(
         if !peer_ids.insert(peer_id.to_string()) {
             return Err(EvechainError::Consensus(format!("duplicate libp2p peer ID {peer_id}")));
         }
-        let weight = metadata.get("weight").and_then(Value::as_u64).unwrap_or(100);
+        let weight = match metadata.get("weight") {
+            None => 100,
+            Some(value) => value.as_u64().filter(|weight| *weight > 0).ok_or_else(|| {
+                EvechainError::Validation(format!(
+                    "weight in {} must be a positive unsigned integer",
+                    path.display()
+                ))
+            })?,
+        };
         signers.push(ConsensusSigner {
             signer_id: signer_id.to_string(),
             node_id: node_id.to_string(),
