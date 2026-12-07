@@ -280,7 +280,7 @@ function validateManifestShape(value: unknown): NetworkManifest {
   return item as unknown as NetworkManifest;
 }
 
-async function verifyNetworkManifestDocument(
+export async function verifyNetworkManifestDocument(
   value: unknown,
   profile: ExplorerNetworkProfile,
 ): Promise<VerifiedManifest> {

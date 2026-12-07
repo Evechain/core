@@ -19,6 +19,30 @@ const { mapNetworkSnapshotToWorkbenchProps } = await import(
   path.join(ROOT, "app/lib/server/snapshot-mapper.ts")
 );
 
+const { verifyNetworkManifestDocument } = await import(
+  path.join(ROOT, "app/lib/server/network-proxy.ts")
+);
+const nobleEd = await import("@noble/ed25519");
+const { blake3 } = await import("@noble/hashes/blake3.js");
+
+function sortedJson(value) {
+  if (Array.isArray(value)) return value.map(sortedJson);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedJson(value[key])]));
+  }
+  return value;
+}
+function canonicalBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(sortedJson(value)));
+}
+function toHex(bytes) {
+  return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+}
+function manifestHash(value) {
+  return toHex(blake3(canonicalBytes(value)));
+}
+
+
 function buildValidExplorerSnapshot(overrides = {}) {
   const rootHash = "a".repeat(64);
   const replayHash = "b".repeat(64);
@@ -212,6 +236,85 @@ function buildValidExplorerSnapshot(overrides = {}) {
     data: { ...base, ...overrides },
   };
 }
+
+test("Explorer verifies quorum-signed NetworkManifest against pinned network identity", async () => {
+  const seeds = Array.from({ length: 4 }, (_, i) =>
+    Uint8Array.from({ length: 32 }, (_, j) => (i * 41 + j + 1) & 0xff),
+  );
+  const publicKeys = await Promise.all(seeds.map(seed => nobleEd.getPublicKeyAsync(seed)));
+  const signers = publicKeys.map((publicKey, index) => ({
+    signer_id: "beta-signer-" + (index + 1),
+    node_id: "beta-node-" + (index + 1),
+    signer_pubkey_hex: toHex(publicKey),
+    weight: 100,
+    active: true,
+    joined_epoch: 1,
+  }));
+  const now = Date.now();
+  const manifest = {
+    manifest_version: 1,
+    profile: "BETA",
+    network_id: "vector-beta-test",
+    genesis_commitment: "ab".repeat(32),
+    protocol_version: "vector-network/2.0.0",
+    signer_epoch: 1,
+    signer_set_hash: manifestHash(signers.slice().sort((a, b) => a.signer_id.localeCompare(b.signer_id))),
+    sequence: 1,
+    previous_manifest_hash: null,
+    issued_at_ms: now - 1000,
+    expires_at_ms: now + 60 * 60 * 1000,
+    rpc_endpoints: [{
+      url: "https://rpc-beta.example.org",
+      operator_id: "operator-beta",
+      node_id: "rpc-node-beta",
+      peer_id: "12D3KooWTestPeer",
+    }],
+    bootstrap_peers: [],
+    signatures: [],
+  };
+  const payload = canonicalBytes({
+    domain: "evechain/network-manifest/v1",
+    manifest: { ...manifest, signatures: [] },
+  });
+  manifest.signatures = await Promise.all(seeds.slice(0, 3).map(async (seed, index) => ({
+    signer_id: signers[index].signer_id,
+    signature: toHex(await nobleEd.signAsync(payload, seed)),
+  })));
+
+  const keys = {
+    EVECHAIN_BETA_EXPECTED_NETWORK_ID: manifest.network_id,
+    EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT: manifest.genesis_commitment,
+    EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION: manifest.protocol_version,
+    EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH: "1",
+    EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE: "1",
+    EVECHAIN_BETA_TRUSTED_SIGNERS_JSON: JSON.stringify(signers),
+    EVECHAIN_BETA_RPC_ALLOWED_HOSTS: "rpc-beta.example.org",
+  };
+  const previous = {};
+  for (const [name, value] of Object.entries(keys)) {
+    previous[name] = process.env[name];
+    process.env[name] = value;
+  }
+  try {
+    const verified = await verifyNetworkManifestDocument(manifest, "BETA");
+    assert.equal(verified.manifest.network_id, "vector-beta-test");
+    assert.equal(verified.hash, manifestHash(manifest));
+    const twin = { ...manifest, network_id: "vector-beta-twin" };
+    await assert.rejects(() => verifyNetworkManifestDocument(twin, "BETA"));
+    const badSignature = {
+      ...manifest,
+      signatures: manifest.signatures.map((entry, index) =>
+        index === 0 ? { ...entry, signature: "00".repeat(64) } : entry,
+      ),
+    };
+    await assert.rejects(() => verifyNetworkManifestDocument(badSignature, "BETA"));
+  } finally {
+    for (const name of Object.keys(keys)) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  }
+});
 
 test("JavaScript SDK canonicalTransferApprovalObject includes domain and omits drain_bps", () => {
   const obj = canonicalTransferApprovalObject({
