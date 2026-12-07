@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
+pub mod network_discovery;
 use crate::network_discovery::{discover_network, DiscoveredNetwork, NetworkDiscoveryOptions};
 
 /// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.

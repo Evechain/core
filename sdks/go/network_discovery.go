@@ -5,7 +5,6 @@ import (
  "encoding/json"
  "fmt"
  "io"
- "math"
  "net"
  "net/http"
  "net/url"
@@ -101,7 +100,7 @@ func validateDiscoveryURL(raw string, allowed map[string]bool, requireAllowed bo
  host:=strings.ToLower(strings.TrimSuffix(u.Hostname(),"."))
  ip:=net.ParseIP(host)
  if ip!=nil {
-  if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4bcast) {
+  if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.Equal(net.IPv4(255, 255, 255, 255)) {
    return nil,fmt.Errorf("private or reserved IP endpoints are forbidden")
   }
  } else if host=="localhost" || strings.HasSuffix(host,".localhost") || strings.HasSuffix(host,".local") || strings.HasSuffix(host,".internal") {
@@ -151,7 +150,7 @@ func verifyDiscoveryManifest(m NetworkManifestV2,o NetworkDiscoveryOptions) erro
   if s.SignerID=="" || s.NodeID=="" || s.SignerPubkeyHex=="" {return fmt.Errorf("trusted signer set contains incomplete record")}
   if s.Active {
    if s.Weight==0 || active[s.SignerID].SignerID!="" || nodeIDs[s.NodeID] || pubkeys[strings.ToLower(s.SignerPubkeyHex)] {return fmt.Errorf("trusted active signer set contains duplicate or invalid signer")}
-   if total>math.MaxUint64-s.Weight {return fmt.Errorf("trusted signer weight overflow")}
+   if total>^uint64(0)-s.Weight {return fmt.Errorf("trusted signer weight overflow")}
    total+=s.Weight; active[s.SignerID]=s; nodeIDs[s.NodeID]=true; pubkeys[strings.ToLower(s.SignerPubkeyHex)]=true
   }
  }

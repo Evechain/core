@@ -19,6 +19,7 @@ import {
 export * from "./blake3.js";
 export * from "./canonical.js";
 export * from "./crypto.js";
+export * from "./network-discovery.js";
 
 const IMPORT_RE = /^\s*import\s+"([^"]+)"(?:\s+(?:blake3|sha256)\s+"([^"]+)")?(?:\s+as\s+[A-Za-z0-9_]+)?\s*;/gm;
 const MAX_IMPORT_MODULES = 64;
