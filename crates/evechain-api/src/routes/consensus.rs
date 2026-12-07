@@ -29,12 +29,10 @@ pub async fn signer_membership_history(
 ) -> impl axum::response::IntoResponse {
     let state = app.backend.state_snapshot().await;
     let status = app.backend.consensus_status().await;
-    let genesis_signers: Vec<evechain_types::ConsensusSigner> = match status
-        .get("genesis_signers")
-        .and_then(|value| {
+    let genesis_signers: Vec<evechain_types::ConsensusSigner> =
+        match status.get("genesis_signers").and_then(|value| {
             serde_json::from_value::<Vec<evechain_types::ConsensusSigner>>(value.clone()).ok()
-        })
-    {
+        }) {
         Some(signers) if !signers.is_empty() => signers,
         _ => {
             return (

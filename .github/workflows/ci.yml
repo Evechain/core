@@ -171,7 +171,7 @@ jobs:
 
       - name: Run JavaScript SDK and Explorer integrity tests
         if: always()
-        run: node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
+        run: node --conditions=react-server --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
 
       - name: Run Python SDK tests
         if: always()
