@@ -49,6 +49,9 @@ enum Commands {
         signer_key: Option<PathBuf>,
         #[arg(long)]
         signer_id: Option<String>,
+        /// Public operator identifier recorded by the shared genesis assembler.
+        #[arg(long)]
+        operator_id: Option<String>,
         #[arg(long, default_value_t = false)]
         signer: bool,
         #[arg(long, default_value = "sandbox")]
@@ -141,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         node_key,
         signer_key,
         signer_id,
+        operator_id,
         signer,
         profile,
     }) = cli.command
@@ -164,7 +168,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             signer,
             &opts,
         )?;
+        if let Some(operator) = operator_id.as_deref() {
+            if operator.trim().is_empty()
+                || operator.len() > 128
+                || operator.chars().any(char::is_control)
+            {
+                return Err(Box::new(EvechainError::Validation(
+                    "operator_id must be 1-128 printable characters".to_string(),
+                )));
+            }
+        }
         let out = serde_json::json!({
+            "operator_id": operator_id,
             "node_id": id.node_id,
             "node_metadata": id.node_metadata,
             "peer_id": id.libp2p_peer_id.to_string(),
@@ -198,7 +213,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let protected = evechain_types::ProtectedSigningKey::from_envelope(&envelope, pass.as_str())?;
         let key = protected.to_keypair_material_in_memory();
         let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
+        genesis.validate()?;
         let mut manifest: evechain_types::NetworkManifest = serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
+        let genesis_commitment = genesis.commitment_hash()?;
+        let signer_set_hash = evechain_types::compute_signer_set_hash(&genesis.initial_signers)?;
+        if manifest.profile != genesis.profile
+            || manifest.network_id != genesis.network_id
+            || manifest.genesis_commitment != genesis_commitment
+            || manifest.protocol_version != genesis.protocol_version
+            || manifest.signer_epoch != genesis.genesis_epoch
+            || manifest.signer_set_hash != signer_set_hash
+        {
+            return Err(Box::new(EvechainError::ProfileMismatch(
+                "manifest identity, genesis commitment, epoch or signer-set hash does not match the supplied genesis".to_string(),
+            )));
+        }
+        if (manifest.sequence == 1 && manifest.previous_manifest_hash.is_some())
+            || (manifest.sequence > 1 && manifest.previous_manifest_hash.as_deref().map(|h| {
+                h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit())
+            }) != Some(false))
+        {
+            return Err(Box::new(EvechainError::Validation(
+                "manifest sequence and previous_manifest_hash linkage are inconsistent".to_string(),
+            )));
+        }
         manifest.sign(&signer_id, &key, &genesis.initial_signers)?;
         let bytes = serde_json::to_vec_pretty(&manifest)?;
         let temporary = manifest_file.with_extension("json.tmp");

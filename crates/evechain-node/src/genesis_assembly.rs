@@ -51,15 +51,40 @@ pub fn assemble_genesis_from_operator_metadata(
     let mut signers = Vec::with_capacity(files.len());
     let mut peer_ids = BTreeSet::new();
     let mut node_ids = BTreeSet::new();
+    let mut operator_ids = BTreeSet::new();
+    let mut signer_ids = BTreeSet::new();
+    let mut operator_records = Vec::with_capacity(files.len());
+    let mut peer_ids = BTreeSet::new();
+    let mut node_ids = BTreeSet::new();
     for path in files {
         let raw = fs::read_to_string(&path).map_err(|e| EvechainError::Storage(format!("read {:?}: {e}", path)))?;
         let metadata: Value = serde_json::from_str(&raw).map_err(|e| EvechainError::Validation(format!("invalid JSON in {:?}: {e}", path)))?;
         if contains_secret_material(&metadata) {
             return Err(EvechainError::Authorization(format!("{} contains secret/private key material; provide only redacted public metadata", path.display())));
         }
+        let operator_id = required_string(&metadata, "operator_id")?;
+        if operator_id.len() > 128 || operator_id.chars().any(char::is_control) {
+            return Err(EvechainError::Validation(format!(
+                "operator_id in {} must be at most 128 printable characters",
+                path.display()
+            )));
+        }
+        if !operator_ids.insert(operator_id.to_string()) {
+            return Err(EvechainError::Consensus(format!(
+                "duplicate operator_id {}; each initial signer must be controlled by a distinct operator",
+                operator_id
+            )));
+        }
         let node_id = required_string(&metadata, "node_id")?;
         let peer_id = required_string(&metadata, "peer_id")?;
         let signer_id = required_string(&metadata, "signer_id")?;
+        if !signer_ids.insert(signer_id.to_string()) {
+            return Err(EvechainError::Consensus(format!("duplicate signer_id {}", signer_id)));
+        }
+        peer_id.parse::<libp2p::PeerId>().map_err(|e| EvechainError::Validation(format!(
+            "invalid libp2p peer ID in {}: {}",
+            path.display(), e
+        )))?;
         let node_pk = required_string(&metadata, "node_metadata.public_key_hex")?;
         let signer_pk = required_string(&metadata, "signer_metadata.public_key_hex")?;
         if derive_node_id(node_pk) != node_id {
@@ -80,6 +105,15 @@ pub fn assemble_genesis_from_operator_metadata(
             active: true,
             joined_epoch: 1,
         });
+        operator_records.push(serde_json::json!({
+            "operator_id": operator_id,
+            "signer_id": signer_id,
+            "node_id": node_id,
+            "peer_id": peer_id,
+            "node_public_key_hex": node_pk,
+            "signer_public_key_hex": signer_pk,
+            "weight": weight
+        }));
     }
     validate_signer_set(&signers)?;
     let mut genesis = GenesisConfig::for_profile(profile, network_id, network_name, signers);
@@ -91,13 +125,36 @@ pub fn assemble_genesis_from_operator_metadata(
         genesis.validate_live_safety()?;
     }
     let commitment = genesis.commitment_hash()?;
+    let operators_output = output.with_file_name(format!(
+        "{}.operators.json",
+        output.file_stem().and_then(|s| s.to_str()).unwrap_or("genesis")
+    ));
+    if output.exists() || operators_output.exists() {
+        return Err(EvechainError::Storage(
+            "genesis or operator-set output already exists; refusing to overwrite a published network identity".into()
+        ));
+    }
     let bytes = serde_json::to_vec_pretty(&genesis)
         .map_err(|e| EvechainError::Serialization(format!("serialize genesis: {e}")))?;
+    let operators = serde_json::json!({
+        "format_version": 1,
+        "profile": profile.as_str(),
+        "network_id": network_id,
+        "genesis_commitment": commitment,
+        "operators": operator_records
+    });
+    let operators_bytes = serde_json::to_vec_pretty(&operators)
+        .map_err(|e| EvechainError::Serialization(format!("serialize operator set: {e}")))?;
+    use std::io::Write;
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(output)
         .map_err(|e| EvechainError::Storage(format!("create genesis output without overwriting existing file: {e}")))?;
-    use std::io::Write;
     file.write_all(&bytes).map_err(|e| EvechainError::Storage(format!("write genesis: {e}")))?;
-    file.write_all(b"
-").map_err(|e| EvechainError::Storage(format!("finish genesis: {e}")))?;
+    file.write_all(b"\n").map_err(|e| EvechainError::Storage(format!("finish genesis: {e}")))?;
+    let mut operator_file = fs::OpenOptions::new().write(true).create_new(true).open(&operators_output)
+        .map_err(|e| EvechainError::Storage(format!("create public operator-set output without overwriting: {e}")))?;
+    operator_file.write_all(&operators_bytes)
+        .map_err(|e| EvechainError::Storage(format!("write public operator set: {e}")))?;
+    operator_file.write_all(b"\n")
+        .map_err(|e| EvechainError::Storage(format!("finish public operator set: {e}")))?;
     Ok(commitment)
 }
