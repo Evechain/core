@@ -1,5 +1,6 @@
-use evechain_types::{ConsensusSigner, NetworkManifest, NetworkProfile};
-use crate::{EvechainError, VResult};
+use evechain_types::{
+    ConsensusSigner, EvechainError, NetworkManifest, NetworkProfile, VResult,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

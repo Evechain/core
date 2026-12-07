@@ -1,0 +1,62 @@
+name: GitHub Actions workflow validation
+
+on:
+  push:
+    branches:
+      - main
+      - lab/free-codespaces-beta
+  pull_request:
+    branches:
+      - main
+      - lab/free-codespaces-beta
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: Lint all GitHub Actions workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.22"
+          cache: false
+
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+
+      - name: Validate workflow syntax, expressions, permissions and action inputs
+        run: "$(go env GOPATH)/bin/actionlint -color"
+
+      - name: Validate workflow YAML structure
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          files = sorted(Path(".github/workflows").glob("*.yml"))
+          if not files:
+              raise SystemExit("No GitHub Actions workflow files were found")
+
+          for path in files:
+              data = yaml.safe_load(path.read_text(encoding="utf-8"))
+              if not isinstance(data, dict) or not isinstance(data.get("jobs"), dict) or not data["jobs"]:
+                  raise SystemExit(f"{path}: missing non-empty jobs mapping")
+              # PyYAML 1.1 treats the GitHub on key as a boolean.
+              triggers = data.get("on", data.get(True))
+              if not isinstance(triggers, dict) or not triggers:
+                  raise SystemExit(f"{path}: missing workflow triggers")
+          print(f"Validated {len(files)} workflow YAML files.")
+          PY

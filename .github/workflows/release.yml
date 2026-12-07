@@ -32,6 +32,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -59,7 +60,7 @@ jobs:
           python-version: "3.11"
 
       - name: Validate release tag and every registry package version
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]') && 'v0.2.0') || github.ref_name }}
@@ -414,7 +415,7 @@ jobs:
 
   publish-github-release:
     name: Attach downloadable artifacts to the GitHub Release
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -637,7 +638,7 @@ jobs:
           echo "Build assets published at $ASSET_URL"
   publish-containers:
     name: Publish versioned GHCR container images
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -649,7 +650,7 @@ jobs:
         with:
           # A manual recovery run builds from the corrected main branch. The
           # original tag remains immutable and is used only for the version.
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref }}
+          ref: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && github.sha || github.ref }}
       - name: Install Rust stable for lockfile refresh
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Refresh and verify Cargo.lock for locked Docker builds

@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     name: Validate tagged SDKs and release metadata
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -199,7 +200,7 @@ jobs:
           python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
 
       - name: Run the tagged four-node acceptance suite
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
         env:
           EVECHAIN_ID: vector-release-${{ github.run_id }}-${{ github.run_attempt }}
           EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
@@ -215,6 +216,7 @@ jobs:
           retention-days: 1
 
   python-sdk-compatibility:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     name: Test pure Python SDK on Python 3.10
     runs-on: ubuntu-latest
     steps:
@@ -296,7 +298,7 @@ jobs:
 
   publish-pypi-sdk:
     name: Publish Python SDK to PyPI
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-sdk
@@ -329,7 +331,7 @@ jobs:
 
   publish-pypi-native:
     name: Publish native Python extension to PyPI
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-native
@@ -361,7 +363,7 @@ jobs:
 
   publish-npm:
     name: Publish ${{ matrix.package }} to npm
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -452,7 +454,7 @@ jobs:
 
   publish-crates:
     name: Publish Rust crates to crates.io
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -535,7 +537,7 @@ jobs:
 
   publish-go-version:
     name: Verify or publish Go module version tag
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     permissions:
