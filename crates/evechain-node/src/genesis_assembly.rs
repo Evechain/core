@@ -95,14 +95,28 @@ pub fn assemble_genesis_from_operator_metadata(
         let node_pk = required_string(&metadata, "node_metadata.public_key_hex")?;
         let signer_pk = required_string(&metadata, "signer_metadata.public_key_hex")?;
         let operator_signature = required_string(&metadata, "operator_signature")?;
+        let weight = match metadata.get("weight") {
+            Some(value) => value.as_u64().filter(|weight| *weight > 0).ok_or_else(|| {
+                EvechainError::Validation(format!(
+                    "weight in {} must be a positive unsigned integer",
+                    path.display()
+                ))
+            })?,
+            None => return Err(EvechainError::Validation(format!(
+                "weight is missing from operator metadata in {}",
+                path.display()
+            ))),
+        };
         let operator_payload = serde_json::json!({
             "domain": "evechain/operator-metadata/v1",
+            "public_metadata_version": 1,
             "operator_id": operator_id,
             "node_id": node_id,
             "peer_id": peer_id,
             "signer_id": signer_id,
             "node_public_key_hex": node_pk.to_ascii_lowercase(),
-            "signer_public_key_hex": signer_pk.to_ascii_lowercase()
+            "signer_public_key_hex": signer_pk.to_ascii_lowercase(),
+            "weight": weight
         });
         let operator_payload_bytes = evechain_types::canonical_json_bytes(&operator_payload)?;
         evechain_types::verify_ed25519(node_pk, &operator_payload_bytes, operator_signature)
@@ -135,15 +149,6 @@ pub fn assemble_genesis_from_operator_metadata(
         if !peer_ids.insert(peer_id.to_string()) {
             return Err(EvechainError::Consensus(format!("duplicate libp2p peer ID {peer_id}")));
         }
-        let weight = match metadata.get("weight") {
-            None => 100,
-            Some(value) => value.as_u64().filter(|weight| *weight > 0).ok_or_else(|| {
-                EvechainError::Validation(format!(
-                    "weight in {} must be a positive unsigned integer",
-                    path.display()
-                ))
-            })?,
-        };
         signers.push(ConsensusSigner {
             signer_id: signer_id.to_string(),
             node_id: node_id.to_string(),

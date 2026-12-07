@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - main
+      - lab/free-codespaces-beta
   pull_request:
     branches:
       - main
+      - lab/free-codespaces-beta
+  workflow_dispatch:
 
 permissions:
   contents: read
