@@ -924,6 +924,7 @@ dependencies = [
  "blake3",
  "evechain-core",
  "evechain-types",
+ "libc",
  "serde",
  "serde_json",
 ]
