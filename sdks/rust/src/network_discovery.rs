@@ -1,5 +1,6 @@
 use evechain_types::{
-    ConsensusSigner, EvechainError, NetworkManifest, NetworkProfile, VResult,
+    ConsensusSigner, EvechainError, NetworkManifest, NetworkManifestVerification, NetworkProfile,
+    VResult,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,15 +171,15 @@ pub async fn discover_network(options: &NetworkDiscoveryOptions) -> VResult<Disc
             continue;
         }
         if manifest
-            .verify(
-                options.profile,
-                &options.network_id,
-                &options.genesis_commitment,
-                &options.protocol_version,
-                options.signer_epoch,
-                &options.trusted_signers,
-                evechain_types::now_ms(),
-            )
+            .verify(NetworkManifestVerification {
+                expected_profile: options.profile,
+                expected_network_id: &options.network_id,
+                expected_genesis_commitment: &options.genesis_commitment,
+                expected_protocol_version: &options.protocol_version,
+                expected_signer_epoch: options.signer_epoch,
+                trusted_signers: &options.trusted_signers,
+                now_ms: evechain_types::now_ms(),
+            })
             .is_err()
         {
             continue;

@@ -518,15 +518,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .into(),
             )));
         }
-        manifest.verify(
-            genesis.profile,
-            &genesis.network_id,
-            &genesis.commitment_hash()?,
-            &genesis.protocol_version,
-            genesis.genesis_epoch,
-            &genesis.initial_signers,
-            evechain_types::now_ms(),
-        )?;
+        manifest.verify(evechain_types::NetworkManifestVerification {
+            expected_profile: genesis.profile,
+            expected_network_id: &genesis.network_id,
+            expected_genesis_commitment: &genesis.commitment_hash()?,
+            expected_protocol_version: &genesis.protocol_version,
+            expected_signer_epoch: genesis.genesis_epoch,
+            trusted_signers: &genesis.initial_signers,
+            now_ms: evechain_types::now_ms(),
+        })?;
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
@@ -644,15 +644,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 "network manifest quorum threshold differs from the loaded genesis".into(),
             )));
         }
-        manifest.verify(
-            genesis.profile,
-            &genesis.network_id,
-            &genesis.commitment_hash()?,
-            &genesis.protocol_version,
-            genesis.genesis_epoch,
-            &genesis.initial_signers,
-            evechain_types::now_ms(),
-        )?;
+        manifest.verify(evechain_types::NetworkManifestVerification {
+            expected_profile: genesis.profile,
+            expected_network_id: &genesis.network_id,
+            expected_genesis_commitment: &genesis.commitment_hash()?,
+            expected_protocol_version: &genesis.protocol_version,
+            expected_signer_epoch: genesis.genesis_epoch,
+            trusted_signers: &genesis.initial_signers,
+            now_ms: evechain_types::now_ms(),
+        })?;
         let mut discovered = manifest.bootstrap_peers.clone();
         discovered.extend(cfg.bootstrap_peers.iter().cloned());
         let mut unique = std::collections::BTreeSet::new();

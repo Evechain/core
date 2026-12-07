@@ -129,15 +129,15 @@ pub async fn network_manifest(State(app): State<ApiAppState>) -> impl IntoRespon
             ),
         );
     }
-    if let Err(error) = manifest.verify(
-        profile,
-        network_id,
-        genesis,
-        protocol,
-        epoch,
-        &signers,
-        evechain_types::now_ms(),
-    ) {
+    if let Err(error) = manifest.verify(evechain_types::NetworkManifestVerification {
+        expected_profile: profile,
+        expected_network_id: network_id,
+        expected_genesis_commitment: genesis,
+        expected_protocol_version: protocol,
+        expected_signer_epoch: epoch,
+        trusted_signers: &signers,
+        now_ms: evechain_types::now_ms(),
+    }) {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({"error":error.to_string()})),
