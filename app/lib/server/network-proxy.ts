@@ -53,6 +53,8 @@ type VerifiedProvider = {
   info: JsonRecord;
   status: JsonRecord;
   consensus: JsonRecord;
+  behind: boolean;
+  highestObservedHeight: number;
 };
 
 const encoder = new TextEncoder();
@@ -461,20 +463,36 @@ async function verifyEndpointIdentity(
       return { provider: null, reason: "node or libp2p peer ID does not match signed manifest" };
     }
     if (Number(consensus.epoch) !== manifest.signer_epoch
+      || Number(status.epoch) !== manifest.signer_epoch
+      || Number(info.epoch) !== manifest.signer_epoch
       || String(consensus.signer_set_hash ?? "").toLowerCase() !== manifest.signer_set_hash.toLowerCase()) {
       return { provider: null, reason: "consensus signer epoch or signer-set hash mismatch" };
     }
     if (!/^[0-9a-f]{64}$/i.test(String(status.state_root ?? ""))
       || !Number.isSafeInteger(status.height)
       || Number(status.height) < 0
+      || Number(consensus.height) !== Number(status.height)
+      || Number(info.height) !== Number(status.height)
       || status.storage_ok === false
       || status.equivocation_store_ok === false) {
-      return { provider: null, reason: "node status is incomplete or unhealthy" };
+      return { provider: null, reason: "node status is incomplete, inconsistent or unhealthy" };
     }
-    return { provider: { endpoint, descriptor, info, status, consensus } };
+    return {
+      provider: {
+        endpoint, descriptor, info, status, consensus,
+        behind: false,
+        highestObservedHeight: Number(status.height),
+      },
+    };
   } catch (error) {
     return { provider: null, reason: error instanceof Error ? error.message : String(error) };
   }
+}
+
+function rotateProviderOrder(providers: VerifiedProvider[]): VerifiedProvider[] {
+  if (providers.length < 2) return providers;
+  const offset = Math.floor(Math.random() * providers.length);
+  return providers.slice(offset).concat(providers.slice(0, offset));
 }
 
 async function resolveHealthyProviders(profile: ExplorerNetworkProfile): Promise<{
@@ -493,6 +511,26 @@ async function resolveHealthyProviders(profile: ExplorerNetworkProfile): Promise
   if (providers.length === 0) {
     throw new Error("No healthy " + profile + " provider passed signed-manifest and node identity checks. " + failures.join("; "));
   }
+
+  // A different root at the same height is a safety conflict, not a provider
+  // selection preference. Refuse to silently pick one of the competing views.
+  const rootsByHeight = new Map<number, string>();
+  for (const provider of providers) {
+    const height = Number(provider.status.height);
+    const root = String(provider.status.state_root).toLowerCase();
+    const existing = rootsByHeight.get(height);
+    if (existing && existing !== root) {
+      throw new Error(
+        "CRITICAL: independently identified providers report conflicting state roots at height " + height,
+      );
+    }
+    rootsByHeight.set(height, root);
+  }
+  const highestObservedHeight = Math.max(...providers.map(provider => Number(provider.status.height)));
+  for (const provider of providers) {
+    provider.highestObservedHeight = highestObservedHeight;
+    provider.behind = Number(provider.status.height) < highestObservedHeight;
+  }
   return { verified, providers, failures };
 }
 
@@ -508,7 +546,7 @@ export async function fetchNetworkApiJson<T = Record<string, unknown>>(
   try {
     const { providers } = await resolveHealthyProviders(profile);
     const failures: string[] = [];
-    for (const provider of providers) {
+    for (const provider of rotateProviderOrder(providers)) {
       try {
         const response = await fetch(provider.endpoint + endpointPath, {
           headers: extraHeaders,
@@ -548,7 +586,7 @@ export async function postNetworkApiJson<T = Record<string, unknown>>(
   }
   try {
     const { providers } = await resolveHealthyProviders(profile);
-    const provider = providers[0];
+    const provider = rotateProviderOrder(providers)[0];
     // Do not replay writes on another provider after sending a request: the
     // first node may have committed it even when the HTTP response was lost.
     const response = await fetch(provider.endpoint + endpointPath, {
@@ -590,6 +628,10 @@ export async function fetchNetworkExplorerSnapshot(
   manifest_hash?: string;
   healthy_providers?: number;
   independent_operators?: number;
+  provider_height?: number;
+  highest_provider_height?: number;
+  provider_behind?: boolean;
+  finality_verified: false;
 }> {
   let resolved: Awaited<ReturnType<typeof resolveHealthyProviders>>;
   try {
@@ -606,11 +648,12 @@ export async function fetchNetworkExplorerSnapshot(
       network_id: configuredNetworkValue(profile, "EXPECTED_NETWORK_ID") ?? null,
       genesis_commitment: configuredNetworkValue(profile, "EXPECTED_GENESIS_COMMITMENT") ?? null,
       identity_verified: false,
+      finality_verified: false,
     };
   }
 
   const failures: string[] = [];
-  for (const provider of resolved.providers) {
+  for (const provider of rotateProviderOrder(resolved.providers)) {
     try {
       const response = await fetch(provider.endpoint + "/v1/explorer/network", {
         cache: "no-store",
@@ -634,6 +677,14 @@ export async function fetchNetworkExplorerSnapshot(
         failures.push(provider.endpoint + ": explorer snapshot identity does not match the signed manifest");
         continue;
       }
+      const snapshotHeight = Number(status.height);
+      const snapshotRoot = String(status.state_root ?? "").toLowerCase();
+      if (!Number.isSafeInteger(snapshotHeight)
+        || snapshotHeight !== Number(provider.status.height)
+        || snapshotRoot !== String(provider.status.state_root).toLowerCase()) {
+        failures.push(provider.endpoint + ": Explorer snapshot height or state root differs from the provider's verified preflight status");
+        continue;
+      }
       const operators = new Set(resolved.verified.manifest.rpc_endpoints.map(endpoint => endpoint.operator_id));
       return {
         reachable: true,
@@ -647,6 +698,10 @@ export async function fetchNetworkExplorerSnapshot(
         manifest_hash: resolved.verified.hash,
         healthy_providers: resolved.providers.length,
         independent_operators: operators.size,
+        provider_height: Number(provider.status.height),
+        highest_provider_height: provider.highestObservedHeight,
+        provider_behind: provider.behind,
+        finality_verified: false,
       };
     } catch (error) {
       failures.push(provider.endpoint + ": " + (error instanceof Error ? error.message : String(error)));
@@ -662,6 +717,7 @@ export async function fetchNetworkExplorerSnapshot(
     network_id: resolved.verified.manifest.network_id,
     genesis_commitment: resolved.verified.manifest.genesis_commitment,
     identity_verified: false,
+    finality_verified: false,
     manifest_hash: resolved.verified.hash,
     healthy_providers: resolved.providers.length,
     independent_operators: new Set(resolved.verified.manifest.rpc_endpoints.map(endpoint => endpoint.operator_id)).size,
