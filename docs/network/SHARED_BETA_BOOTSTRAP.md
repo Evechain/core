@@ -1,3 +1,18 @@
+## Independent signer operator procedure
+
+Each operator must run this on infrastructure they administer, using a current compatible evechain-node binary and a locally stored passphrase file with mode 0600:
+
+```sh
+umask 077
+chmod 0600 ./signer-passphrase
+EVECHAIN_KEY_PASSPHRASE_FILE=./signer-passphrase \
+  scripts/provision-independent-signer.sh operator-a ./operator-a 100
+```
+
+The script creates a node identity, signer key envelope and operator-signed public metadata. It validates the public output and protects the private files. Run it separately for each operator with a unique, independently verified operator ID. Do not copy the private files to the genesis assembler. Only collect the `operator-metadata.json` file from each operator.
+
+An operator ID is a signed claim, not proof of real-world independence. The launch coordinator must verify each organisation, key custody, infrastructure account and control channel out of band. Do not accept multiple identities controlled by one administrator as independent signers.
+
 # Shared Beta network bootstrap and operator procedure
 
 This document defines the launch ceremony for the single canonical Evechain Beta network. The Codespaces four-node laboratory is a disposable test fixture and must never be advertised as the public/shared Beta network.
