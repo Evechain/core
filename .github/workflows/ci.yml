@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - main
+      - lab/free-codespaces-beta
   pull_request:
     branches:
       - main
+      - lab/free-codespaces-beta
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,6 +36,7 @@ jobs:
           # --all also formats local path dependencies, including the pinned
           # vendor/evebook snapshot. Check each first-party workspace package
           # explicitly so vendored source remains byte-for-byte pinned.
+          status=0
           for package in \
             evechain \
             evechain-types \
@@ -43,8 +47,11 @@ jobs:
             evechain-node \
             evechain-cli \
             evechain-sdk; do
-            cargo fmt --check --package "$package"
+            echo "::group::rustfmt --check --package $package"
+            cargo fmt --check --package "$package" || status=1
+            echo "::endgroup::"
           done
+          exit "$status"
 
   rust:
     name: Rust checks (${{ matrix.os }})
@@ -67,10 +74,6 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Add Windows GNU target
-        if: runner.os == 'Windows'
-        run: rustup target add x86_64-pc-windows-gnu
-
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -79,18 +82,24 @@ jobs:
 
       # Evebook is pinned vendored source and intentionally excluded from
       # workspace formatting; validate its own targets/tests explicitly.
-      - name: Check and test pinned Evebook
-        run: |
-          cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
-          cargo test --manifest-path vendor/evebook/Cargo.toml
+      - name: Check pinned Evebook
+        if: always()
+        run: cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
 
-      - name: Test
+      - name: Test pinned Evebook
+        if: always()
+        run: cargo test --manifest-path vendor/evebook/Cargo.toml
+
+      - name: Test Rust workspace
+        if: always()
         run: cargo test --workspace --all-features
 
       - name: Build release workspace
+        if: always()
         run: cargo build --workspace --release
 
-      - name: Lint
+      - name: Lint Rust workspace
+        if: always()
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   cross-sdk-and-scripts:
@@ -122,33 +131,91 @@ jobs:
           bun install --frozen-lockfile
           cd ..
           ln -s app/node_modules node_modules
-      - name: Verify JS/TS/Python/Go parity & SDK unit tests
+      - name: Verify JavaScript cross-language parity
+        if: always()
+        run: node tests/cross_language/verify_parity.mjs
+
+      - name: Verify JavaScript network discovery module syntax
+        if: always()
+        run: node --check sdks/javascript/network-discovery.js
+
+      - name: Verify TypeScript cross-language parity
+        if: always()
+        run: bun tests/cross_language/verify_parity.ts
+
+      - name: Verify Python cross-language parity and discovery syntax
+        if: always()
         run: |
-          node tests/cross_language/verify_parity.mjs
-          bun tests/cross_language/verify_parity.ts
           python3 tests/cross_language/verify_parity.py
-          go -C tests/cross_language run .
-          go -C sdks/go test ./...
-          go -C sdks/go build ./...
-          go -C examples/go build ./...
-          ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
-          node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
-          python3 -m unittest discover -s tests/cross_language -p "test_*.py"
-      - name: Validate Explorer TypeScript and lint
+          python3 -m py_compile sdks/python/evechain_sdk/network_discovery.py
+
+      - name: Verify Go cross-language parity
+        if: always()
+        run: go -C tests/cross_language run .
+
+      - name: Test Go SDK
+        if: always()
+        run: go -C sdks/go test ./...
+
+      - name: Build Go SDK
+        if: always()
+        run: go -C sdks/go build ./...
+
+      - name: Build Go examples
+        if: always()
+        run: go -C examples/go build ./...
+
+      - name: Type-check TypeScript SDK and discovery API
+        if: always()
+        run: ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
+
+      - name: Run JavaScript SDK and Explorer integrity tests
+        if: always()
+        run: node --conditions=react-server --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
+
+      - name: Run Python SDK tests
+        if: always()
+        run: python3 -m unittest discover -s tests/cross_language -p "test_*.py"
+
+      - name: Type-check Explorer
+        if: always()
+        working-directory: app
+        run: npm run typecheck
+
+      - name: Lint Explorer
+        if: always()
+        working-directory: app
+        run: npm run lint
+
+      - name: Validate Evebook source parity
+        if: always()
+        run: bash scripts/sync-evebook.sh --check
+
+      - name: Validate shell script syntax
+        if: always()
         run: |
-          cd app
-          npm run typecheck
-          npm run lint
-      - name: Validate Evebook parity, shell scripts syntax & safety
-        run: |
-          bash scripts/sync-evebook.sh --check
-          for s in scripts/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh; do
-            bash -n "$s"
-          done
-          bash tests/e2e/script_safety.test.sh
+          while IFS= read -r -d '' script; do
+            bash -n "$script"
+          done < <(find scripts tests -type f -name '*.sh' -print0)
+
+      - name: Run shell script safety tests
+        if: always()
+        run: bash tests/e2e/script_safety.test.sh
+
       - name: Validate config TOML manifests
+        if: always()
         run: |
-          python3 -c 'import glob, tomllib; [tomllib.load(open(p, "rb")) for p in glob.glob("config/*.toml")]'
+          python3 - <<'PY'
+          import pathlib
+          import tomllib
+          paths = sorted(pathlib.Path("config").glob("*.toml"))
+          if not paths:
+              raise SystemExit("No config TOML manifests were found")
+          for path in paths:
+              with path.open("rb") as source:
+                  tomllib.load(source)
+          print(f"Validated {len(paths)} config TOML manifests.")
+          PY
 
   explorer-cloudflare-vinext:
     name: Explorer Cloudflare Workers compatibility and build
@@ -181,9 +248,8 @@ jobs:
         working-directory: app
         run: bun run typecheck
 
-  live-four-node-acceptance:
-    name: Live four-node network acceptance
-    needs: [rust-format, rust, cross-sdk-and-scripts]
+  beta-local-four-node-acceptance:
+    name: Disposable Beta-profile four-node consensus and SDK acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -221,12 +287,11 @@ jobs:
           bun install --frozen-lockfile
           cd ..
           ln -s app/node_modules node_modules
-      - name: Boot signers and run live acceptance, SDK and failure-recovery scenarios
+      - name: Boot disposable sandbox signers and run consensus, SDK and failure-recovery scenarios
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 
   deployment-readiness:
-    name: Beta and live deployment readiness
-    needs: [rust-format, rust, cross-sdk-and-scripts]
+    name: Beta local deployment readiness
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -244,96 +309,22 @@ jobs:
       - name: Build node key-provisioning binary
         run: cargo build --release -p evechain-node
       - name: Create disposable CI-only drain policy fixture
+        run: python3 scripts/ci/create-local-beta-drain-policy.py
+      - name: Generate disposable Beta local-lab genesis and keys
         run: |
-          cat > "$RUNNER_TEMP/ci-drain-policy.json" <<'JSON'
-          {
-            "policy_version": 1,
-            "same_wallet": {"status": "CONFIGURED_BPS", "bps": 0},
-            "different_wallets_same_region": {"status": "CONFIGURED_BPS", "bps": 0},
-            "different_regions_same_space": {"status": "CONFIGURED_BPS", "bps": 0},
-            "different_spaces": {"status": "CONFIGURED_BPS", "bps": 0}
-          }
-          JSON
-      - name: Generate throwaway BETA and LIVE genesis/key sets
-        run: |
-          bash scripts/prepare-network-deployment.sh \
-            --profile BETA \
-            --network-id vector-ci-beta-${{ github.run_id }} \
-            --output-dir deploy/beta \
-            --bootstrap-seeds 2 \
+          bash scripts/labs/prepare-local-multisigner-network.sh \
+            --network-id "evechain-beta-local-ci-${{ github.run_id }}" \
+            --output-dir deploy/labs/ci-beta \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
-          bash scripts/prepare-network-deployment.sh \
-            --profile LIVE \
-            --network-id vector-ci-live-${{ github.run_id }} \
-            --output-dir deploy/live \
-            --bootstrap-seeds 2 \
-            --rpc-domain rpc.ci.vectornetwork.org \
-            --public-host p2p.ci.vectornetwork.org \
-            --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
-            --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
-      - name: Verify live genesis, key encryption and secret file modes
-        run: bash scripts/live-preflight.sh deploy/live
-      - name: Start and gracefully stop every generated live identity
+      - name: Verify local Beta genesis and signer set
         run: |
-          NODE_BIN="$GITHUB_WORKSPACE/target/release/evechain-node"
-          run_node_identity() {
-            local label="$1"
-            shift
-            local log="$RUNNER_TEMP/${label}.log"
-            local status=0
-            timeout --signal=TERM --kill-after=5s 15s env "$@" "$NODE_BIN" run >"$log" 2>&1 || status=$?
-            if [[ "$status" -ne 124 ]]; then
-              cat "$log"
-              echo "$label did not stop gracefully after SIGTERM (exit=$status)." >&2
-              return 1
-            fi
-            if ! grep -q "recovered durable node state" "$log"; then
-              cat "$log"
-              echo "$label never completed durable state recovery/startup." >&2
-              return 1
-            fi
-            if ! grep -q "shutting down node loop" "$log"; then
-              cat "$log"
-              echo "$label did not log graceful node-loop shutdown." >&2
-              return 1
-            fi
-            echo "$label loaded its genesis and encrypted keys, recovered storage, and shut down cleanly."
-          }
-          for i in 1 2 3 4; do
-            run_node_identity "signer-$i" \
-              EVECHAIN_PROFILE=LIVE \
-              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
-              EVECHAIN_NAME="Evechain Live" \
-              EVECHAIN_ENABLE_P2P=false \
-              EVECHAIN_ENABLE_PUBLIC_API=false \
-              EVECHAIN_NODE_KIND=SIGNER_NODE \
-              EVECHAIN_ENABLE_SIGNER=true \
-              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
-              EVECHAIN_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
-              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
-              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-signer-$i" \
-              EVECHAIN_QUORUM_THRESHOLD_BPS=6667
-          done
-          for i in 1 2; do
-            run_node_identity "bootstrap-$i" \
-              EVECHAIN_PROFILE=LIVE \
-              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
-              EVECHAIN_NAME="Evechain Live" \
-              EVECHAIN_ENABLE_P2P=false \
-              EVECHAIN_ENABLE_PUBLIC_API=false \
-              EVECHAIN_NODE_KIND=BOOTSTRAP_SEED \
-              EVECHAIN_ENABLE_SIGNER=false \
-              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
-              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
-              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-bootstrap-$i"
-          done
-      - name: Render both Docker Compose deployments
+          "$GITHUB_WORKSPACE/target/release/evechain-node" verify-genesis --genesis-file deploy/labs/ci-beta/genesis.json
+      - name: Start and gracefully stop every generated local-lab signer
+        run: bash scripts/ci/verify-local-beta-signer-startup.sh
+      - name: Render disposable Beta local-lab Docker Compose deployment
         run: |
-          docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
-          docker compose --env-file deploy/live/compose.env -f deploy/docker-compose.public.yml config --quiet
+          docker compose --env-file deploy/labs/ci-beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
       - name: Build the deployable node and standalone API images
         run: |
           docker build --pull -f deploy/Dockerfile.node -t evechain-node:ci .
@@ -342,7 +333,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 scripts/validate-deployment-manifests.py
-      - name: Render Kubernetes beta and live overlays
+      - name: Render Beta and Live Kubernetes manifests only (no deployment)
         run: |
           go install sigs.k8s.io/kustomize/kustomize/v5@v5.4.2
           "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/evechain-beta.yaml"
@@ -352,4 +343,4 @@ jobs:
       - name: Remove generated keys and local genesis from the runner workspace
         if: always()
         run: |
-          rm -rf deploy/beta deploy/live
+          rm -rf deploy/labs/ci-beta

@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     name: Validate tagged SDKs and release metadata
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -122,8 +123,9 @@ jobs:
           cd ..
           ln -s app/node_modules node_modules
 
-      - name: Check Rust formatting and workspace tests
+      - name: Check formatting for every Rust workspace package
         run: |
+          status=0
           for package in \
             evechain \
             evechain-types \
@@ -134,72 +136,141 @@ jobs:
             evechain-node \
             evechain-cli \
             evechain-sdk; do
-            cargo fmt --check --package "$package"
+            echo "::group::rustfmt --check --package $package"
+            cargo fmt --check --package "$package" || status=1
+            echo "::endgroup::"
           done
-          cargo test --workspace --all-features
-          cargo test --manifest-path vendor/evebook/Cargo.toml
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
-          cargo check --manifest-path bindings/python/Cargo.toml --all-targets
+          exit "$status"
 
-      - name: Verify registry package manifests
+      - name: Test Rust workspace
+        if: always()
+        run: cargo test --workspace --all-features
+
+      - name: Test pinned Evebook
+        if: always()
+        run: cargo test --manifest-path vendor/evebook/Cargo.toml
+
+      - name: Lint Rust workspace
+        if: always()
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Check Python native binding crate
+        if: always()
+        run: cargo check --manifest-path bindings/python/Cargo.toml --all-targets
+
+      - name: Package pinned Evebook
+        if: always()
+        run: cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
+
+      - name: Package evechain-types
+        if: always()
+        run: cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
+
+      - name: Package evechain-core with local unpublished dependencies
+        if: always()
         run: |
-          set -euo pipefail
-
-          # These two packages have no unpublished Evechain dependencies, so
-          # validate their complete registry package metadata directly.
-          cargo package --locked --no-verify --manifest-path vendor/evebook/Cargo.toml
-          cargo package --locked --no-verify --manifest-path crates/evechain-types/Cargo.toml
-
-          # Core and the Rust SDK depend on Evechain crates that are published
-          # earlier in this same release. They are intentionally not available
-          # on crates.io yet while this pre-publish validation runs. Patch those
-          # versioned registry dependencies to the checked-out local sources
-          # for packaging validation; the packaged manifests still retain the
-          # declared registry versions. The publish job repeats cargo publish
-          # without these patches after dependencies are visible on crates.io.
           cargo package --locked --no-verify \
             --config 'patch.crates-io.evebook-language.path="vendor/evebook"' \
             --config 'patch.crates-io.evechain-types.path="crates/evechain-types"' \
             --manifest-path crates/evechain-core/Cargo.toml
+
+      - name: Package Rust SDK with local unpublished dependencies
+        if: always()
+        run: |
           cargo package --locked --no-verify \
             --config 'patch.crates-io.evebook-language.path="vendor/evebook"' \
             --config 'patch.crates-io.evechain-types.path="crates/evechain-types"' \
             --manifest-path sdks/rust/Cargo.toml
 
-      - name: Verify cross-language vectors and SDK tests
-        run: |
-          node tests/cross_language/verify_parity.mjs
-          bun tests/cross_language/verify_parity.ts
-          python3 tests/cross_language/verify_parity.py
-          go -C tests/cross_language run .
-          go -C sdks/go test ./...
-          go -C sdks/go vet ./...
-          go -C sdks/go build ./...
-          go -C examples/go build ./...
-          ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
-          node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
-          python3 -m unittest discover -s tests/cross_language -p "test_*.py"
-          bash scripts/sync-evebook.sh --check
-          for script in scripts/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh; do
-            bash -n "$script"
-          done
-          bash tests/e2e/script_safety.test.sh
+      - name: Verify JavaScript cross-language vectors
+        if: always()
+        run: node tests/cross_language/verify_parity.mjs
 
-      - name: Build TypeScript package and inspect JavaScript package
+      - name: Verify TypeScript cross-language vectors
+        if: always()
+        run: bun tests/cross_language/verify_parity.ts
+
+      - name: Verify Python cross-language vectors
+        if: always()
+        run: python3 tests/cross_language/verify_parity.py
+
+      - name: Verify Go cross-language vectors
+        if: always()
+        run: go -C tests/cross_language run .
+
+      - name: Test Go SDK
+        if: always()
+        run: go -C sdks/go test ./...
+
+      - name: Vet Go SDK
+        if: always()
+        run: go -C sdks/go vet ./...
+
+      - name: Build Go SDK
+        if: always()
+        run: go -C sdks/go build ./...
+
+      - name: Build Go examples
+        if: always()
+        run: go -C examples/go build ./...
+
+      - name: Type-check TypeScript SDK
+        if: always()
+        run: ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
+
+      - name: Run JavaScript SDK and Explorer tests
+        if: always()
+        run: node --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
+
+      - name: Run Python SDK tests
+        if: always()
+        run: python3 -m unittest discover -s tests/cross_language -p "test_*.py"
+
+      - name: Verify Evebook source parity
+        if: always()
+        run: bash scripts/sync-evebook.sh --check
+
+      - name: Validate shell script syntax
+        if: always()
+        run: |
+          status=0
+          while IFS= read -r -d '' script; do
+            bash -n "$script" || status=1
+          done < <(find scripts tests -type f -name '*.sh' -print0)
+          exit "$status"
+
+      - name: Run shell script safety tests
+        if: always()
+        run: bash tests/e2e/script_safety.test.sh
+
+      - name: Build TypeScript SDK package
+        if: always()
         run: |
           npm install --prefix sdks/typescript --no-package-lock --ignore-scripts --no-audit --no-fund
           npm run build --prefix sdks/typescript
-          (cd sdks/javascript && npm pack --dry-run)
-          (cd sdks/typescript && npm pack --dry-run)
 
-      - name: Build and inspect pure Python distribution
-        run: |
-          python -m pip install --disable-pip-version-check build twine
-          python -m build --sdist --wheel --outdir "$RUNNER_TEMP/python-sdk-dist" sdks/python
-          python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
+      - name: Inspect JavaScript SDK package
+        if: always()
+        run: (cd sdks/javascript && npm pack --dry-run)
+
+      - name: Inspect TypeScript SDK package
+        if: always()
+        run: (cd sdks/typescript && npm pack --dry-run)
+
+      - name: Install Python packaging tools
+        if: always()
+        run: python -m pip install --disable-pip-version-check build twine
+
+      - name: Build pure Python SDK distributions
+        if: always()
+        run: python -m build --sdist --wheel --outdir "$RUNNER_TEMP/python-sdk-dist" sdks/python
+
+      - name: Inspect Python SDK distributions
+        if: always()
+        run: python -m twine check "$RUNNER_TEMP"/python-sdk-dist/*
 
       - name: Run the tagged four-node acceptance suite
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+        if: ${{ always() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))) }}
         env:
           EVECHAIN_ID: vector-release-${{ github.run_id }}-${{ github.run_attempt }}
           EVECHAIN_CONSENSUS_TIMEOUT_MS: "30000"
@@ -215,6 +286,7 @@ jobs:
           retention-days: 1
 
   python-sdk-compatibility:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     name: Test pure Python SDK on Python 3.10
     runs-on: ubuntu-latest
     steps:
@@ -296,7 +368,7 @@ jobs:
 
   publish-pypi-sdk:
     name: Publish Python SDK to PyPI
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-sdk
@@ -329,7 +401,7 @@ jobs:
 
   publish-pypi-native:
     name: Publish native Python extension to PyPI
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs:
       - validate
       - build-python-native
@@ -361,7 +433,7 @@ jobs:
 
   publish-npm:
     name: Publish ${{ matrix.package }} to npm
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -452,7 +524,7 @@ jobs:
 
   publish-crates:
     name: Publish Rust crates to crates.io
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     environment:
@@ -535,7 +607,7 @@ jobs:
 
   publish-go-version:
     name: Verify or publish Go module version tag
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-recovery:v0.2.0]'))
     needs: validate
     runs-on: ubuntu-latest
     permissions:

@@ -1,0 +1,22 @@
+# Install Caddy on each independently operated RPC host.
+# Set RPC_DOMAIN to this provider's DNS hostname in the Caddy service environment.
+{$RPC_DOMAIN} {
+  encode zstd gzip
+
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    X-Frame-Options DENY
+    -Server
+  }
+
+  reverse_proxy 127.0.0.1:8080 {
+    health_uri /readyz
+    health_interval 10s
+  }
+
+  log {
+    output file /var/log/caddy/evechain-beta-rpc-access.log
+    format json
+  }
+}

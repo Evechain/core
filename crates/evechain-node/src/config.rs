@@ -91,6 +91,7 @@ pub struct NodeConfig {
     pub allow_bootstrap_atlas: Option<bool>,
     pub web4_enabled: Option<bool>,
     pub genesis_file: Option<PathBuf>,
+    pub network_manifest_file: Option<PathBuf>,
     pub key_passphrase_env: String,
     pub key_passphrase_file: Option<PathBuf>,
     pub allow_plaintext_key_fallback: bool,
@@ -140,6 +141,7 @@ impl Default for NodeConfig {
             allow_bootstrap_atlas: None,
             web4_enabled: None,
             genesis_file: None,
+            network_manifest_file: None,
             key_passphrase_env: default_passphrase_env(),
             key_passphrase_file: None,
             allow_plaintext_key_fallback: false,
@@ -297,6 +299,15 @@ impl NodeConfig {
                 ));
             }
             self.genesis_file = Some(PathBuf::from(trimmed));
+        }
+        if let Ok(v) = env_var_any(&["EVECHAIN_NETWORK_MANIFEST_FILE", "NETWORK_MANIFEST_FILE"]) {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                return Err(EvechainError::Validation(
+                    "EVECHAIN_NETWORK_MANIFEST_FILE cannot be empty when set".to_string(),
+                ));
+            }
+            self.network_manifest_file = Some(PathBuf::from(trimmed));
         }
         if let Ok(v) = env_var_any(&[
             "EVECHAIN_QUORUM_THRESHOLD_BPS",

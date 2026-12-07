@@ -112,47 +112,86 @@ impl PeerRegistry {
         self.peers.values().filter(|p| p.connected).count()
     }
 
-    /// Whether a peer advertises the proposer-forwarding RPC extension. Older
-    /// binaries remain connected but are never sent extension request variants.
+    /// Whether a peer advertises the proposer-forwarding RPC extension.
+    /// Only the current identity-bound handshake version is accepted.
     pub fn supports_api_forward(agent: &str) -> bool {
-        agent.split('|').nth(5) == Some("api-forward-v1")
+        agent.split('|').last() == Some("api-forward-v2")
     }
 
-    pub fn parse_agent_header(network_id: &str, node_id: &str, height: u64) -> String {
+    /// Advertise the complete immutable network identity during libp2p Identify.
+    /// A network ID by itself is not sufficient: a twin genesis can reuse it.
+    pub fn parse_agent_header(
+        profile: NetworkProfile,
+        network_id: &str,
+        genesis_commitment: &str,
+        node_id: &str,
+        height: u64,
+    ) -> String {
         format!(
-            "evechain|{}|{}|{}|{}|api-forward-v1",
-            network_id, PROTOCOL_VERSION, node_id, height
+            "evechain|{}|{}|{}|{}|{}|{}|api-forward-v2",
+            profile.as_str(),
+            network_id,
+            PROTOCOL_VERSION,
+            genesis_commitment.to_ascii_lowercase(),
+            node_id,
+            height
         )
     }
 
+    /// Reject peers that do not identify the exact same profile, network ID,
+    /// protocol and genesis commitment as this node.
     pub fn check_agent_compatible(
+        expected_profile: NetworkProfile,
         expected_network: &str,
+        expected_genesis_commitment: &str,
         agent: &str,
     ) -> Result<(String, u64), String> {
         let parts: Vec<&str> = agent.split('|').collect();
-        if !(parts.len() == 5 || (parts.len() == 6 && parts[5] == "api-forward-v1"))
+        if parts.len() != 8
             || parts[0] != "evechain"
             || parts[1].trim().is_empty()
-            || parts[3].trim().is_empty()
+            || parts[2].trim().is_empty()
+            || parts[4].trim().is_empty()
+            || parts[5].trim().is_empty()
+            || parts[7] != "api-forward-v2"
         {
-            return Err("unrecognized peer agent string".to_string());
+            return Err("unrecognized or obsolete peer identity header".to_string());
         }
-        if parts[1] != expected_network {
+        if parts[1] != expected_profile.as_str() {
             return Err(format!(
-                "network mismatch: expected `{expected_network}`, peer `{}`",
+                "profile mismatch: expected {}, peer {}",
+                expected_profile.as_str(),
                 parts[1]
             ));
         }
-        if parts[2] != PROTOCOL_VERSION {
+        if parts[2] != expected_network {
             return Err(format!(
-                "protocol mismatch: expected `{PROTOCOL_VERSION}`, peer `{}`",
-                parts[2]
+                "network mismatch: expected {}, peer {}",
+                expected_network, parts[2]
             ));
         }
-        let h = parts[4]
+        if parts[3] != PROTOCOL_VERSION {
+            return Err(format!(
+                "protocol mismatch: expected {}, peer {}",
+                PROTOCOL_VERSION, parts[3]
+            ));
+        }
+        if parts[4].len() != 64
+            || !parts[4].bytes().all(|b| b.is_ascii_hexdigit())
+            || !parts[4].eq_ignore_ascii_case(expected_genesis_commitment)
+        {
+            return Err("genesis commitment mismatch".to_string());
+        }
+        if expected_network.contains('|') || expected_network.chars().any(char::is_control) {
+            return Err(
+                "local network ID contains characters not representable in peer identity header"
+                    .to_string(),
+            );
+        }
+        let height = parts[6]
             .parse::<u64>()
-            .map_err(|_| format!("invalid peer height: {}", parts[4]))?;
-        Ok((parts[3].to_string(), h))
+            .map_err(|_| format!("invalid peer height: {}", parts[6]))?;
+        Ok((parts[5].to_string(), height))
     }
 }
 
@@ -189,31 +228,84 @@ mod tests {
     }
 
     #[test]
-    fn parses_compatible_peer_metadata() {
-        let agent = PeerRegistry::parse_agent_header("eve-live", "nod_123", 42);
+    fn parses_only_exact_network_identity_and_peer_metadata() {
+        let genesis = "a".repeat(64);
+        let agent = PeerRegistry::parse_agent_header(
+            NetworkProfile::Live,
+            "eve-live",
+            &genesis,
+            "nod_123",
+            42,
+        );
         assert_eq!(
-            PeerRegistry::check_agent_compatible("eve-live", &agent).unwrap(),
+            PeerRegistry::check_agent_compatible(
+                NetworkProfile::Live,
+                "eve-live",
+                &genesis,
+                &agent,
+            )
+            .unwrap(),
             ("nod_123".to_string(), 42)
         );
         assert!(PeerRegistry::supports_api_forward(&agent));
     }
 
     #[test]
-    fn rejects_malformed_peer_heights_instead_of_treating_them_as_zero() {
-        let agent = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|not-a-height");
-        assert!(PeerRegistry::check_agent_compatible("eve-live", &agent)
-            .unwrap_err()
-            .contains("invalid peer height"));
+    fn rejects_same_network_id_with_a_twin_genesis_or_wrong_profile() {
+        let genesis = "a".repeat(64);
+        let twin_genesis = "b".repeat(64);
+        let agent = PeerRegistry::parse_agent_header(
+            NetworkProfile::Beta,
+            "eve-beta",
+            &twin_genesis,
+            "nod_123",
+            42,
+        );
+        assert!(PeerRegistry::check_agent_compatible(
+            NetworkProfile::Beta,
+            "eve-beta",
+            &genesis,
+            &agent
+        )
+        .unwrap_err()
+        .contains("genesis commitment mismatch"));
+        assert!(PeerRegistry::check_agent_compatible(
+            NetworkProfile::Live,
+            "eve-beta",
+            &twin_genesis,
+            &agent
+        )
+        .unwrap_err()
+        .contains("profile mismatch"));
     }
 
     #[test]
-    fn rejects_missing_or_extra_peer_metadata_fields() {
-        let missing = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123");
-        let extra = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|42|extra");
-        let legacy = format!("evechain|eve-live|{PROTOCOL_VERSION}|nod_123|42");
-        assert!(PeerRegistry::check_agent_compatible("eve-live", &missing).is_err());
-        assert!(PeerRegistry::check_agent_compatible("eve-live", &extra).is_err());
-        assert!(PeerRegistry::check_agent_compatible("eve-live", &legacy).is_ok());
+    fn rejects_malformed_peer_heights_and_legacy_unbound_headers() {
+        let genesis = "a".repeat(64);
+        let malformed = format!(
+            "evechain|LIVE|eve-live|{}|{}|nod_123|not-a-height|api-forward-v2",
+            PROTOCOL_VERSION, genesis
+        );
+        assert!(PeerRegistry::check_agent_compatible(
+            NetworkProfile::Live,
+            "eve-live",
+            &genesis,
+            &malformed
+        )
+        .unwrap_err()
+        .contains("invalid peer height"));
+
+        let legacy = format!(
+            "evechain|eve-live|{}|nod_123|42|api-forward-v1",
+            PROTOCOL_VERSION
+        );
+        assert!(PeerRegistry::check_agent_compatible(
+            NetworkProfile::Live,
+            "eve-live",
+            &genesis,
+            &legacy
+        )
+        .is_err());
         assert!(!PeerRegistry::supports_api_forward(&legacy));
     }
 }

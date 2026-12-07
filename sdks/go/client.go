@@ -38,7 +38,7 @@ func NewClient(baseURL string, identity ClientIdentity, expectedNetworkID string
 		BaseURL:           strings.TrimRight(baseURL, "/"),
 		Identity:          identity,
 		ExpectedNetworkID: expectedNetworkID,
-		HTTPClient:        &http.Client{Timeout: 30 * time.Second},
+		HTTPClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	c.nonce.Store(1)
 	return c

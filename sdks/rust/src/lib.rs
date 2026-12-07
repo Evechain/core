@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
+pub mod network_discovery;
+use crate::network_discovery::{discover_network, DiscoveredNetwork, NetworkDiscoveryOptions};
 
 /// Canonical agent-key proof-of-possession payload. The agent's new key signs these bytes.
 pub fn canonical_agent_key_enrollment_bytes(
@@ -388,12 +390,26 @@ pub struct EvechainClient {
 }
 
 impl EvechainClient {
+    /// Discover and cryptographically verify providers for a genesis-pinned network identity.
+    pub async fn from_discovery(
+        identity: ClientIdentity,
+        options: &NetworkDiscoveryOptions,
+    ) -> VResult<(Self, DiscoveredNetwork)> {
+        let network = discover_network(options).await?;
+        let client = Self::new(network.base_url.clone(), identity)
+            .with_expected_network(network.manifest.network_id.clone());
+        Ok((client, network))
+    }
+
     pub fn new(base_url: impl Into<String>, identity: ClientIdentity) -> Self {
         let clean = base_url.into().trim_end_matches('/').to_string();
         Self {
             base_url: clean,
             expected_network_id: None,
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("static reqwest client configuration is valid"),
             identity,
             nonce: AtomicU64::new(1),
             nonce_store_path: None,

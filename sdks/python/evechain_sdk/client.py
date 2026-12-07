@@ -25,6 +25,7 @@ from .crypto import (
     canonical_wallet_pop_object,
 )
 from .ws import subscribe_events_thread
+from .network_discovery import NetworkDiscoveryOptions, discover_network
 
 _IMPORT_RE = re.compile(
     r'^\s*import\s+"([^"]+)"(?:\s+(?:blake3|sha256)\s+"([^"]+)")?(?:\s+as\s+[A-Za-z0-9_]+)?\s*;',
@@ -153,6 +154,22 @@ def _reserve_durable_nonce(
 
 
 class EvechainClient:
+    @classmethod
+    def from_discovery(
+        cls,
+        identity: ClientIdentity,
+        options: NetworkDiscoveryOptions,
+        nonce_store_path: Optional[str] = None,
+    ) -> tuple["EvechainClient", Dict[str, Any]]:
+        discovered = discover_network(options)
+        client = cls(
+            discovered["base_url"],
+            identity,
+            expected_network_id=options.network_id,
+            nonce_store_path=nonce_store_path,
+        )
+        return client, discovered
+
     def __init__(
         self,
         base_url: str,

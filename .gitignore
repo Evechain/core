@@ -115,3 +115,13 @@ data/
 
 /app/.cloudflare/
 /app/.dev.vars*
+
+
+# =========================
+# Disposable Codespaces Beta laboratory
+# =========================
+# Contains generated private node/signer keys, passphrases and genesis state.
+/deploy/beta/
+/deploy/live/
+/.codespaces/
+/.sandbox/

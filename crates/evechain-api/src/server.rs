@@ -54,6 +54,10 @@ pub fn build_router(
         .route("/readyz", get(routes::network::readyz))
         .route("/metrics", get(routes::network::metrics))
         .route("/v1/network/info", get(routes::network::network_info))
+        .route(
+            "/v1/network/manifest",
+            get(routes::network::network_manifest),
+        )
         .route("/v1/network/status", get(routes::network::network_status))
         .route("/v1/nodes", get(routes::nodes::list_nodes))
         .route("/v1/nodes/:node_id", get(routes::nodes::get_node))
@@ -165,6 +169,10 @@ pub fn build_router(
         .route(
             "/v1/consensus/certificates",
             get(routes::consensus::list_certificates),
+        )
+        .route(
+            "/v1/consensus/membership-history",
+            get(routes::consensus::signer_membership_history),
         )
         .route(
             "/v1/consensus/equivocations",

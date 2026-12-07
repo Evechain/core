@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { blake3Hex } from "./blake3.js";
+import { discoverNetwork } from "./network-discovery.js";
 import { canonicalJsonBytes } from "./canonical.js";
 import {
   ClientIdentity,
@@ -18,6 +19,7 @@ import {
 export * from "./blake3.js";
 export * from "./canonical.js";
 export * from "./crypto.js";
+export * from "./network-discovery.js";
 
 const IMPORT_RE = /^\s*import\s+"([^"]+)"(?:\s+(?:blake3|sha256)\s+"([^"]+)")?(?:\s+as\s+[A-Za-z0-9_]+)?\s*;/gm;
 const MAX_IMPORT_MODULES = 64;
@@ -154,6 +156,12 @@ export async function loadModulesForSource(sourceBytes, baseDir) {
 }
 
 export class EvechainClient {
+  static async fromDiscovery(identity, options, nonceStorePath = null) {
+    const network = await discoverNetwork(options);
+    const client = new EvechainClient(network.base_url, identity, network.network_id, nonceStorePath);
+    return { client, network };
+  }
+
   constructor(baseUrl, identity, expectedNetworkId = null, nonceStorePath = null) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.identity = identity;

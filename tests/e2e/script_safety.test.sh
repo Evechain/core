@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[1/7] Verifying sandbox-down.sh rejects missing ownership marker..."
+echo "[1/8] Verifying sandbox-down.sh rejects missing ownership marker..."
 UNOWNED="$TMP_BASE/unowned"
 mkdir -p "$UNOWNED/node1"
 touch "$UNOWNED/important-user-file.txt"
@@ -24,7 +24,7 @@ if SANDBOX_DIR="$UNOWNED" bash "$ROOT/scripts/sandbox-down.sh" 2>/dev/null; then
 fi
 [[ -f "$UNOWNED/important-user-file.txt" ]]
 
-echo "[2/7] Verifying sandbox-down.sh refuses symlinked SANDBOX_DIR and .. traversal..."
+echo "[2/8] Verifying sandbox-down.sh refuses symlinked SANDBOX_DIR and .. traversal..."
 REAL_TGT="$TMP_BASE/real_tgt"
 mkdir -p "$REAL_TGT"
 ln -s "$REAL_TGT" "$TMP_BASE/sym_dir"
@@ -37,7 +37,7 @@ if SANDBOX_DIR="$TMP_BASE/../evil" bash "$ROOT/scripts/sandbox-down.sh" 2>/dev/n
   exit 1
 fi
 
-echo "[3/7] Verifying sandbox-down.sh never kills reused/unrelated PID..."
+echo "[3/8] Verifying sandbox-down.sh never kills reused/unrelated PID..."
 sleep 30 &
 SLEEPER_PID=$!
 OWNED="$TMP_BASE/owned_sandbox"
@@ -63,7 +63,7 @@ kill "$SLEEPER_PID" 2>/dev/null || true
 wait "$SLEEPER_PID" 2>/dev/null || true
 SLEEPER_PID=""
 
-echo "[4/7] Verifying sandbox-up.sh rejects symlink/dangerous/unmanaged dirs before build..."
+echo "[4/8] Verifying sandbox-up.sh rejects symlink/dangerous/unmanaged dirs before build..."
 for bad in "/" "$ROOT" "$TMP_BASE/sym_dir" "$TMP_BASE/.."; do
   if SANDBOX_DIR="$bad" bash "$ROOT/scripts/sandbox-up.sh" 2>/dev/null; then
     echo "ERROR: sandbox-up.sh should have rejected SANDBOX_DIR=$bad" >&2
@@ -76,7 +76,7 @@ if SANDBOX_DIR="$UNOWNED" bash "$ROOT/scripts/sandbox-up.sh" 2>/dev/null; then
 fi
 [[ -f "$UNOWNED/important-user-file.txt" ]]
 
-echo "[5/7] Verifying sandbox-generated nodes do not request an unsupported relay server..."
+echo "[5/8] Verifying sandbox-generated nodes do not request an unsupported relay server..."
 if grep -qE '^[[:space:]]*enable_relay_server[[:space:]]*=[[:space:]]*true([[:space:]]*(#.*)?)?$' "$ROOT/scripts/sandbox-up.sh"; then
   echo "ERROR: sandbox-up.sh enables a relay server that this node binary does not implement." >&2
   exit 1
@@ -89,15 +89,24 @@ if grep -q 'EVECHAIN_EVECHAIN_ID' "$ROOT/scripts/test-network.sh"; then
 fi
 grep -Fq 'network_id = os.environ["EVECHAIN_ID"]' "$ROOT/scripts/test-network.sh"
 
-echo "[6/7] Verifying vendored Evebook language compiler drift check..."
+echo "[6/8] Verifying vendored Evebook language compiler drift check..."
 bash "$ROOT/scripts/sync-evebook.sh" --check
 
-echo "[7/7] Verifying CI workflows have zero '|| true' bypasses and .env.example declares auth vars..."
+echo "[7/8] Verifying CI workflows have zero '|| true' bypasses and .env.example declares auth vars..."
 if grep -rnE '\|\|\s*true' "$ROOT/.github/workflows"; then
   echo "ERROR: found '|| true' bypass in GitHub Actions workflows" >&2
   exit 1
 fi
 grep -q "^EVECHAIN_ADMIN_TOKEN=" "$ROOT/.env.example"
 
+echo "[8/8] Verifying the deprecated deployment generator cannot create shared Beta or Live keys..."
+if bash "$ROOT/scripts/prepare-network-deployment.sh" --profile BETA 2>/dev/null; then
+  echo "ERROR: deprecated generator unexpectedly succeeded" >&2
+  exit 1
+fi
+if ! bash "$ROOT/scripts/prepare-network-deployment.sh" --help >/dev/null 2>&1; then
+  echo "ERROR: deprecated generator help should remain available" >&2
+  exit 1
+fi
 echo "Shell script safety verification PASSED."
 

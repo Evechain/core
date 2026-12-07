@@ -870,6 +870,8 @@ impl NetworkNodeBackend for NodeHandle {
             .ok()
             .map(|signer| signer.signer_id);
         serde_json::json!({
+            "profile": self.config.profile,
+            "protocol_version": self.config.protocol_version,
             "network_id": self.config.network_id,
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
@@ -877,6 +879,9 @@ impl NetworkNodeBackend for NodeHandle {
             "current_round": round,
             "expected_proposer_signer_id": expected_proposer_signer_id,
             "signer_set_hash": compute_signer_set_hash(&state.signers).ok(),
+            "genesis_epoch": self.genesis.genesis_epoch,
+            "genesis_signers": self.genesis.initial_signers,
+            "signer_membership_history": state.signer_membership_history,
             "quorum_threshold_bps": membership.quorum_threshold_bps(),
             "required_weight": membership.required_weight().unwrap_or(0),
             "total_active_weight": membership.total_active_weight().unwrap_or(0),
@@ -1140,10 +1145,20 @@ async fn run_node_loop(
     mut cmd_rx: mpsc::Receiver<NodeCommand>,
     shutdown: ShutdownSignal,
 ) -> VResult<()> {
-    let agent =
-        PeerRegistry::parse_agent_header(&cfg.network_id, &identity.node_id, engine.state.height);
-    let consensus_topic =
-        gossipsub::IdentTopic::new(format!("vnetwork/{}/consensus", cfg.network_id));
+    let agent = PeerRegistry::parse_agent_header(
+        cfg.profile,
+        &cfg.network_id,
+        &engine.state.genesis_commitment,
+        &identity.node_id,
+        engine.state.height,
+    );
+    // Domain-separate gossip by profile and the exact genesis commitment so
+    // same-named twin networks never share the consensus topic.
+    let consensus_topic = gossipsub::IdentTopic::new(format!(
+        "vnetwork/{}/{}/consensus",
+        cfg.profile.as_str().to_ascii_lowercase(),
+        engine.state.genesis_commitment,
+    ));
     let mut swarm = libp2p::SwarmBuilder::with_existing_identity(identity.libp2p_keypair.clone())
         .with_tokio()
         .with_tcp(
@@ -1949,7 +1964,12 @@ async fn run_node_loop(
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
-                        match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
+                        match PeerRegistry::check_agent_compatible(
+                            cfg.profile,
+                            &cfg.network_id,
+                            &engine.state.genesis_commitment,
+                            &info.agent_version,
+                        ) {
                             Ok((peer_node_id, peer_height)) => {
                                 if let Err(reason) = PeerRegistry::verify_identify_node_binding(
                                     &peer_id,

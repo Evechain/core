@@ -1,8 +1,8 @@
-# Local/disposable multi-node BETA. Provision keys + shared genesis first:
-#   scripts/prepare-network-deployment.sh --profile BETA --output-dir deploy/beta
-#   docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml up --build -d
-#
-# Do not use a single-host Compose deployment as a live fault-domain design.
+# Disposable single-host BETA-profile lab only. Its four signer keys share one host/operator.
+# It is not the canonical shared Beta network and does not demonstrate independent operation.
+#   scripts/labs/prepare-local-multisigner-network.sh --drain-policy-file config/drain-policy.example.json
+#   docker compose --env-file deploy/labs/local-beta/compose.env -f deploy/docker-compose.beta.yml up --build -d
+# Never use this fixture for public Beta, independent signer onboarding, or Live.
 services:
   node-1:
     build:
@@ -23,8 +23,8 @@ services:
       - no-new-privileges:true
     environment:
       EVECHAIN_PROFILE: BETA
-      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
-      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run the local Beta lab provisioning script first}
+      EVECHAIN_NAME: Evechain Beta Local Lab
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
@@ -34,6 +34,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9001
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-1/tcp/9001
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node1
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
       EVECHAIN_SIGNER_KEY_PATH: /etc/evechain/keys/signer-key.json
@@ -45,10 +46,10 @@ services:
       - "9001:9001"
     volumes:
       - node1_data:/var/lib/evechain
-      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
-      - ./beta/signer-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
-      - ./beta/signer-1/signer-key.json:/etc/evechain/keys/signer-key.json:ro
-      - ./beta/signer-1/key-passphrase:/run/evechain/key-passphrase:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/genesis.json:/etc/evechain/genesis.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-1/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-1/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -78,8 +79,8 @@ services:
         condition: service_healthy
     environment:
       EVECHAIN_PROFILE: BETA
-      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
-      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run the local Beta lab provisioning script first}
+      EVECHAIN_NAME: Evechain Beta Local Lab
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
@@ -89,6 +90,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9002
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-2/tcp/9002
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node2
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
@@ -101,10 +103,10 @@ services:
       - "9002:9002"
     volumes:
       - node2_data:/var/lib/evechain
-      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
-      - ./beta/signer-2/node-identity.json:/etc/evechain/keys/node-identity.json:ro
-      - ./beta/signer-2/signer-key.json:/etc/evechain/keys/signer-key.json:ro
-      - ./beta/signer-2/key-passphrase:/run/evechain/key-passphrase:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/genesis.json:/etc/evechain/genesis.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-2/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-2/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-2/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -134,8 +136,8 @@ services:
         condition: service_healthy
     environment:
       EVECHAIN_PROFILE: BETA
-      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
-      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run the local Beta lab provisioning script first}
+      EVECHAIN_NAME: Evechain Beta Local Lab
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
@@ -145,6 +147,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9003
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-3/tcp/9003
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node3
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
@@ -157,10 +160,10 @@ services:
       - "9003:9003"
     volumes:
       - node3_data:/var/lib/evechain
-      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
-      - ./beta/signer-3/node-identity.json:/etc/evechain/keys/node-identity.json:ro
-      - ./beta/signer-3/signer-key.json:/etc/evechain/keys/signer-key.json:ro
-      - ./beta/signer-3/key-passphrase:/run/evechain/key-passphrase:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/genesis.json:/etc/evechain/genesis.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-3/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-3/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-3/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s
@@ -190,8 +193,8 @@ services:
         condition: service_healthy
     environment:
       EVECHAIN_PROFILE: BETA
-      EVECHAIN_ID: ${EVECHAIN_ID:?Run prepare-network-deployment.sh first}
-      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_ID: ${EVECHAIN_ID:?Run the local Beta lab provisioning script first}
+      EVECHAIN_NAME: Evechain Beta Local Lab
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
@@ -201,6 +204,7 @@ services:
       EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
       EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9004
       EVECHAIN_ADVERTISED_ADDRS: /dns4/node-4/tcp/9004
+      EVECHAIN_ALLOW_LOCAL_P2P: "true"
       EVECHAIN_BOOTSTRAP_PEERS: /dns4/node-1/tcp/9001
       EVECHAIN_STORAGE_PATH: /var/lib/evechain/node4
       EVECHAIN_NODE_IDENTITY: /etc/evechain/keys/node-identity.json
@@ -213,10 +217,10 @@ services:
       - "9004:9004"
     volumes:
       - node4_data:/var/lib/evechain
-      - ./beta/genesis.json:/etc/evechain/genesis.json:ro
-      - ./beta/signer-4/node-identity.json:/etc/evechain/keys/node-identity.json:ro
-      - ./beta/signer-4/signer-key.json:/etc/evechain/keys/signer-key.json:ro
-      - ./beta/signer-4/key-passphrase:/run/evechain/key-passphrase:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/genesis.json:/etc/evechain/genesis.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-4/node-identity.json:/etc/evechain/keys/node-identity.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-4/signer-key.json:/etc/evechain/keys/signer-key.json:ro
+      - ${EVECHAIN_BETA_LAB_DIR:-./labs/local-beta}/signer-4/key-passphrase:/run/evechain/key-passphrase:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 5s

@@ -19,6 +19,13 @@ type Snapshot = {
   network_id?: string | null;
   genesis_commitment?: string | null;
   identity_verified?: boolean;
+  manifest_hash?: string;
+  healthy_providers?: number;
+  independent_operators?: number;
+  provider_height?: number;
+  highest_provider_height?: number;
+  provider_behind?: boolean;
+  finality_verified?: boolean;
 };
 
 type SearchHit = { category: string; id: string; title: string; subtitle: string; tab: string; exact: boolean };
@@ -793,6 +800,30 @@ export function PublicExplorer({
             </div>
           </div>
 
+          {connected ? (
+            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  Network identity verified against the signed manifest
+                </div>
+                <span className="font-mono text-[10px] text-slate-500">
+                  {typeof snapshot.healthy_providers === "number" ? snapshot.healthy_providers + " healthy RPCs" : "RPC provider verified"}
+                  {typeof snapshot.independent_operators === "number" ? " · " + snapshot.independent_operators + " operators" : ""}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">
+                {snapshot.provider_behind
+                  ? "This provider is behind the highest observed provider height. Its reported state is not promoted over the other providers."
+                  : "Provider source: " + text(snapshot.endpoint) + (typeof snapshot.provider_height === "number" ? " · height " + snapshot.provider_height.toLocaleString() : "")}
+                {" "}Consensus finality is not independently verified by this Explorer yet; displayed identity verification is not a finality proof.
+              </p>
+              {snapshot.manifest_hash ? (
+                <p className="mt-1 truncate font-mono text-[9px] text-slate-400">Manifest {snapshot.manifest_hash}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           {!connected ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
               <div className="flex items-start gap-3">
@@ -1055,7 +1086,7 @@ export function PublicExplorer({
 
           <footer className="flex flex-col justify-between gap-2 border-t border-slate-200 py-5 text-[10px] text-slate-400 sm:flex-row sm:items-center">
             <span>Evechain Explorer · Public, read-only network observer</span>
-            <span className="font-mono">Profile {profile} · {connected ? "Identity checked" : "Identity unavailable"}</span>
+            <span className="font-mono">Profile {profile} · {connected ? "Identity verified · finality unverified" : "Identity unavailable"}</span>
           </footer>
         </div>
       </div>

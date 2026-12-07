@@ -1,6 +1,7 @@
 pub mod bootstrap;
 pub mod config;
 pub mod discovery;
+pub mod genesis_assembly;
 pub mod health;
 pub mod identity;
 pub mod lifecycle;
@@ -17,6 +18,7 @@ pub mod transport;
 pub use bootstrap::*;
 pub use config::*;
 pub use discovery::*;
+pub use genesis_assembly::*;
 pub use health::*;
 pub use identity::*;
 pub use lifecycle::*;
