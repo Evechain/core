@@ -39,7 +39,7 @@ struct Cli {
     key_passphrase_file: Option<PathBuf>,
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Clone)]
 enum Commands {
     /// Initialize encrypted node and optional signer keys and output redacted public metadata JSON
     InitKey {
@@ -168,7 +168,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         weight,
         signer,
         profile,
-    }) = cli.command.take()
+    }) = cli.command.clone()
     {
         let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
             EvechainError::Validation(format!("invalid network profile `{profile}`"))
@@ -248,7 +248,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Ok(());
     }
 
-    if let Some(Commands::AssembleGenesis { profile, network_id, network_name, operator_metadata_dir, output }) = cli.command.take() {
+    if let Some(Commands::AssembleGenesis { profile, network_id, network_name, operator_metadata_dir, output }) = cli.command.clone() {
         let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
             EvechainError::Validation(format!("invalid network profile `{profile}`"))
         })?;
@@ -272,7 +272,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         previous_manifest_hash,
         validity_seconds,
         output,
-    }) = cli.command.take()
+    }) = cli.command.clone()
     {
         let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
         genesis.validate()?;
@@ -337,7 +337,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Ok(());
     }
 
-    if let Some(Commands::SignManifest { manifest_file, genesis_file, signer_key, signer_id }) = cli.command.take() {
+    if let Some(Commands::SignManifest { manifest_file, genesis_file, signer_key, signer_id }) = cli.command.clone() {
         let pass = passphrase.ok_or_else(|| EvechainError::Authorization("manifest signing requires --key-passphrase-file".into()))?;
         let envelope: evechain_types::EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(&signer_key)?)?;
         let protected = evechain_types::ProtectedSigningKey::from_envelope(&envelope, pass.as_str())?;
@@ -387,7 +387,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         role,
         backup_path,
         remove_legacy_source,
-    }) = cli.command.take()
+    }) = cli.command.clone()
     {
         let pass = passphrase.ok_or_else(|| {
             EvechainError::Authorization(
@@ -414,7 +414,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         current_passphrase,
         new_passphrase,
         reason,
-    }) = cli.command.take()
+    }) = cli.command.clone()
     {
         let current_z = Zeroizing::new(current_passphrase);
         let new_z = Zeroizing::new(new_passphrase);
