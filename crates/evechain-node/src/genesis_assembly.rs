@@ -211,3 +211,129 @@ pub fn assemble_genesis_from_operator_metadata(
         .map_err(|e| EvechainError::Storage(format!("finish public operator set: {e}")))?;
     Ok(commitment)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use evechain_types::{canonical_json_bytes, KeypairMaterial};
+
+    fn metadata(operator_id: &str) -> Value {
+        let node_key = KeypairMaterial::generate("node");
+        let signer_key = KeypairMaterial::generate("signer");
+        let node_id = derive_node_id(&node_key.public_key_hex);
+        let mut protobuf = vec![0x08, 0x01, 0x12, 0x20];
+        protobuf.extend_from_slice(&hex::decode(&node_key.public_key_hex).unwrap());
+        let public_key = libp2p::identity::PublicKey::try_decode_protobuf(&protobuf).unwrap();
+        let peer_id = libp2p::PeerId::from_public_key(&public_key).to_string();
+        let signer_id = format!("signer-{}", &signer_key.public_key_hex[..12]);
+        let payload = serde_json::json!({
+            "domain": "evechain/operator-metadata/v1",
+            "public_metadata_version": 1,
+            "operator_id": operator_id,
+            "node_id": node_id,
+            "peer_id": peer_id,
+            "signer_id": signer_id,
+            "node_public_key_hex": node_key.public_key_hex.to_ascii_lowercase(),
+            "signer_public_key_hex": signer_key.public_key_hex.to_ascii_lowercase(),
+            "weight": 100
+        });
+        let signature = node_key.sign(&canonical_json_bytes(&payload).unwrap()).unwrap();
+        serde_json::json!({
+            "public_metadata_version": 1,
+            "operator_id": operator_id,
+            "weight": 100,
+            "operator_signature": signature,
+            "node_id": node_id,
+            "node_metadata": {"public_key_hex": node_key.public_key_hex},
+            "peer_id": peer_id,
+            "signer_id": signer_id,
+            "signer_metadata": {"public_key_hex": signer_key.public_key_hex},
+            "storage_security_mode": "encrypted"
+        })
+    }
+
+    fn temp_root(label: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "evechain-genesis-assembly-{}-{}-{}",
+            label,
+            std::process::id(),
+            evechain_types::now_ms()
+        ))
+    }
+
+    #[test]
+    fn assembles_shared_beta_genesis_from_four_signed_operator_records() {
+        let root = temp_root("valid");
+        let metadata_dir = root.join("operators");
+        std::fs::create_dir_all(&metadata_dir).unwrap();
+        for index in 0..4 {
+            let value = metadata(&format!("operator-{index}"));
+            std::fs::write(
+                metadata_dir.join(format!("operator-{index}.json")),
+                serde_json::to_vec_pretty(&value).unwrap(),
+            ).unwrap();
+        }
+
+        let output = root.join("genesis.json");
+        let commitment = assemble_genesis_from_operator_metadata(
+            NetworkProfile::Beta,
+            "evechain-beta-assembly-test",
+            "Evechain Beta",
+            &metadata_dir,
+            &output,
+        ).unwrap();
+        let genesis: GenesisConfig =
+            serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+        assert_eq!(genesis.profile, NetworkProfile::Beta);
+        assert_eq!(genesis.network_id, "evechain-beta-assembly-test");
+        assert_eq!(genesis.commitment_hash().unwrap(), commitment);
+        assert_eq!(genesis.initial_signers.len(), 4);
+        assert!(output.with_file_name("genesis.operators.json").exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_duplicate_operator_identity_and_tampered_weight() {
+        let root = temp_root("reject");
+        let metadata_dir = root.join("operators");
+        std::fs::create_dir_all(&metadata_dir).unwrap();
+
+        let first = metadata("operator-duplicate");
+        let second = metadata("operator-duplicate");
+        let third = metadata("operator-3");
+        let fourth = metadata("operator-4");
+        for (index, value) in [first, second, third, fourth].into_iter().enumerate() {
+            std::fs::write(
+                metadata_dir.join(format!("operator-{index}.json")),
+                serde_json::to_vec_pretty(&value).unwrap(),
+            ).unwrap();
+        }
+        let duplicate_output = root.join("duplicate-genesis.json");
+        assert!(assemble_genesis_from_operator_metadata(
+            NetworkProfile::Beta,
+            "evechain-beta-duplicate-test",
+            "Evechain Beta",
+            &metadata_dir,
+            &duplicate_output,
+        ).is_err());
+
+        let mut tampered = metadata("operator-tamper");
+        tampered["weight"] = serde_json::Value::from(200u64);
+        std::fs::write(
+            metadata_dir.join("operator-0.json"),
+            serde_json::to_vec_pretty(&tampered).unwrap(),
+        ).unwrap();
+        let tampered_output = root.join("tampered-genesis.json");
+        assert!(assemble_genesis_from_operator_metadata(
+            NetworkProfile::Beta,
+            "evechain-beta-tampered-test",
+            "Evechain Beta",
+            &metadata_dir,
+            &tampered_output,
+        ).is_err());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

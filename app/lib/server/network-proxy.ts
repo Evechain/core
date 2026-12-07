@@ -153,6 +153,7 @@ function parseTrustedSigners(profile: ExplorerNetworkProfile): TrustedSigner[] {
     throw new Error(profile + " trusted signer set must contain at least four signers");
   }
   const seenIds = new Set<string>();
+  const seenNodes = new Set<string>();
   const seenKeys = new Set<string>();
   const signers: TrustedSigner[] = [];
   for (const value of parsed) {
@@ -166,10 +167,11 @@ function parseTrustedSigners(profile: ExplorerNetworkProfile): TrustedSigner[] {
     if (!signerId || !nodeId || !/^[0-9a-f]{64}$/.test(publicKey)
       || !Number.isSafeInteger(weight) || weight < 0
       || !Number.isSafeInteger(joinedEpoch) || joinedEpoch < 1
-      || seenIds.has(signerId) || seenKeys.has(publicKey)) {
+      || seenIds.has(signerId) || seenNodes.has(nodeId) || seenKeys.has(publicKey)) {
       throw new Error("Configured trusted signer set contains invalid or duplicate signer metadata");
     }
     seenIds.add(signerId);
+    seenNodes.add(nodeId);
     seenKeys.add(publicKey);
     signers.push({
       signer_id: signerId,

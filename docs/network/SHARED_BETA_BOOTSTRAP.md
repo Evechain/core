@@ -19,7 +19,7 @@ The public network ID and genesis commitment are intentionally not invented in t
 ## Independent signer ceremony
 
 1. Select at least four independent operators. Each operator controls a separate infrastructure account, node host, and signer key. The operators should not share one administrator or secret store.
-2. Each operator generates a node identity and signer identity on their own host using the official `evechain-node init-key --signer --operator-id <unique-operator-id> --profile beta` command. The node identity signs the canonical public operator metadata, binding the operator ID, node ID, peer ID, signer ID and both public keys. The assembler rejects unsigned or altered metadata. The operator retains both encrypted key envelopes and the passphrase. Never send private keys, encrypted key envelopes, passphrases, or backups to the genesis assembler.
+2. Each operator generates a node identity and signer identity on their own host using the official `evechain-node init-key --signer --operator-id <unique-operator-id> --weight 100 --profile beta` command. The node identity signs the canonical public operator metadata, binding the operator ID, node ID, peer ID, signer ID and both public keys. The assembler rejects unsigned or altered metadata. The operator retains both encrypted key envelopes and the passphrase. Never send private keys, encrypted key envelopes, passphrases, or backups to the genesis assembler.
 3. Each operator sends only the redacted JSON metadata emitted by `init-key`: operator ID, signer ID, node ID, peer ID, node and signer public keys, the node-key signature, and intended weight. The assembler requires at least four different operator IDs and verifies that every operator signature is valid under the advertised node key and that each Peer ID is derived from that same Ed25519 transport key. Distinct IDs and signatures provide tamper evidence; they do not by themselves prove that four different humans or organisations control the keys, which must be checked out of band.
 4. The genesis assembler validates unique signer IDs, node IDs, peer IDs and signer public keys; active weights; the protocol's one-third maximum per signer; and the minimum four active signers. Use `evechain-node assemble-genesis --profile BETA --network-id <permanent-id> --network-name 'Evechain Beta' --operator-metadata-dir ./operator-public-metadata --output ./genesis.json`. The create-new outputs are `genesis.json` and `genesis.operators.json`; neither overwrites an existing network identity. Publish both files, their digests and the Core BLAKE3 genesis commitment.
 5. Every operator independently downloads the genesis, computes the commitment with the same Core release, checks the signer metadata and parameters, and confirms the artifact digest out of band before starting.
@@ -105,7 +105,22 @@ Clients must pin the expected genesis commitment, initial signer set, signer epo
 The node reads `EVECHAIN_PROFILE` at startup and validates the selected profile against the loaded genesis. Beta and Live are separate identities, not an in-place chain toggle. Use a separate genesis file, storage path, node identity, signer key, bootstrap set and API URL for each profile. For example, start Beta with `EVECHAIN_PROFILE=BETA EVECHAIN_GENESIS_FILE=/etc/evechain/beta/genesis.json EVECHAIN_STORAGE_PATH=/var/lib/evechain/beta`; stop it fully before starting Live with the Live-specific paths. Reusing a Beta data directory or identity under Live is not supported. The process must restart to switch; there is no hot-switching of an already-running consensus node.
 
 
-A node selects exactly one profile per process using `EVECHAIN_PROFILE` and loads that profile's matching shared genesis. Set `EVECHAIN_NETWORK_MANIFEST_FILE` to the signed manifest file for that exact profile and genesis. The embedded API refuses to serve an invalid, expired, wrong-epoch or sub-quorum manifest. Switching between Beta and Live means stopping the process and restarting it with the other profile's genesis, network ID, storage directory, identity, peer set and API URL. Do not mutate the profile of a running database or reuse storage across profiles. A node cannot be on Beta and Live simultaneously.
+## Explorer Preview configuration
+
+Configure these as Cloudflare Worker Preview build variables, not production values. Manifest URLs and RPC URL lists are discovery locations; the expected identity and signer set are the trust pins.
+
+| Variable | Required Beta value |
+|---|---|
+| `EVECHAIN_BETA_MANIFEST_URLS` | At least two independent HTTPS manifest mirrors, separated by semicolons |
+| `EVECHAIN_BETA_EXPECTED_NETWORK_ID` | Network ID from the final shared genesis |
+| `EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT` | Exact 64-character BLAKE3 commitment, obtained independently |
+| `EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION` | Protocol version in genesis |
+| `EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH` | Current signer epoch, initially 1 |
+| `EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE` | Independently approved Preview sequence, initially 1 |
+| `EVECHAIN_BETA_TRUSTED_SIGNERS_JSON` | Public signer records from trusted genesis/approved membership history |
+| `EVECHAIN_BETA_RPC_ALLOWED_HOSTS` | Exact public DNS hostnames for approved RPC nodes |
+
+Use real values only after the independent operators publish the genesis and manifest. Do not point Preview at the disposable Codespaces URL. Keep every `EVECHAIN_LIVE_*` value unset. Verify that the Worker build environment actually receives these bindings, then use Preview for API and failover checks. Updating a manifest sequence or signer epoch requires independently reviewing and changing the corresponding trust pins.
 
 ## Acceptance evidence required before calling Beta established
 
