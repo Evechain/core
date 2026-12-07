@@ -23,6 +23,9 @@ struct Cli {
     #[arg(long, env = "EVECHAIN_GENESIS_FILE")]
     genesis_file: Option<PathBuf>,
 
+    #[arg(long, env = "EVECHAIN_NETWORK_MANIFEST_FILE")]
+    network_manifest_file: Option<PathBuf>,
+
     #[arg(long, env = "EVECHAIN_ID")]
     network_id: Option<String>,
 
@@ -124,6 +127,13 @@ enum Commands {
         signer_key: PathBuf,
         #[arg(long)]
         signer_id: String,
+    },
+    /// Verify a signed network manifest against its canonical genesis file.
+    VerifyManifest {
+        #[arg(long)]
+        manifest_file: PathBuf,
+        #[arg(long)]
+        genesis_file: PathBuf,
     },
     /// Run the node runtime and optional public HTTP/WebSocket API
     Run,
@@ -307,6 +317,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             protocol_version: genesis.protocol_version.clone(),
             signer_epoch: genesis.genesis_epoch,
             signer_set_hash: evechain_types::compute_signer_set_hash(&genesis.initial_signers)?,
+            quorum_threshold_bps: genesis.consensus_parameters.quorum_threshold_bps,
             sequence,
             previous_manifest_hash,
             issued_at_ms,
@@ -377,6 +388,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "signer_id": signer_id,
             "manifest_hash": manifest.manifest_hash()?,
             "signature_count": manifest.signatures.len(),
+        }))?);
+        return Ok(());
+    }
+
+    if let Some(Commands::VerifyManifest { manifest_file, genesis_file }) = cli.command.clone() {
+        let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
+        genesis.validate()?;
+        let manifest: evechain_types::NetworkManifest =
+            serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
+        if manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
+            return Err(Box::new(EvechainError::Consensus(
+                "manifest quorum threshold does not match canonical genesis consensus parameters".into(),
+            )));
+        }
+        manifest.verify(
+            genesis.profile,
+            &genesis.network_id,
+            &genesis.commitment_hash()?,
+            &genesis.protocol_version,
+            genesis.genesis_epoch,
+            &genesis.initial_signers,
+            evechain_types::now_ms(),
+        )?;
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "valid": true,
+            "profile": genesis.profile.as_str(),
+            "network_id": genesis.network_id,
+            "genesis_commitment": genesis.commitment_hash()?,
+            "manifest_hash": manifest.manifest_hash()?,
+            "sequence": manifest.sequence,
+            "quorum_threshold_bps": manifest.quorum_threshold_bps,
+            "valid_signatures": manifest.signatures.len(),
+            "rpc_provider_count": manifest.rpc_endpoints.len(),
+            "bootstrap_peer_count": manifest.bootstrap_peers.len()
         }))?);
         return Ok(());
     }
@@ -455,6 +500,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if cli.key_passphrase_file.is_some() {
         cfg.key_passphrase_file = cli.key_passphrase_file;
     }
+    if cli.network_manifest_file.is_some() {
+        cfg.network_manifest_file = cli.network_manifest_file;
+    }
 
     let explicit_genesis: Option<GenesisConfig> =
         if let Some(gpath) = cli.genesis_file.as_ref().or(cfg.genesis_file.as_ref()) {
@@ -463,6 +511,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         } else {
             None
         };
+
+    if let Some(manifest_path) = cfg.network_manifest_file.as_ref() {
+        let genesis = explicit_genesis.as_ref().ok_or_else(|| {
+            EvechainError::Validation(
+                "authenticated manifest bootstrap requires EVECHAIN_GENESIS_FILE".to_string(),
+            )
+        })?;
+        let manifest: evechain_types::NetworkManifest =
+            serde_json::from_slice(&std::fs::read(manifest_path)?)?;
+        if manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
+            return Err(Box::new(EvechainError::Consensus(
+                "network manifest quorum threshold differs from the loaded genesis".into(),
+            )));
+        }
+        manifest.verify(
+            genesis.profile,
+            &genesis.network_id,
+            &genesis.commitment_hash()?,
+            &genesis.protocol_version,
+            genesis.genesis_epoch,
+            &genesis.initial_signers,
+            evechain_types::now_ms(),
+        )?;
+        let mut discovered = manifest.bootstrap_peers.clone();
+        discovered.extend(cfg.bootstrap_peers.iter().cloned());
+        let mut unique = std::collections::BTreeSet::new();
+        discovered.retain(|peer| unique.insert(peer.clone()));
+        if discovered.len() < 2 {
+            return Err(Box::new(EvechainError::Validation(
+                "authenticated network manifest did not provide two distinct bootstrap peers".into(),
+            )));
+        }
+        cfg.bootstrap_peers = discovered;
+    }
 
     let shutdown = ShutdownSignal::new();
 

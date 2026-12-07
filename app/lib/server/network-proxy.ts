@@ -32,6 +32,7 @@ type NetworkManifest = {
   protocol_version: string;
   signer_epoch: number;
   signer_set_hash: string;
+  quorum_threshold_bps: number;
   sequence: number;
   previous_manifest_hash: string | null;
   issued_at_ms: number;
@@ -265,13 +266,15 @@ async function fetchJson(url: string, timeoutMs = 5000): Promise<JsonRecord> {
 
 function validateManifestShape(value: unknown): NetworkManifest {
   const item = asRecord(value);
-  if (item.manifest_version !== 1
+  if (item.manifest_version !== 2
     || (item.profile !== "BETA" && item.profile !== "LIVE")
     || typeof item.network_id !== "string"
     || typeof item.genesis_commitment !== "string"
     || typeof item.protocol_version !== "string"
     || !Number.isSafeInteger(item.signer_epoch)
     || typeof item.signer_set_hash !== "string"
+    || !Number.isSafeInteger(item.quorum_threshold_bps)
+    || Number(item.quorum_threshold_bps) < BFT_QUORUM_BPS || Number(item.quorum_threshold_bps) > 10000
     || !Number.isSafeInteger(item.sequence)
     || !(item.previous_manifest_hash === null || typeof item.previous_manifest_hash === "string")
     || !Number.isSafeInteger(item.issued_at_ms)
@@ -394,7 +397,7 @@ export async function verifyNetworkManifestDocument(
   }
   const totalWeight = trustedSigners.filter(signer => signer.active).reduce((sum, signer) => sum + signer.weight, 0);
   if (!Number.isSafeInteger(signedWeight) || totalWeight <= 0
-    || signedWeight * 10000 < totalWeight * BFT_QUORUM_BPS) {
+    || signedWeight * 10000 < totalWeight * manifest.quorum_threshold_bps) {
     throw new Error("Manifest does not meet the active signer quorum");
   }
 
@@ -464,7 +467,9 @@ async function verifyEndpointIdentity(
       || String(info.peer_id ?? "") !== descriptor.peer_id) {
       return { provider: null, reason: "node or libp2p peer ID does not match signed manifest" };
     }
-    if (Number(consensus.epoch) !== manifest.signer_epoch
+    if (Number(info.quorum_threshold_bps) !== manifest.quorum_threshold_bps
+      || Number(consensus.quorum_threshold_bps ?? info.quorum_threshold_bps) !== manifest.quorum_threshold_bps
+      || Number(consensus.epoch) !== manifest.signer_epoch
       || Number(status.epoch) !== manifest.signer_epoch
       || Number(info.epoch) !== manifest.signer_epoch
       || String(consensus.signer_set_hash ?? "").toLowerCase() !== manifest.signer_set_hash.toLowerCase()) {

@@ -80,12 +80,16 @@ pub async fn network_manifest(State(app): State<ApiAppState>) -> impl IntoRespon
     let network_id = info.get("network_id").and_then(|v| v.as_str()).unwrap_or_default();
     let genesis = info.get("genesis_commitment").and_then(|v| v.as_str()).unwrap_or_default();
     let protocol = info.get("protocol_version").and_then(|v| v.as_str()).unwrap_or_default();
+    let quorum = info.get("quorum_threshold_bps").and_then(|v| v.as_u64()).unwrap_or(0);
     let epoch = info.get("epoch").and_then(|v| v.as_u64()).unwrap_or(0);
     let signers: Vec<evechain_types::ConsensusSigner> = consensus.get("signers")
         .and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
     let Some(profile) = profile else {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"node identity is incomplete"})));
     };
+    if quorum != manifest.quorum_threshold_bps as u64 {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"manifest quorum threshold does not match the running genesis"})));
+    }
     if let Err(error) = manifest.verify(profile, network_id, genesis, protocol, epoch, &signers, evechain_types::now_ms()) {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string()})));
     }

@@ -6,7 +6,7 @@ use crate::identity::KeypairMaterial;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const NETWORK_MANIFEST_DOMAIN: &str = "evechain/network-manifest/v1";
+pub const NETWORK_MANIFEST_DOMAIN: &str = "evechain/network-manifest/v2";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkRpcEndpoint {
@@ -31,6 +31,7 @@ pub struct NetworkManifest {
     pub protocol_version: String,
     pub signer_epoch: u64,
     pub signer_set_hash: String,
+    pub quorum_threshold_bps: u16,
     pub sequence: u64,
     pub previous_manifest_hash: Option<String>,
     pub issued_at_ms: u64,
@@ -62,8 +63,9 @@ impl NetworkManifest {
         trusted_signers: &[ConsensusSigner],
         now_ms: u64,
     ) -> VResult<()> {
-        if self.manifest_version != 1
+        if self.manifest_version != 2
             || self.network_id.trim().is_empty()
+            || !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&self.quorum_threshold_bps)
             || self.genesis_commitment.len() != 64
             || !self.genesis_commitment.bytes().all(|b| b.is_ascii_hexdigit())
             || self.protocol_version.trim().is_empty()
@@ -88,6 +90,9 @@ impl NetworkManifest {
         }
         if self.rpc_endpoints.len() < 2 {
             return Err(VNetworkError::Validation("network manifest requires at least two independently operated RPC providers".into()));
+        }
+        if self.bootstrap_peers.len() < 2 {
+            return Err(VNetworkError::Validation("shared network manifest requires at least two independently operated bootstrap peers".into()));
         }
         let mut urls = BTreeSet::new();
         let mut nodes = BTreeSet::new();
@@ -138,6 +143,9 @@ impl NetworkManifest {
                 ));
             }
         }
+        if self.bootstrap_peers.len() < 2 {
+            return Err(VNetworkError::Validation("shared network manifest requires at least two independently operated bootstrap peers".into()));
+        }
         let mut bootstrap_seen = BTreeSet::new();
         for peer in &self.bootstrap_peers {
             if !peer.starts_with('/') || peer.chars().any(char::is_control)
@@ -180,7 +188,7 @@ impl NetworkManifest {
         trusted_signers: &[ConsensusSigner],
         now_ms: u64,
     ) -> VResult<()> {
-        if self.manifest_version != 1 || self.profile != expected_profile
+        if self.manifest_version != 2 || self.profile != expected_profile
             || self.network_id != expected_network_id
             || self.genesis_commitment != expected_genesis_commitment
             || self.protocol_version != expected_protocol_version
@@ -191,6 +199,9 @@ impl NetworkManifest {
             || self.expires_at_ms <= self.issued_at_ms
             || self.expires_at_ms.saturating_sub(self.issued_at_ms) > 31 * 24 * 60 * 60 * 1000 {
             return Err(VNetworkError::Validation("network manifest sequence or validity window is invalid".into()));
+        }
+        if !(DEFAULT_BFT_QUORUM_BPS..=10_000).contains(&self.quorum_threshold_bps) {
+            return Err(VNetworkError::Consensus("manifest quorum threshold is outside the protocol-supported range".into()));
         }
         if self.rpc_endpoints.is_empty() {
             return Err(VNetworkError::Validation("network manifest has no RPC endpoints".into()));
@@ -293,7 +304,7 @@ impl NetworkManifest {
             verify_ed25519(&signer.signer_pubkey_hex, &payload, &signature.signature)?;
             weight = weight.checked_add(signer.weight).ok_or_else(|| VNetworkError::Consensus("manifest signature weight overflow".into()))?;
         }
-        if total == 0 || (weight as u128) * 10_000 < (total as u128) * (DEFAULT_BFT_QUORUM_BPS as u128) {
+        if total == 0 || (weight as u128) * 10_000 < (total as u128) * (self.quorum_threshold_bps as u128) {
             return Err(VNetworkError::Consensus("manifest lacks the active signer quorum".into()));
         }
         Ok(())
@@ -313,15 +324,15 @@ mod tests {
             signer_pubkey_hex:k.public_key_hex.clone(), weight:100, active:true, joined_epoch:1
         }).collect();
         let manifest=NetworkManifest {
-            manifest_version:1, profile:NetworkProfile::Beta, network_id:"evechain-beta".into(),
+            manifest_version:2, profile:NetworkProfile::Beta, network_id:"evechain-beta".into(),
             genesis_commitment:"a".repeat(64), protocol_version:PROTOCOL_VERSION.into(),
-            signer_epoch:1, signer_set_hash:compute_signer_set_hash(&signers).unwrap(),
+            signer_epoch:1, signer_set_hash:compute_signer_set_hash(&signers).unwrap(), quorum_threshold_bps:6667,
             sequence:1, previous_manifest_hash:None, issued_at_ms:now.saturating_sub(1000), expires_at_ms:now.saturating_add(60_000),
             rpc_endpoints:vec![
                 NetworkRpcEndpoint{url:"https://rpc-a.example.org".into(),operator_id:"op-a".into(),node_id:"node-a".into(),peer_id:"peer-a".into()},
                 NetworkRpcEndpoint{url:"https://rpc-b.example.org".into(),operator_id:"op-b".into(),node_id:"node-b".into(),peer_id:"peer-b".into()},
             ],
-            bootstrap_peers:vec!["/dns4/seed-a.example.org/tcp/7001/p2p/12D3KooWExample".into()],
+            bootstrap_peers:vec!["/dns4/seed-a.example.org/tcp/7001/p2p/12D3KooWExample".into(), "/dns4/seed-b.example.org/tcp/7001/p2p/12D3KooWExample2".into()],
             signatures:vec![],
         };
         (manifest,keys,signers)
