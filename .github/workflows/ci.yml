@@ -185,7 +185,7 @@ jobs:
         run: bun run typecheck
 
   live-four-node-acceptance:
-    name: Live four-node network acceptance
+    name: Ephemeral four-node consensus and SDK acceptance
     needs: [rust-format, rust, cross-sdk-and-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -224,7 +224,7 @@ jobs:
           bun install --frozen-lockfile
           cd ..
           ln -s app/node_modules node_modules
-      - name: Boot signers and run live acceptance, SDK and failure-recovery scenarios
+      - name: Boot disposable sandbox signers and run consensus, SDK and failure-recovery scenarios
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 
   deployment-readiness:
@@ -308,7 +308,7 @@ jobs:
               EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-beta-local-signer-$i" \
               EVECHAIN_QUORUM_THRESHOLD_BPS=6667
           done
-      - name: Render both Docker Compose deployments
+      - name: Render disposable Beta local-lab Docker Compose deployment
         run: |
           docker compose --env-file deploy/labs/ci-beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
       - name: Build the deployable node and standalone API images
@@ -319,7 +319,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 scripts/validate-deployment-manifests.py
-      - name: Render Kubernetes beta and live overlays
+      - name: Validate Beta and Live Kubernetes manifests (render only; no deployment)
         run: |
           go install sigs.k8s.io/kustomize/kustomize/v5@v5.4.2
           "$(go env GOPATH)/bin/kustomize" build deploy/kubernetes > "$RUNNER_TEMP/evechain-beta.yaml"

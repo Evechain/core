@@ -171,6 +171,10 @@ pub fn build_router(
             get(routes::consensus::list_certificates),
         )
         .route(
+            "/v1/consensus/membership-history",
+            get(routes::consensus::signer_membership_history),
+        )
+        .route(
             "/v1/consensus/equivocations",
             get(routes::consensus::list_equivocations),
         )
