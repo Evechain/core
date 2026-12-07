@@ -40,7 +40,7 @@ The public network ID and genesis commitment are intentionally not invented in t
 5. Every operator independently downloads the genesis, computes the commitment with the same Core release, checks the signer metadata and parameters, and confirms the artifact digest out of band before starting.
 6. The operators start their own node using that exact genesis. Only after P2P connectivity and state-root convergence are demonstrated may the public Beta identity and provider manifest be published.
 
-Do not use the old single-machine `prepare-network-deployment.sh` output as the public Beta genesis. It remains suitable for disposable CI fixtures. A production ceremony must not consolidate operator secrets.
+`scripts/prepare-network-deployment.sh` is now a hard-fail deprecation guard and never creates keys or genesis. The old local multi-signer role has been moved to `scripts/labs/prepare-local-multisigner-network.sh`; it emits only `evechain-beta-local-*` fixture identities and is not a path to canonical Beta. Use `scripts/assemble-shared-beta-genesis.sh` to run the independent operator ceremony. Live production provisioning is intentionally out of scope.
 
 ## Seeds and RPC providers
 
@@ -107,9 +107,9 @@ evechain-node --key-passphrase-file ./signer-passphrase \
 
 Each operator must take the latest file from the previous operator and add only their own signature. Keep this process serial so one operator does not overwrite another operator's signature. The file's signature list must reach the protocol quorum before it is installed on any public node.
 
-For the embedded API, mount the public manifest in a dedicated read-only directory (separate from private key directories) and set `EVECHAIN_NETWORK_MANIFEST_FILE=/etc/evechain/discovery/network-manifest.json`. The node re-verifies the manifest against its loaded genesis and current signer epoch on every request. A missing, expired or invalid manifest makes `/v1/network/manifest` unavailable; it does not silently serve a weak identity response.
+For the embedded API, mount the public manifest in a dedicated read-only directory (separate from private key directories) and set `EVECHAIN_NETWORK_MANIFEST_FILE=/etc/evechain/discovery/network-manifest.json`. The node verifies the manifest against the loaded genesis at startup before adding its authenticated `bootstrap_peers` to the configured bootstrap list; the API also re-verifies it against the live node identity before each response. A missing, expired or invalid manifest makes `/v1/network/manifest` unavailable; it does not silently serve a weak identity response.
 
-`NetworkManifest` is signed by active consensus signers. Its canonical payload is domain-separated, contains the exact genesis commitment, protocol, signer epoch and signer-set hash, and is accepted only with at least the configured BFT quorum weight. It has a bounded validity period, monotonic sequence, previous-manifest hash, unique HTTPS RPC URLs, operator IDs, node IDs and peer IDs.
+`NetworkManifest` v2 is signed by active consensus signers. Its canonical payload is domain-separated, contains the exact genesis commitment, protocol, signer epoch, signer-set hash and the genesis `quorum_threshold_bps`, and is accepted only with that exact threshold weight. The node rejects a threshold that differs from the loaded genesis before serving the manifest or using its bootstrap peers. The document requires at least two independent HTTPS RPC operators and two distinct bootstrap peers. Verify the signed manifest offline with `evechain-node verify-manifest --genesis-file ./genesis.json --manifest-file ./network-manifest.json`. It has a bounded validity period, monotonic sequence, previous-manifest hash, unique HTTPS RPC URLs, operator IDs, node IDs and peer IDs.
 
 Each authorized signer signs the same manifest file offline with `evechain-node --key-passphrase-file <passphrase-file> sign-manifest --manifest-file ./network-manifest.json --genesis-file ./genesis.json --signer-key <signer-key-envelope> --signer-id <signer-id>`. The CLI decrypts the local signer envelope, checks that its public key belongs to the genesis signer set, and adds one signature. Pass the file between operators as public data; do not pass signer envelopes or passphrases. Collect enough signatures to reach the BFT threshold. The node serves `GET /v1/network/manifest` only when `EVECHAIN_NETWORK_MANIFEST_FILE` points to a manifest that verifies against its loaded network identity and current active signer set. Publish identical signed bytes to independent mirrors. A mirror is a distribution channel, not a trust root.
 
@@ -130,6 +130,7 @@ Configure these as Cloudflare Worker Preview build variables, not production val
 | `EVECHAIN_BETA_EXPECTED_NETWORK_ID` | Network ID from the final shared genesis |
 | `EVECHAIN_BETA_EXPECTED_GENESIS_COMMITMENT` | Exact 64-character BLAKE3 commitment, obtained independently |
 | `EVECHAIN_BETA_EXPECTED_PROTOCOL_VERSION` | Protocol version in genesis |
+| `EVECHAIN_BETA_EXPECTED_QUORUM_THRESHOLD_BPS` | Exact quorum threshold in genesis (normally `6667`) |
 | `EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH` | Current signer epoch, initially 1 |
 | `EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE` | Independently approved Preview sequence, initially 1 |
 | `EVECHAIN_BETA_TRUSTED_SIGNERS_JSON` | Public signer records from trusted genesis/approved membership history |
@@ -154,3 +155,21 @@ curl -fsS https://<beta-rpc>/v1/explorer/network
 Stop each RPC provider in turn and confirm the Explorer uses another verified provider. Stop one founder-controlled signer and demonstrate that the independently controlled signers still achieve quorum. Then stop all founder-controlled seed and RPC infrastructure and verify that independent seeds, RPCs and signers continue operating. A four-node cluster on one host is not founder independence.
 
 Until actual independent operators, genesis, peers, HTTPS endpoints and deployment evidence exist, Beta is not production-ready and Live must remain unconfigured.
+
+
+## Independent per-host deployment
+
+The single-host Compose file above is now explicitly lab-only. Canonical Beta operators use one host and one deployment per role:
+
+- `deploy/docker-compose.beta-signer.yml` runs exactly one independently controlled signer node.
+- `deploy/docker-compose.beta-seed.yml` runs one non-signing bootstrap seed.
+- `deploy/docker-compose.beta-rpc.yml` runs one non-signing RPC/full node.
+- `deploy/beta/rpc/Caddyfile` exposes that host's embedded API over automatic HTTPS while keeping the node API bound to loopback on the host.
+
+Each deployment consumes the same verified `genesis.json`, but uses its own node identity, signer key where applicable, passphrase file, persistent storage, P2P advertise address, and operator-owned host. Do not share storage or private key material between operators. The seed/RPC/signer templates are deployment blueprints; they become public only after each operator installs its real host values, firewall rules and TLS domain.
+
+Provision a non-signing peer/RPC identity with `scripts/provision-independent-rpc-node.sh <operator-id> <output-directory>`. This produces only a node key (no consensus signer key). Its public node ID and Peer ID can then be approved by the signer quorum in the signed manifest.
+
+## Founder-exit acceptance
+
+After the independent signers, seeds and RPC providers are deployed, manually stop all founder-controlled signer, seed, API, DNS and hosting services. Then run `scripts/accept-beta-founder-exit.sh` with the canonical genesis, quorum-signed manifest, the founder endpoint list, at least three independent signer API endpoints and the independent RPC endpoint set. The test requires founder endpoints to be unreachable, all independent endpoints to remain ready and identity-matched, signer quorum to remain available, and the common ledger height to advance while state roots agree. This script cannot stop founder hosts itself; the shutdown is an explicit operator action that must be recorded in the ceremony evidence.

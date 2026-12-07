@@ -11,7 +11,7 @@ Required environment:
 
 Optional environment:
   EVECHAIN_NODE_BIN             Node executable (default: evechain-node)
-  EVECHAIN_PROFILE              BETA or LIVE (default: BETA)
+  EVECHAIN_PROFILE              BETA only (default: BETA)
 
 The only file to send to the genesis assembler is operator-metadata.json.
 Never send node-identity.json, signer-key.json, or the passphrase file.
@@ -38,10 +38,14 @@ if [[ ! "$weight" =~ ^[1-9][0-9]*$ ]]; then
 fi
 profile="$(printf '%s' "$profile" | tr '[:lower:]' '[:upper:]')"
 case "$profile" in
-  BETA|LIVE) ;;
-  *) echo "EVECHAIN_PROFILE must be BETA or LIVE" >&2; exit 2 ;;
+  BETA) ;;
+  *) echo "This independent-operator workflow is Beta-only; Live production onboarding is out of scope." >&2; exit 2 ;;
 esac
-if [[ -z "$passphrase_file" || ! -f "$passphrase_file" ]]; then
+if [[ "$operator_id" == "local-provisioning-lab" ]]; then
+  echo "The local lab operator ID cannot be used for shared Beta signer onboarding." >&2
+  exit 2
+fi
+if [[ -z "$passphrase_file" || ! -f "$passphrase_file" || -L "$passphrase_file" ]]; then
   echo "Set EVECHAIN_KEY_PASSPHRASE_FILE to an existing passphrase file" >&2
   exit 2
 fi
@@ -52,7 +56,7 @@ fi
 
 umask 077
 chmod 0600 "$passphrase_file"
-if [[ -e "$output_dir" ]]; then
+if [[ -e "$output_dir" || -L "$output_dir" ]]; then
   echo "Output directory already exists; refusing to overwrite key material: $output_dir" >&2
   exit 1
 fi

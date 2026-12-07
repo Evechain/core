@@ -145,7 +145,7 @@ jobs:
       - name: Validate Evebook parity, shell scripts syntax & safety
         run: |
           bash scripts/sync-evebook.sh --check
-          for s in scripts/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh; do
+          for s in scripts/*.sh scripts/labs/*.sh tests/cross_language/*.sh tests/e2e/*.sh tests/multi_node/*.sh; do
             bash -n "$s"
           done
           bash tests/e2e/script_safety.test.sh

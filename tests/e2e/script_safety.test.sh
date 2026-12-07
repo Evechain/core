@@ -99,5 +99,14 @@ if grep -rnE '\|\|\s*true' "$ROOT/.github/workflows"; then
 fi
 grep -q "^EVECHAIN_ADMIN_TOKEN=" "$ROOT/.env.example"
 
+echo "[8/8] Verifying the deprecated deployment generator cannot create shared Beta or Live keys..."
+if bash "$ROOT/scripts/prepare-network-deployment.sh" --profile BETA 2>/dev/null; then
+  echo "ERROR: deprecated generator unexpectedly succeeded" >&2
+  exit 1
+fi
+if ! bash "$ROOT/scripts/prepare-network-deployment.sh" --help >/dev/null 2>&1; then
+  echo "ERROR: deprecated generator help should remain available" >&2
+  exit 1
+fi
 echo "Shell script safety verification PASSED."
 
