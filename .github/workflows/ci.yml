@@ -309,53 +309,13 @@ jobs:
       - name: Build node key-provisioning binary
         run: cargo build --release -p evechain-node
       - name: Create disposable CI-only drain policy fixture
-        run: python3 -c 'import json, os, pathlib; path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ci-drain-policy.json"; policy = {"policy_version": 1, "same_wallet": {"status": "CONFIGURED_BPS", "bps": 0}, "different_wallets_same_region": {"status": "CONFIGURED_BPS", "bps": 0}, "different_regions_same_space": {"status": "CONFIGURED_BPS", "bps": 0}, "different_spaces": {"status": "CONFIGURED_BPS", "bps": 0}}; path.write_text(json.dumps(policy) + "\\n", encoding="utf-8")'
+        run: python3 scripts/ci/create-local-beta-drain-policy.py
       - name: Generate disposable Beta local-lab genesis and keys
         run: bash scripts/labs/prepare-local-multisigner-network.sh --network-id "evechain-beta-local-ci-${{ github.run_id }}" --output-dir deploy/labs/ci-beta --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
       - name: Verify local Beta genesis and signer set
         run: "$GITHUB_WORKSPACE/target/release/evechain-node" verify-genesis --genesis-file deploy/labs/ci-beta/genesis.json
       - name: Start and gracefully stop every generated local-lab signer
-        run: |
-          NODE_BIN="$GITHUB_WORKSPACE/target/release/evechain-node"
-          run_node_identity() {
-            local label="$1"
-            shift
-            local log="$RUNNER_TEMP/${label}.log"
-            local status=0
-            timeout --signal=TERM --kill-after=5s 15s env "$@" "$NODE_BIN" run >"$log" 2>&1 || status=$?
-            if [[ "$status" -ne 124 ]]; then
-              cat "$log"
-              echo "$label did not stop gracefully after SIGTERM (exit=$status)." >&2
-              return 1
-            fi
-            if ! grep -q "recovered durable node state" "$log"; then
-              cat "$log"
-              echo "$label never completed durable state recovery/startup." >&2
-              return 1
-            fi
-            if ! grep -q "shutting down node loop" "$log"; then
-              cat "$log"
-              echo "$label did not log graceful node-loop shutdown." >&2
-              return 1
-            fi
-            echo "$label loaded its genesis and encrypted keys, recovered storage, and shut down cleanly."
-          }
-          for i in 1 2 3 4; do
-            run_node_identity "beta-local-signer-$i" \
-              EVECHAIN_PROFILE=BETA \
-              EVECHAIN_ID=evechain-beta-local-ci-${{ github.run_id }} \
-              EVECHAIN_NAME="Evechain Beta Local Lab" \
-              EVECHAIN_ENABLE_P2P=false \
-              EVECHAIN_ENABLE_PUBLIC_API=false \
-              EVECHAIN_NODE_KIND=SIGNER_NODE \
-              EVECHAIN_ENABLE_SIGNER=true \
-              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/labs/ci-beta/genesis.json" \
-              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/node-identity.json" \
-              EVECHAIN_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/signer-key.json" \
-              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/key-passphrase" \
-              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-beta-local-signer-$i" \
-              EVECHAIN_QUORUM_THRESHOLD_BPS=6667
-          done
+        run: bash scripts/ci/verify-local-beta-signer-startup.sh
       - name: Render disposable Beta local-lab Docker Compose deployment
         run: |
           docker compose --env-file deploy/labs/ci-beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
