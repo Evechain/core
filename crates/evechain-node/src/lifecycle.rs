@@ -1140,10 +1140,20 @@ async fn run_node_loop(
     mut cmd_rx: mpsc::Receiver<NodeCommand>,
     shutdown: ShutdownSignal,
 ) -> VResult<()> {
-    let agent =
-        PeerRegistry::parse_agent_header(&cfg.network_id, &identity.node_id, engine.state.height);
-    let consensus_topic =
-        gossipsub::IdentTopic::new(format!("vnetwork/{}/consensus", cfg.network_id));
+    let agent = PeerRegistry::parse_agent_header(
+        cfg.profile,
+        &cfg.network_id,
+        &engine.state.genesis_commitment,
+        &identity.node_id,
+        engine.state.height,
+    );
+    // Domain-separate gossip by profile and the exact genesis commitment so
+    // same-named twin networks never share the consensus topic.
+    let consensus_topic = gossipsub::IdentTopic::new(format!(
+        "vnetwork/{}/{}/consensus",
+        cfg.profile.as_str().to_ascii_lowercase(),
+        engine.state.genesis_commitment,
+    ));
     let mut swarm = libp2p::SwarmBuilder::with_existing_identity(identity.libp2p_keypair.clone())
         .with_tokio()
         .with_tcp(
@@ -1949,7 +1959,12 @@ async fn run_node_loop(
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
-                        match PeerRegistry::check_agent_compatible(&cfg.network_id, &info.agent_version) {
+                        match PeerRegistry::check_agent_compatible(
+                            cfg.profile,
+                            &cfg.network_id,
+                            &engine.state.genesis_commitment,
+                            &info.agent_version,
+                        ) {
                             Ok((peer_node_id, peer_height)) => {
                                 if let Err(reason) = PeerRegistry::verify_identify_node_binding(
                                     &peer_id,
