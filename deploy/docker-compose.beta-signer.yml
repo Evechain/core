@@ -35,6 +35,7 @@ services:
       EVECHAIN_ALLOW_LOCAL_P2P: "false"
       EVECHAIN_STORAGE_PATH: /var/lib/evechain
       EVECHAIN_NODE_IDENTITY: /run/evechain/node-identity.json
+      EVECHAIN_SIGNER_KEY_PATH: /run/evechain/signer-key.json
       EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
       EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
       EVECHAIN_QUORUM_THRESHOLD_BPS: ${EVECHAIN_QUORUM_THRESHOLD_BPS:-6667}

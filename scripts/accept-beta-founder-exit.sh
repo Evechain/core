@@ -80,6 +80,13 @@ signer_hash = manifest.get("signer_set_hash")
 quorum = genesis.get("consensus_parameters", {}).get("quorum_threshold_bps")
 if not network_id or not commitment or manifest.get("quorum_threshold_bps") != quorum:
     raise SystemExit("genesis and manifest identity/quorum do not match")
+active_genesis_signers = {
+    signer.get("node_id")
+    for signer in genesis.get("initial_signers", [])
+    if signer.get("active") is True and int(signer.get("weight", 0)) > 0
+}
+if len(active_genesis_signers) < 4:
+    raise SystemExit("canonical genesis must have at least four active signers")
 
 def read_origins(path):
     values = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()
@@ -156,8 +163,11 @@ def inspect(base, expected_node=None):
 
 def check_signers():
     states = [inspect(url) for url in signer_urls]
-    if len({item["node_id"] for item in states}) != len(states):
+    signer_nodes = {item["node_id"] for item in states}
+    if len(signer_nodes) != len(states):
         raise RuntimeError("signer API endpoints do not represent distinct nodes")
+    if not signer_nodes.issubset(active_genesis_signers):
+        raise RuntimeError("signer API endpoints do not map to active signer nodes in canonical genesis")
     heights = {item["height"] for item in states}
     roots = {item["state_root"] for item in states}
     if len(heights) != 1 or len(roots) != 1:
