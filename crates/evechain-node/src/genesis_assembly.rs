@@ -49,7 +49,8 @@ pub fn assemble_genesis_from_operator_metadata(
     }
 
     let mut signers = Vec::with_capacity(files.len());
-    let mut peer_ids = BTreeSet::new();\n    let mut node_ids = BTreeSet::new();
+    let mut peer_ids = BTreeSet::new();
+    let mut node_ids = BTreeSet::new();
     for path in files {
         let raw = fs::read_to_string(&path).map_err(|e| EvechainError::Storage(format!("read {:?}: {e}", path)))?;
         let metadata: Value = serde_json::from_str(&raw).map_err(|e| EvechainError::Validation(format!("invalid JSON in {:?}: {e}", path)))?;
@@ -64,7 +65,10 @@ pub fn assemble_genesis_from_operator_metadata(
         if derive_node_id(node_pk) != node_id {
             return Err(EvechainError::Authorization(format!("node ID does not match node public key in {}", path.display())));
         }
-        if !node_ids.insert(node_id.to_string()) {\n            return Err(EvechainError::Consensus(format!("duplicate node ID {node_id}")));\n        }\n        if !peer_ids.insert(peer_id.to_string()) {
+        if !node_ids.insert(node_id.to_string()) {
+            return Err(EvechainError::Consensus(format!("duplicate node ID {node_id}")));
+        }
+        if !peer_ids.insert(peer_id.to_string()) {
             return Err(EvechainError::Consensus(format!("duplicate libp2p peer ID {peer_id}")));
         }
         let weight = metadata.get("weight").and_then(Value::as_u64).unwrap_or(100);
@@ -93,6 +97,7 @@ pub fn assemble_genesis_from_operator_metadata(
         .map_err(|e| EvechainError::Storage(format!("create genesis output without overwriting existing file: {e}")))?;
     use std::io::Write;
     file.write_all(&bytes).map_err(|e| EvechainError::Storage(format!("write genesis: {e}")))?;
-    file.write_all(b"\n").map_err(|e| EvechainError::Storage(format!("finish genesis: {e}")))?;
+    file.write_all(b"
+").map_err(|e| EvechainError::Storage(format!("finish genesis: {e}")))?;
     Ok(commitment)
 }

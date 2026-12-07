@@ -22,14 +22,14 @@ function configuredNetworkValue(profile: ExplorerNetworkProfile, suffix: string)
 
 export function getNetworkApiCandidates(profile: ExplorerNetworkProfile = "BETA"): string[] {
   const prefix = profile === "LIVE" ? "EVECHAIN_LIVE" : "EVECHAIN_BETA";
-  const many = process.env[`${prefix}_API_URLS`]?.split(/[;,\\s]+/).map(v => v.trim()).filter(Boolean) ?? [];
+  const many = process.env[`${prefix}_API_URLS`]?.split(/[;,\s]+/).map(v => v.trim()).filter(Boolean) ?? [];
   const single = process.env[`${prefix}_API_URL`]?.trim();
   const values = [...many, ...(single ? [single] : [])]
     .filter(v => v !== "null" && v !== "undefined")
-    .map(v => v.replace(/\\/+$/, ""));
+    .map(v => v.replace(/\/+$/, ""));
   if (process.env.NODE_ENV === "development" && values.length === 0) {
     const local = process.env.EVECHAIN_API_URL?.trim();
-    values.push((local && local !== "null" && local !== "undefined" ? local : "http://127.0.0.1:8080").replace(/\\/+$/, ""));
+    values.push((local && local !== "null" && local !== "undefined" ? local : "http://127.0.0.1:8080").replace(/\/+$/, ""));
   }
   return [...new Set(values)];
 }

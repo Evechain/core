@@ -1,5 +1,5 @@
 pub mod bootstrap;
-pub mod genesis_assembly;\npub mod genesis_assembly;
+pub mod genesis_assembly;
 pub mod config;
 pub mod discovery;
 pub mod health;
@@ -16,7 +16,7 @@ pub mod synchronization;
 pub mod transport;
 
 pub use bootstrap::*;
-pub use genesis_assembly::*;\npub use genesis_assembly::*;
+pub use genesis_assembly::*;
 pub use config::*;
 pub use discovery::*;
 pub use health::*;
