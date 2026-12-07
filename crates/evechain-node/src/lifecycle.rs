@@ -870,6 +870,8 @@ impl NetworkNodeBackend for NodeHandle {
             .ok()
             .map(|signer| signer.signer_id);
         serde_json::json!({
+            "profile": self.config.profile,
+            "protocol_version": self.config.protocol_version,
             "network_id": self.config.network_id,
             "genesis_commitment": state.genesis_commitment,
             "height": state.height,
