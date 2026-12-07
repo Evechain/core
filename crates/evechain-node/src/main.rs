@@ -128,6 +128,11 @@ enum Commands {
         #[arg(long)]
         signer_id: String,
     },
+    /// Verify a newly assembled shared Beta genesis and its initial signer set.
+    VerifyGenesis {
+        #[arg(long)]
+        genesis_file: PathBuf,
+    },
     /// Verify a signed network manifest against its canonical genesis file.
     VerifyManifest {
         #[arg(long)]
@@ -389,6 +394,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "signer_id": signer_id,
             "manifest_hash": manifest.manifest_hash()?,
             "signature_count": manifest.signatures.len(),
+        }))?);
+        return Ok(());
+    }
+
+    if let Some(Commands::VerifyGenesis { genesis_file }) = cli.command.clone() {
+        let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
+        genesis.validate()?;
+        if genesis.profile != NetworkProfile::Beta {
+            return Err(Box::new(EvechainError::ProfileMismatch(
+                "this ceremony verifier accepts shared BETA genesis only".into(),
+            )));
+        }
+        let active: Vec<_> = genesis.initial_signers.iter().filter(|signer| signer.active).collect();
+        if active.len() < 4 {
+            return Err(Box::new(EvechainError::Consensus(
+                "shared BETA genesis requires at least four active initial signers".into(),
+            )));
+        }
+        let mut node_ids = std::collections::BTreeSet::new();
+        let total_weight = active.iter().try_fold(0u64, |sum, signer| {
+            sum.checked_add(signer.weight).ok_or_else(|| {
+                EvechainError::Consensus("genesis signer weight overflow".into())
+            })
+        })?;
+        for signer in &active {
+            if !node_ids.insert(signer.node_id.as_str()) {
+                return Err(Box::new(EvechainError::Consensus(
+                    "shared BETA genesis reuses a node identity across signers".into(),
+                )));
+            }
+            if (signer.weight as u128) * 3 > total_weight as u128 {
+                return Err(Box::new(EvechainError::Consensus(
+                    "shared BETA genesis assigns more than one-third voting weight to one signer".into(),
+                )));
+            }
+        }
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "valid": true,
+            "profile": genesis.profile.as_str(),
+            "network_id": genesis.network_id,
+            "genesis_commitment": genesis.commitment_hash()?,
+            "signer_set_hash": evechain_types::compute_signer_set_hash(&genesis.initial_signers)?,
+            "initial_signers": genesis.initial_signers.len(),
+            "active_signers": active.len(),
+            "quorum_threshold_bps": genesis.consensus_parameters.quorum_threshold_bps,
+            "genesis_file": genesis_file
         }))?);
         return Ok(());
     }
