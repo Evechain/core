@@ -1,0 +1,57 @@
+# One independently operated Beta rpc node per host.
+# Do not place multiple consensus signers under one operator/fault domain.
+services:
+  rpc:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+      args:
+        EVECHAIN_RUNTIME_UID: ${EVECHAIN_RUNTIME_UID:-10001}
+        EVECHAIN_RUNTIME_GID: ${EVECHAIN_RUNTIME_GID:-10001}
+    container_name: evechain-beta-rpc
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      EVECHAIN_PROFILE: BETA
+      EVECHAIN_ID: ${EVECHAIN_ID:?set the canonical Beta network ID}
+      EVECHAIN_NAME: Evechain Beta
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_WEB4_ENABLED: "true"
+      EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NODE_KIND: FULL_NODE
+      EVECHAIN_ENABLE_SIGNER: "false"
+      EVECHAIN_ENABLE_PUBLIC_API: "true"
+      EVECHAIN_API_LISTEN_ADDR: 0.0.0.0:8080
+      EVECHAIN_P2P_LISTEN_ADDRS: /ip4/0.0.0.0/tcp/9000
+      EVECHAIN_ADVERTISED_ADDRS: ${EVECHAIN_ADVERTISED_ADDRS:?set this host's public P2P multiaddress}
+      EVECHAIN_BOOTSTRAP_PEERS: ${EVECHAIN_BOOTSTRAP_PEERS:?set at least one other approved seed multiaddress}
+      EVECHAIN_ALLOW_LOCAL_P2P: "false"
+      EVECHAIN_STORAGE_PATH: /var/lib/evechain
+      EVECHAIN_NODE_IDENTITY: /run/evechain/node-identity.json
+      EVECHAIN_KEY_PASSPHRASE_FILE: /run/evechain/key-passphrase
+      EVECHAIN_PUBLIC_API: http://127.0.0.1:8080
+      EVECHAIN_QUORUM_THRESHOLD_BPS: ${EVECHAIN_QUORUM_THRESHOLD_BPS:-6667}
+    ports:
+      - "127.0.0.1:${EVECHAIN_API_HOST_PORT:-8080}:8080"
+      - "${EVECHAIN_P2P_HOST_PORT:-9000}:9000"
+    volumes:
+      - rpc_data:/var/lib/evechain
+      - ${EVECHAIN_BETA_GENESIS_PATH:?set the shared genesis file}:/etc/evechain/genesis.json:ro
+      - ${EVECHAIN_NODE_IDENTITY_PATH:?set this host's node identity}:/run/evechain/node-identity.json:ro
+      - ${EVECHAIN_KEY_PASSPHRASE_FILE:?set this host's passphrase file}:/run/evechain/key-passphrase:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  rpc_data:
