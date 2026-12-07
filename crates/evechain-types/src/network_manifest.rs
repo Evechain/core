@@ -1,0 +1,182 @@
+use crate::canonical::{blake3_hex, canonical_json_bytes};
+use crate::consensus::{compute_signer_set_hash, validate_signer_set, ConsensusSigner, DEFAULT_BFT_QUORUM_BPS};
+use crate::error::{VNetworkError, VResult};
+use crate::identity::verify_ed25519;
+use crate::identity::KeypairMaterial;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub const NETWORK_MANIFEST_DOMAIN: &str = "evechain/network-manifest/v1";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkRpcEndpoint {
+    pub url: String,
+    pub operator_id: String,
+    pub node_id: String,
+    pub peer_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkManifestSignature {
+    pub signer_id: String,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkManifest {
+    pub manifest_version: u16,
+    pub profile: crate::protocol_version::NetworkProfile,
+    pub network_id: String,
+    pub genesis_commitment: String,
+    pub protocol_version: String,
+    pub signer_epoch: u64,
+    pub signer_set_hash: String,
+    pub sequence: u64,
+    pub previous_manifest_hash: Option<String>,
+    pub issued_at_ms: u64,
+    pub expires_at_ms: u64,
+    pub rpc_endpoints: Vec<NetworkRpcEndpoint>,
+    pub bootstrap_peers: Vec<String>,
+    pub signatures: Vec<NetworkManifestSignature>,
+}
+
+impl NetworkManifest {
+    pub fn signing_payload(&self) -> VResult<Vec<u8>> {
+        let mut unsigned = self.clone();
+        unsigned.signatures.clear();
+        canonical_json_bytes(&serde_json::json!({
+            "domain": NETWORK_MANIFEST_DOMAIN,
+            "manifest": unsigned,
+        }))
+    }
+
+    pub fn manifest_hash(&self) -> VResult<String> {
+        Ok(blake3_hex(&canonical_json_bytes(self)?))
+    }
+
+    pub fn sign(&mut self, signer_id: &str, key: &KeypairMaterial, trusted_signers: &[ConsensusSigner]) -> VResult<()> {
+        let signer = trusted_signers.iter().find(|s| s.active && s.signer_id == signer_id)
+            .ok_or_else(|| VNetworkError::Authorization("manifest signer is not active in trusted signer set".into()))?;
+        if signer.signer_pubkey_hex != key.public_key_hex {
+            return Err(VNetworkError::Authorization("manifest signing key does not match trusted signer public key".into()));
+        }
+        if self.signatures.iter().any(|s| s.signer_id == signer_id) {
+            return Err(VNetworkError::Consensus("duplicate manifest signature".into()));
+        }
+        let signature = key.sign(&self.signing_payload()?)?;
+        self.signatures.push(NetworkManifestSignature { signer_id: signer_id.to_string(), signature });
+        self.signatures.sort_by(|a,b| a.signer_id.cmp(&b.signer_id));
+        Ok(())
+    }
+
+    pub fn verify(
+        &self,
+        expected_profile: crate::protocol_version::NetworkProfile,
+        expected_network_id: &str,
+        expected_genesis_commitment: &str,
+        expected_protocol_version: &str,
+        expected_signer_epoch: u64,
+        trusted_signers: &[ConsensusSigner],
+        now_ms: u64,
+    ) -> VResult<()> {
+        if self.manifest_version != 1 || self.profile != expected_profile
+            || self.network_id != expected_network_id
+            || self.genesis_commitment != expected_genesis_commitment
+            || self.protocol_version != expected_protocol_version
+            || self.signer_epoch != expected_signer_epoch {
+            return Err(VNetworkError::ProfileMismatch("network manifest identity does not match the independently trusted network identity".into()));
+        }
+        if self.sequence == 0 || self.issued_at_ms > now_ms || self.expires_at_ms <= now_ms
+            || self.expires_at_ms <= self.issued_at_ms
+            || self.expires_at_ms.saturating_sub(self.issued_at_ms) > 31 * 24 * 60 * 60 * 1000 {
+            return Err(VNetworkError::Validation("network manifest sequence or validity window is invalid".into()));
+        }
+        if self.rpc_endpoints.is_empty() {
+            return Err(VNetworkError::Validation("network manifest has no RPC endpoints".into()));
+        }
+        let mut urls = BTreeSet::new();
+        let mut nodes = BTreeSet::new();
+        for endpoint in &self.rpc_endpoints {
+            let parsed = url::Url::parse(&endpoint.url).map_err(|_| VNetworkError::Validation("manifest RPC URL is invalid".into()))?;
+            if parsed.scheme() != "https" || parsed.host_str().is_none()
+                || !parsed.username().is_empty() || parsed.password().is_some() || parsed.fragment().is_some()
+                || endpoint.operator_id.trim().is_empty() || endpoint.node_id.trim().is_empty()
+                || endpoint.peer_id.trim().is_empty()
+                || !urls.insert(endpoint.url.trim_end_matches('/').to_ascii_lowercase())
+                || !nodes.insert(endpoint.node_id.as_str()) {
+                return Err(VNetworkError::Validation("manifest RPC endpoints must be unique HTTPS URLs with operator, node and peer identities".into()));
+            }
+        }
+        let signer_hash = compute_signer_set_hash(trusted_signers)?;
+        if signer_hash != self.signer_set_hash {
+            return Err(VNetworkError::Consensus("manifest signer-set hash mismatch".into()));
+        }
+        validate_signer_set(trusted_signers)?;
+        let payload = self.signing_payload()?;
+        let mut seen = BTreeSet::new();
+        let mut weight = 0u64;
+        let total = trusted_signers.iter().filter(|s| s.active).try_fold(0u64, |n,s| n.checked_add(s.weight)
+            .ok_or_else(|| VNetworkError::Consensus("signer weight overflow".into())))?;
+        for signature in &self.signatures {
+            if !seen.insert(signature.signer_id.as_str()) {
+                return Err(VNetworkError::Consensus("duplicate manifest signer".into()));
+            }
+            let signer = trusted_signers.iter().find(|s| s.active && s.signer_id == signature.signer_id)
+                .ok_or_else(|| VNetworkError::Authorization("manifest signature is not from an active trusted signer".into()))?;
+            verify_ed25519(&signer.signer_pubkey_hex, &payload, &signature.signature)?;
+            weight = weight.checked_add(signer.weight).ok_or_else(|| VNetworkError::Consensus("manifest signature weight overflow".into()))?;
+        }
+        if total == 0 || (weight as u128) * 10_000 < (total as u128) * (DEFAULT_BFT_QUORUM_BPS as u128) {
+            return Err(VNetworkError::Consensus("manifest lacks the active signer quorum".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol_version::{NetworkProfile, PROTOCOL_VERSION};
+
+    fn fixture() -> (NetworkManifest, Vec<KeypairMaterial>, Vec<ConsensusSigner>) {
+        let keys: Vec<_> = (0..4).map(|_| KeypairMaterial::generate("signer")).collect();
+        let signers: Vec<_> = keys.iter().enumerate().map(|(i,k)| ConsensusSigner {
+            signer_id: format!("signer_{}",i+1), node_id: format!("node_{}",i+1),
+            signer_pubkey_hex:k.public_key_hex.clone(), weight:100, active:true, joined_epoch:1
+        }).collect();
+        let manifest=NetworkManifest {
+            manifest_version:1, profile:NetworkProfile::Beta, network_id:"evechain-beta".into(),
+            genesis_commitment:"a".repeat(64), protocol_version:PROTOCOL_VERSION.into(),
+            signer_epoch:1, signer_set_hash:compute_signer_set_hash(&signers).unwrap(),
+            sequence:1, previous_manifest_hash:None, issued_at_ms:1000, expires_at_ms:2000,
+            rpc_endpoints:vec![NetworkRpcEndpoint{url:"https://rpc-a.example.org".into(),operator_id:"op-a".into(),node_id:"node-a".into(),peer_id:"peer-a".into()}],
+            bootstrap_peers:vec!["/dns4/seed-a.example.org/tcp/7001/p2p/12D3KooWExample".into()],
+            signatures:vec![],
+        };
+        (manifest,keys,signers)
+    }
+
+    #[test]
+    fn manifest_requires_threshold_signatures_and_pinned_identity() {
+        let (mut m,keys,signers)=fixture();
+        m.sign("signer_1",&keys[0],&signers).unwrap();
+        m.sign("signer_2",&keys[1],&signers).unwrap();
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        m.sign("signer_3",&keys[2],&signers).unwrap();
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_ok());
+        assert!(m.verify(NetworkProfile::Beta,"twin-network",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"b".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+    }
+
+    #[test]
+    fn manifest_rejects_http_duplicate_endpoints_and_expired_documents() {
+        let (mut m,keys,signers)=fixture();
+        m.rpc_endpoints[0].url="http://rpc-a.example.org".into();
+        for i in 0..3 { m.sign(&format!("signer_{}",i+1),&keys[i],&signers).unwrap(); }
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        let (mut m,keys,signers)=fixture();
+        m.expires_at_ms=1400;
+        for i in 0..3 { m.sign(&format!("signer_{}",i+1),&keys[i],&signers).unwrap(); }
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+    }
+}

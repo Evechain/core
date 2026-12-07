@@ -1010,6 +1010,7 @@ dependencies = [
  "serde_json",
  "subtle",
  "thiserror 1.0.69",
+ "url",
  "zeroize",
 ]
 

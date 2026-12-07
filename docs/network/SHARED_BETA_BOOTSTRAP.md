@@ -1,0 +1,73 @@
+# Shared Beta network bootstrap and operator procedure
+
+This document defines the launch ceremony for the single canonical Evechain Beta network. The Codespaces four-node laboratory is a disposable test fixture and must never be advertised as the public/shared Beta network.
+
+## Network identity is immutable
+
+The canonical Beta identity is the tuple:
+
+- profile: `BETA`
+- network ID: selected once by the launch operators and published here
+- protocol version: the version committed in the genesis
+- genesis commitment: the BLAKE3 commitment calculated by the Core implementation
+- genesis signer set and consensus parameters
+
+A node MUST load the published shared genesis file. A node that has a different commitment is on a different network and MUST NOT be connected to the canonical peer set or published as a Beta provider. Never "fix" a mismatch by changing the node's network ID or regenerating genesis.
+
+The public network ID and genesis commitment are intentionally not invented in this source change. They become canonical only after the independent signer operators complete the ceremony below and verify the resulting artifact.
+
+## Independent signer ceremony
+
+1. Select at least four independent operators. Each operator controls a separate infrastructure account, node host, and signer key. The operators should not share one administrator or secret store.
+2. Each operator generates a node identity and signer identity on their own host using the official `evechain-node init-key` command. The operator retains both encrypted key envelopes and the passphrase. Never send private keys, encrypted key envelopes, passphrases, or backups to the genesis assembler.
+3. Each operator sends only the redacted public metadata: signer ID, node ID, signer public key, peer ID, operator contact/identifier, and intended weight.
+4. The genesis assembler validates unique signer IDs, node IDs and public keys; active weights; the protocol's one-third maximum per signer; and the minimum four active signers. The assembler produces one genesis file and publishes its exact SHA-256 file digest and Core BLAKE3 genesis commitment.
+5. Every operator independently downloads the genesis, computes the commitment with the same Core release, checks the signer metadata and parameters, and confirms the artifact digest out of band before starting.
+6. The operators start their own node using that exact genesis. Only after P2P connectivity and state-root convergence are demonstrated may the public Beta identity and provider manifest be published.
+
+Do not use the old single-machine `prepare-network-deployment.sh` output as the public Beta genesis. It remains suitable for disposable CI fixtures. A production ceremony must not consolidate operator secrets.
+
+## Seeds and RPC providers
+
+Start with two independently operated non-signing seed nodes. Publish their real libp2p peer IDs and reachable TCP multiaddresses after verifying them from an outside network. Start independent full/RPC nodes with their own node identity and storage. Signers may also expose RPC, but RPC availability does not confer consensus authority.
+
+Each host must:
+- load the same shared genesis;
+- use a unique node identity and storage path;
+- join through at least two published bootstrap addresses;
+- expose the embedded API from `evechain-node`, not the standalone API executable;
+- expose HTTPS through a reverse proxy or managed TLS edge;
+- pass health, readiness, network identity, status and consensus checks;
+- report the same committed state root at common finalized heights.
+
+The node's P2P listener must be reachable directly or through a separately operated relay. Do not enable the currently unsupported built-in relay option.
+
+## Signed discovery manifest
+
+`NetworkManifest` is signed by active consensus signers. Its canonical payload is domain-separated, contains the exact genesis commitment, protocol, signer epoch and signer-set hash, and is accepted only with at least the configured BFT quorum weight. It has a bounded validity period, monotonic sequence, previous-manifest hash, unique HTTPS RPC URLs, operator IDs, node IDs and peer IDs.
+
+The node serves `GET /v1/network/manifest` only when `EVECHAIN_NETWORK_MANIFEST_FILE` points to a manifest that verifies against its loaded network identity and current active signer set. Publish identical signed bytes to independent mirrors. A mirror is a distribution channel, not a trust root.
+
+Clients must pin the expected genesis commitment out of band. A manifest, endpoint, DNS name or website cannot establish its own trust root. Never accept a manifest merely because it is returned by the endpoint being checked.
+
+## Profile switching
+
+A node selects exactly one profile per process using `EVECHAIN_PROFILE` and loads that profile's matching shared genesis. Switching between Beta and Live means stopping the process and restarting it with the other profile's genesis, network ID, storage directory, identity, peer set and API URL. Do not mutate the profile of a running database or reuse storage across profiles. A node cannot be on Beta and Live simultaneously.
+
+## Acceptance evidence required before calling Beta established
+
+Record the real public URLs, operator identities, peer IDs, genesis commitment, manifest hash and CI/deployment run links. Verify all six endpoints on each RPC provider:
+
+```sh
+curl -fsS https://<beta-rpc>/healthz
+curl -fsS https://<beta-rpc>/readyz
+curl -fsS https://<beta-rpc>/v1/network/info
+curl -fsS https://<beta-rpc>/v1/network/status
+curl -fsS https://<beta-rpc>/v1/consensus/status
+curl -fsS https://<beta-rpc>/v1/network/manifest
+curl -fsS https://<beta-rpc>/v1/explorer/network
+```
+
+Stop each RPC provider in turn and confirm the Explorer uses another verified provider. Stop one founder-controlled signer and demonstrate that the independently controlled signers still achieve quorum. Then stop all founder-controlled seed and RPC infrastructure and verify that independent seeds, RPCs and signers continue operating. A four-node cluster on one host is not founder independence.
+
+Until actual independent operators, genesis, peers, HTTPS endpoints and deployment evidence exist, Beta is not production-ready and Live must remain unconfigured.
