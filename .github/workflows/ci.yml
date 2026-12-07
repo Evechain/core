@@ -320,12 +320,12 @@ jobs:
           }
           JSON
       - name: Generate disposable Beta local-lab genesis and keys
-        run: |
-          bash scripts/labs/prepare-local-multisigner-network.sh \
-            --network-id evechain-beta-local-ci-${{ github.run_id }} \
-            --output-dir deploy/labs/ci-beta \
-            --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
-            --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
+        run: >-
+          bash scripts/labs/prepare-local-multisigner-network.sh
+          --network-id "evechain-beta-local-ci-${{ github.run_id }}"
+          --output-dir deploy/labs/ci-beta
+          --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json"
+          --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
       - name: Verify local Beta genesis and signer set
         run: "$GITHUB_WORKSPACE/target/release/evechain-node" verify-genesis --genesis-file deploy/labs/ci-beta/genesis.json
       - name: Start and gracefully stop every generated local-lab signer
