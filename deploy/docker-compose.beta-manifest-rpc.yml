@@ -1,0 +1,7 @@
+# Apply this overlay only after NetworkManifest v2 has been quorum-signed.
+services:
+  rpc:
+    environment:
+      EVECHAIN_NETWORK_MANIFEST_FILE: /etc/evechain/discovery/network-manifest.json
+    volumes:
+      - ${EVECHAIN_BETA_MANIFEST_PATH:?set the verified quorum-signed manifest}:/etc/evechain/discovery/network-manifest.json:ro
