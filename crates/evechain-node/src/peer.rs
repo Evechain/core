@@ -167,15 +167,13 @@ impl PeerRegistry {
         if parts[2] != expected_network {
             return Err(format!(
                 "network mismatch: expected {}, peer {}",
-                expected_network,
-                parts[2]
+                expected_network, parts[2]
             ));
         }
         if parts[3] != PROTOCOL_VERSION {
             return Err(format!(
                 "protocol mismatch: expected {}, peer {}",
-                PROTOCOL_VERSION,
-                parts[3]
+                PROTOCOL_VERSION, parts[3]
             ));
         }
         if parts[4].len() != 64
@@ -185,7 +183,10 @@ impl PeerRegistry {
             return Err("genesis commitment mismatch".to_string());
         }
         if expected_network.contains('|') || expected_network.chars().any(char::is_control) {
-            return Err("local network ID contains characters not representable in peer identity header".to_string());
+            return Err(
+                "local network ID contains characters not representable in peer identity header"
+                    .to_string(),
+            );
         }
         let height = parts[6]
             .parse::<u64>()
@@ -242,7 +243,8 @@ mod tests {
                 "eve-live",
                 &genesis,
                 &agent,
-            ).unwrap(),
+            )
+            .unwrap(),
             ("nod_123".to_string(), 42)
         );
         assert!(PeerRegistry::supports_api_forward(&agent));
@@ -260,11 +262,21 @@ mod tests {
             42,
         );
         assert!(PeerRegistry::check_agent_compatible(
-            NetworkProfile::Beta, "eve-beta", &genesis, &agent
-        ).unwrap_err().contains("genesis commitment mismatch"));
+            NetworkProfile::Beta,
+            "eve-beta",
+            &genesis,
+            &agent
+        )
+        .unwrap_err()
+        .contains("genesis commitment mismatch"));
         assert!(PeerRegistry::check_agent_compatible(
-            NetworkProfile::Live, "eve-beta", &twin_genesis, &agent
-        ).unwrap_err().contains("profile mismatch"));
+            NetworkProfile::Live,
+            "eve-beta",
+            &twin_genesis,
+            &agent
+        )
+        .unwrap_err()
+        .contains("profile mismatch"));
     }
 
     #[test]
@@ -272,17 +284,28 @@ mod tests {
         let genesis = "a".repeat(64);
         let malformed = format!(
             "evechain|LIVE|eve-live|{}|{}|nod_123|not-a-height|api-forward-v2",
-            PROTOCOL_VERSION,
-            genesis
+            PROTOCOL_VERSION, genesis
         );
         assert!(PeerRegistry::check_agent_compatible(
-            NetworkProfile::Live, "eve-live", &genesis, &malformed
-        ).unwrap_err().contains("invalid peer height"));
+            NetworkProfile::Live,
+            "eve-live",
+            &genesis,
+            &malformed
+        )
+        .unwrap_err()
+        .contains("invalid peer height"));
 
-        let legacy = format!("evechain|eve-live|{}|nod_123|42|api-forward-v1", PROTOCOL_VERSION);
+        let legacy = format!(
+            "evechain|eve-live|{}|nod_123|42|api-forward-v1",
+            PROTOCOL_VERSION
+        );
         assert!(PeerRegistry::check_agent_compatible(
-            NetworkProfile::Live, "eve-live", &genesis, &legacy
-        ).is_err());
+            NetworkProfile::Live,
+            "eve-live",
+            &genesis,
+            &legacy
+        )
+        .is_err());
         assert!(!PeerRegistry::supports_api_forward(&legacy));
     }
 }

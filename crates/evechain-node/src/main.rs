@@ -226,11 +226,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         let operator_signature = if let Some(operator) = operator_id.as_deref() {
             let signer_id = id.signer_id.as_deref().ok_or_else(|| {
-                EvechainError::Validation("operator-signed metadata requires an enabled signer identity".to_string())
+                EvechainError::Validation(
+                    "operator-signed metadata requires an enabled signer identity".to_string(),
+                )
             })?;
-            let signer_public_key_hex = id.signer_metadata.as_ref()
+            let signer_public_key_hex = id
+                .signer_metadata
+                .as_ref()
                 .map(|metadata| metadata.public_key_hex.as_str())
-                .ok_or_else(|| EvechainError::Validation("signer public metadata is unavailable".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::Validation("signer public metadata is unavailable".to_string())
+                })?;
             let payload = serde_json::json!({
                 "domain": "evechain/operator-metadata/v1",
                 "public_metadata_version": 1,
@@ -263,19 +269,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Ok(());
     }
 
-    if let Some(Commands::AssembleGenesis { profile, network_id, network_name, operator_metadata_dir, output }) = cli.command.clone() {
+    if let Some(Commands::AssembleGenesis {
+        profile,
+        network_id,
+        network_name,
+        operator_metadata_dir,
+        output,
+    }) = cli.command.clone()
+    {
         let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
             EvechainError::Validation(format!("invalid network profile `{profile}`"))
         })?;
         let commitment = evechain_node::assemble_genesis_from_operator_metadata(
-            parsed_profile, &network_id, &network_name, &operator_metadata_dir, &output,
+            parsed_profile,
+            &network_id,
+            &network_name,
+            &operator_metadata_dir,
+            &output,
         )?;
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "profile": parsed_profile.as_str(),
-            "network_id": network_id,
-            "genesis_commitment": commitment,
-            "genesis_file": output,
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "profile": parsed_profile.as_str(),
+                "network_id": network_id,
+                "genesis_commitment": commitment,
+                "genesis_file": output,
+            }))?
+        );
         return Ok(());
     }
 
@@ -299,21 +319,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         if sequence == 0 || validity_seconds == 0 || validity_seconds > 31 * 24 * 60 * 60 {
             return Err(Box::new(EvechainError::Validation(
-                "manifest sequence must be positive and validity must be 1 second to 31 days".to_string(),
+                "manifest sequence must be positive and validity must be 1 second to 31 days"
+                    .to_string(),
             )));
         }
         if (sequence == 1 && previous_manifest_hash.is_some())
-            || (sequence > 1 && previous_manifest_hash.as_deref().map(|hash| {
-                hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-            }) != Some(false))
+            || (sequence > 1
+                && previous_manifest_hash
+                    .as_deref()
+                    .map(|hash| hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                    != Some(false))
         {
             return Err(Box::new(EvechainError::Validation(
                 "sequence 1 requires no predecessor; later sequences require a 64-character previous manifest hash".to_string(),
             )));
         }
         let issued_at_ms = evechain_types::now_ms();
-        let expires_at_ms = issued_at_ms.checked_add(validity_seconds.saturating_mul(1000))
-            .ok_or_else(|| EvechainError::Validation("manifest expiry timestamp overflow".to_string()))?;
+        let expires_at_ms = issued_at_ms
+            .checked_add(validity_seconds.saturating_mul(1000))
+            .ok_or_else(|| {
+                EvechainError::Validation("manifest expiry timestamp overflow".to_string())
+            })?;
         let manifest = evechain_types::NetworkManifest {
             manifest_version: 2,
             profile: genesis.profile,
@@ -334,33 +360,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         manifest.validate_for_signing(&genesis.initial_signers, issued_at_ms)?;
         let bytes = serde_json::to_vec_pretty(&manifest)?;
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&output)
-            .map_err(|error| EvechainError::Storage(format!(
-                "create unsigned manifest without overwriting existing file: {}", error
-            )))?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&output)
+            .map_err(|error| {
+                EvechainError::Storage(format!(
+                    "create unsigned manifest without overwriting existing file: {}",
+                    error
+                ))
+            })?;
         file.write_all(&bytes)?;
         file.write_all(b"\n")?;
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "profile": genesis.profile.as_str(),
-            "network_id": genesis.network_id,
-            "genesis_commitment": manifest.genesis_commitment,
-            "manifest_file": output,
-            "sequence": manifest.sequence,
-            "expires_at_ms": manifest.expires_at_ms,
-            "rpc_providers": manifest.rpc_endpoints.len(),
-            "status": "UNSIGNED"
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "profile": genesis.profile.as_str(),
+                "network_id": genesis.network_id,
+                "genesis_commitment": manifest.genesis_commitment,
+                "manifest_file": output,
+                "sequence": manifest.sequence,
+                "expires_at_ms": manifest.expires_at_ms,
+                "rpc_providers": manifest.rpc_endpoints.len(),
+                "status": "UNSIGNED"
+            }))?
+        );
         return Ok(());
     }
 
-    if let Some(Commands::SignManifest { manifest_file, genesis_file, signer_key, signer_id }) = cli.command.clone() {
-        let pass = passphrase.ok_or_else(|| EvechainError::Authorization("manifest signing requires --key-passphrase-file".into()))?;
-        let envelope: evechain_types::EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(&signer_key)?)?;
-        let protected = evechain_types::ProtectedSigningKey::from_envelope(&envelope, pass.as_str())?;
+    if let Some(Commands::SignManifest {
+        manifest_file,
+        genesis_file,
+        signer_key,
+        signer_id,
+    }) = cli.command.clone()
+    {
+        let pass = passphrase.ok_or_else(|| {
+            EvechainError::Authorization("manifest signing requires --key-passphrase-file".into())
+        })?;
+        let envelope: evechain_types::EncryptedKeyEnvelope =
+            serde_json::from_slice(&std::fs::read(&signer_key)?)?;
+        let protected =
+            evechain_types::ProtectedSigningKey::from_envelope(&envelope, pass.as_str())?;
         let key = protected.to_keypair_material_in_memory();
         let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
         genesis.validate()?;
-        let mut manifest: evechain_types::NetworkManifest = serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
+        let mut manifest: evechain_types::NetworkManifest =
+            serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
         let genesis_commitment = genesis.commitment_hash()?;
         let signer_set_hash = evechain_types::compute_signer_set_hash(&genesis.initial_signers)?;
         if manifest.profile != genesis.profile
@@ -376,9 +422,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             )));
         }
         if (manifest.sequence == 1 && manifest.previous_manifest_hash.is_some())
-            || (manifest.sequence > 1 && manifest.previous_manifest_hash.as_deref().map(|h| {
-                h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit())
-            }) != Some(false))
+            || (manifest.sequence > 1
+                && manifest
+                    .previous_manifest_hash
+                    .as_deref()
+                    .map(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+                    != Some(false))
         {
             return Err(Box::new(EvechainError::Validation(
                 "manifest sequence and previous_manifest_hash linkage are inconsistent".to_string(),
@@ -389,12 +438,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let temporary = manifest_file.with_extension("json.tmp");
         std::fs::write(&temporary, bytes)?;
         std::fs::rename(&temporary, &manifest_file)?;
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "manifest_file": manifest_file,
-            "signer_id": signer_id,
-            "manifest_hash": manifest.manifest_hash()?,
-            "signature_count": manifest.signatures.len(),
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "manifest_file": manifest_file,
+                "signer_id": signer_id,
+                "manifest_hash": manifest.manifest_hash()?,
+                "signature_count": manifest.signatures.len(),
+            }))?
+        );
         return Ok(());
     }
 
@@ -406,7 +458,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 "this ceremony verifier accepts shared BETA genesis only".into(),
             )));
         }
-        let active: Vec<_> = genesis.initial_signers.iter().filter(|signer| signer.active).collect();
+        let active: Vec<_> = genesis
+            .initial_signers
+            .iter()
+            .filter(|signer| signer.active)
+            .collect();
         if active.len() < 4 {
             return Err(Box::new(EvechainError::Consensus(
                 "shared BETA genesis requires at least four active initial signers".into(),
@@ -414,9 +470,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         let mut node_ids = std::collections::BTreeSet::new();
         let total_weight = active.iter().try_fold(0u64, |sum, signer| {
-            sum.checked_add(signer.weight).ok_or_else(|| {
-                EvechainError::Consensus("genesis signer weight overflow".into())
-            })
+            sum.checked_add(signer.weight)
+                .ok_or_else(|| EvechainError::Consensus("genesis signer weight overflow".into()))
         })?;
         for signer in &active {
             if !node_ids.insert(signer.node_id.as_str()) {
@@ -426,32 +481,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
             if (signer.weight as u128) * 3 > total_weight as u128 {
                 return Err(Box::new(EvechainError::Consensus(
-                    "shared BETA genesis assigns more than one-third voting weight to one signer".into(),
+                    "shared BETA genesis assigns more than one-third voting weight to one signer"
+                        .into(),
                 )));
             }
         }
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "valid": true,
-            "profile": genesis.profile.as_str(),
-            "network_id": genesis.network_id,
-            "genesis_commitment": genesis.commitment_hash()?,
-            "signer_set_hash": evechain_types::compute_signer_set_hash(&genesis.initial_signers)?,
-            "initial_signers": genesis.initial_signers.len(),
-            "active_signers": active.len(),
-            "quorum_threshold_bps": genesis.consensus_parameters.quorum_threshold_bps,
-            "genesis_file": genesis_file
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "valid": true,
+                "profile": genesis.profile.as_str(),
+                "network_id": genesis.network_id,
+                "genesis_commitment": genesis.commitment_hash()?,
+                "signer_set_hash": evechain_types::compute_signer_set_hash(&genesis.initial_signers)?,
+                "initial_signers": genesis.initial_signers.len(),
+                "active_signers": active.len(),
+                "quorum_threshold_bps": genesis.consensus_parameters.quorum_threshold_bps,
+                "genesis_file": genesis_file
+            }))?
+        );
         return Ok(());
     }
 
-    if let Some(Commands::VerifyManifest { manifest_file, genesis_file }) = cli.command.clone() {
+    if let Some(Commands::VerifyManifest {
+        manifest_file,
+        genesis_file,
+    }) = cli.command.clone()
+    {
         let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
         genesis.validate()?;
         let manifest: evechain_types::NetworkManifest =
             serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
         if manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
             return Err(Box::new(EvechainError::Consensus(
-                "manifest quorum threshold does not match canonical genesis consensus parameters".into(),
+                "manifest quorum threshold does not match canonical genesis consensus parameters"
+                    .into(),
             )));
         }
         manifest.verify(
@@ -463,18 +527,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             &genesis.initial_signers,
             evechain_types::now_ms(),
         )?;
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "valid": true,
-            "profile": genesis.profile.as_str(),
-            "network_id": genesis.network_id,
-            "genesis_commitment": genesis.commitment_hash()?,
-            "manifest_hash": manifest.manifest_hash()?,
-            "sequence": manifest.sequence,
-            "quorum_threshold_bps": manifest.quorum_threshold_bps,
-            "valid_signatures": manifest.signatures.len(),
-            "rpc_provider_count": manifest.rpc_endpoints.len(),
-            "bootstrap_peer_count": manifest.bootstrap_peers.len()
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "valid": true,
+                "profile": genesis.profile.as_str(),
+                "network_id": genesis.network_id,
+                "genesis_commitment": genesis.commitment_hash()?,
+                "manifest_hash": manifest.manifest_hash()?,
+                "sequence": manifest.sequence,
+                "quorum_threshold_bps": manifest.quorum_threshold_bps,
+                "valid_signatures": manifest.signatures.len(),
+                "rpc_provider_count": manifest.rpc_endpoints.len(),
+                "bootstrap_peer_count": manifest.bootstrap_peers.len()
+            }))?
+        );
         return Ok(());
     }
 
@@ -592,7 +659,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         discovered.retain(|peer| unique.insert(peer.clone()));
         if discovered.len() < 2 {
             return Err(Box::new(EvechainError::Validation(
-                "authenticated network manifest did not provide two distinct bootstrap peers".into(),
+                "authenticated network manifest did not provide two distinct bootstrap peers"
+                    .into(),
             )));
         }
         cfg.bootstrap_peers = discovered;

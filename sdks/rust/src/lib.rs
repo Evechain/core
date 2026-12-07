@@ -406,7 +406,10 @@ impl EvechainClient {
         Self {
             base_url: clean,
             expected_network_id: None,
-            http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().expect("static reqwest client configuration is valid"),
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("static reqwest client configuration is valid"),
             identity,
             nonce: AtomicU64::new(1),
             nonce_store_path: None,

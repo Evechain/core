@@ -303,7 +303,9 @@ impl NodeConfig {
         if let Ok(v) = env_var_any(&["EVECHAIN_NETWORK_MANIFEST_FILE", "NETWORK_MANIFEST_FILE"]) {
             let trimmed = v.trim();
             if trimmed.is_empty() {
-                return Err(EvechainError::Validation("EVECHAIN_NETWORK_MANIFEST_FILE cannot be empty when set".to_string()));
+                return Err(EvechainError::Validation(
+                    "EVECHAIN_NETWORK_MANIFEST_FILE cannot be empty when set".to_string(),
+                ));
             }
             self.network_manifest_file = Some(PathBuf::from(trimmed));
         }
