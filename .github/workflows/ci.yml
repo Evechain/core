@@ -228,7 +228,7 @@ jobs:
         run: bash tests/multi_node/run_multi_node_acceptance.sh
 
   deployment-readiness:
-    name: Beta and live deployment readiness
+    name: Beta local deployment readiness
     needs: [rust-format, rust, cross-sdk-and-scripts]
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -257,27 +257,16 @@ jobs:
             "different_spaces": {"status": "CONFIGURED_BPS", "bps": 0}
           }
           JSON
-      - name: Generate throwaway BETA and LIVE genesis/key sets
+      - name: Generate disposable Beta local-lab genesis and keys
         run: |
-          bash scripts/prepare-network-deployment.sh \
-            --profile BETA \
-            --network-id vector-ci-beta-${{ github.run_id }} \
-            --output-dir deploy/beta \
-            --bootstrap-seeds 2 \
+          bash scripts/labs/prepare-local-multisigner-network.sh \
+            --network-id evechain-beta-local-ci-${{ github.run_id }} \
+            --output-dir deploy/labs/ci-beta \
             --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
             --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
-          bash scripts/prepare-network-deployment.sh \
-            --profile LIVE \
-            --network-id vector-ci-live-${{ github.run_id }} \
-            --output-dir deploy/live \
-            --bootstrap-seeds 2 \
-            --rpc-domain rpc.ci.vectornetwork.org \
-            --public-host p2p.ci.vectornetwork.org \
-            --drain-policy-file "$RUNNER_TEMP/ci-drain-policy.json" \
-            --node-bin "$GITHUB_WORKSPACE/target/release/evechain-node"
-      - name: Verify live genesis, key encryption and secret file modes
-        run: bash scripts/live-preflight.sh deploy/live
-      - name: Start and gracefully stop every generated live identity
+      - name: Verify local Beta genesis and signer set
+        run: "$GITHUB_WORKSPACE/target/release/evechain-node" verify-genesis --genesis-file deploy/labs/ci-beta/genesis.json
+      - name: Start and gracefully stop every generated local-lab signer
         run: |
           NODE_BIN="$GITHUB_WORKSPACE/target/release/evechain-node"
           run_node_identity() {
@@ -304,39 +293,24 @@ jobs:
             echo "$label loaded its genesis and encrypted keys, recovered storage, and shut down cleanly."
           }
           for i in 1 2 3 4; do
-            run_node_identity "signer-$i" \
-              EVECHAIN_PROFILE=LIVE \
-              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
-              EVECHAIN_NAME="Evechain Live" \
+            run_node_identity "beta-local-signer-$i" \
+              EVECHAIN_PROFILE=BETA \
+              EVECHAIN_ID=evechain-beta-local-ci-${{ github.run_id }} \
+              EVECHAIN_NAME="Evechain Beta Local Lab" \
               EVECHAIN_ENABLE_P2P=false \
               EVECHAIN_ENABLE_PUBLIC_API=false \
               EVECHAIN_NODE_KIND=SIGNER_NODE \
               EVECHAIN_ENABLE_SIGNER=true \
-              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/signer-$i/node-identity.json" \
-              EVECHAIN_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/live/signer-$i/signer-key.json" \
-              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/signer-$i/key-passphrase" \
-              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-signer-$i" \
+              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/labs/ci-beta/genesis.json" \
+              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/node-identity.json" \
+              EVECHAIN_SIGNER_KEY_PATH="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/signer-key.json" \
+              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/labs/ci-beta/signer-$i/key-passphrase" \
+              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-beta-local-signer-$i" \
               EVECHAIN_QUORUM_THRESHOLD_BPS=6667
-          done
-          for i in 1 2; do
-            run_node_identity "bootstrap-$i" \
-              EVECHAIN_PROFILE=LIVE \
-              EVECHAIN_ID=vector-ci-live-${{ github.run_id }} \
-              EVECHAIN_NAME="Evechain Live" \
-              EVECHAIN_ENABLE_P2P=false \
-              EVECHAIN_ENABLE_PUBLIC_API=false \
-              EVECHAIN_NODE_KIND=BOOTSTRAP_SEED \
-              EVECHAIN_ENABLE_SIGNER=false \
-              EVECHAIN_GENESIS_FILE="$GITHUB_WORKSPACE/deploy/live/genesis.json" \
-              EVECHAIN_NODE_IDENTITY="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/node-identity.json" \
-              EVECHAIN_KEY_PASSPHRASE_FILE="$GITHUB_WORKSPACE/deploy/live/bootstrap-seed-$i/key-passphrase" \
-              EVECHAIN_STORAGE_PATH="$RUNNER_TEMP/evechain-bootstrap-$i"
           done
       - name: Render both Docker Compose deployments
         run: |
-          docker compose --env-file deploy/beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
-          docker compose --env-file deploy/live/compose.env -f deploy/docker-compose.public.yml config --quiet
+          docker compose --env-file deploy/labs/ci-beta/compose.env -f deploy/docker-compose.beta.yml config --quiet
       - name: Build the deployable node and standalone API images
         run: |
           docker build --pull -f deploy/Dockerfile.node -t evechain-node:ci .
@@ -355,4 +329,4 @@ jobs:
       - name: Remove generated keys and local genesis from the runner workspace
         if: always()
         run: |
-          rm -rf deploy/beta deploy/live
+          rm -rf deploy/labs/ci-beta

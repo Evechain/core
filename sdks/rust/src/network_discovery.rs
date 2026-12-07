@@ -1,4 +1,4 @@
-use evechain_types::{NetworkManifest, NetworkProfile, NetworkRpcEndpoint, ConsensusSigner};
+use evechain_types::{NetworkManifest, NetworkProfile, ConsensusSigner};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

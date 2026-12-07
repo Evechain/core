@@ -173,3 +173,6 @@ Provision a non-signing peer/RPC identity with `scripts/provision-independent-rp
 ## Founder-exit acceptance
 
 After the independent signers, seeds and RPC providers are deployed, manually stop all founder-controlled signer, seed, API, DNS and hosting services. Then run `scripts/accept-beta-founder-exit.sh` with the canonical genesis, quorum-signed manifest, the founder endpoint list, at least three independent signer API endpoints and the independent RPC endpoint set. The test requires founder endpoints to be unreachable, all independent endpoints to remain ready and identity-matched, signer quorum to remain available, and the common ledger height to advance while state roots agree. This script cannot stop founder hosts itself; the shutdown is an explicit operator action that must be recorded in the ceremony evidence.
+
+
+See [`DECENTRALISATION_STAGE_GATES.md`](./DECENTRALISATION_STAGE_GATES.md) for the implementation and external acceptance evidence required by each stage.
