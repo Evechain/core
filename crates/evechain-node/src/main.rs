@@ -94,6 +94,23 @@ enum Commands {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Create the unsigned first or next signed discovery manifest from a verified genesis.
+    CreateManifest {
+        #[arg(long)]
+        genesis_file: PathBuf,
+        #[arg(long)]
+        rpc_endpoints_file: PathBuf,
+        #[arg(long)]
+        bootstrap_peers_file: Option<PathBuf>,
+        #[arg(long, default_value_t = 1)]
+        sequence: u64,
+        #[arg(long)]
+        previous_manifest_hash: Option<String>,
+        #[arg(long, default_value_t = 86400)]
+        validity_seconds: u64,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Add this operator's signature to a shared network manifest (offline)
     SignManifest {
         #[arg(long)]
@@ -231,6 +248,79 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "network_id": network_id,
             "genesis_commitment": commitment,
             "genesis_file": output,
+        }))?);
+        return Ok(());
+    }
+
+    if let Some(Commands::CreateManifest {
+        genesis_file,
+        rpc_endpoints_file,
+        bootstrap_peers_file,
+        sequence,
+        previous_manifest_hash,
+        validity_seconds,
+        output,
+    }) = cli.command
+    {
+        let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
+        genesis.validate()?;
+        let rpc_endpoints: Vec<evechain_types::NetworkRpcEndpoint> =
+            serde_json::from_slice(&std::fs::read(&rpc_endpoints_file)?)?;
+        let bootstrap_peers: Vec<String> = match bootstrap_peers_file {
+            Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+            None => Vec::new(),
+        };
+        if sequence == 0 || validity_seconds == 0 || validity_seconds > 31 * 24 * 60 * 60 {
+            return Err(Box::new(EvechainError::Validation(
+                "manifest sequence must be positive and validity must be 1 second to 31 days".to_string(),
+            )));
+        }
+        if (sequence == 1 && previous_manifest_hash.is_some())
+            || (sequence > 1 && previous_manifest_hash.as_deref().map(|hash| {
+                hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            }) != Some(false))
+        {
+            return Err(Box::new(EvechainError::Validation(
+                "sequence 1 requires no predecessor; later sequences require a 64-character previous manifest hash".to_string(),
+            )));
+        }
+        let issued_at_ms = evechain_types::now_ms();
+        let expires_at_ms = issued_at_ms.checked_add(validity_seconds.saturating_mul(1000))
+            .ok_or_else(|| EvechainError::Validation("manifest expiry timestamp overflow".to_string()))?;
+        let manifest = evechain_types::NetworkManifest {
+            manifest_version: 1,
+            profile: genesis.profile,
+            network_id: genesis.network_id.clone(),
+            genesis_commitment: genesis.commitment_hash()?,
+            protocol_version: genesis.protocol_version.clone(),
+            signer_epoch: genesis.genesis_epoch,
+            signer_set_hash: evechain_types::compute_signer_set_hash(&genesis.initial_signers)?,
+            sequence,
+            previous_manifest_hash,
+            issued_at_ms,
+            expires_at_ms,
+            rpc_endpoints,
+            bootstrap_peers,
+            signatures: Vec::new(),
+        };
+        manifest.validate_for_signing(&genesis.initial_signers, issued_at_ms)?;
+        let bytes = serde_json::to_vec_pretty(&manifest)?;
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&output)
+            .map_err(|error| EvechainError::Storage(format!(
+                "create unsigned manifest without overwriting existing file: {}", error
+            )))?;
+        file.write_all(&bytes)?;
+        file.write_all(b"\n")?;
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "profile": genesis.profile.as_str(),
+            "network_id": genesis.network_id,
+            "genesis_commitment": manifest.genesis_commitment,
+            "manifest_file": output,
+            "sequence": manifest.sequence,
+            "expires_at_ms": manifest.expires_at_ms,
+            "rpc_providers": manifest.rpc_endpoints.len(),
+            "status": "UNSIGNED"
         }))?);
         return Ok(());
     }
