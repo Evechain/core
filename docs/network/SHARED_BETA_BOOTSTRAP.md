@@ -44,13 +44,66 @@ The node's P2P listener must be reachable directly or through a separately opera
 
 ## Signed discovery manifest
 
+First collect the independently verified public endpoint metadata in `rpc-endpoints.json`:
+
+```json
+[
+  {
+    "url": "https://rpc-a.example.org",
+    "operator_id": "operator-a",
+    "node_id": "THE_VERIFIED_NODE_ID_A",
+    "peer_id": "THE_VERIFIED_PEER_ID_A"
+  },
+  {
+    "url": "https://rpc-b.example.org",
+    "operator_id": "operator-b",
+    "node_id": "THE_VERIFIED_NODE_ID_B",
+    "peer_id": "THE_VERIFIED_PEER_ID_B"
+  }
+]
+```
+
+Use actual values returned by live nodes; the example domains and IDs are placeholders, not working endpoints. Save the actual seed multiaddresses one-per-entry in `bootstrap-peers.json`.
+
+Create an unsigned manifest from the canonical genesis:
+
+```sh
+evechain-node create-manifest \
+  --genesis-file ./genesis.json \
+  --rpc-endpoints-file ./rpc-endpoints.json \
+  --bootstrap-peers-file ./bootstrap-peers.json \
+  --sequence 1 \
+  --validity-seconds 86400 \
+  --output ./network-manifest.json
+```
+
+The command verifies the genesis, its signer-set hash, the manifest validity window, at least two distinct RPC operators, unique node and peer identities, HTTPS-only public endpoints, and the bootstrap metadata. It refuses to overwrite an existing manifest. For a later manifest, pass the previous signed manifest hash printed by the previous signing operation and increment the sequence exactly once.
+
+Each authorised signer then signs the same public manifest file offline using:
+
+```sh
+evechain-node --key-passphrase-file ./signer-passphrase \
+  sign-manifest \
+  --manifest-file ./network-manifest.json \
+  --genesis-file ./genesis.json \
+  --signer-key ./signer-key.json \
+  --signer-id <signer-id>
+```
+
+Each operator must take the latest file from the previous operator and add only their own signature. Keep this process serial so one operator does not overwrite another operator's signature. The file's signature list must reach the protocol quorum before it is installed on any public node.
+
+For the embedded API, mount the public manifest in a dedicated read-only directory (separate from private key directories) and set `EVECHAIN_NETWORK_MANIFEST_FILE=/etc/evechain/discovery/network-manifest.json`. The node re-verifies the manifest against its loaded genesis and current signer epoch on every request. A missing, expired or invalid manifest makes `/v1/network/manifest` unavailable; it does not silently serve a weak identity response.
+
 `NetworkManifest` is signed by active consensus signers. Its canonical payload is domain-separated, contains the exact genesis commitment, protocol, signer epoch and signer-set hash, and is accepted only with at least the configured BFT quorum weight. It has a bounded validity period, monotonic sequence, previous-manifest hash, unique HTTPS RPC URLs, operator IDs, node IDs and peer IDs.
 
 Each authorized signer signs the same manifest file offline with `evechain-node --key-passphrase-file <passphrase-file> sign-manifest --manifest-file ./network-manifest.json --genesis-file ./genesis.json --signer-key <signer-key-envelope> --signer-id <signer-id>`. The CLI decrypts the local signer envelope, checks that its public key belongs to the genesis signer set, and adds one signature. Pass the file between operators as public data; do not pass signer envelopes or passphrases. Collect enough signatures to reach the BFT threshold. The node serves `GET /v1/network/manifest` only when `EVECHAIN_NETWORK_MANIFEST_FILE` points to a manifest that verifies against its loaded network identity and current active signer set. Publish identical signed bytes to independent mirrors. A mirror is a distribution channel, not a trust root.
 
-Clients must pin the expected genesis commitment out of band. A manifest, endpoint, DNS name or website cannot establish its own trust root. Never accept a manifest merely because it is returned by the endpoint being checked.
+Clients must pin the expected genesis commitment, initial signer set, signer epoch and current manifest sequence out of band. For sequence greater than one, pin the previous manifest hash independently as well. After a collectively approved update, update these pins through an authenticated release/configuration process; the Explorer intentionally fails closed instead of silently trusting a newer sequence. A manifest, endpoint, DNS name or website cannot establish its own trust root. Never accept a manifest merely because it is returned by the endpoint being checked. The Explorer's host allow-list reduces SSRF exposure, but a hostname allow-list alone cannot prove that DNS never resolves to a private address; use dedicated public RPC hostnames, controlled DNS and network-level egress protections.
 
 ## Profile switching
+
+The node reads `EVECHAIN_PROFILE` at startup and validates the selected profile against the loaded genesis. Beta and Live are separate identities, not an in-place chain toggle. Use a separate genesis file, storage path, node identity, signer key, bootstrap set and API URL for each profile. For example, start Beta with `EVECHAIN_PROFILE=BETA EVECHAIN_GENESIS_FILE=/etc/evechain/beta/genesis.json EVECHAIN_STORAGE_PATH=/var/lib/evechain/beta`; stop it fully before starting Live with the Live-specific paths. Reusing a Beta data directory or identity under Live is not supported. The process must restart to switch; there is no hot-switching of an already-running consensus node.
+
 
 A node selects exactly one profile per process using `EVECHAIN_PROFILE` and loads that profile's matching shared genesis. Set `EVECHAIN_NETWORK_MANIFEST_FILE` to the signed manifest file for that exact profile and genesis. The embedded API refuses to serve an invalid, expired, wrong-epoch or sub-quorum manifest. Switching between Beta and Live means stopping the process and restarting it with the other profile's genesis, network ID, storage directory, identity, peer set and API URL. Do not mutate the profile of a running database or reuse storage across profiles. A node cannot be on Beta and Live simultaneously.
 

@@ -28,6 +28,7 @@ services:
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NETWORK_MANIFEST_FILE: /etc/evechain/discovery/network-manifest.json
       EVECHAIN_NODE_KIND: SIGNER_NODE
       EVECHAIN_ENABLE_SIGNER: "true"
       EVECHAIN_ENABLE_PUBLIC_API: "true"
@@ -47,6 +48,7 @@ services:
     volumes:
       - node1_data:/var/lib/evechain
       - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/discovery:/etc/evechain/discovery:ro
       - ./beta/signer-1/node-identity.json:/etc/evechain/keys/node-identity.json:ro
       - ./beta/signer-1/signer-key.json:/etc/evechain/keys/signer-key.json:ro
       - ./beta/signer-1/key-passphrase:/run/evechain/key-passphrase:ro
@@ -84,6 +86,7 @@ services:
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NETWORK_MANIFEST_FILE: /etc/evechain/discovery/network-manifest.json
       EVECHAIN_NODE_KIND: SIGNER_NODE
       EVECHAIN_ENABLE_SIGNER: "true"
       EVECHAIN_ENABLE_PUBLIC_API: "true"
@@ -104,6 +107,7 @@ services:
     volumes:
       - node2_data:/var/lib/evechain
       - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/discovery:/etc/evechain/discovery:ro
       - ./beta/signer-2/node-identity.json:/etc/evechain/keys/node-identity.json:ro
       - ./beta/signer-2/signer-key.json:/etc/evechain/keys/signer-key.json:ro
       - ./beta/signer-2/key-passphrase:/run/evechain/key-passphrase:ro
@@ -141,6 +145,7 @@ services:
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NETWORK_MANIFEST_FILE: /etc/evechain/discovery/network-manifest.json
       EVECHAIN_NODE_KIND: SIGNER_NODE
       EVECHAIN_ENABLE_SIGNER: "true"
       EVECHAIN_ENABLE_PUBLIC_API: "true"
@@ -161,6 +166,7 @@ services:
     volumes:
       - node3_data:/var/lib/evechain
       - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/discovery:/etc/evechain/discovery:ro
       - ./beta/signer-3/node-identity.json:/etc/evechain/keys/node-identity.json:ro
       - ./beta/signer-3/signer-key.json:/etc/evechain/keys/signer-key.json:ro
       - ./beta/signer-3/key-passphrase:/run/evechain/key-passphrase:ro
@@ -198,6 +204,7 @@ services:
       EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
       EVECHAIN_WEB4_ENABLED: ${EVECHAIN_WEB4_ENABLED:-true}
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
+      EVECHAIN_NETWORK_MANIFEST_FILE: /etc/evechain/discovery/network-manifest.json
       EVECHAIN_NODE_KIND: SIGNER_NODE
       EVECHAIN_ENABLE_SIGNER: "true"
       EVECHAIN_ENABLE_PUBLIC_API: "true"
@@ -218,6 +225,7 @@ services:
     volumes:
       - node4_data:/var/lib/evechain
       - ./beta/genesis.json:/etc/evechain/genesis.json:ro
+      - ./beta/discovery:/etc/evechain/discovery:ro
       - ./beta/signer-4/node-identity.json:/etc/evechain/keys/node-identity.json:ro
       - ./beta/signer-4/signer-key.json:/etc/evechain/keys/signer-key.json:ro
       - ./beta/signer-4/key-passphrase:/run/evechain/key-passphrase:ro

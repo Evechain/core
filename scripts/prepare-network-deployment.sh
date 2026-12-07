@@ -166,6 +166,8 @@ fi
 umask 077
 mkdir -p "$OUTPUT_DIR"
 chmod 0700 "$OUTPUT_DIR"
+mkdir -p "$OUTPUT_DIR/discovery"
+chmod 0750 "$OUTPUT_DIR/discovery"
 
 make_passphrase() {
   local path="$1"

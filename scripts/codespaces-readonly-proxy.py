@@ -18,7 +18,10 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 ALLOWED_ROUTES = frozenset({
     "/healthz",
     "/readyz",
+    "/v1/network/info",
+    "/v1/network/manifest",
     "/v1/network/status",
+    "/v1/consensus/status",
     "/v1/explorer/network",
 })
 
