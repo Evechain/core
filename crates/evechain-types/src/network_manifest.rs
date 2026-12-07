@@ -24,17 +24,6 @@ pub struct NetworkManifestSignature {
     pub signature: String,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct NetworkManifestVerification<'a> {
-    pub expected_profile: crate::protocol_version::NetworkProfile,
-    pub expected_network_id: &'a str,
-    pub expected_genesis_commitment: &'a str,
-    pub expected_protocol_version: &'a str,
-    pub expected_signer_epoch: u64,
-    pub trusted_signers: &'a [ConsensusSigner],
-    pub now_ms: u64,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkManifest {
     pub manifest_version: u16,
@@ -237,16 +226,16 @@ impl NetworkManifest {
         Ok(())
     }
 
-    pub fn verify(&self, verification: NetworkManifestVerification<'_>) -> VResult<()> {
-        let NetworkManifestVerification {
-            expected_profile,
-            expected_network_id,
-            expected_genesis_commitment,
-            expected_protocol_version,
-            expected_signer_epoch,
-            trusted_signers,
-            now_ms,
-        } = verification;
+    pub fn verify(
+        &self,
+        expected_profile: crate::protocol_version::NetworkProfile,
+        expected_network_id: &str,
+        expected_genesis_commitment: &str,
+        expected_protocol_version: &str,
+        expected_signer_epoch: u64,
+        trusted_signers: &[ConsensusSigner],
+        now_ms: u64,
+    ) -> VResult<()> {
         if self.manifest_version != 2
             || self.profile != expected_profile
             || self.network_id != expected_network_id
@@ -471,40 +460,56 @@ mod tests {
         (manifest, keys, signers)
     }
 
-    fn verification<'a>(
-        network_id: &'a str,
-        genesis_commitment: &'a str,
-        signers: &'a [ConsensusSigner],
-    ) -> NetworkManifestVerification<'a> {
-        NetworkManifestVerification {
-            expected_profile: NetworkProfile::Beta,
-            expected_network_id: network_id,
-            expected_genesis_commitment: genesis_commitment,
-            expected_protocol_version: PROTOCOL_VERSION,
-            expected_signer_epoch: 1,
-            trusted_signers: signers,
-            now_ms: crate::now_ms(),
-        }
-    }
-
     #[test]
     fn manifest_requires_threshold_signatures_and_pinned_identity() {
         let (mut m, keys, signers) = fixture();
         m.sign("signer_1", &keys[0], &signers).unwrap();
         m.sign("signer_2", &keys[1], &signers).unwrap();
         assert!(m
-            .verify(verification("evechain-beta", &"a".repeat(64), &signers))
+            .verify(
+                NetworkProfile::Beta,
+                "evechain-beta",
+                &"a".repeat(64),
+                PROTOCOL_VERSION,
+                1,
+                &signers,
+                crate::now_ms()
+            )
             .is_err());
         m.sign("signer_3", &keys[2], &signers).unwrap();
         assert!(m
-            .verify(verification("evechain-beta", &"a".repeat(64), &signers))
+            .verify(
+                NetworkProfile::Beta,
+                "evechain-beta",
+                &"a".repeat(64),
+                PROTOCOL_VERSION,
+                1,
+                &signers,
+                crate::now_ms()
+            )
             .is_ok());
         assert!(m.validate_for_signing(&signers, crate::now_ms()).is_ok());
         assert!(m
-            .verify(verification("twin-network", &"a".repeat(64), &signers))
+            .verify(
+                NetworkProfile::Beta,
+                "twin-network",
+                &"a".repeat(64),
+                PROTOCOL_VERSION,
+                1,
+                &signers,
+                crate::now_ms()
+            )
             .is_err());
         assert!(m
-            .verify(verification("evechain-beta", &"b".repeat(64), &signers))
+            .verify(
+                NetworkProfile::Beta,
+                "evechain-beta",
+                &"b".repeat(64),
+                PROTOCOL_VERSION,
+                1,
+                &signers,
+                crate::now_ms()
+            )
             .is_err());
     }
 

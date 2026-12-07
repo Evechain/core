@@ -13,6 +13,8 @@ import (
  "time"
 )
 
+const maxUint64 = ^uint64(0)
+
 type DiscoverySigner struct {
  SignerID string `json:"signer_id"`
  NodeID string `json:"node_id"`
@@ -154,14 +156,14 @@ func verifyDiscoveryManifest(m NetworkManifestV2,o NetworkDiscoveryOptions) erro
    total+=s.Weight; active[s.SignerID]=s; nodeIDs[s.NodeID]=true; pubkeys[strings.ToLower(s.SignerPubkeyHex)]=true
   }
  }
- if len(active)<4 || total==0 || total>math.MaxUint64/10000 {return fmt.Errorf("trusted signer set is incomplete or exceeds safe weight limits")}
+ if len(active)<4 || total==0 || total>maxUint64/10000 {return fmt.Errorf("trusted signer set is incomplete or exceeds safe weight limits")}
  unsigned:=m; unsigned.Signatures=[]DiscoverySignature{}
  payload,err:=CanonicalJSONBytes(map[string]any{"domain":"evechain/network-manifest/v2","manifest":unsigned}); if err!=nil{return err}
  seen:=map[string]bool{}; var signed uint64
  for _,sig:=range m.Signatures {
   s,ok:=active[sig.SignerID]; if !ok || seen[sig.SignerID] {return fmt.Errorf("manifest contains unknown or duplicate signer")}
   okSig,err:=VerifyEd25519(s.SignerPubkeyHex,payload,sig.Signature); if err!=nil || !okSig{return fmt.Errorf("invalid manifest signature from %s",sig.SignerID)}
-  if signed>math.MaxUint64-s.Weight {return fmt.Errorf("signature weight overflow")}
+  if signed>maxUint64-s.Weight {return fmt.Errorf("signature weight overflow")}
   signed+=s.Weight; seen[sig.SignerID]=true
  }
  if signed*10000<total*uint64(m.QuorumThresholdBps){return fmt.Errorf("manifest signatures do not meet the pinned signer quorum")}
