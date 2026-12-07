@@ -331,11 +331,12 @@ export async function verifyNetworkManifestDocument(
     throw new Error("Manifest signer-set hash does not match the independently pinned signer set");
   }
 
-  if (manifest.rpc_endpoints.length === 0) throw new Error("Manifest contains no RPC providers");
+  if (manifest.rpc_endpoints.length < 2) throw new Error("Manifest requires at least two independent RPC providers");
   const allowedHosts = parseRpcAllowedHosts(profile);
   const urls = new Set<string>();
   const nodeIds = new Set<string>();
   const peerIds = new Set<string>();
+  const operatorIds = new Set<string>();
   for (const descriptor of manifest.rpc_endpoints) {
     if (!descriptor || typeof descriptor.url !== "string"
       || typeof descriptor.operator_id !== "string" || !descriptor.operator_id.trim()
@@ -344,12 +345,14 @@ export async function verifyNetworkManifestDocument(
       throw new Error("Manifest RPC provider metadata is incomplete");
     }
     const endpoint = safeRpcEndpoint(descriptor.url, allowedHosts);
-    if (!endpoint || urls.has(endpoint) || nodeIds.has(descriptor.node_id) || peerIds.has(descriptor.peer_id)) {
+    if (!endpoint || urls.has(endpoint) || nodeIds.has(descriptor.node_id)
+      || peerIds.has(descriptor.peer_id) || operatorIds.has(descriptor.operator_id)) {
       throw new Error("Manifest contains an unsafe or duplicate RPC provider URL, node ID or peer ID");
     }
     urls.add(endpoint);
     nodeIds.add(descriptor.node_id);
     peerIds.add(descriptor.peer_id);
+    operatorIds.add(descriptor.operator_id);
   }
   if (manifest.bootstrap_peers.some(peer => typeof peer !== "string" || !peer.startsWith("/")
     || /[\u0000-\u001f]/.test(peer))

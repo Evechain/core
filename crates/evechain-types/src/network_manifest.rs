@@ -331,12 +331,12 @@ mod tests {
         let (mut m,keys,signers)=fixture();
         m.sign("signer_1",&keys[0],&signers).unwrap();
         m.sign("signer_2",&keys[1],&signers).unwrap();
-        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
         m.sign("signer_3",&keys[2],&signers).unwrap();
-        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_ok());
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_ok());
         assert!(m.validate_for_signing(&signers, 1500).is_ok());
-        assert!(m.verify(NetworkProfile::Beta,"twin-network",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
-        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"b".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        assert!(m.verify(NetworkProfile::Beta,"twin-network",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
+        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"b".repeat(64),PROTOCOL_VERSION,1,&signers,crate::now_ms()).is_err());
     }
 
     #[test]
@@ -377,11 +377,9 @@ mod tests {
     fn manifest_rejects_http_duplicate_endpoints_and_expired_documents() {
         let (mut m,keys,signers)=fixture();
         m.rpc_endpoints[0].url="http://rpc-a.example.org".into();
-        for i in 0..3 { m.sign(&format!("signer_{}",i+1),&keys[i],&signers).unwrap(); }
-        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
-        let (mut m,keys,signers)=fixture();
-        m.expires_at_ms=1400;
-        for i in 0..3 { m.sign(&format!("signer_{}",i+1),&keys[i],&signers).unwrap(); }
-        assert!(m.verify(NetworkProfile::Beta,"evechain-beta",&"a".repeat(64),PROTOCOL_VERSION,1,&signers,1500).is_err());
+        assert!(m.validate_for_signing(&signers, crate::now_ms()).is_err());
+        let (mut m, _keys, signers)=fixture();
+        m.expires_at_ms=crate::now_ms();
+        assert!(m.validate_for_signing(&signers, crate::now_ms()).is_err());
     }
 }

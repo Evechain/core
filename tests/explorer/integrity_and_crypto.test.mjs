@@ -263,12 +263,20 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
     previous_manifest_hash: null,
     issued_at_ms: now - 1000,
     expires_at_ms: now + 60 * 60 * 1000,
-    rpc_endpoints: [{
-      url: "https://rpc-beta.example.org",
-      operator_id: "operator-beta",
-      node_id: "rpc-node-beta",
-      peer_id: "12D3KooWTestPeer",
-    }],
+    rpc_endpoints: [
+      {
+        url: "https://rpc-beta.example.org",
+        operator_id: "operator-beta",
+        node_id: "rpc-node-beta",
+        peer_id: "12D3KooWTestPeer",
+      },
+      {
+        url: "https://rpc-beta-b.example.org",
+        operator_id: "operator-beta-b",
+        node_id: "rpc-node-beta-b",
+        peer_id: "12D3KooWTestPeerB",
+      },
+    ],
     bootstrap_peers: [],
     signatures: [],
   };
@@ -288,7 +296,7 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
     EVECHAIN_BETA_EXPECTED_SIGNER_EPOCH: "1",
     EVECHAIN_BETA_EXPECTED_MANIFEST_SEQUENCE: "1",
     EVECHAIN_BETA_TRUSTED_SIGNERS_JSON: JSON.stringify(signers),
-    EVECHAIN_BETA_RPC_ALLOWED_HOSTS: "rpc-beta.example.org",
+    EVECHAIN_BETA_RPC_ALLOWED_HOSTS: "rpc-beta.example.org;rpc-beta-b.example.org",
   };
   const previous = {};
   for (const [name, value] of Object.entries(keys)) {
