@@ -5,9 +5,16 @@ export {
   disconnectedStatusDto,
   mapNetworkSnapshotToWorkbenchProps,
   type WorkbenchInitialProps,
-} from "./snapshot-mapper";
+} from "./snapshot-mapper.ts";
 
 export type ExplorerNetworkProfile = "BETA" | "LIVE";
+
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) <= 0x1f) return true;
+  }
+  return false;
+}
 
 type JsonRecord = Record<string, unknown>;
 type TrustedSigner = {
@@ -365,7 +372,7 @@ export async function verifyNetworkManifestDocument(
     operatorIds.add(descriptor.operator_id);
   }
   if (manifest.bootstrap_peers.some(peer => typeof peer !== "string" || !peer.startsWith("/")
-    || /[\u0000-\u001f]/.test(peer))
+    || hasControlCharacters(peer))
     || new Set(manifest.bootstrap_peers).size !== manifest.bootstrap_peers.length) {
     throw new Error("Manifest bootstrap peer list is malformed or contains duplicates");
   }
