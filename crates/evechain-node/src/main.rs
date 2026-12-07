@@ -78,6 +78,30 @@ enum Commands {
         #[arg(long, default_value = "scheduled_rotation")]
         reason: String,
     },
+    /// Assemble one shared BETA/LIVE genesis from independent operators' public metadata
+    AssembleGenesis {
+        #[arg(long, default_value = "BETA")]
+        profile: String,
+        #[arg(long)]
+        network_id: String,
+        #[arg(long, default_value = "Evechain Beta")]
+        network_name: String,
+        #[arg(long)]
+        operator_metadata_dir: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Add this operator's signature to a shared network manifest (offline)
+    SignManifest {
+        #[arg(long)]
+        manifest_file: PathBuf,
+        #[arg(long)]
+        genesis_file: PathBuf,
+        #[arg(long)]
+        signer_key: PathBuf,
+        #[arg(long)]
+        signer_id: String,
+    },
     /// Run the node runtime and optional public HTTP/WebSocket API
     Run,
 }
@@ -149,6 +173,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "storage_security_mode": id.storage_security_mode,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
+        return Ok(());
+    }
+
+    if let Some(Commands::AssembleGenesis { profile, network_id, network_name, operator_metadata_dir, output }) = cli.command {
+        let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
+            EvechainError::Validation(format!("invalid network profile `{profile}`"))
+        })?;
+        let commitment = evechain_node::assemble_genesis_from_operator_metadata(
+            parsed_profile, &network_id, &network_name, &operator_metadata_dir, &output,
+        )?;
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "profile": parsed_profile.as_str(),
+            "network_id": network_id,
+            "genesis_commitment": commitment,
+            "genesis_file": output,
+        }))?);
+        return Ok(());
+    }
+
+    if let Some(Commands::SignManifest { manifest_file, genesis_file, signer_key, signer_id }) = cli.command {
+        let pass = passphrase.ok_or_else(|| EvechainError::Authorization("manifest signing requires --key-passphrase-file".into()))?;
+        let envelope: evechain_types::EncryptedKeyEnvelope = serde_json::from_slice(&std::fs::read(&signer_key)?)?;
+        let protected = evechain_types::ProtectedSigningKey::from_envelope(&envelope, pass.as_str())?;
+        let key = protected.to_keypair_material_in_memory();
+        let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
+        let mut manifest: evechain_types::NetworkManifest = serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
+        manifest.sign(&signer_id, &key, &genesis.initial_signers)?;
+        let bytes = serde_json::to_vec_pretty(&manifest)?;
+        let temporary = manifest_file.with_extension("json.tmp");
+        std::fs::write(&temporary, bytes)?;
+        std::fs::rename(&temporary, &manifest_file)?;
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "manifest_file": manifest_file,
+            "signer_id": signer_id,
+            "manifest_hash": manifest.manifest_hash()?,
+            "signature_count": manifest.signatures.len(),
+        }))?);
         return Ok(());
     }
 
