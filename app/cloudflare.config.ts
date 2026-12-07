@@ -1,7 +1,29 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
-const betaApiUrl = process.env.EVECHAIN_BETA_API_URL?.trim() ?? "";
-const liveApiUrl = process.env.EVECHAIN_LIVE_API_URL?.trim() ?? "";
+const envText = (name: string) => process.env[name]?.trim() ?? "";
+
+const networkBindings = (profile: "BETA" | "LIVE") => {
+  const prefix = "EVECHAIN_" + profile;
+  const suffixes = [
+    "API_URL",
+    "API_URLS",
+    "MANIFEST_URLS",
+    "EXPECTED_NETWORK_ID",
+    "EXPECTED_GENESIS_COMMITMENT",
+    "EXPECTED_PROTOCOL_VERSION",
+    "EXPECTED_SIGNER_EPOCH",
+    "EXPECTED_MANIFEST_SEQUENCE",
+    "EXPECTED_PREVIOUS_MANIFEST_HASH",
+    "TRUSTED_SIGNERS_JSON",
+    "RPC_ALLOWED_HOSTS",
+  ];
+  return Object.fromEntries(
+    suffixes.map((suffix) => [
+      prefix + "_" + suffix,
+      bindings.text(envText(prefix + "_" + suffix)),
+    ]),
+  );
+};
 
 export default defineConfig({
   accountId:
@@ -18,8 +40,8 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      EVECHAIN_BETA_API_URL: bindings.text(betaApiUrl),
-      EVECHAIN_LIVE_API_URL: bindings.text(liveApiUrl),
+      ...networkBindings("BETA"),
+      ...networkBindings("LIVE"),
     },
   }),
 });
