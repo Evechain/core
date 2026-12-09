@@ -198,7 +198,7 @@ impl PeerRegistry {
 #[cfg(test)]
 mod tests {
     use super::PeerRegistry;
-    use evechain_types::PROTOCOL_VERSION;
+    use evechain_types::{NetworkProfile, PROTOCOL_VERSION};
 
     #[test]
     fn identify_node_id_is_bound_to_authenticated_transport_key() {
