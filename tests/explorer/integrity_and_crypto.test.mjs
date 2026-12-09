@@ -252,13 +252,14 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
   }));
   const now = Date.now();
   const manifest = {
-    manifest_version: 1,
+    manifest_version: 2,
     profile: "BETA",
     network_id: "vector-beta-test",
     genesis_commitment: "ab".repeat(32),
     protocol_version: "vector-network/2.0.0",
     signer_epoch: 1,
     signer_set_hash: manifestHash(signers.slice().sort((a, b) => a.signer_id.localeCompare(b.signer_id))),
+    quorum_threshold_bps: 6667,
     sequence: 1,
     previous_manifest_hash: null,
     issued_at_ms: now - 1000,
@@ -281,7 +282,7 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
     signatures: [],
   };
   const payload = canonicalBytes({
-    domain: "evechain/network-manifest/v1",
+    domain: "evechain/network-manifest/v2",
     manifest: { ...manifest, signatures: [] },
   });
   manifest.signatures = await Promise.all(seeds.slice(0, 3).map(async (seed, index) => ({
