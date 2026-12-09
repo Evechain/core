@@ -67,7 +67,7 @@ type VerifiedProvider = {
 
 const encoder = new TextEncoder();
 const PROTOCOL_VERSION = "vector-network/2.0.0";
-const MANIFEST_DOMAIN = "evechain/network-manifest/v1";
+const MANIFEST_DOMAIN = "evechain/network-manifest/v2";
 const BFT_QUORUM_BPS = 6667;
 const MANIFEST_MAX_AGE_MS = 31 * 24 * 60 * 60 * 1000;
 
