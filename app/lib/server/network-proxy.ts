@@ -371,6 +371,9 @@ export async function verifyNetworkManifestDocument(
     peerIds.add(descriptor.peer_id);
     operatorIds.add(descriptor.operator_id);
   }
+  if (manifest.bootstrap_peers.length < 2) {
+    throw new Error("Manifest requires at least two independent bootstrap peers");
+  }
   if (manifest.bootstrap_peers.some(peer => typeof peer !== "string" || !peer.startsWith("/")
     || hasControlCharacters(peer))
     || new Set(manifest.bootstrap_peers).size !== manifest.bootstrap_peers.length) {
