@@ -278,7 +278,10 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
         peer_id: "12D3KooWTestPeerB",
       },
     ],
-    bootstrap_peers: [],
+    bootstrap_peers: [
+      "/dns4/seed-a.example.org/tcp/7001/p2p/12D3KooWExample",
+      "/dns4/seed-b.example.org/tcp/7001/p2p/12D3KooWExample2",
+    ],
     signatures: [],
   };
   const payload = canonicalBytes({
@@ -308,6 +311,11 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
     const verified = await verifyNetworkManifestDocument(manifest, "BETA");
     assert.equal(verified.manifest.network_id, "vector-beta-test");
     assert.equal(verified.hash, manifestHash(manifest));
+    const missingBootstrapPeers = { ...manifest, bootstrap_peers: [] };
+    await assert.rejects(
+      () => verifyNetworkManifestDocument(missingBootstrapPeers, "BETA"),
+      /at least two independent bootstrap peers/,
+    );
     const twin = { ...manifest, network_id: "vector-beta-twin" };
     await assert.rejects(() => verifyNetworkManifestDocument(twin, "BETA"));
     const badSignature = {
