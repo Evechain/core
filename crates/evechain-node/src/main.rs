@@ -164,6 +164,13 @@ fn read_passphrase(
     Ok(None)
 }
 
+fn cli_error<E>(error: E) -> Box<dyn std::error::Error + Send + Sync>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    Box::new(error)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing_subscriber::fmt()
@@ -205,12 +212,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             &opts,
         )?;
         if weight == 0 {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "--weight must be a positive integer".to_string(),
             )));
         }
         if signer && operator_id.is_none() {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "signer identity provisioning requires --operator-id; shared genesis assembly requires an operator-signed public metadata record".to_string(),
             )));
         }
@@ -219,7 +226,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 || operator.len() > 128
                 || operator.chars().any(char::is_control)
             {
-                return Err(Box::new(EvechainError::Validation(
+                return Err(cli_error(EvechainError::Validation(
                     "operator_id must be 1-128 printable characters".to_string(),
                 )));
             }
@@ -318,7 +325,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             None => Vec::new(),
         };
         if sequence == 0 || validity_seconds == 0 || validity_seconds > 31 * 24 * 60 * 60 {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "manifest sequence must be positive and validity must be 1 second to 31 days"
                     .to_string(),
             )));
@@ -330,7 +337,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .map(|hash| hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
                     != Some(false))
         {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "sequence 1 requires no predecessor; later sequences require a 64-character previous manifest hash".to_string(),
             )));
         }
@@ -417,7 +424,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             || manifest.signer_set_hash != signer_set_hash
             || manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps
         {
-            return Err(Box::new(EvechainError::ProfileMismatch(
+            return Err(cli_error(EvechainError::ProfileMismatch(
                 "manifest identity, genesis commitment, epoch or signer-set hash does not match the supplied genesis".to_string(),
             )));
         }
@@ -429,7 +436,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .map(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
                     != Some(false))
         {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "manifest sequence and previous_manifest_hash linkage are inconsistent".to_string(),
             )));
         }
@@ -454,7 +461,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let genesis: GenesisConfig = serde_json::from_slice(&std::fs::read(&genesis_file)?)?;
         genesis.validate()?;
         if genesis.profile != NetworkProfile::Beta {
-            return Err(Box::new(EvechainError::ProfileMismatch(
+            return Err(cli_error(EvechainError::ProfileMismatch(
                 "this ceremony verifier accepts shared BETA genesis only".into(),
             )));
         }
@@ -464,7 +471,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .filter(|signer| signer.active)
             .collect();
         if active.len() < 4 {
-            return Err(Box::new(EvechainError::Consensus(
+            return Err(cli_error(EvechainError::Consensus(
                 "shared BETA genesis requires at least four active initial signers".into(),
             )));
         }
@@ -475,12 +482,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         })?;
         for signer in &active {
             if !node_ids.insert(signer.node_id.as_str()) {
-                return Err(Box::new(EvechainError::Consensus(
+                return Err(cli_error(EvechainError::Consensus(
                     "shared BETA genesis reuses a node identity across signers".into(),
                 )));
             }
             if (signer.weight as u128) * 3 > total_weight as u128 {
-                return Err(Box::new(EvechainError::Consensus(
+                return Err(cli_error(EvechainError::Consensus(
                     "shared BETA genesis assigns more than one-third voting weight to one signer"
                         .into(),
                 )));
@@ -513,7 +520,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let manifest: evechain_types::NetworkManifest =
             serde_json::from_slice(&std::fs::read(&manifest_file)?)?;
         if manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
-            return Err(Box::new(EvechainError::Consensus(
+            return Err(cli_error(EvechainError::Consensus(
                 "manifest quorum threshold does not match canonical genesis consensus parameters"
                     .into(),
             )));
@@ -604,9 +611,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     if let Some(nid) = cli.network_id {
         if nid.trim().is_empty() {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "--network-id cannot be empty".to_string(),
-            )) as Box<dyn std::error::Error + Send + Sync>);
+            )));
         }
         cfg.network_id = nid;
     }
@@ -640,7 +647,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let manifest: evechain_types::NetworkManifest =
             serde_json::from_slice(&std::fs::read(manifest_path)?)?;
         if manifest.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {
-            return Err(Box::new(EvechainError::Consensus(
+            return Err(cli_error(EvechainError::Consensus(
                 "network manifest quorum threshold differs from the loaded genesis".into(),
             )));
         }
@@ -658,7 +665,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut unique = std::collections::BTreeSet::new();
         discovered.retain(|peer| unique.insert(peer.clone()));
         if discovered.len() < 2 {
-            return Err(Box::new(EvechainError::Validation(
+            return Err(cli_error(EvechainError::Validation(
                 "authenticated network manifest did not provide two distinct bootstrap peers"
                     .into(),
             )));
@@ -737,7 +744,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 match api_result {
                     Ok(Ok(())) => {
                         let _ = node_task.await;
-                        return Err(Box::new(std::io::Error::other(
+                        return Err(cli_error(std::io::Error::other(
                             "API server exited unexpectedly",
                         )));
                     }
@@ -747,7 +754,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     }
                     Err(join_error) => {
                         let _ = node_task.await;
-                        return Err(Box::new(join_error));
+                        return Err(cli_error(join_error));
                     }
                 }
             }
