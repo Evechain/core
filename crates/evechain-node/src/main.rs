@@ -177,8 +177,8 @@ fn validate_beta_runtime_trust(
     has_explicit_genesis: bool,
     has_manifest: bool,
 ) -> Result<(), EvechainError> {
-    let beta_runtime = configured_profile == NetworkProfile::Beta
-        || genesis_profile == Some(NetworkProfile::Beta);
+    let beta_runtime =
+        configured_profile == NetworkProfile::Beta || genesis_profile == Some(NetworkProfile::Beta);
     if beta_runtime && !has_explicit_genesis {
         return Err(EvechainError::Validation(
             "BETA runtime requires the explicit canonical genesis file and a quorum-signed NetworkManifest v2".into(),
@@ -706,11 +706,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             trusted_signers: &genesis.initial_signers,
             now_ms: evechain_types::now_ms(),
         })?;
-        cfg.bootstrap_peers = select_manifest_bootstrap_peers(
-            &cfg.bootstrap_peers,
-            &manifest.bootstrap_peers,
-        )
-        .map_err(cli_error)?;
+        cfg.bootstrap_peers =
+            select_manifest_bootstrap_peers(&cfg.bootstrap_peers, &manifest.bootstrap_peers)
+                .map_err(cli_error)?;
     }
 
     let shutdown = ShutdownSignal::new();
@@ -805,7 +803,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod beta_manifest_startup_tests {
     use super::{select_manifest_bootstrap_peers, validate_beta_runtime_trust};
@@ -814,19 +811,46 @@ mod beta_manifest_startup_tests {
     #[test]
     fn beta_runtime_requires_explicit_genesis_and_signed_manifest() {
         assert!(validate_beta_runtime_trust(NetworkProfile::Beta, None, false, false).is_err());
-        assert!(validate_beta_runtime_trust(NetworkProfile::Beta, Some(NetworkProfile::Beta), true, false).is_err());
-        assert!(validate_beta_runtime_trust(NetworkProfile::Sandbox, Some(NetworkProfile::Beta), true, true).is_ok());
-        assert!(validate_beta_runtime_trust(NetworkProfile::Sandbox, Some(NetworkProfile::Sandbox), true, false).is_ok());
+        assert!(validate_beta_runtime_trust(
+            NetworkProfile::Beta,
+            Some(NetworkProfile::Beta),
+            true,
+            false
+        )
+        .is_err());
+        assert!(validate_beta_runtime_trust(
+            NetworkProfile::Sandbox,
+            Some(NetworkProfile::Beta),
+            true,
+            true
+        )
+        .is_ok());
+        assert!(validate_beta_runtime_trust(
+            NetworkProfile::Sandbox,
+            Some(NetworkProfile::Sandbox),
+            true,
+            false
+        )
+        .is_ok());
     }
 
     #[test]
     fn signed_manifest_is_the_only_beta_bootstrap_peer_source() {
         let signed = vec![
-            "/dns4/seed-a.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f1".to_string(),
-            "/dns4/seed-b.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f2".to_string(),
+            "/dns4/seed-a.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f1"
+                .to_string(),
+            "/dns4/seed-b.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f2"
+                .to_string(),
         ];
-        assert_eq!(select_manifest_bootstrap_peers(&[], &signed).unwrap(), signed);
-        assert!(select_manifest_bootstrap_peers(&["/ip4/1.1.1.1/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f3".into()], &signed).is_err());
+        assert_eq!(
+            select_manifest_bootstrap_peers(&[], &signed).unwrap(),
+            signed
+        );
+        assert!(select_manifest_bootstrap_peers(
+            &["/ip4/1.1.1.1/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f3".into()],
+            &signed
+        )
+        .is_err());
         assert!(select_manifest_bootstrap_peers(&[], &signed[..1]).is_err());
     }
 }
