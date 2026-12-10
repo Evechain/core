@@ -51,14 +51,22 @@ for i in range(1, 5):
             f"beta node-{i} must use a read-only root filesystem and drop Linux capabilities")
     require("no-new-privileges:true" in svc.get("security_opt", []),
             f"beta node-{i} must disable privilege escalation")
-    require(any(f"./beta/signer-{i}/node-identity.json:" in v for v in volumes),
-            f"beta node-{i} must mount its unique node identity")
-    require(any(f"./beta/signer-{i}/signer-key.json:" in v for v in volumes),
-            f"beta node-{i} must mount its unique signer key")
-    require(any(f"./beta/signer-{i}/key-passphrase:" in v for v in volumes),
-            f"beta node-{i} must mount its passphrase file read-only")
-    require(any("./beta/genesis.json:" in v for v in volumes),
-            f"beta node-{i} must mount the shared genesis")
+    require(any(
+        v.endswith(f"/signer-{i}/node-identity.json:/etc/evechain/keys/node-identity.json:ro")
+        for v in volumes
+    ), f"beta node-{i} must mount its unique node identity read-only")
+    require(any(
+        v.endswith(f"/signer-{i}/signer-key.json:/etc/evechain/keys/signer-key.json:ro")
+        for v in volumes
+    ), f"beta node-{i} must mount its unique signer key read-only")
+    require(any(
+        v.endswith(f"/signer-{i}/key-passphrase:/run/evechain/key-passphrase:ro")
+        for v in volumes
+    ), f"beta node-{i} must mount its passphrase file read-only")
+    require(any(
+        v.endswith("/genesis.json:/etc/evechain/genesis.json:ro")
+        for v in volumes
+    ), f"beta node-{i} must mount the shared genesis read-only")
 
 require(all(f"node-{i}" in prod_services for i in range(1, 5)),
         "live Compose must define four signers")

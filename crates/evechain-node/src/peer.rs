@@ -115,7 +115,7 @@ impl PeerRegistry {
     /// Whether a peer advertises the proposer-forwarding RPC extension.
     /// Only the current identity-bound handshake version is accepted.
     pub fn supports_api_forward(agent: &str) -> bool {
-        agent.split('|').last() == Some("api-forward-v2")
+        agent.split('|').next_back() == Some("api-forward-v2")
     }
 
     /// Advertise the complete immutable network identity during libp2p Identify.
