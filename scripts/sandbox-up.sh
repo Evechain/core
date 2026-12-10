@@ -108,6 +108,7 @@ for i in 1 2 3 4; do
       --node-key "$SANDBOX_DIR/node$i/node.key.json" \
       --signer-key "$SANDBOX_DIR/node$i/signer.key.json" \
       --signer-id "signer_$i" \
+      --operator-id "local-sandbox-lab" \
       --profile sandbox \
       --signer > "$SANDBOX_DIR/node$i/init.json"
   fi
