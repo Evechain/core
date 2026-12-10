@@ -171,6 +171,44 @@ where
     Box::new(error)
 }
 
+fn validate_beta_runtime_trust(
+    configured_profile: NetworkProfile,
+    genesis_profile: Option<NetworkProfile>,
+    has_explicit_genesis: bool,
+    has_manifest: bool,
+) -> Result<(), EvechainError> {
+    let beta_runtime = configured_profile == NetworkProfile::Beta
+        || genesis_profile == Some(NetworkProfile::Beta);
+    if beta_runtime && !has_explicit_genesis {
+        return Err(EvechainError::Validation(
+            "BETA runtime requires the explicit canonical genesis file and a quorum-signed NetworkManifest v2".into(),
+        ));
+    }
+    if beta_runtime && !has_manifest {
+        return Err(EvechainError::Authorization(
+            "BETA runtime cannot start without EVECHAIN_NETWORK_MANIFEST_FILE; unsigned bootstrap configuration is not trusted".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn select_manifest_bootstrap_peers(
+    configured_peers: &[String],
+    signed_peers: &[String],
+) -> Result<Vec<String>, EvechainError> {
+    if signed_peers.len() < 2 {
+        return Err(EvechainError::Validation(
+            "quorum-signed network manifest must provide at least two bootstrap peers".into(),
+        ));
+    }
+    if !configured_peers.is_empty() && configured_peers != signed_peers {
+        return Err(EvechainError::Authorization(
+            "unsigned bootstrap_peers configuration conflicts with the quorum-signed NetworkManifest; the manifest is the only trusted source".into(),
+        ));
+    }
+    Ok(signed_peers.to_vec())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing_subscriber::fmt()
@@ -638,6 +676,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             None
         };
 
+    validate_beta_runtime_trust(
+        cfg.profile,
+        explicit_genesis.as_ref().map(|genesis| genesis.profile),
+        explicit_genesis.is_some(),
+        cfg.network_manifest_file.is_some(),
+    )
+    .map_err(cli_error)?;
+
     if let Some(manifest_path) = cfg.network_manifest_file.as_ref() {
         let genesis = explicit_genesis.as_ref().ok_or_else(|| {
             EvechainError::Validation(
@@ -660,17 +706,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             trusted_signers: &genesis.initial_signers,
             now_ms: evechain_types::now_ms(),
         })?;
-        let mut discovered = manifest.bootstrap_peers.clone();
-        discovered.extend(cfg.bootstrap_peers.iter().cloned());
-        let mut unique = std::collections::BTreeSet::new();
-        discovered.retain(|peer| unique.insert(peer.clone()));
-        if discovered.len() < 2 {
-            return Err(cli_error(EvechainError::Validation(
-                "authenticated network manifest did not provide two distinct bootstrap peers"
-                    .into(),
-            )));
-        }
-        cfg.bootstrap_peers = discovered;
+        cfg.bootstrap_peers = select_manifest_bootstrap_peers(
+            &cfg.bootstrap_peers,
+            &manifest.bootstrap_peers,
+        )
+        .map_err(cli_error)?;
     }
 
     let shutdown = ShutdownSignal::new();
@@ -763,4 +803,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         node_task.await??;
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod beta_manifest_startup_tests {
+    use super::{select_manifest_bootstrap_peers, validate_beta_runtime_trust};
+    use evechain_types::NetworkProfile;
+
+    #[test]
+    fn beta_runtime_requires_explicit_genesis_and_signed_manifest() {
+        assert!(validate_beta_runtime_trust(NetworkProfile::Beta, None, false, false).is_err());
+        assert!(validate_beta_runtime_trust(NetworkProfile::Beta, Some(NetworkProfile::Beta), true, false).is_err());
+        assert!(validate_beta_runtime_trust(NetworkProfile::Sandbox, Some(NetworkProfile::Beta), true, true).is_ok());
+        assert!(validate_beta_runtime_trust(NetworkProfile::Sandbox, Some(NetworkProfile::Sandbox), true, false).is_ok());
+    }
+
+    #[test]
+    fn signed_manifest_is_the_only_beta_bootstrap_peer_source() {
+        let signed = vec![
+            "/dns4/seed-a.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f1".to_string(),
+            "/dns4/seed-b.evechain.net/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f2".to_string(),
+        ];
+        assert_eq!(select_manifest_bootstrap_peers(&[], &signed).unwrap(), signed);
+        assert!(select_manifest_bootstrap_peers(&["/ip4/1.1.1.1/tcp/9000/p2p/QmYwAPJzv5CZsnAzt8auVTLV7E4g6C3zG5C7P4uR7JX9f3".into()], &signed).is_err());
+        assert!(select_manifest_bootstrap_peers(&[], &signed[..1]).is_err());
+    }
 }
