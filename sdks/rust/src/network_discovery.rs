@@ -232,16 +232,11 @@ pub async fn discover_network(options: &NetworkDiscoveryOptions) -> VResult<Disc
             };
         let records = [&info, &status, &consensus];
         if records.iter().any(|record| {
-            record
-                .get("profile")
-                .and_then(Value::as_str)
-                .unwrap_or("")
             !record
                 .get("profile")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .eq_ignore_ascii_case(options.profile.as_str())
-
                 || record.get("network_id").and_then(Value::as_str)
                     != Some(options.network_id.as_str())
                 || record.get("genesis_commitment").and_then(Value::as_str)
