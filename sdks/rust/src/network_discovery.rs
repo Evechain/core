@@ -236,8 +236,12 @@ pub async fn discover_network(options: &NetworkDiscoveryOptions) -> VResult<Disc
                 .get("profile")
                 .and_then(Value::as_str)
                 .unwrap_or("")
+            !record
+                .get("profile")
+                .and_then(Value::as_str)
+                .unwrap_or("")
                 .eq_ignore_ascii_case(options.profile.as_str())
-                == false
+
                 || record.get("network_id").and_then(Value::as_str)
                     != Some(options.network_id.as_str())
                 || record.get("genesis_commitment").and_then(Value::as_str)
@@ -288,7 +292,7 @@ pub async fn discover_network(options: &NetworkDiscoveryOptions) -> VResult<Disc
             "fewer than two manifest-approved RPC providers passed live verification",
         ));
     }
-    providers.sort_by(|a, b| b.height.cmp(&a.height));
+    providers.sort_by_key(|provider| std::cmp::Reverse(provider.height));
     Ok(DiscoveredNetwork {
         manifest,
         manifest_hash: selected_hash,
