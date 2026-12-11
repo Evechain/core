@@ -1,19 +1,19 @@
 {
   "policy_version": 1,
-  "same_wallet": {
+  "different_spaces": {
     "status": "CONFIGURED_BPS",
-    "bps": 0
-  },
-  "different_wallets_same_region": {
-    "status": "CONFIGURED_BPS",
-    "bps": 10
+    "bps": 30
   },
   "different_regions_same_space": {
     "status": "CONFIGURED_BPS",
     "bps": 20
   },
-  "different_spaces": {
+  "different_wallets_same_region": {
     "status": "CONFIGURED_BPS",
-    "bps": 30
+    "bps": 10
+  },
+  "same_wallet": {
+    "status": "CONFIGURED_BPS",
+    "bps": 0
   }
 }
