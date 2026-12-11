@@ -1,0 +1,11 @@
+{
+  "active_signers": 4,
+  "genesis_commitment": "9fbca912d3d2447df92d852f49e67a6c00bf1eeb58531b4213c1388fc027d3e2",
+  "genesis_file": "/home/runner/work/_temp/evechain-beta-genesis/genesis.json",
+  "initial_signers": 4,
+  "network_id": "evechain-beta-1",
+  "profile": "BETA",
+  "quorum_threshold_bps": 6667,
+  "signer_set_hash": "722d0a22240af5ef72be78933bb2f301543cd1729b1b0e0664f8d08b9a7eb9a1",
+  "valid": true
+}

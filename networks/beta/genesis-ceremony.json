@@ -1,0 +1,58 @@
+{
+  "ceremony_version": 1,
+  "profile": "BETA",
+  "network_id": "evechain-beta-1",
+  "genesis_commitment": "9fbca912d3d2447df92d852f49e67a6c00bf1eeb58531b4213c1388fc027d3e2",
+  "genesis_sha256": "e1689268c9308b64410e8f0769e9a2ec1e554d9ea24e6b9cc3e5add68332301e",
+  "drain_policy": {
+    "policy_version": 1,
+    "same_wallet": {
+      "status": "CONFIGURED_BPS",
+      "bps": 0
+    },
+    "different_wallets_same_region": {
+      "status": "CONFIGURED_BPS",
+      "bps": 10
+    },
+    "different_regions_same_space": {
+      "status": "CONFIGURED_BPS",
+      "bps": 20
+    },
+    "different_spaces": {
+      "status": "CONFIGURED_BPS",
+      "bps": 30
+    }
+  },
+  "operator_metadata": {
+    "beta-operator-b2a19fdc4b9cb1c0": {
+      "metadata_file": "operator-b2a19fdc4b9cb1c0.json",
+      "sha256": "274fc1bed7dc8608cdbf3a94548eaf64672375719d593ce849cb64cc5182efcc",
+      "signer_id": "signer_6dc0efaf075c662c",
+      "node_id": "nod_739c99783884102321214b5a",
+      "peer_id": "12D3KooWFYyUtRTbWjUfBbvXRXSgtEep2siEyiAfVoqgkY1To9vt"
+    },
+    "beta-operator-c977291f7a1b6926": {
+      "metadata_file": "operator-c977291f7a1b6926.json",
+      "sha256": "2d0ad8c3f2c0f0e21c192fdda5f5744b710f9936e3670346bde28799415a9be4",
+      "signer_id": "signer_280fea6271daf58f",
+      "node_id": "nod_798742fb3fba576c0605a3c5",
+      "peer_id": "12D3KooWHhPDzoS2SyXL3QaQoWDL38DGX6dLSzrqsaYZRr7oFhpP"
+    },
+    "beta-operator-e9f6058e80952c98": {
+      "metadata_file": "operator-e9f6058e80952c98.json",
+      "sha256": "d2990f8cfe609ebbee6dd125199be8c6de0ce32a065c12b6593e93c41897e83c",
+      "signer_id": "signer_b79bacaa1de497d2",
+      "node_id": "nod_d847679e1532b52a4ecf0f89",
+      "peer_id": "12D3KooWBWn6KaBHkffSAHWDjZbxFFEcCqAYyQBNcdA7Kd1BmHF7"
+    },
+    "jude-ibor": {
+      "metadata_file": "operator-jude-ibor.json",
+      "sha256": "e20c723b53b88beac439ce6a857eca053b4852af5535ceb547db66c2e704fb66",
+      "signer_id": "signer_ff6162ac2693c473",
+      "node_id": "nod_92d7c2aa2ca893cd6c624bb2",
+      "peer_id": "12D3KooWAmD2PdhKw1Qz293isv8hSQ9BMv3Ho5SkJygHvkBcrShA"
+    }
+  },
+  "assembled_at_ms": 1796952865229,
+  "requires_independent_operator_attestation": true
+}

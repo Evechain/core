@@ -1,0 +1,69 @@
+{
+  "network_id": "evechain-beta-1",
+  "network_name": "Evechain Beta",
+  "profile": "BETA",
+  "protocol_version": "vector-network/2.0.0",
+  "web4_enabled": true,
+  "genesis_timestamp_ms": 1796952865202,
+  "genesis_epoch": 1,
+  "initial_signers": [
+    {
+      "signer_id": "signer_6dc0efaf075c662c",
+      "node_id": "nod_739c99783884102321214b5a",
+      "signer_pubkey_hex": "6dc0efaf075c662c0599c0d602d49db5f31ee74fb92f05ecb5e5f64ab5c6a7fd",
+      "weight": 100,
+      "active": true,
+      "joined_epoch": 1
+    },
+    {
+      "signer_id": "signer_280fea6271daf58f",
+      "node_id": "nod_798742fb3fba576c0605a3c5",
+      "signer_pubkey_hex": "280fea6271daf58fe0d1a9260d91e2f754b0026cb581a5ff1c4daf267821c1ab",
+      "weight": 100,
+      "active": true,
+      "joined_epoch": 1
+    },
+    {
+      "signer_id": "signer_b79bacaa1de497d2",
+      "node_id": "nod_d847679e1532b52a4ecf0f89",
+      "signer_pubkey_hex": "b79bacaa1de497d2ce6ec145c58485cb3571f4c92ed2bb1fed25b2bb7cb11d60",
+      "weight": 100,
+      "active": true,
+      "joined_epoch": 1
+    },
+    {
+      "signer_id": "signer_ff6162ac2693c473",
+      "node_id": "nod_92d7c2aa2ca893cd6c624bb2",
+      "signer_pubkey_hex": "ff6162ac2693c473c77bcb2a81abd85e6160634373dd347f74500db83cc28dbf",
+      "weight": 100,
+      "active": true,
+      "joined_epoch": 1
+    }
+  ],
+  "allow_bootstrap_atlas": false,
+  "drain_policy": {
+    "policy_version": 1,
+    "same_wallet": {
+      "status": "CONFIGURED_BPS",
+      "bps": 0
+    },
+    "different_wallets_same_region": {
+      "status": "CONFIGURED_BPS",
+      "bps": 10
+    },
+    "different_regions_same_space": {
+      "status": "CONFIGURED_BPS",
+      "bps": 20
+    },
+    "different_spaces": {
+      "status": "CONFIGURED_BPS",
+      "bps": 30
+    }
+  },
+  "consensus_parameters": {
+    "quorum_threshold_bps": 6667,
+    "consensus_algorithm_version": 1,
+    "signer_fault_assumption": "BFT_ONE_THIRD_F",
+    "initial_region_auth_ratio_bps": 0
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "format_version": 1,
+  "genesis_commitment": "9fbca912d3d2447df92d852f49e67a6c00bf1eeb58531b4213c1388fc027d3e2",
+  "network_id": "evechain-beta-1",
+  "operators": [
+    {
+      "node_id": "nod_739c99783884102321214b5a",
+      "node_public_key_hex": "5534c1c66abac04041bf1ef9d43d80a2ac4cd4123ba2c6e0630f444d2625c065",
+      "operator_id": "beta-operator-b2a19fdc4b9cb1c0",
+      "operator_signature": "98fc430c527f78d255e4adca5ffb421df6b1c88430cdcfcbf1dd33e763184ed9fc3ea26fcd36ff43eda814c0b265be71ca6acf8757e185020ec03e7ed623c509",
+      "peer_id": "12D3KooWFYyUtRTbWjUfBbvXRXSgtEep2siEyiAfVoqgkY1To9vt",
+      "signer_id": "signer_6dc0efaf075c662c",
+      "signer_public_key_hex": "6dc0efaf075c662c0599c0d602d49db5f31ee74fb92f05ecb5e5f64ab5c6a7fd",
+      "weight": 100
+    },
+    {
+      "node_id": "nod_798742fb3fba576c0605a3c5",
+      "node_public_key_hex": "75139fb5b4e8ae6ca583bb39144eace1453449e6d0465336b625814627e4a96c",
+      "operator_id": "beta-operator-c977291f7a1b6926",
+      "operator_signature": "aaed36c8ec31d9b2b64da2913b1230003b3fa9ef47ba07adf3784104b2404546e58f11a60ab55cec9fcda67ca5d7b55679fb1a00843272ea0018614bc346df0c",
+      "peer_id": "12D3KooWHhPDzoS2SyXL3QaQoWDL38DGX6dLSzrqsaYZRr7oFhpP",
+      "signer_id": "signer_280fea6271daf58f",
+      "signer_public_key_hex": "280fea6271daf58fe0d1a9260d91e2f754b0026cb581a5ff1c4daf267821c1ab",
+      "weight": 100
+    },
+    {
+      "node_id": "nod_d847679e1532b52a4ecf0f89",
+      "node_public_key_hex": "1935f84e18f443e8158d9875c4ddcfb85aabbe01e995c77e5091ce2213dadcf2",
+      "operator_id": "beta-operator-e9f6058e80952c98",
+      "operator_signature": "3d2db1c9cc5a3605f8b07d2ceaf33a0cce4e5635be459120c270bf7fe3562c990503c0661c7ca9581b5b5d52a7840e392d3e0eab5270fe6e4a1b94e78c31b007",
+      "peer_id": "12D3KooWBWn6KaBHkffSAHWDjZbxFFEcCqAYyQBNcdA7Kd1BmHF7",
+      "signer_id": "signer_b79bacaa1de497d2",
+      "signer_public_key_hex": "b79bacaa1de497d2ce6ec145c58485cb3571f4c92ed2bb1fed25b2bb7cb11d60",
+      "weight": 100
+    },
+    {
+      "node_id": "nod_92d7c2aa2ca893cd6c624bb2",
+      "node_public_key_hex": "0e0c9af61b5ad858dfea8108bfeaa62b82401063647408dbd843c9eedec52bf5",
+      "operator_id": "jude-ibor",
+      "operator_signature": "92a0e8a08d21b496adc6229404c7da5706b60d98033d4abd43e4ef6d46572ba6371e0142727b868222581219f6d0ee5de487837c632633977bfabed50f493f0c",
+      "peer_id": "12D3KooWAmD2PdhKw1Qz293isv8hSQ9BMv3Ho5SkJygHvkBcrShA",
+      "signer_id": "signer_ff6162ac2693c473",
+      "signer_public_key_hex": "ff6162ac2693c473c77bcb2a81abd85e6160634373dd347f74500db83cc28dbf",
+      "weight": 100
+    }
+  ],
+  "profile": "BETA"
+}
