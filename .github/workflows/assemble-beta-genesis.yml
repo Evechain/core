@@ -38,7 +38,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           metadata_dir="$RUNNER_TEMP/evechain-beta-operator-metadata"
-          mkdir -m 0700 -p "$metadata_dir"
+          mkdir -p "$metadata_dir"
+          chmod 0700 "$metadata_dir"
           base="https://raw.githubusercontent.com/roqqu975/bootstrapnode01/main"
           curl --fail --location --silent --show-error --retry 3 \
             "$base/.evechain-private-export/operator-metadata.json" \
@@ -108,6 +109,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Rebase the artifact commit on the latest main so an unrelated
+          # commit made during the build cannot reject the genesis publication.
+          git fetch origin main
+          git rebase origin/main
           destination="networks/beta"
           mkdir -p "$destination"
           for file in genesis.json genesis.operators.json genesis-ceremony.json genesis-verification.json assembly-result.json; do
@@ -122,6 +127,10 @@ jobs:
           cp "$RUNNER_TEMP/evechain-beta-genesis/genesis-verification.json" "$destination/genesis-verification.json"
           cp "$RUNNER_TEMP/evechain-beta-genesis/assembly-result.json" "$destination/assembly-result.json"
           cp config/beta-drain-policy.json "$destination/drain-policy.json"
+          cmp --silent config/beta-drain-policy.json "$RUNNER_TEMP/evechain-beta-genesis/drain-policy.json" || {
+            echo "The approved Beta drain policy changed during assembly; refusing stale genesis publication." >&2
+            exit 1
+          }
           python3 -m json.tool "$destination/genesis.json" >/dev/null
           python3 -m json.tool "$destination/genesis.operators.json" >/dev/null
           python3 -m json.tool "$destination/genesis-ceremony.json" >/dev/null
@@ -130,4 +139,17 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$destination"
           git commit -m "Publish canonical Evechain Beta genesis"
-          git push origin HEAD:refs/heads/main
+          pushed=false
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:refs/heads/main; then
+              pushed=true
+              break
+            fi
+            echo "Main advanced during genesis publication; retrying after rebase (attempt $attempt)." >&2
+          done
+          [[ "$pushed" == true ]] || {
+            echo "Could not publish canonical Beta genesis after three fast-forward attempts." >&2
+            exit 1
+          }

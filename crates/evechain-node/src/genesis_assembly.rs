@@ -391,7 +391,10 @@ mod tests {
         assert_eq!(genesis.network_id, "evechain-beta-assembly-test");
         assert_eq!(genesis.commitment_hash().unwrap(), commitment);
         assert_eq!(genesis.initial_signers.len(), 4);
-        assert_eq!(genesis.drain_policy.same_wallet, ScopeDrainRate::ConfiguredBps(0));
+        assert_eq!(
+            genesis.drain_policy.same_wallet,
+            ScopeDrainRate::ConfiguredBps(0)
+        );
         assert_eq!(
             genesis.drain_policy.different_wallets_same_region,
             ScopeDrainRate::ConfiguredBps(10)
@@ -400,7 +403,10 @@ mod tests {
             genesis.drain_policy.different_regions_same_space,
             ScopeDrainRate::ConfiguredBps(20)
         );
-        assert_eq!(genesis.drain_policy.different_spaces, ScopeDrainRate::ConfiguredBps(30));
+        assert_eq!(
+            genesis.drain_policy.different_spaces,
+            ScopeDrainRate::ConfiguredBps(30)
+        );
         assert!(output.with_file_name("genesis.operators.json").exists());
 
         std::fs::remove_dir_all(root).unwrap();
