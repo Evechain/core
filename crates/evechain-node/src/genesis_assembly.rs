@@ -1,7 +1,7 @@
 use evechain_core::state::GenesisConfig;
 use evechain_types::{
-    derive_node_id, validate_signer_set, ConsensusSigner, EvechainError, NetworkProfile,
-    PROTOCOL_VERSION,
+    derive_node_id, validate_signer_set, ConsensusSigner, DrainPolicy, EvechainError,
+    NetworkProfile, TransferScope, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -38,6 +38,7 @@ pub fn assemble_genesis_from_operator_metadata(
     network_id: &str,
     network_name: &str,
     metadata_dir: &Path,
+    drain_policy: DrainPolicy,
     output: &Path,
 ) -> Result<String, EvechainError> {
     if !matches!(profile, NetworkProfile::Beta | NetworkProfile::Live) {
@@ -49,6 +50,14 @@ pub fn assemble_genesis_from_operator_metadata(
         return Err(EvechainError::Validation(
             "network ID and name are required".into(),
         ));
+    }
+    for scope in [
+        TransferScope::SameWallet,
+        TransferScope::DifferentWalletsSameRegion,
+        TransferScope::DifferentRegionsSameSpace,
+        TransferScope::DifferentSpaces,
+    ] {
+        drain_policy.rate_for_scope(scope)?;
     }
     let mut files = fs::read_dir(metadata_dir)
         .map_err(|e| EvechainError::Storage(format!("read operator metadata directory: {e}")))?
@@ -226,7 +235,8 @@ pub fn assemble_genesis_from_operator_metadata(
         }));
     }
     validate_signer_set(&signers)?;
-    let mut genesis = GenesisConfig::for_profile(profile, network_id, network_name, signers);
+    let mut genesis = GenesisConfig::for_profile(profile, network_id, network_name, signers)
+        .with_drain_policy(drain_policy);
     genesis.genesis_timestamp_ms = evechain_types::now_ms();
     genesis.allow_bootstrap_atlas = false;
     genesis.protocol_version = PROTOCOL_VERSION.to_string();
@@ -293,7 +303,7 @@ pub fn assemble_genesis_from_operator_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use evechain_types::{canonical_json_bytes, KeypairMaterial};
+    use evechain_types::{canonical_json_bytes, KeypairMaterial, ScopeDrainRate};
 
     fn metadata(operator_id: &str) -> Value {
         let node_key = KeypairMaterial::generate("node");
@@ -332,6 +342,16 @@ mod tests {
         })
     }
 
+    fn configured_drain_policy() -> DrainPolicy {
+        DrainPolicy::new(
+            ScopeDrainRate::ConfiguredBps(0),
+            ScopeDrainRate::ConfiguredBps(10),
+            ScopeDrainRate::ConfiguredBps(20),
+            ScopeDrainRate::ConfiguredBps(30),
+        )
+        .expect("test drain policy is valid")
+    }
+
     fn temp_root(label: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
             "evechain-genesis-assembly-{}-{}-{}",
@@ -361,6 +381,7 @@ mod tests {
             "evechain-beta-assembly-test",
             "Evechain Beta",
             &metadata_dir,
+            configured_drain_policy(),
             &output,
         )
         .unwrap();
@@ -370,8 +391,46 @@ mod tests {
         assert_eq!(genesis.network_id, "evechain-beta-assembly-test");
         assert_eq!(genesis.commitment_hash().unwrap(), commitment);
         assert_eq!(genesis.initial_signers.len(), 4);
+        assert_eq!(genesis.drain_policy.same_wallet, ScopeDrainRate::ConfiguredBps(0));
+        assert_eq!(
+            genesis.drain_policy.different_wallets_same_region,
+            ScopeDrainRate::ConfiguredBps(10)
+        );
+        assert_eq!(
+            genesis.drain_policy.different_regions_same_space,
+            ScopeDrainRate::ConfiguredBps(20)
+        );
+        assert_eq!(genesis.drain_policy.different_spaces, ScopeDrainRate::ConfiguredBps(30));
         assert!(output.with_file_name("genesis.operators.json").exists());
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_unconfigured_drain_policy_before_writing_genesis() {
+        let root = temp_root("unconfigured-policy");
+        let metadata_dir = root.join("operators");
+        std::fs::create_dir_all(&metadata_dir).unwrap();
+        for index in 0..4 {
+            let value = metadata(&format!("operator-{index}"));
+            std::fs::write(
+                metadata_dir.join(format!("operator-{index}.json")),
+                serde_json::to_vec_pretty(&value).unwrap(),
+            )
+            .unwrap();
+        }
+
+        let output = root.join("genesis.json");
+        let result = assemble_genesis_from_operator_metadata(
+            NetworkProfile::Beta,
+            "evechain-beta-unconfigured-policy-test",
+            "Evechain Beta",
+            &metadata_dir,
+            DrainPolicy::unconfigured(),
+            &output,
+        );
+        assert!(result.is_err());
+        assert!(!output.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -398,6 +457,7 @@ mod tests {
             "evechain-beta-duplicate-test",
             "Evechain Beta",
             &metadata_dir,
+            configured_drain_policy(),
             &duplicate_output,
         )
         .is_err());
@@ -415,6 +475,7 @@ mod tests {
             "evechain-beta-tampered-test",
             "Evechain Beta",
             &metadata_dir,
+            configured_drain_policy(),
             &tampered_output,
         )
         .is_err());
