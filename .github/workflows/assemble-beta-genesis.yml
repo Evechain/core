@@ -127,10 +127,13 @@ jobs:
           cp "$RUNNER_TEMP/evechain-beta-genesis/genesis-verification.json" "$destination/genesis-verification.json"
           cp "$RUNNER_TEMP/evechain-beta-genesis/assembly-result.json" "$destination/assembly-result.json"
           cp config/beta-drain-policy.json "$destination/drain-policy.json"
-          cmp --silent config/beta-drain-policy.json "$RUNNER_TEMP/evechain-beta-genesis/drain-policy.json" || {
-            echo "The approved Beta drain policy changed during assembly; refusing stale genesis publication." >&2
-            exit 1
-          }
+          python3 - "$RUNNER_TEMP/evechain-beta-genesis/genesis.json" config/beta-drain-policy.json <<'PY'
+          import json, pathlib, sys
+          genesis = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          approved = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          if genesis.get("drain_policy") != approved:
+              raise SystemExit("The approved Beta drain policy changed during assembly; refusing stale genesis publication.")
+          PY
           python3 -m json.tool "$destination/genesis.json" >/dev/null
           python3 -m json.tool "$destination/genesis.operators.json" >/dev/null
           python3 -m json.tool "$destination/genesis-ceremony.json" >/dev/null
