@@ -5,7 +5,7 @@ use evechain_node::{
     enforce_strict_key_file_permissions, migrate_plaintext_key_to_encrypted, rotate_encrypted_key,
     start_node_runtime, NodeConfig, NodeIdentity, NodeIdentityLoadOptions, ShutdownSignal,
 };
-use evechain_types::{EvechainError, NetworkProfile};
+use evechain_types::{DrainPolicy, EvechainError, NetworkProfile};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
@@ -97,6 +97,9 @@ enum Commands {
         network_name: String,
         #[arg(long)]
         operator_metadata_dir: PathBuf,
+        /// Fully configured, operator-approved transfer drain policy JSON.
+        #[arg(long)]
+        drain_policy_file: PathBuf,
         #[arg(long)]
         output: PathBuf,
     },
@@ -319,17 +322,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         network_id,
         network_name,
         operator_metadata_dir,
+        drain_policy_file,
         output,
     }) = cli.command.clone()
     {
         let parsed_profile = NetworkProfile::parse(&profile).ok_or_else(|| {
             EvechainError::Validation(format!("invalid network profile `{profile}`"))
         })?;
+        let drain_policy: DrainPolicy =
+            serde_json::from_slice(&std::fs::read(&drain_policy_file)?)?;
         let commitment = evechain_node::assemble_genesis_from_operator_metadata(
             parsed_profile,
             &network_id,
             &network_name,
             &operator_metadata_dir,
+            drain_policy,
             &output,
         )?;
         println!(
