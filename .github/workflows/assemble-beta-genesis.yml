@@ -1,0 +1,133 @@
+name: Assemble canonical Evechain Beta genesis
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "config/beta-drain-policy.json"
+      - ".github/workflows/assemble-beta-genesis.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evechain-canonical-beta-genesis
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    name: Verify four operator records and publish canonical Beta genesis
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      EVECHAIN_BETA_NETWORK_ID: evechain-beta-1
+    steps:
+      - name: Check out Evechain Core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Fetch the four public operator metadata records
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          metadata_dir="$RUNNER_TEMP/evechain-beta-operator-metadata"
+          mkdir -m 0700 -p "$metadata_dir"
+          base="https://raw.githubusercontent.com/roqqu975/bootstrapnode01/main"
+          curl --fail --location --silent --show-error --retry 3 \
+            "$base/.evechain-private-export/operator-metadata.json" \
+            --output "$metadata_dir/operator-jude-ibor.json"
+          curl --fail --location --silent --show-error --retry 3 \
+            "$base/.evechain-additional-signers-export/beta-operator-b2a19fdc4b9cb1c0/operator-metadata.json" \
+            --output "$metadata_dir/operator-b2a19fdc4b9cb1c0.json"
+          curl --fail --location --silent --show-error --retry 3 \
+            "$base/.evechain-additional-signers-export/beta-operator-c977291f7a1b6926/operator-metadata.json" \
+            --output "$metadata_dir/operator-c977291f7a1b6926.json"
+          curl --fail --location --silent --show-error --retry 3 \
+            "$base/.evechain-additional-signers-export/beta-operator-e9f6058e80952c98/operator-metadata.json" \
+            --output "$metadata_dir/operator-e9f6058e80952c98.json"
+          python3 - "$metadata_dir" <<'PY'
+          import json, pathlib, sys
+          directory = pathlib.Path(sys.argv[1])
+          records = sorted(directory.glob("*.json"))
+          if len(records) != 4:
+              raise SystemExit(f"expected exactly four operator records, found {len(records)}")
+          for path in records:
+              value = json.loads(path.read_text(encoding="utf-8"))
+              if value.get("public_metadata_version") != 1:
+                  raise SystemExit(f"{path.name}: unsupported metadata version")
+              print(
+                  f"Found operator metadata: {value.get('operator_id')} "
+                  f"({value.get('signer_id')})"
+              )
+          PY
+
+      - name: Build the Core genesis assembler
+        run: cargo build --locked --release -p evechain-node
+
+      - name: Assemble and independently verify canonical Beta genesis
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          output_dir="$RUNNER_TEMP/evechain-beta-genesis"
+          test ! -e "$output_dir"
+          scripts/assemble-shared-beta-genesis.sh \
+            --network-id "$EVECHAIN_BETA_NETWORK_ID" \
+            --operator-metadata-dir "$RUNNER_TEMP/evechain-beta-operator-metadata" \
+            --drain-policy-file config/beta-drain-policy.json \
+            --output-dir "$output_dir" \
+            --node-bin "$PWD/target/release/evechain-node"
+          python3 - "$output_dir" "$EVECHAIN_BETA_NETWORK_ID" <<'PY'
+          import json, pathlib, sys
+          output = pathlib.Path(sys.argv[1])
+          network_id = sys.argv[2]
+          genesis = json.loads((output / "genesis.json").read_text(encoding="utf-8"))
+          verification = json.loads((output / "genesis-verification.json").read_text(encoding="utf-8"))
+          ceremony = json.loads((output / "genesis-ceremony.json").read_text(encoding="utf-8"))
+          assert genesis["profile"] == "BETA"
+          assert genesis["network_id"] == network_id
+          assert len(genesis["initial_signers"]) == 4
+          assert verification.get("valid") is True
+          assert ceremony["genesis_commitment"] == verification["genesis_commitment"]
+          assert ceremony["network_id"] == network_id
+          assert genesis["drain_policy"] == json.loads(pathlib.Path("config/beta-drain-policy.json").read_text())
+          print("Canonical Beta genesis verified.")
+          print("Network ID:", network_id)
+          print("Genesis commitment:", verification["genesis_commitment"])
+          print("Initial signers:", len(genesis["initial_signers"]))
+          print("Drain policy:", json.dumps(genesis["drain_policy"], sort_keys=True))
+          PY
+
+      - name: Publish immutable public genesis artifacts to Core
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          destination="networks/beta"
+          mkdir -p "$destination"
+          for file in genesis.json genesis.operators.json genesis-ceremony.json genesis-verification.json assembly-result.json; do
+            if [[ -e "$destination/$file" ]]; then
+              echo "Refusing to overwrite published canonical Beta artifact: $destination/$file" >&2
+              exit 1
+            fi
+          done
+          cp "$RUNNER_TEMP/evechain-beta-genesis/genesis.json" "$destination/genesis.json"
+          cp "$RUNNER_TEMP/evechain-beta-genesis/genesis.operators.json" "$destination/genesis.operators.json"
+          cp "$RUNNER_TEMP/evechain-beta-genesis/genesis-ceremony.json" "$destination/genesis-ceremony.json"
+          cp "$RUNNER_TEMP/evechain-beta-genesis/genesis-verification.json" "$destination/genesis-verification.json"
+          cp "$RUNNER_TEMP/evechain-beta-genesis/assembly-result.json" "$destination/assembly-result.json"
+          cp config/beta-drain-policy.json "$destination/drain-policy.json"
+          python3 -m json.tool "$destination/genesis.json" >/dev/null
+          python3 -m json.tool "$destination/genesis.operators.json" >/dev/null
+          python3 -m json.tool "$destination/genesis-ceremony.json" >/dev/null
+          python3 -m json.tool "$destination/genesis-verification.json" >/dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$destination"
+          git commit -m "Publish canonical Evechain Beta genesis"
+          git push origin HEAD:refs/heads/main
