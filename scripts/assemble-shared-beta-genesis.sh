@@ -4,6 +4,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NETWORK_ID=""
 METADATA_DIR=""
+DRAIN_POLICY_FILE=""
 OUTPUT_DIR=""
 NODE_BIN="${EVECHAIN_NODE_BIN:-$ROOT/target/release/evechain-node}"
 
@@ -15,6 +16,7 @@ Usage:
   scripts/assemble-shared-beta-genesis.sh \
     --network-id <operator-approved-permanent-id> \
     --operator-metadata-dir <directory-of-public-json-records> \
+    --drain-policy-file <approved-drain-policy.json> \
     --output-dir <new-empty-directory> [--node-bin <evechain-node>]
 
 The network ID must be agreed by the independent operators. The assembler
@@ -28,6 +30,7 @@ while (($#)); do
   case "$1" in
     --network-id) NETWORK_ID="${2:?missing network id}"; shift 2 ;;
     --operator-metadata-dir) METADATA_DIR="${2:?missing metadata directory}"; shift 2 ;;
+    --drain-policy-file) DRAIN_POLICY_FILE="${2:?missing drain policy file}"; shift 2 ;;
     --output-dir) OUTPUT_DIR="${2:?missing output directory}"; shift 2 ;;
     --node-bin) NODE_BIN="${2:?missing node binary}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -41,6 +44,10 @@ if [[ ! "$NETWORK_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$ ]]; then
 fi
 if [[ -z "$METADATA_DIR" || ! -d "$METADATA_DIR" || -L "$METADATA_DIR" ]]; then
   echo "--operator-metadata-dir must be a real directory, not a symlink." >&2
+  exit 2
+fi
+if [[ -z "$DRAIN_POLICY_FILE" || ! -f "$DRAIN_POLICY_FILE" || -L "$DRAIN_POLICY_FILE" ]]; then
+  echo "--drain-policy-file must point to a regular, explicitly approved JSON policy file." >&2
   exit 2
 fi
 if [[ -z "$OUTPUT_DIR" ]]; then
@@ -60,6 +67,27 @@ if [[ ! -x "$NODE_BIN" ]]; then
   echo "evechain-node binary is missing or not executable: $NODE_BIN" >&2
   exit 1
 fi
+
+python3 - "$DRAIN_POLICY_FILE" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+policy = json.loads(path.read_text(encoding="utf-8"))
+if policy.get("policy_version") != 1:
+    raise SystemExit("drain policy_version must be 1")
+for field in (
+    "same_wallet",
+    "different_wallets_same_region",
+    "different_regions_same_space",
+    "different_spaces",
+):
+    item = policy.get(field)
+    if not isinstance(item, dict) or item.get("status") != "CONFIGURED_BPS":
+        raise SystemExit(f"{field} must explicitly use status CONFIGURED_BPS")
+    bps = item.get("bps")
+    if isinstance(bps, bool) or not isinstance(bps, int) or not 0 <= bps <= 10000:
+        raise SystemExit(f"{field}.bps must be an integer from 0 through 10000")
+print("All four approved drain-policy scopes are configured.")
+PY
 
 python3 - "$METADATA_DIR" <<'PY'
 import json, pathlib, sys
@@ -96,12 +124,14 @@ mkdir -p "$OUTPUT_DIR"
 chmod 0750 "$OUTPUT_DIR"
 "$NODE_BIN" assemble-genesis --profile BETA --network-id "$NETWORK_ID" \
   --network-name "Evechain Beta" --operator-metadata-dir "$METADATA_DIR" \
+  --drain-policy-file "$DRAIN_POLICY_FILE" \
   --output "$OUTPUT_DIR/genesis.json" > "$OUTPUT_DIR/assembly-result.json"
 "$NODE_BIN" verify-genesis --genesis-file "$OUTPUT_DIR/genesis.json" > "$OUTPUT_DIR/genesis-verification.json"
 
 python3 - "$OUTPUT_DIR" "$METADATA_DIR" <<'PY'
 import hashlib, json, pathlib, sys, time
 out, metadata = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+genesis = json.loads((out / "genesis.json").read_text(encoding="utf-8"))
 assembly = json.loads((out / "assembly-result.json").read_text(encoding="utf-8"))
 verification = json.loads((out / "genesis-verification.json").read_text(encoding="utf-8"))
 records = {}
@@ -122,6 +152,7 @@ ceremony = {
     "network_id": assembly["network_id"],
     "genesis_commitment": verification["genesis_commitment"],
     "genesis_sha256": hashlib.sha256((out / "genesis.json").read_bytes()).hexdigest(),
+    "drain_policy": genesis["drain_policy"],
     "operator_metadata": records,
     "assembled_at_ms": time.time_ns() // 1_000_000,
     "requires_independent_operator_attestation": True,
