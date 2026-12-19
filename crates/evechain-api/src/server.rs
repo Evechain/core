@@ -30,7 +30,7 @@ impl Default for ApiServerConfig {
     fn default() -> Self {
         Self {
             bind_addr: "127.0.0.1:8080".to_string(),
-            max_body_bytes: 32 * 1024 * 1024,
+            max_body_bytes: 2 * 1024 * 1024,
             rate_limit_per_min: 1200,
             network_profile: None,
             tls_enabled: false,
@@ -81,7 +81,10 @@ fn build_router_with_profile(
         )
         .route("/v1/network/status", get(routes::network::network_status))
         .route("/v1/storage/ipfs/status", get(routes::ipfs::ipfs_status))
-        .route("/v1/storage/ipfs", post(routes::ipfs::upload_ipfs))
+        .route(
+            "/v1/storage/ipfs",
+            post(routes::ipfs::upload_ipfs).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
         .route("/v1/storage/ipfs/:cid", get(routes::ipfs::get_ipfs))
         .route("/v1/nodes", get(routes::nodes::list_nodes))
         .route("/v1/nodes/:node_id", get(routes::nodes::get_node))
