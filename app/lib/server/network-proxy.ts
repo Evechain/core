@@ -594,6 +594,44 @@ export async function fetchNetworkApiJson<T = Record<string, unknown>>(
   }
 }
 
+export async function fetchNetworkApiBytes(
+  endpointPath: string,
+  profile: ExplorerNetworkProfile = "BETA",
+): Promise<{ ok: boolean; status: number; bytes: Uint8Array | null; error?: string; endpoint?: string }> {
+  if (!endpointPath.startsWith("/") || endpointPath.startsWith("//")
+    || endpointPath.split("/").some(segment => segment === "." || segment === "..")) {
+    return { ok: false, status: 400, bytes: null, error: "Unsafe upstream API path" };
+  }
+  try {
+    const { providers } = await resolveHealthyProviders(profile);
+    const failures: string[] = [];
+    for (const provider of rotateProviderOrder(providers)) {
+      try {
+        const response = await fetch(provider.endpoint + endpointPath, {
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) {
+          failures.push(provider.endpoint + ": HTTP " + response.status);
+          continue;
+        }
+        return {
+          ok: true,
+          status: response.status,
+          bytes: new Uint8Array(await response.arrayBuffer()),
+          endpoint: provider.endpoint,
+        };
+      } catch (error) {
+        failures.push(provider.endpoint + ": " + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    return { ok: false, status: 503, bytes: null, error: "All verified " + profile + " providers failed. " + failures.join("; ") };
+  } catch (error) {
+    return { ok: false, status: 503, bytes: null, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export async function postNetworkApiJson<T = Record<string, unknown>>(
   endpointPath: string,
   payload: unknown,

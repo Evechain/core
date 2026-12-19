@@ -761,8 +761,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let api_task = if cfg.enable_public_api {
         let api_cfg = ApiServerConfig {
             bind_addr: cfg.public_api_bind.clone(),
-            max_body_bytes: 2 * 1024 * 1024,
+            max_body_bytes: 32 * 1024 * 1024,
             rate_limit_per_min: 3000,
+            network_profile: Some(format!("{:?}", cfg.profile).to_ascii_uppercase()),
             tls_enabled: cfg.tls.enabled,
             tls_cert_path: (!cfg.tls.cert_path.is_empty())
                 .then(|| PathBuf::from(&cfg.tls.cert_path)),

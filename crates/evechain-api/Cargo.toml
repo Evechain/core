@@ -8,6 +8,7 @@ description = "Unified versioned HTTP and WebSocket API for Evechain used by Rus
 [dependencies]
 evechain-types = { path = "../evechain-types" }
 evechain-core = { path = "../evechain-core" }
+evechain-ipfs = { path = "../evechain-ipfs" }
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.7", features = ["ws", "macros"] }
 axum-server = { version = "0.7", features = ["tls-rustls"] }

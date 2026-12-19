@@ -18,6 +18,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Understand protocol and crate boundaries | [Architecture](ARCHITECTURE.md) |
 | Read the security model and operator requirements | [Security](SECURITY.md) |
 | Run a node | [Node operator guide](docs/developers/RUN_A_NODE.md) |
+| Configure IPFS storage | [IPFS storage guide](docs/developers/IPFS_STORAGE.md) |
 | Submit signed operations or Evebook programs | [Network operations](docs/developers/NETWORK_OPERATIONS.md) |
 | Understand .vx and .vdx | [Evebook and Vector Language](docs/language/README.md) |
 | Inspect API routes | [HTTP API reference](docs/reference/HTTP_API.md) |
@@ -32,6 +33,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Protocol engine | crates/evechain-core | Genesis, authoritative state, validation, authorization, transitions, event replay and reconstruction |
 | Consensus | crates/evechain-consensus | Signer membership, proposal validation, weighted support, equivocation evidence and quorum certificates |
 | Durable storage | crates/evechain-storage | Event and consensus WALs, certified checkpoints, indexes and crash recovery |
+| IPFS storage adapter | crates/evechain-ipfs | Kubo RPC uploads, CIDv1 addressing, replicated pinning and bounded retrieval |
 | Node runtime | crates/evechain-node | P2P transport, peer discovery, synchronization, signer coordination and lifecycle |
 | Network API | crates/evechain-api | HTTP routes, signed request handling, WebSocket event delivery and middleware |
 | CLI | crates/evechain-cli | The eve application client |

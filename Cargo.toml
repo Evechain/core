@@ -12,6 +12,7 @@ members = [
     "crates/evechain-storage",
     "crates/evechain-consensus",
     "crates/evechain-api",
+    "crates/evechain-ipfs",
     "crates/evechain-node",
     "crates/evechain-cli",
     "sdks/rust",

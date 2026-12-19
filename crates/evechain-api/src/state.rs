@@ -1,6 +1,7 @@
 use crate::authentication::SignedOperationHttpRequest;
 use crate::errors::ApiError;
 use crate::rate_limits::RateLimiter;
+use evechain_ipfs::KuboPool;
 use async_trait::async_trait;
 use evechain_core::identity::JoinNetworkRequest;
 use evechain_core::language::SubmitProgramRequest;
@@ -92,4 +93,6 @@ pub trait NetworkNodeBackend: Send + Sync {
 pub struct ApiAppState {
     pub backend: Arc<dyn NetworkNodeBackend>,
     pub rate_limiter: Arc<RateLimiter>,
+    pub ipfs: Option<Arc<KuboPool>>,
+    pub ipfs_config_error: Option<String>,
 }

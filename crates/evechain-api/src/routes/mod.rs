@@ -1,3 +1,4 @@
+pub mod ipfs;
 pub mod consensus;
 pub mod contracts;
 pub mod deeco;

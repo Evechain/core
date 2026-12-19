@@ -1,0 +1,99 @@
+# IPFS storage
+
+Evechain exposes Kubo-backed IPFS storage through the node API. Uploads are content-addressed and pinned on the configured Kubo replicas. The API returns both the CID and an ipfs:// URI; applications can retain that URI in Web4 entity metadata or application records.
+
+This is an off-chain data plane. Evechain's ledger continues to decide identity, authorization, ownership and finality. Uploading a file does not itself create an on-chain ownership claim, a storage-reward claim or a proof-of-storage record. Content uploaded to IPFS is public to anyone who knows its CID and can retrieve it; encrypt private files before upload and manage decryption keys outside IPFS.
+
+## How it works
+
+- The node API sends the same bytes to each configured Kubo RPC endpoint.
+- Kubo imports use CIDv1, SHA-256, raw leaves and a fixed chunker configuration.
+- The node verifies that successful replicas return the same CID and explicitly pins that CID.
+- An upload succeeds only when the configured required replica count is met. If it is not met, the API makes a best-effort attempt to unpin partial copies.
+- Reads try the configured replicas in order and enforce the same maximum object size.
+- The Kubo RPC endpoints are never exposed by the Evechain API. Only the restricted Evechain upload endpoint is exposed.
+
+A replica count is not proof that replicas are controlled by different operators. Deploy Kubo on separate hosts, regions and administrative domains to improve failure isolation. IPFS addressing alone does not guarantee persistence: nodes must remain online and keep content pinned.
+
+## Configure Kubo
+
+Run Kubo on every storage host. For a single-host setup, this container keeps the RPC interface bound to loopback while exposing the IPFS swarm ports:
+
+```sh
+docker volume create evechain-ipfs
+docker run -d --name evechain-ipfs --restart unless-stopped \
+  -v evechain-ipfs:/data/ipfs \
+  -p 127.0.0.1:5001:5001 \
+  -p 4001:4001 \
+  -p 4001:4001/udp \
+  ipfs/kubo:latest
+```
+
+Do not publish Kubo's RPC port (5001) to the public internet. It grants administrative control over the IPFS node. Keep it on loopback or a private service network. For a remote Kubo service, use HTTPS and a protected reverse proxy; do not use public plaintext HTTP.
+
+Configure the Evechain node process:
+
+```sh
+export EVECHAIN_IPFS_API_URLS="http://127.0.0.1:5001"
+export EVECHAIN_IPFS_UPLOAD_TOKEN="replace-with-a-long-random-secret"
+export EVECHAIN_IPFS_MAX_UPLOAD_BYTES="33554432"
+```
+
+For BETA and LIVE, the default required replica count is two. Configure at least two Kubo endpoints on separate hosts:
+
+```sh
+export EVECHAIN_IPFS_API_URLS="https://ipfs-a.example.org,https://ipfs-b.example.org"
+export EVECHAIN_IPFS_REQUIRED_REPLICAS="2"
+export EVECHAIN_IPFS_API_USERNAME="service-user"
+export EVECHAIN_IPFS_API_PASSWORD="service-password"
+```
+
+Use environment secrets or a secret manager for credentials. Do not commit upload tokens, Kubo credentials or RPC URLs containing credentials into source control. The API username and password must be set together.
+
+The endpoint list accepts comma-separated base URLs only (scheme, host and optional port). Non-local endpoints must use HTTPS. Local HTTP endpoints such as http://127.0.0.1:5001 and private service DNS names such as http://ipfs:5001 are accepted. The Kubo RPC API itself should remain private.
+
+## API
+
+### Check storage readiness
+
+GET /v1/storage/ipfs/status
+
+Reports whether IPFS is configured, the configured/healthy replica counts, the required replica count and the upload size limit. The endpoint does not disclose provider URLs or credentials. It returns HTTP 503 when the configured replica pool is not ready.
+
+### Upload
+
+POST /v1/storage/ipfs
+
+Headers:
+- Authorization: Bearer (EVECHAIN_IPFS_UPLOAD_TOKEN)
+- Content-Type: application/octet-stream
+
+The request body is the raw file bytes. The API returns HTTP 201 with:
+
+```json
+{
+  "cid": "bafy...",
+  "uri": "ipfs://bafy...",
+  "size": 1234,
+  "pinned_replicas": 2,
+  "configured_replicas": 2,
+  "required_replicas": 2
+}
+```
+
+### Retrieve
+
+GET /v1/storage/ipfs/{cid}
+
+Returns the bytes as application/octet-stream. Only CIDv1 base32 identifiers are accepted.
+
+## TypeScript SDK
+
+The TypeScript SDK exposes getIpfsStorageStatus(), uploadIpfsContent(bytes, uploadToken) and getIpfsContent(cid). Call uploads from a trusted server-side environment. Do not place the upload token in a browser bundle or public application configuration.
+
+## Limits and security boundaries
+
+- The default maximum object size is 32 MiB; configure EVECHAIN_IPFS_MAX_UPLOAD_BYTES to change it (maximum 32 MiB).
+- BETA/LIVE default to two required replicas. SANDBOX defaults to one. Configure EVECHAIN_IPFS_REQUIRED_REPLICAS explicitly when needed.
+- The API does not expose Kubo's admin RPC interface.
+- This integration does not yet implement cryptographic proof-of-storage, storage-provider staking, on-chain storage rewards or garbage-collection disputes. Those require a separate consensus-reviewed protocol extension; a successful Kubo pin is not itself a trustless proof that a provider will retain the data.
