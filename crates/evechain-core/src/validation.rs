@@ -740,7 +740,11 @@ pub fn validate_operation_preconditions_with_policy(
             }
             policy.validate().map_err(EvechainError::Validation)
         }
-        NetworkOperation::NodeHeartbeat { node_id, node_signature, .. } => {
+        NetworkOperation::NodeHeartbeat {
+            node_id,
+            node_signature,
+            ..
+        } => {
             let signature = node_signature.trim();
             if node_id.trim().is_empty()
                 || signature.len() != 128

@@ -45,11 +45,7 @@ fn creator_wallet(
         .map(|wallet| (wallet.wallet_id.clone(), owner_pubkey.to_string()))
 }
 
-fn has_fresh_node_heartbeat(
-    state: &NetworkLedgerState,
-    node_id: &str,
-    timestamp_ms: u64,
-) -> bool {
+fn has_fresh_node_heartbeat(state: &NetworkLedgerState, node_id: &str, timestamp_ms: u64) -> bool {
     state
         .events
         .iter()
@@ -69,7 +65,9 @@ fn has_scope_for_transfer(
     timestamp_ms: u64,
 ) -> bool {
     let active = |level, target: Option<&str>| {
-        participant.scope.has_active_scope(level, target, timestamp_ms)
+        participant
+            .scope
+            .has_active_scope(level, target, timestamp_ms)
     };
     match scope {
         TransferScope::SameWallet => false,
@@ -162,13 +160,17 @@ fn credit_token_balance(
         return Ok(());
     }
     let key = NetworkLedgerState::balance_key(token_id, wallet_id);
-    let mut balance = state.balances.get(&key).cloned().unwrap_or(TokenBalanceRecord {
-        token_id: token_id.to_string(),
-        wallet_id: wallet_id.to_string(),
-        vector: TokenVector::zero(),
-        updated_at_ms: timestamp_ms,
-        version: 0,
-    });
+    let mut balance = state
+        .balances
+        .get(&key)
+        .cloned()
+        .unwrap_or(TokenBalanceRecord {
+            token_id: token_id.to_string(),
+            wallet_id: wallet_id.to_string(),
+            vector: TokenVector::zero(),
+            updated_at_ms: timestamp_ms,
+            version: 0,
+        });
     balance.vector = balance.vector.checked_add_token(amount)?;
     balance.updated_at_ms = timestamp_ms;
     balance.version = balance
@@ -285,8 +287,14 @@ pub fn distribute_transfer_fee(
             .checked_mul(bps as u128)
             .ok_or_else(|| EvechainError::Validation("scoped reward pool overflow".to_string()))?
             / 10_000;
-        let (paid, mut role_allocations) =
-            distribute_pool(state, &token.token_id, role, pool, &recipients, timestamp_ms)?;
+        let (paid, mut role_allocations) = distribute_pool(
+            state,
+            &token.token_id,
+            role,
+            pool,
+            &recipients,
+            timestamp_ms,
+        )?;
         paid_total = paid_total
             .checked_add(paid)
             .ok_or_else(|| EvechainError::Validation("reward total overflow".to_string()))?;
@@ -310,7 +318,13 @@ pub fn distribute_transfer_fee(
 
     if reserve_amount > 0 {
         let reserve_id = format!("reserve::network-rewards::{}", token.token_id);
-        credit_token_balance(state, &token.token_id, &reserve_id, reserve_amount, timestamp_ms)?;
+        credit_token_balance(
+            state,
+            &token.token_id,
+            &reserve_id,
+            reserve_amount,
+            timestamp_ms,
+        )?;
         allocations.push(ResourceRewardAllocation {
             policy_version: RESOURCE_REWARD_POLICY_VERSION,
             role: "network_reserve".to_string(),

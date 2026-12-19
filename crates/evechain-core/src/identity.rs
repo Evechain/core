@@ -1362,7 +1362,6 @@ mod onboarding_regressions {
     }
 }
 
-
 /// Refresh a registered node's liveness using both the participant key
 /// (transaction envelope) and the node transport key (this proof). The latter
 /// prevents a participant from refreshing a different participant's node.
@@ -1387,7 +1386,9 @@ pub fn apply_node_heartbeat(
         .participants
         .get(&participant_id)
         .cloned()
-        .ok_or_else(|| EvechainError::Authorization("node participant record is missing".to_string()))?;
+        .ok_or_else(|| {
+            EvechainError::Authorization("node participant record is missing".to_string())
+        })?;
 
     if participant.status != ParticipationStatus::Active
         || participant.public_key_hex != actor_pubkey
@@ -1426,8 +1427,8 @@ pub fn apply_node_heartbeat(
 
     let before_hash = blake3_hex(&canonical_json_bytes(&(&node, &participant))?);
     node.sync_height = sync_height;
-    node.healthy = state.height.saturating_sub(sync_height)
-        <= crate::rewards::MAX_NODE_REWARD_SYNC_LAG;
+    node.healthy =
+        state.height.saturating_sub(sync_height) <= crate::rewards::MAX_NODE_REWARD_SYNC_LAG;
     node.last_seen_ms = timestamp_ms;
     participant.last_seen_ms = timestamp_ms;
     state.nodes.insert(node.node_id.clone(), node.clone());

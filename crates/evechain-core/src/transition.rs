@@ -981,7 +981,11 @@ fn apply_network_operation_inner(
             outputs.push(format!("DeEco policy updated for {}", economy.economy_id));
             events.push(event);
         }
-        NetworkOperation::NodeHeartbeat { node_id, sync_height, node_signature } => {
+        NetworkOperation::NodeHeartbeat {
+            node_id,
+            sync_height,
+            node_signature,
+        } => {
             let (node, event) = apply_node_heartbeat(
                 state,
                 node_id,

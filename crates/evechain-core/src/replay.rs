@@ -917,15 +917,16 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .insert(grant.grant_id.clone(), grant);
         }
         "NODE_HEARTBEAT" => {
-            let node: NodeRecord = serde_json::from_value(
-                ev.payload.get("node").cloned().ok_or_else(|| {
+            let node: NodeRecord =
+                serde_json::from_value(ev.payload.get("node").cloned().ok_or_else(|| {
                     EvechainError::Serialization("missing node in NODE_HEARTBEAT".to_string())
-                })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             let participant: ParticipantRecord = serde_json::from_value(
                 ev.payload.get("participant").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing participant in NODE_HEARTBEAT".to_string())
+                    EvechainError::Serialization(
+                        "missing participant in NODE_HEARTBEAT".to_string(),
+                    )
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
@@ -933,25 +934,33 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .payload
                 .get("node_signature")
                 .and_then(|value| value.as_str())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing node_signature in NODE_HEARTBEAT".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing node_signature in NODE_HEARTBEAT".to_string(),
+                    )
+                })?;
             let sync_height = ev
                 .payload
                 .get("sync_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing sync_height in NODE_HEARTBEAT".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing sync_height in NODE_HEARTBEAT".to_string(),
+                    )
+                })?;
             let previous_node = state.nodes.get(&node.node_id).ok_or_else(|| {
-                EvechainError::NotFound("NODE_HEARTBEAT references a node before enrollment".to_string())
+                EvechainError::NotFound(
+                    "NODE_HEARTBEAT references a node before enrollment".to_string(),
+                )
             })?;
             let previous_participant = state
                 .participants
                 .get(&participant.participant_id)
-                .ok_or_else(|| EvechainError::NotFound(
-                    "NODE_HEARTBEAT references a participant before enrollment".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::NotFound(
+                        "NODE_HEARTBEAT references a participant before enrollment".to_string(),
+                    )
+                })?;
             let mut expected_node = previous_node.clone();
             expected_node.sync_height = sync_height;
             expected_node.healthy = state.height.saturating_sub(sync_height)
@@ -976,7 +985,8 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     != Some("evechain/node-heartbeat/v1")
             {
                 return Err(EvechainError::Validation(
-                    "NODE_HEARTBEAT event does not match the enrolled node and participant".to_string(),
+                    "NODE_HEARTBEAT event does not match the enrolled node and participant"
+                        .to_string(),
                 ));
             }
             let proof = serde_json::json!({
@@ -1185,18 +1195,26 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             let burned_fee: u128 = match ev.payload.get("burned_fee") {
                 Some(value) => value
                     .as_str()
-                    .ok_or_else(|| EvechainError::Serialization("invalid burned_fee type".to_string()))?
+                    .ok_or_else(|| {
+                        EvechainError::Serialization("invalid burned_fee type".to_string())
+                    })?
                     .parse()
-                    .map_err(|_| EvechainError::Serialization("invalid burned_fee u128".to_string()))?,
+                    .map_err(|_| {
+                        EvechainError::Serialization("invalid burned_fee u128".to_string())
+                    })?,
                 // Historical TOKEN_TRANSFER events burned the full drain.
                 None => drain_fee,
             };
             let rewarded_fee: u128 = match ev.payload.get("rewarded_fee") {
                 Some(value) => value
                     .as_str()
-                    .ok_or_else(|| EvechainError::Serialization("invalid rewarded_fee type".to_string()))?
+                    .ok_or_else(|| {
+                        EvechainError::Serialization("invalid rewarded_fee type".to_string())
+                    })?
                     .parse()
-                    .map_err(|_| EvechainError::Serialization("invalid rewarded_fee u128".to_string()))?,
+                    .map_err(|_| {
+                        EvechainError::Serialization("invalid rewarded_fee u128".to_string())
+                    })?,
                 None => 0,
             };
             if burned_fee.checked_add(rewarded_fee) != Some(drain_fee) {
@@ -1213,9 +1231,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .payload
                     .get("reward_policy_version")
                     .and_then(|value| value.as_u64())
-                    .ok_or_else(|| EvechainError::Serialization(
-                        "missing reward_policy_version on rewarded transfer".to_string()
-                    ))?;
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "missing reward_policy_version on rewarded transfer".to_string(),
+                        )
+                    })?;
                 if policy_version != crate::rewards::RESOURCE_REWARD_POLICY_VERSION as u64 {
                     return Err(EvechainError::Validation(format!(
                         "unsupported reward policy version {policy_version} during replay"
@@ -1223,12 +1243,15 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 }
                 let actual_allocations: Vec<crate::rewards::ResourceRewardAllocation> =
                     serde_json::from_value(
-                        ev.payload.get("reward_allocations").cloned().ok_or_else(|| {
-                            EvechainError::Serialization(
-                                "rewarded TOKEN_TRANSFER event is missing reward_allocations"
-                                    .to_string(),
-                            )
-                        })?,
+                        ev.payload
+                            .get("reward_allocations")
+                            .cloned()
+                            .ok_or_else(|| {
+                                EvechainError::Serialization(
+                                    "rewarded TOKEN_TRANSFER event is missing reward_allocations"
+                                        .to_string(),
+                                )
+                            })?,
                     )
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                 let token = state.tokens.get(token_id).cloned().ok_or_else(|| {
@@ -1247,7 +1270,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     ))
                 })?;
                 let scope = crate::drain::derive_transfer_scope(&from_wallet, &to_wallet);
-                if ev.payload.get("transfer_scope").and_then(|value| value.as_str())
+                if ev
+                    .payload
+                    .get("transfer_scope")
+                    .and_then(|value| value.as_str())
                     != Some(scope.as_str())
                 {
                     return Err(EvechainError::Validation(
@@ -1276,9 +1302,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .get("drain_bps")
                     .and_then(|value| value.as_u64())
                     .and_then(|value| u16::try_from(value).ok())
-                    .ok_or_else(|| EvechainError::Serialization(
-                        "missing or invalid drain_bps during replay".to_string()
-                    ))?;
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "missing or invalid drain_bps during replay".to_string(),
+                        )
+                    })?;
                 if event_bps != expected_bps
                     || drain_fee != expected_fee
                     || net_received != expected_net
@@ -1320,9 +1348,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         "token `{token_id}` missing during transfer replay"
                     ))
                 })?;
-                token.total_supply = token.total_supply.checked_sub(burned_fee).ok_or_else(|| {
-                    EvechainError::Validation("total_supply underflow on replay".to_string())
-                })?;
+                token.total_supply =
+                    token.total_supply.checked_sub(burned_fee).ok_or_else(|| {
+                        EvechainError::Validation("total_supply underflow on replay".to_string())
+                    })?;
                 token.version = token.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("token version overflow".to_string())
                 })?;
