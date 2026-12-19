@@ -740,5 +740,17 @@ pub fn validate_operation_preconditions_with_policy(
             }
             policy.validate().map_err(EvechainError::Validation)
         }
+        NetworkOperation::NodeHeartbeat { node_id, node_signature, .. } => {
+            let signature = node_signature.trim();
+            if node_id.trim().is_empty()
+                || signature.len() != 128
+                || !signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "node heartbeat requires a node_id and 64-byte hex node_signature".to_string(),
+                ));
+            }
+            Ok(())
+        }
     }
 }

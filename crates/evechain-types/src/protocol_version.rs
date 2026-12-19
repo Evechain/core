@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: &str = "vector-network/2.0.0";
+pub const PROTOCOL_VERSION: &str = "vector-network/2.1.0";
 pub const LANGUAGE_VERSION: &str = "v-langx/1.2.0";
 pub const COMPILER_VERSION: &str = "vectorspace-compiler/1.2.0";
 // Version 2 requires every program proposal to carry an actor-authenticated submitter signature.

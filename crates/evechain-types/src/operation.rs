@@ -98,6 +98,13 @@ pub enum NetworkOperation {
         #[serde(default)]
         cosignatures: Vec<(String, String)>,
     },
+    /// Signed liveness proof for an enrolled node. The operation envelope is
+    /// participant-signed; node_signature is signed by the registered node key.
+    NodeHeartbeat {
+        node_id: String,
+        sync_height: u64,
+        node_signature: String,
+    },
     UpdateWalletReceivePolicy {
         wallet_id: String,
         mode: String,

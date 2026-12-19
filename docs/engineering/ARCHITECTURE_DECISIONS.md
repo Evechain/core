@@ -14,5 +14,21 @@ Tokens use `TokenVector { token: u128, auth_ratio_au: u128, energy: u128 }`. Tra
 - `ConsensusProposal` canonical signing binds `program_source_bundle` (hashes) and `nonce_binding` alongside block header fields and event hashes.
 - Wallet key authorization supports challenge-response proof of possession signed by the newly added `authorized_pubkey` over `{network_id, wallet_id, participant_identity, authorized_pubkey, purpose, nonce, expires_at_ms, protocol_version}`.
 
-## ADR-005: Protocol Version Consistency (`vector-network/2.0.0`)
-All Rust crates, configuration schemas, Docker/Compose manifests, and all 5 SDKs standardize on `PROTOCOL_VERSION = "vector-network/2.0.0"`.
+## ADR-005: Protocol Version Consistency (`vector-network/2.1.0`)
+All Rust crates, configuration schemas, Docker/Compose manifests, and all 5 SDKs standardize on `PROTOCOL_VERSION = "vector-network/2.1.0"`.
+
+
+## ADR-006: Scoped Resource Rewards and IPFS Storage (Protocol 2.1.0)
+
+Protocol 2.1.0 replaces transfer-drain burning with deterministic, event-committed
+resource redistribution to in-scope node hosts and entity creators. Node-host
+eligibility requires an active participant, an eligible node, a current
+dual-signed heartbeat, and a payout wallet in the transfer's resource scope.
+The transfer fee is fully accounted for across beneficiary allocations and a
+network reserve; no new token supply is minted.
+
+The node IPFS adapter uses the existing operator-managed Kubo replica pool for
+CIDv1 uploads, pinning and retrieval. Local pinning is not proof of independent
+replication or durable availability. Storage-specific rewards remain deferred
+until the network has a ledger storage registry and verifiable replica and
+retention proofs.

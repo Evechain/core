@@ -120,7 +120,7 @@ These are descriptions of implemented behavior, not a claim that a production ne
 
 ## Project status and compatibility
 
-The workspace package version is currently 0.2.0 and the protocol version is vector-network/2.0.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
+The workspace package version is currently 0.2.0 and the protocol version for this upgrade is vector-network/2.1.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
 
 ## License
 

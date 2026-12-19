@@ -203,7 +203,7 @@ export async function verifyBrowserEd25519(publicKeyHex, messageBytes, signature
   }
 }
 
-export const PROTOCOL_VERSION = "vector-network/2.0.0";
+export const PROTOCOL_VERSION = "vector-network/2.1.0";
 export const LANGUAGE_VERSION = "evebook/1.2.0";
 export const COMPILER_VERSION = "evebook-compiler/1.2.0";
 export const DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1";

@@ -35,7 +35,7 @@ New docs, examples, release artifacts, service names, Kubernetes resources and s
 
 The following values are not branding labels; they are part of wire compatibility, canonical serialization, signatures, ID derivation, event hashing, replay or genesis commitments:
 
-- Protocol version `vector-network/2.0.0`.
+- Protocol version `vector-network/2.1.0`.
 - Existing signing and derivation domains that begin with `vnetwork/`, including participant/node ID derivation, transfer approval, Agent key enrollment, Web4 reads, proposal binding and related test vectors.
 - Existing network IDs such as `vector-main`, `vector-beta-1`, and `vector-sandbox-1`, which identify specific genesis ledgers.
 - Historical ledger event fields and previously committed identifiers.

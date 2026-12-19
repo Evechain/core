@@ -90,6 +90,6 @@ Do not edit WAL files or replace a node's genesis as a routine repair procedure.
 
 ## Version and change boundaries
 
-The current protocol version is vector-network/2.0.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
+The current protocol version is vector-network/2.1.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
 
 For contributor workflows and required CI, see [CONTRIBUTING.md](CONTRIBUTING.md) and [the engineering references](docs/engineering/README.md).

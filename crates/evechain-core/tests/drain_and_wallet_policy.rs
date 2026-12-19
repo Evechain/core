@@ -390,7 +390,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
         .stage_signed_operation(&env_r, &frozen_xfer, "val_1", |b| val_kp.sign(b), 301)
         .is_err());
 
-    // Allow w_a -> transfer succeeds and deducts exact scope drain (25 bps of 1000 = 2)
+    // Allow w_a -> transfer succeeds and deducts exact scope drain (25 bps of 10,000 = 25)
     commit_op(
         &mut engine,
         9,

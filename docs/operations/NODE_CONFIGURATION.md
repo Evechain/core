@@ -34,6 +34,12 @@ The parser uses strict TOML deserialization and rejects unknown fields. This gui
 | `allow_plaintext_key_fallback` | Legacy key fallback; forbidden in LIVE |
 | `allow_local_p2p` | Explicit opt-in to private/local P2P targets in non-sandbox profiles |
 | `drain_policy` | Local declaration that must match the genesis policy |
+| `EVECHAIN_IPFS_API_URLS` | Comma-separated Kubo RPC origins; private HTTP or remote HTTPS |
+| `EVECHAIN_IPFS_REQUIRED_REPLICAS` | Minimum matching Kubo replicas required for upload |
+| `EVECHAIN_IPFS_MAX_UPLOAD_BYTES` | Maximum upload/retrieval bytes per object |
+| `EVECHAIN_IPFS_TIMEOUT_SECONDS` | Kubo RPC request timeout |
+| `EVECHAIN_IPFS_UPLOAD_TOKEN` | At least 32 characters; required to authorize API uploads |
+| `EVECHAIN_IPFS_API_USERNAME` / `EVECHAIN_IPFS_API_PASSWORD` | Optional Kubo HTTP basic authentication pair |
 | `tls` | API TLS settings or explicit reverse-proxy termination declaration |
 
 The environment override names are implemented by `NodeConfig::apply_env_overrides` in `crates/evechain-node/src/config.rs`. Common names are `EVECHAIN_ID`, `EVECHAIN_NAME`, `EVECHAIN_PROFILE`, `EVECHAIN_PROTOCOL_VERSION`, `EVECHAIN_GENESIS_FILE`, `EVECHAIN_STORAGE_PATH`, `EVECHAIN_NODE_IDENTITY`, `EVECHAIN_SIGNER_KEY_PATH`, `EVECHAIN_SIGNER_ID`, `EVECHAIN_P2P_LISTEN_ADDRS`, `EVECHAIN_ADVERTISED_ADDRS`, `EVECHAIN_BOOTSTRAP_PEERS`, `EVECHAIN_DISCOVERY_MODE`, `EVECHAIN_API_LISTEN_ADDR`, `EVECHAIN_PUBLIC_API`, `EVECHAIN_ENABLE_PUBLIC_API`, `EVECHAIN_ENABLE_P2P`, `EVECHAIN_ENABLE_SIGNER`, `EVECHAIN_NODE_KIND`, `EVECHAIN_QUORUM_THRESHOLD_BPS`, `EVECHAIN_KEY_PASSPHRASE_FILE`, `EVECHAIN_ALLOW_LOCAL_P2P`, `EVECHAIN_ALLOW_BOOTSTRAP_ATLAS`, `EVECHAIN_WEB4_ENABLED`, `EVECHAIN_DRAIN_POLICY` and `EVECHAIN_TLS_CONFIGURATION`.
@@ -77,3 +83,21 @@ CORS origins are configured separately using `EVECHAIN_CORS_ALLOWED_ORIGINS`. Wi
 - Keep the genesis file and storage backups together as a recovery set. Do not manually modify WAL files.
 
 See [Run a node](../developers/RUN_A_NODE.md), [live deployment](LIVE_DEPLOYMENT.md), [monitoring](NODE_MONITORING.md) and [recovery](NODE_RECOVERY.md) for operational procedures.
+
+
+## IPFS replica configuration
+
+Set `EVECHAIN_IPFS_API_URLS` to comma-separated, origin-only Kubo RPC
+endpoints. Beta/Live default to two required replicas; Sandbox defaults to one.
+Use separate hosts or failure domains for meaningful redundancy. Set
+`EVECHAIN_IPFS_REQUIRED_REPLICAS` to override the threshold and
+`EVECHAIN_IPFS_MAX_UPLOAD_BYTES` (32 MiB default) to bound object size.
+`EVECHAIN_IPFS_TIMEOUT_SECONDS` defaults to 30. Uploads require
+`EVECHAIN_IPFS_UPLOAD_TOKEN` with at least 32 characters. If Kubo uses basic
+authentication, set both `EVECHAIN_IPFS_API_USERNAME` and
+`EVECHAIN_IPFS_API_PASSWORD`.
+
+Kubo RPC is an administrative API. Keep port 5001 private; do not expose it to
+the public Internet. Non-private remote RPC endpoints must use HTTPS. Only the
+Evechain API upload endpoint should be exposed. See
+`docs/developers/IPFS_STORAGE.md` for the setup and endpoint guide.

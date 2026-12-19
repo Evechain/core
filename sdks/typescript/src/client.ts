@@ -398,6 +398,22 @@ export class EvechainClient {
     });
   }
 
+  /** Submit the node-key-signed liveness proof for this participant's enrolled node. */
+  nodeHeartbeat(
+    nodeId: string,
+    syncHeight: number,
+    nodeSignature: string,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "NodeHeartbeat",
+      payload: {
+        node_id: nodeId,
+        sync_height: syncHeight,
+        node_signature: nodeSignature,
+      },
+    });
+  }
+
   async submitOperation(operation: NetworkOperation): Promise<Record<string, unknown>> {
     const participant = this.identity.participant_key;
     return this.submitOperationAs(operation, {

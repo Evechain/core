@@ -351,6 +351,14 @@ export type NetworkOperation =
       };
     }
   | {
+      op: "NodeHeartbeat";
+      payload: {
+        node_id: string;
+        sync_height: number;
+        node_signature: string;
+      };
+    }
+  | {
       op: "UpdateWalletReceivePolicy";
       payload: {
         wallet_id: string;

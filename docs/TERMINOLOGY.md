@@ -16,7 +16,7 @@ Evechain uses the following protocol names consistently across protocol types, A
 
 ## Protocol compatibility
 
-The vocabulary migration changes serialized consensus type names, JSON field names, configuration keys, and signing-domain labels. The protocol identifier remains `vector-network/2.0.0`. The Evechain public-brand migration does not change serialized protocol identifiers, environment variable names, signing domains, or network genesis commitments.
+The vocabulary migration changes serialized consensus type names, JSON field names, configuration keys, and signing-domain labels. The protocol identifier remains `vector-network/2.1.0`. The Evechain public-brand migration does not change serialized protocol identifiers, environment variable names, signing domains, or network genesis commitments.
 
 Do not mix version 1 and version 2 nodes or SDKs in the same consensus network. Provision every node from the same Live/Beta/Sandbox genesis format, upgrade all signers together, and verify the shared genesis commitment before reconnecting peers.
 

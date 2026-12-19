@@ -916,6 +916,87 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .capability_grants
                 .insert(grant.grant_id.clone(), grant);
         }
+        "NODE_HEARTBEAT" => {
+            let node: NodeRecord = serde_json::from_value(
+                ev.payload.get("node").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("missing node in NODE_HEARTBEAT".to_string())
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let participant: ParticipantRecord = serde_json::from_value(
+                ev.payload.get("participant").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("missing participant in NODE_HEARTBEAT".to_string())
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let signature = ev
+                .payload
+                .get("node_signature")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "missing node_signature in NODE_HEARTBEAT".to_string()
+                ))?;
+            let sync_height = ev
+                .payload
+                .get("sync_height")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "missing sync_height in NODE_HEARTBEAT".to_string()
+                ))?;
+            let previous_node = state.nodes.get(&node.node_id).ok_or_else(|| {
+                EvechainError::NotFound("NODE_HEARTBEAT references a node before enrollment".to_string())
+            })?;
+            let previous_participant = state
+                .participants
+                .get(&participant.participant_id)
+                .ok_or_else(|| EvechainError::NotFound(
+                    "NODE_HEARTBEAT references a participant before enrollment".to_string()
+                ))?;
+            let mut expected_node = previous_node.clone();
+            expected_node.sync_height = sync_height;
+            expected_node.healthy = state.height.saturating_sub(sync_height)
+                <= crate::rewards::MAX_NODE_REWARD_SYNC_LAG;
+            expected_node.last_seen_ms = ev.timestamp_ms;
+            let mut expected_participant = previous_participant.clone();
+            expected_participant.last_seen_ms = ev.timestamp_ms;
+            if ev.entity_kind != "node"
+                || ev.entity_id != node.node_id
+                || node.last_seen_ms != ev.timestamp_ms
+                || participant.last_seen_ms != ev.timestamp_ms
+                || node.sync_height != sync_height
+                || sync_height > state.height
+                || node.participant_id.as_deref() != Some(participant.participant_id.as_str())
+                || participant.node_id != node.node_id
+                || participant.public_key_hex != ev.actor_pubkey
+                || participant.status != ParticipationStatus::Active
+                || ev.timestamp_ms <= previous_node.last_seen_ms
+                || expected_node != node
+                || expected_participant != participant
+                || ev.payload.get("heartbeat_domain").and_then(|v| v.as_str())
+                    != Some("evechain/node-heartbeat/v1")
+            {
+                return Err(EvechainError::Validation(
+                    "NODE_HEARTBEAT event does not match the enrolled node and participant".to_string(),
+                ));
+            }
+            let proof = serde_json::json!({
+                "domain": "evechain/node-heartbeat/v1",
+                "network_id": state.network_id,
+                "protocol_version": state.protocol_version,
+                "node_id": node.node_id,
+                "sync_height": sync_height,
+                "timestamp_ms": ev.timestamp_ms,
+            });
+            verify_ed25519(
+                &node.node_pubkey_hex,
+                &canonical_json_bytes(&proof)?,
+                signature,
+            )?;
+            state.nodes.insert(node.node_id.clone(), node);
+            state
+                .participants
+                .insert(participant.participant_id.clone(), participant);
+        }
         "PARTICIPANT_JOIN"
         | "PARTICIPANT_SCOPE_GRANT"
         | "PARTICIPANT_SCOPE_REVOKE"
@@ -1101,16 +1182,148 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 state.balances.insert(from_key, from_bal);
                 state.balances.insert(to_key, to_bal);
             }
-            if drain_fee > 0 {
-                let t = state.tokens.get_mut(token_id).ok_or_else(|| {
+            let burned_fee: u128 = match ev.payload.get("burned_fee") {
+                Some(value) => value
+                    .as_str()
+                    .ok_or_else(|| EvechainError::Serialization("invalid burned_fee type".to_string()))?
+                    .parse()
+                    .map_err(|_| EvechainError::Serialization("invalid burned_fee u128".to_string()))?,
+                // Historical TOKEN_TRANSFER events burned the full drain.
+                None => drain_fee,
+            };
+            let rewarded_fee: u128 = match ev.payload.get("rewarded_fee") {
+                Some(value) => value
+                    .as_str()
+                    .ok_or_else(|| EvechainError::Serialization("invalid rewarded_fee type".to_string()))?
+                    .parse()
+                    .map_err(|_| EvechainError::Serialization("invalid rewarded_fee u128".to_string()))?,
+                None => 0,
+            };
+            if burned_fee.checked_add(rewarded_fee) != Some(drain_fee) {
+                return Err(EvechainError::Validation(
+                    "transfer burn/reward amounts do not reconcile during replay".to_string(),
+                ));
+            }
+
+            let has_reward_policy = ev.payload.get("reward_policy_version").is_some()
+                || ev.payload.get("reward_allocations").is_some()
+                || ev.payload.get("burned_fee").is_some();
+            if has_reward_policy {
+                let policy_version = ev
+                    .payload
+                    .get("reward_policy_version")
+                    .and_then(|value| value.as_u64())
+                    .ok_or_else(|| EvechainError::Serialization(
+                        "missing reward_policy_version on rewarded transfer".to_string()
+                    ))?;
+                if policy_version != crate::rewards::RESOURCE_REWARD_POLICY_VERSION as u64 {
+                    return Err(EvechainError::Validation(format!(
+                        "unsupported reward policy version {policy_version} during replay"
+                    )));
+                }
+                let actual_allocations: Vec<crate::rewards::ResourceRewardAllocation> =
+                    serde_json::from_value(
+                        ev.payload.get("reward_allocations").cloned().ok_or_else(|| {
+                            EvechainError::Serialization(
+                                "rewarded TOKEN_TRANSFER event is missing reward_allocations"
+                                    .to_string(),
+                            )
+                        })?,
+                    )
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                let token = state.tokens.get(token_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!(
+                        "token {token_id} missing during reward replay"
+                    ))
+                })?;
+                let from_wallet = state.wallets.get(from_wallet_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!(
+                        "source wallet {from_wallet_id} missing during reward replay"
+                    ))
+                })?;
+                let to_wallet = state.wallets.get(to_wallet_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!(
+                        "destination wallet {to_wallet_id} missing during reward replay"
+                    ))
+                })?;
+                let scope = crate::drain::derive_transfer_scope(&from_wallet, &to_wallet);
+                if ev.payload.get("transfer_scope").and_then(|value| value.as_str())
+                    != Some(scope.as_str())
+                {
+                    return Err(EvechainError::Validation(
+                        "transfer scope does not match ledger hierarchy during replay".to_string(),
+                    ));
+                }
+
+                let protocol_settlement = ev
+                    .payload
+                    .get("protocol_settlement")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                let (expected_bps, expected_fee, expected_net) = if protocol_settlement {
+                    (0u16, 0u128, amount)
+                } else {
+                    let (_, bps, fee, net) = crate::drain::compute_scope_drain(
+                        &state.drain_policy,
+                        &from_wallet,
+                        &to_wallet,
+                        amount,
+                    )?;
+                    (bps, fee, net)
+                };
+                let event_bps = ev
+                    .payload
+                    .get("drain_bps")
+                    .and_then(|value| value.as_u64())
+                    .and_then(|value| u16::try_from(value).ok())
+                    .ok_or_else(|| EvechainError::Serialization(
+                        "missing or invalid drain_bps during replay".to_string()
+                    ))?;
+                if event_bps != expected_bps
+                    || drain_fee != expected_fee
+                    || net_received != expected_net
+                    || burned_fee != 0
+                    || rewarded_fee != drain_fee
+                {
+                    return Err(EvechainError::Validation(
+                        "transfer drain does not match the committed scope policy during replay"
+                            .to_string(),
+                    ));
+                }
+
+                let mut expected_state = state.clone();
+                let expected_allocations = crate::rewards::distribute_transfer_fee(
+                    &mut expected_state,
+                    &token,
+                    &from_wallet,
+                    &to_wallet,
+                    scope,
+                    rewarded_fee,
+                    ev.timestamp_ms,
+                )?;
+                if expected_allocations != actual_allocations {
+                    return Err(EvechainError::Validation(
+                        "reward allocations do not match deterministic policy settlement"
+                            .to_string(),
+                    ));
+                }
+                state.balances = expected_state.balances;
+            } else if rewarded_fee > 0 {
+                return Err(EvechainError::Serialization(
+                    "rewarded TOKEN_TRANSFER event is missing reward policy metadata".to_string(),
+                ));
+            }
+
+            if burned_fee > 0 {
+                let token = state.tokens.get_mut(token_id).ok_or_else(|| {
                     EvechainError::NotFound(format!(
                         "token `{token_id}` missing during transfer replay"
                     ))
                 })?;
-                t.total_supply = t.total_supply.checked_sub(drain_fee).ok_or_else(|| {
+                token.total_supply = token.total_supply.checked_sub(burned_fee).ok_or_else(|| {
                     EvechainError::Validation("total_supply underflow on replay".to_string())
                 })?;
-                t.version = t.version.checked_add(1).ok_or_else(|| {
+                token.version = token.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("token version overflow".to_string())
                 })?;
             }

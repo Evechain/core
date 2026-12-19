@@ -1361,3 +1361,109 @@ mod onboarding_regressions {
         assert_eq!(state, before_unauthorized);
     }
 }
+
+
+/// Refresh a registered node's liveness using both the participant key
+/// (transaction envelope) and the node transport key (this proof). The latter
+/// prevents a participant from refreshing a different participant's node.
+pub fn apply_node_heartbeat(
+    state: &mut NetworkLedgerState,
+    node_ref: &str,
+    sync_height: u64,
+    node_signature: &str,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(NodeRecord, LedgerEvent)> {
+    let mut node = state
+        .nodes
+        .get(node_ref)
+        .or_else(|| state.nodes.values().find(|node| node.node_id == node_ref))
+        .cloned()
+        .ok_or_else(|| EvechainError::NotFound(format!("node `{node_ref}` not found")))?;
+    let participant_id = node.participant_id.clone().ok_or_else(|| {
+        EvechainError::Authorization("node is not bound to an enrolled participant".to_string())
+    })?;
+    let mut participant = state
+        .participants
+        .get(&participant_id)
+        .cloned()
+        .ok_or_else(|| EvechainError::Authorization("node participant record is missing".to_string()))?;
+
+    if participant.status != ParticipationStatus::Active
+        || participant.public_key_hex != actor_pubkey
+        || participant.node_id != node.node_id
+    {
+        return Err(EvechainError::Authorization(
+            "only the active participant bound to this node may submit its heartbeat".to_string(),
+        ));
+    }
+    if timestamp_ms <= node.last_seen_ms || timestamp_ms <= participant.last_seen_ms {
+        return Err(EvechainError::ReplayRejected(
+            "node heartbeat timestamp must be newer than the last accepted node and participant activity".to_string(),
+        ));
+    }
+    if participant.node_pubkey_hex != node.node_pubkey_hex {
+        return Err(EvechainError::Authorization(
+            "participant and node records do not agree on the enrolled node key".to_string(),
+        ));
+    }
+    if sync_height > state.height {
+        return Err(EvechainError::Validation(
+            "node heartbeat cannot claim a height ahead of the committed network".to_string(),
+        ));
+    }
+
+    let proof = serde_json::json!({
+        "domain": "evechain/node-heartbeat/v1",
+        "network_id": state.network_id,
+        "protocol_version": state.protocol_version,
+        "node_id": node.node_id,
+        "sync_height": sync_height,
+        "timestamp_ms": timestamp_ms,
+    });
+    let proof_bytes = canonical_json_bytes(&proof)?;
+    verify_ed25519(&node.node_pubkey_hex, &proof_bytes, node_signature)?;
+
+    let before_hash = blake3_hex(&canonical_json_bytes(&(&node, &participant))?);
+    node.sync_height = sync_height;
+    node.healthy = state.height.saturating_sub(sync_height)
+        <= crate::rewards::MAX_NODE_REWARD_SYNC_LAG;
+    node.last_seen_ms = timestamp_ms;
+    participant.last_seen_ms = timestamp_ms;
+    state.nodes.insert(node.node_id.clone(), node.clone());
+    state
+        .participants
+        .insert(participant.participant_id.clone(), participant.clone());
+
+    state.logical_clock = state
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    let sequence = (state.events.len() as u64)
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let parents = state.latest_event_hash().into_iter().collect();
+    let after_hash = blake3_hex(&canonical_json_bytes(&(&node, &participant))?);
+    let event = LedgerEvent::build(
+        sequence,
+        parents,
+        &state.network_id,
+        "node",
+        &node.node_id,
+        "NODE_HEARTBEAT",
+        actor_pubkey,
+        state.logical_clock,
+        timestamp_ms,
+        serde_json::json!({
+            "node": node,
+            "participant": participant,
+            "sync_height": sync_height,
+            "node_signature": node_signature,
+            "heartbeat_domain": "evechain/node-heartbeat/v1",
+        }),
+        before_hash,
+        after_hash,
+    )?;
+    state.events.push(event.clone());
+    Ok((node, event))
+}

@@ -87,7 +87,7 @@ spec:
             - name: EVECHAIN_ID
               value: vector-main
             - name: EVECHAIN_PROTOCOL_VERSION
-              value: vector-network/2.0.0
+              value: vector-network/2.1.0
             - name: EVECHAIN_GENESIS_FILE
               value: /etc/evechain/genesis/genesis.json
             - name: EVECHAIN_NODE_KIND

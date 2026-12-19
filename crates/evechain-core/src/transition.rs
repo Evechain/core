@@ -6,7 +6,8 @@ use crate::deeco::{
     RecordDeEcoPriceObservationParams, RecordDeEcoProductionParams,
 };
 use crate::identity::{
-    apply_grant_participant_scope, apply_reinstate_participant, apply_revoke_participant_scope,
+    apply_grant_participant_scope, apply_node_heartbeat, apply_reinstate_participant,
+    apply_revoke_participant_scope,
 };
 use crate::loans::{apply_create_loan, apply_execute_loan};
 use crate::region::apply_create_region;
@@ -978,6 +979,21 @@ fn apply_network_operation_inner(
                 timestamp_ms,
             )?;
             outputs.push(format!("DeEco policy updated for {}", economy.economy_id));
+            events.push(event);
+        }
+        NetworkOperation::NodeHeartbeat { node_id, sync_height, node_signature } => {
+            let (node, event) = apply_node_heartbeat(
+                state,
+                node_id,
+                *sync_height,
+                node_signature,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "node heartbeat accepted: {} height={} healthy={}",
+                node.node_id, node.sync_height, node.healthy
+            ));
             events.push(event);
         }
     }

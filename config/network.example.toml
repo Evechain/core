@@ -4,7 +4,7 @@
 network_id = "vector-main"
 network_name = "Evechain Live"
 profile = "LIVE"
-protocol_version = "vector-network/2.0.0"
+protocol_version = "vector-network/2.1.0"
 quorum_threshold_bps = 6667
 allow_bootstrap_atlas = false
 
