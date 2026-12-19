@@ -152,11 +152,21 @@ mod tests {
             Some(client)
         );
         assert_eq!(
-            forwarded_client_ip(Some("203.0.113.9".parse().unwrap()), Some("198.51.100.7"), true, "10.1.0.0/16"),
+            forwarded_client_ip(
+                Some("203.0.113.9".parse().unwrap()),
+                Some("198.51.100.7"),
+                true,
+                "10.1.0.0/16"
+            ),
             None
         );
         assert_eq!(
-            forwarded_client_ip(Some(proxy), Some("198.51.100.7, 203.0.113.44"), true, "10.1.0.0/16"),
+            forwarded_client_ip(
+                Some(proxy),
+                Some("198.51.100.7, 203.0.113.44"),
+                true,
+                "10.1.0.0/16"
+            ),
             None
         );
         assert_eq!(
