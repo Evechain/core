@@ -1,5 +1,6 @@
 use crate::authentication::SignedOperationHttpRequest;
 use crate::errors::ApiError;
+use crate::rate_limits::RateLimiter;
 use async_trait::async_trait;
 use evechain_core::identity::JoinNetworkRequest;
 use evechain_core::language::SubmitProgramRequest;
