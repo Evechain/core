@@ -16,7 +16,12 @@ required replica count is two; Sandbox defaults to one. For meaningful
 decentralization, configure replicas on separate machines, regions and
 administrative domains. A replica count alone cannot prove that operators are
 independent. The API does not yet commit a storage registry or cryptographic
-retention proofs to the Evechain ledger.
+retention proofs to the Evechain ledger. Kubo pins are node-global; a failed
+replicated write can therefore leave a successful pin behind. This version
+deliberately does not issue compensating `pin/rm` calls, because removing a CID
+could also remove content another application has pinned on the same Kubo
+node. A future pin manager must track durable ownership/reference counts before
+garbage collection or unpin is automated.
 
 ### Kubo configuration
 

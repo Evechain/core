@@ -236,6 +236,16 @@ impl StorageDatabase {
         ConsensusWal::new(&self.data_dir).read_all()
     }
 
+    /// Read a bounded sync page from the committed-proposal WAL.
+    pub fn load_committed_proposals_from(
+        &self,
+        from_height: u64,
+        max_records: usize,
+        max_bytes: usize,
+    ) -> VResult<Vec<CommittedProposalRecord>> {
+        ConsensusWal::new(&self.data_dir).read_from_height(from_height, max_records, max_bytes)
+    }
+
     pub fn rewrite_full_state(
         &self,
         state: &NetworkLedgerState,

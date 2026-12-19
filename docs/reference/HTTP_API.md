@@ -120,6 +120,6 @@ A successful Kubo pin is not a cryptographic proof of future retention and does 
 
 The API server defaults to a 2 MiB request body limit, 1,200 requests per minute and a loopback bind address. The IPFS upload route has its own 32 MiB cap; other endpoints keep the normal API limit. These are server defaults; the node runtime configuration may supply values for the API instance. Default CORS origins are local Explorer development origins. Set EVECHAIN_CORS_ALLOWED_ORIGINS to an explicit comma-separated list for deployed browser clients. Wildcard origin is rejected.
 
-Expose public API and WebSocket traffic through verified HTTPS/WSS. TLS may terminate in the node listener or an audited reverse proxy configured to forward WebSocket upgrade headers. Trust forwarded client-IP headers only when NETWORK_TRUST_PROXY_HEADERS is enabled behind a proxy whose forwarding behavior you control.
+Expose public API and WebSocket traffic through verified HTTPS/WSS. TLS may terminate in the node listener or an audited reverse proxy configured to forward WebSocket upgrade headers. Forwarded client-IP headers are ignored by default. To enable them, set NETWORK_TRUST_PROXY_HEADERS=true and NETWORK_TRUSTED_PROXY_CIDRS to explicit immediate-proxy source CIDRs. The ingress proxy must overwrite X-Forwarded-For with one canonical client IP; direct clients and comma-separated chains are not trusted.
 
 Do not expose administrative operations without their required controls. Keep API secrets out of URLs, query strings, source code and logs.

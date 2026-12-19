@@ -15,8 +15,8 @@ use evechain_api::{
     ApiError, NetworkNodeBackend, NetworkWsEvent, SignedOperationHttpRequest, StatusCode,
 };
 use evechain_consensus::{
-    finalize_and_commit, proposer_for_round, EquivocationStore, QuorumTracker, RoundChangeTracker,
-    SignerMembership,
+    finalize_and_commit, proposer_for_round, verify_certificate_strict, EquivocationStore,
+    QuorumTracker, RoundChangeTracker, SignerMembership,
 };
 use evechain_core::engine::ProtocolEngine;
 use evechain_core::identity::{
@@ -1317,6 +1317,7 @@ async fn run_node_loop(
                         }
                     }
                     pending_proposals.remove(&pid);
+                    quorum_tracker.remove_proposal(&pid);
                 }
 
                 if round_deadline_ms.is_some_and(|deadline| now >= deadline) {
@@ -1347,6 +1348,7 @@ async fn run_node_loop(
                                 if let Some(round) = advanced_round {
                                     current_round.store(round, Ordering::Relaxed);
                                     pending_proposals.clear();
+                                    quorum_tracker.clear_pending();
                                     tracing::info!(node_id = %identity.node_id, height = state.height + 1, round, "consensus round advanced after quorum-backed round change");
                                 } else {
                                     // Retry dissemination of the same durable Support if peers
@@ -1364,6 +1366,7 @@ async fn run_node_loop(
                         }
                     } else {
                         pending_proposals.clear();
+                        quorum_tracker.clear_pending();
                     }
                 }
 
@@ -2043,9 +2046,13 @@ async fn run_node_loop(
                             request_response::Message::Request { request, channel, .. } => {
                                 match request {
                                     P2pSyncRequest::GetMissingCommits { network_id, from_height } => {
-                                        let commits = if network_id == cfg.network_id {
-                                            match storage.load_committed_proposals() {
-                                                Ok(all) => bounded_sync_commits(all, from_height),
+                                        let commits = if network_id == cfg.network_id && from_height <= engine.state.height {
+                                            match storage.load_committed_proposals_from(
+                                                from_height,
+                                                MAX_SYNC_BATCH_COMMITS,
+                                                MAX_SYNC_BATCH_BYTES,
+                                            ) {
+                                                Ok(commits) => commits,
                                                 Err(e) => {
                                                     storage_healthy.store(false, Ordering::Relaxed);
                                                     tracing::error!(error = %e, "failed to load committed proposals for sync response");
@@ -2431,6 +2438,7 @@ async fn run_node_loop(
                                                 Ok(Some(round)) => {
                                                     current_round.store(round, Ordering::Relaxed);
                                                     pending_proposals.clear();
+                                                    quorum_tracker.clear_pending();
                                                     round_deadline_ms = None;
                                                 }
                                                 Ok(None) => {
@@ -2504,36 +2512,6 @@ async fn run_node_loop(
 const MAX_SYNC_BATCH_COMMITS: usize = 16;
 const MAX_SYNC_BATCH_BYTES: usize = 12 * 1024 * 1024;
 
-fn bounded_sync_commits(
-    mut records: Vec<CommittedProposalRecord>,
-    from_height: u64,
-) -> Vec<CommittedProposalRecord> {
-    records.sort_by_key(|record| record.proposal.height);
-    let mut selected = Vec::new();
-    let mut encoded_bytes = 0usize;
-
-    for record in records
-        .into_iter()
-        .filter(|record| record.proposal.height >= from_height)
-    {
-        if selected.len() >= MAX_SYNC_BATCH_COMMITS {
-            break;
-        }
-        let size = match serde_json::to_vec(&record) {
-            Ok(encoded) => encoded.len(),
-            Err(error) => {
-                tracing::error!(%error, "failed to size a committed record for P2P sync");
-                break;
-            }
-        };
-        if encoded_bytes.saturating_add(size) > MAX_SYNC_BATCH_BYTES {
-            break;
-        }
-        encoded_bytes = encoded_bytes.saturating_add(size);
-        selected.push(record);
-    }
-    selected
-}
 
 #[allow(clippy::too_many_arguments)]
 async fn process_new_proposal(
@@ -2622,6 +2600,7 @@ async fn process_new_proposal(
                             connected_peers,
                             pending_proposals,
                             pending_waiters,
+                            quorum_tracker,
                             round_tracker,
                             current_round,
                             round_deadline_ms,
@@ -2760,6 +2739,7 @@ async fn handle_gossip_or_relay_message(
                                     connected_peers,
                                     pending_proposals,
                                     pending_waiters,
+                                    quorum_tracker,
                                     round_tracker,
                                     current_round,
                                     round_deadline_ms,
@@ -2803,6 +2783,7 @@ async fn handle_gossip_or_relay_message(
                     Ok(Some(round)) => {
                         current_round.store(round, Ordering::Relaxed);
                         pending_proposals.clear();
+                        quorum_tracker.clear_pending();
                         *round_deadline_ms = None;
                         tracing::info!(
                             node_id = %identity.node_id,
@@ -2858,6 +2839,7 @@ async fn handle_gossip_or_relay_message(
                         connected_peers,
                         pending_proposals,
                         pending_waiters,
+                        quorum_tracker,
                         round_tracker,
                         current_round,
                         round_deadline_ms,
@@ -2901,6 +2883,7 @@ async fn handle_gossip_or_relay_message(
                     connected_peers,
                     pending_proposals,
                     pending_waiters,
+                    quorum_tracker,
                     round_tracker,
                     current_round,
                     round_deadline_ms,
@@ -2939,6 +2922,28 @@ async fn handle_gossip_or_relay_message(
     }
 }
 
+fn certificate_matches_proposal(
+    proposal: &ConsensusProposal,
+    qc: &QuorumCertificate,
+) -> bool {
+    proposal.proposal_id == qc.proposal_id
+        && proposal.proposal_digest == qc.proposal_digest
+        && proposal.network_id == qc.network_id
+        && proposal.genesis_commitment == qc.genesis_commitment
+        && proposal.protocol_version == qc.protocol_version
+        && proposal.height == qc.height
+        && proposal.round == qc.round
+        && proposal.epoch == qc.epoch
+        && proposal.signer_set_hash == qc.signer_set_hash
+        && proposal.consensus_parameters_hash == qc.consensus_parameters_hash
+        && proposal.parent_commitment == qc.parent_commitment
+        && proposal.pre_state_root == qc.pre_state_root
+        && proposal.post_state_root == qc.post_state_root
+        && proposal.operation_scope == qc.operation_scope
+        && proposal.ordered_event_ids() == qc.ordered_event_ids
+        && proposal.ordered_event_hashes() == qc.event_hashes
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn finalize_proposal_everywhere(
     cfg: &NodeConfig,
@@ -2954,6 +2959,7 @@ async fn finalize_proposal_everywhere(
     connected_peers: &BTreeSet<PeerId>,
     pending_proposals: &mut BTreeMap<String, ConsensusProposal>,
     pending_waiters: &mut BTreeMap<String, PendingWaiter>,
+    quorum_tracker: &mut QuorumTracker,
     round_tracker: &mut RoundChangeTracker,
     current_round: &Arc<AtomicU64>,
     round_deadline_ms: &mut Option<u64>,
@@ -2961,13 +2967,36 @@ async fn finalize_proposal_everywhere(
     qc: QuorumCertificate,
     now: u64,
 ) {
-    let Some(proposal) = pending_proposals.remove(proposal_id) else {
+    let Some(proposal) = pending_proposals.get(proposal_id).cloned() else {
         return;
     };
     if proposal.height <= engine.state.height {
+        pending_proposals.remove(proposal_id);
+        quorum_tracker.remove_proposal(proposal_id);
+        return;
+    }
+    if let Err(error) = proposal.verify_digest_and_metadata() {
+        tracing::warn!(proposal_id = %proposal_id, error = %error, "rejected malformed pending proposal during certificate finalization");
+        return;
+    }
+    if !certificate_matches_proposal(&proposal, &qc) {
+        tracing::warn!(proposal_id = %proposal_id, certificate_id = %qc.certificate_id, "ignored certificate that does not match the pending proposal");
+        return;
+    }
+    let verification_context = match engine.state.consensus_context() {
+        Ok(context) => context,
+        Err(error) => {
+            tracing::error!(proposal_id = %proposal_id, error = %error, "could not build local consensus context for certificate verification");
+            return;
+        }
+    };
+    if let Err(error) = verify_certificate_strict(membership, &qc, &verification_context) {
+        tracing::warn!(proposal_id = %proposal_id, certificate_id = %qc.certificate_id, error = %error, "ignored invalid quorum certificate without discarding pending proposal");
         return;
     }
 
+    pending_proposals.remove(proposal_id);
+    quorum_tracker.remove_proposal(proposal_id);
     let mut staged_engine = engine.clone();
     match finalize_and_commit(&mut staged_engine, membership, &proposal, &qc, now) {
         Ok(post_root) => {

@@ -19,3 +19,11 @@ Code readiness and operational acceptance are separate. A checked-in deployment 
 Stage 5 is explicitly not complete: the historical verifier is implemented, but a network operation that proposes, certifies, commits and applies the signer-set transition at runtime remains to be built and tested. This is a core consensus task and must not be simulated by editing the manifest or replacing a node's local signer list.
 
 Stage 7 is intentionally excluded. The branch prepares Beta only and keeps Live production launch separate.
+
+## Additional operational hardening gates
+
+- API rate limiting must be applied at each independently operated RPC edge and should also account for authenticated participant identity; the in-process limiter is deliberately not a cross-replica global quota.
+- Proxy identity is trusted only from explicitly allow-listed immediate peers. Operators must test spoofed `X-Forwarded-For` headers from direct clients and through each reverse-proxy path.
+- Consensus support and proposal queues have bounded in-memory capacity and TTLs. Operators must exercise burst traffic, stale/orphan supports, round changes, node restarts and queue saturation in a multi-node test.
+- IPFS garbage collection requires a pin-ownership/reference manager. A failed upload may leave a partial pin; operators must not attempt blind automatic unpin compensation.
+- No node-storage reward is considered proof-of-storage until independent providers answer unpredictable challenges over committed CIDs and prove retention over a committed window. Heartbeat possession-of-key is only a liveness signal.

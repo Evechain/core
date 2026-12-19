@@ -72,6 +72,8 @@ A full node or bootstrap seed is not automatically a signer. Signer activation r
 
 For public Beta/Live access, expose the node API through verified HTTPS/WSS. You can enable node TLS with certificate and private-key paths or configure the node to sit behind the documented TLS-terminating reverse proxy. The proxy must forward the correct WebSocket upgrade headers to `/v1/ws`. The node validates TLS key-file permissions.
 
+Forwarded client IPs are ignored by default. Only enable `NETWORK_TRUST_PROXY_HEADERS=true` when the immediate TCP peer is a controlled reverse proxy, and then set `NETWORK_TRUSTED_PROXY_CIDRS` to the exact proxy source IPs/CIDRs (for example `10.20.0.0/24,2001:db8:10::/48`). The edge proxy must overwrite `X-Forwarded-For` with one canonical client IP; this API intentionally ignores comma-separated chains. A broad or public CIDR defeats this protection.
+
 CORS origins are configured separately using `EVECHAIN_CORS_ALLOWED_ORIGINS`. Wildcards are rejected. Do not expose the standalone `evechain-api` binary as a full public RPC: it has no attached consensus node.
 
 ## Key custody and storage

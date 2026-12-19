@@ -135,11 +135,6 @@ impl KuboNode {
         Ok(())
     }
 
-    async fn unpin_best_effort(&self, cid: &str) {
-        let url = self.rpc_url("pin/rm", &[("arg", cid.to_string())]);
-        let _ = self.authorize(self.client.post(url)).send().await;
-    }
-
     async fn add_and_pin(&self, content: &[u8], filename: &str) -> Result<String, IpfsError> {
         static NEXT_BOUNDARY: AtomicU64 = AtomicU64::new(0);
         let epoch_nanos = SystemTime::now()
@@ -188,10 +183,7 @@ impl KuboNode {
         if !is_cid_v1(&added.hash) {
             return Err(IpfsError::InvalidCid);
         }
-        if let Err(error) = self.pin(&added.hash).await {
-            self.unpin_best_effort(&added.hash).await;
-            return Err(error);
-        }
+        self.pin(&added.hash).await?;
         Ok(added.hash)
     }
 
@@ -417,16 +409,16 @@ impl KuboPool {
         };
 
         if successes.iter().any(|(_, cid)| cid != &canonical_cid) {
-            for (index, cid) in &successes {
-                self.nodes[*index].unpin_best_effort(cid).await;
-            }
+            // Never unpin during failed-upload compensation: a CID may already
+            // be pinned by another application on the same Kubo node. Kubo
+            // pins are node-global, not owned by this request.
             return Err(IpfsError::CidMismatch);
         }
 
         if successes.len() < self.required_replicas {
-            for (index, cid) in &successes {
-                self.nodes[*index].unpin_best_effort(cid).await;
-            }
+            // Successful replicas may retain an extra pin. Reclaiming it safely
+            // requires a durable pin-ownership/reference-count protocol; a
+            // blind pin/rm could delete another application's content.
             return Err(IpfsError::InsufficientReplicas {
                 available: successes.len(),
                 required: self.required_replicas,

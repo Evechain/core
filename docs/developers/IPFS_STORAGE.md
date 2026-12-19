@@ -9,7 +9,7 @@ This is an off-chain data plane. Evechain's ledger continues to decide identity,
 - The node API sends the same bytes to each configured Kubo RPC endpoint.
 - Kubo imports use CIDv1, SHA-256, raw leaves and a fixed chunker configuration.
 - The node verifies that successful replicas return the same CID and explicitly pins that CID.
-- An upload succeeds only when the configured required replica count is met. If it is not met, the API makes a best-effort attempt to unpin partial copies.
+- An upload succeeds only when the configured required replica count is met. If it is not met, the API reports failure but does not automatically unpin successful replicas. Kubo pins are node-global, so blind rollback could remove content that another application is relying on. A future ownership-aware pin manager must track references and retention before performing garbage collection.
 - Reads try the configured replicas in order and enforce the same maximum object size.
 - The Kubo RPC endpoints are never exposed by the Evechain API. Only the restricted Evechain upload endpoint is exposed.
 
@@ -96,4 +96,5 @@ The TypeScript SDK exposes getIpfsStorageStatus(), uploadIpfsContent(bytes, uplo
 - The default maximum object size is 32 MiB; configure EVECHAIN_IPFS_MAX_UPLOAD_BYTES to change it (maximum 32 MiB).
 - BETA/LIVE default to two required replicas. SANDBOX defaults to one. Configure EVECHAIN_IPFS_REQUIRED_REPLICAS explicitly when needed.
 - The API does not expose Kubo's admin RPC interface.
-- This integration does not yet implement cryptographic proof-of-storage, storage-provider staking, on-chain storage rewards or garbage-collection disputes. Those require a separate consensus-reviewed protocol extension; a successful Kubo pin is not itself a trustless proof that a provider will retain the data.
+- This integration does not yet implement cryptographic proof-of-storage, storage-provider staking, or storage-specific challenge/response rewards. Transfer-drain rewards currently include a modest node liveness allocation, not a proof that a node stored or served a CID. These stronger guarantees require a separate consensus-reviewed protocol extension; a successful Kubo pin or heartbeat is not itself a trustless proof that a provider will retain or serve data.
+- Failed replicated writes can leave successful pins behind. This is intentional until a persistent ownership/reference-count pin manager can distinguish Evechain-owned pins from pins shared by other local applications. Operators should monitor Kubo storage and avoid uncoordinated manual unpin operations.

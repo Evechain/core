@@ -116,7 +116,7 @@ The sandbox is disposable local infrastructure. It does not represent the public
 - Transfer drain rates are explicit network policy. An unconfigured scope fails closed instead of silently assuming a fee.
 - Web4 is the network protocol as a whole. It models Persons, Entities and independently keyed Agents, with scoped READ, WRITE, OWN and ACT capabilities.
 
-These are descriptions of implemented behavior, not a claim that a production network is already deployed, independently operated or externally audited. Production safety also depends on signer independence, secure key custody, public network configuration, monitoring, backup and tested incident/recovery procedures.
+These are descriptions of implemented behavior, not a claim that a production network is already deployed, independently operated or externally audited. Production safety also depends on signer independence, secure key custody, public network configuration, monitoring, backup and tested incident/recovery procedures. See the [decentralisation and security threat model](docs/security/DECENTRALIZATION_THREAT_MODEL.md) for explicit assumptions, outstanding governance/storage work and launch acceptance gates.
 
 ## Project status and compatibility
 
