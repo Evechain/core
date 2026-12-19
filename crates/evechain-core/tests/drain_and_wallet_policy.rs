@@ -99,7 +99,14 @@ fn sign_operation(
     env
 }
 
-fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, KeypairMaterial, KeypairMaterial) {
+fn bootstrap_engine(
+    policy: DrainPolicy,
+) -> (
+    ProtocolEngine,
+    KeypairMaterial,
+    KeypairMaterial,
+    KeypairMaterial,
+) {
     let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Sandbox,

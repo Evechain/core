@@ -403,7 +403,9 @@ fn execute_transfer_internal(
                 &after_single.vector,
             )?;
             let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
-            state.balances.insert(from_key.clone(), after_single.clone());
+            state
+                .balances
+                .insert(from_key.clone(), after_single.clone());
             let a_hash = blake3_hex(&canonical_json_bytes(&(&after_single, &after_single))?);
             (
                 before_to,
