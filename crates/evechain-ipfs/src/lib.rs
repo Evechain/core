@@ -140,11 +140,7 @@ impl KuboNode {
         let _ = self.authorize(self.client.post(url)).send().await;
     }
 
-    async fn add_and_pin(
-        &self,
-        content: &[u8],
-        filename: &str,
-    ) -> Result<String, IpfsError> {
+    async fn add_and_pin(&self, content: &[u8], filename: &str) -> Result<String, IpfsError> {
         static NEXT_BOUNDARY: AtomicU64 = AtomicU64::new(0);
         let epoch_nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -471,9 +467,10 @@ impl KuboPool {
 
 fn parse_env_usize(name: &str, default: usize) -> Result<usize, IpfsError> {
     match env::var(name) {
-        Ok(value) => value.trim().parse::<usize>().map_err(|_| {
-            IpfsError::Configuration(format!("{name} must be a positive integer"))
-        }),
+        Ok(value) => value
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| IpfsError::Configuration(format!("{name} must be a positive integer"))),
         Err(env::VarError::NotPresent) => Ok(default),
         Err(error) => Err(IpfsError::Configuration(format!(
             "could not read {name}: {error}"
@@ -483,9 +480,7 @@ fn parse_env_usize(name: &str, default: usize) -> Result<usize, IpfsError> {
 
 fn validate_kubo_url(raw: &str) -> Result<Url, IpfsError> {
     let url = Url::parse(raw).map_err(|_| {
-        IpfsError::Configuration(
-            "each Kubo endpoint must be an absolute HTTP(S) URL".to_string(),
-        )
+        IpfsError::Configuration("each Kubo endpoint must be an absolute HTTP(S) URL".to_string())
     })?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
@@ -510,7 +505,10 @@ fn validate_kubo_url(raw: &str) -> Result<Url, IpfsError> {
 }
 
 fn is_local_or_private_host(host: &str) -> bool {
-    let host = host.trim().trim_matches(|ch| ch == '[' || ch == ']').to_ascii_lowercase();
+    let host = host
+        .trim()
+        .trim_matches(|ch| ch == '[' || ch == ']')
+        .to_ascii_lowercase();
     if host == "localhost"
         || host.ends_with(".localhost")
         || host.ends_with(".local")
@@ -522,11 +520,7 @@ fn is_local_or_private_host(host: &str) -> bool {
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         return match ip {
-            IpAddr::V4(ip) => {
-                ip.is_loopback()
-                    || ip.is_private()
-                    || ip.is_link_local()
-            }
+            IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
             IpAddr::V6(ip) => is_local_or_private_ipv6(ip),
         };
     }
@@ -535,9 +529,7 @@ fn is_local_or_private_host(host: &str) -> bool {
 
 fn is_local_or_private_ipv6(ip: Ipv6Addr) -> bool {
     let first = ip.segments()[0];
-    ip.is_loopback()
-        || (first & 0xfe00) == 0xfc00
-        || (first & 0xffc0) == 0xfe80
+    ip.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
 }
 
 fn sanitize_filename(raw: &str) -> String {
@@ -563,9 +555,9 @@ fn sanitize_filename(raw: &str) -> String {
 pub fn is_cid_v1(value: &str) -> bool {
     (32..=128).contains(&value.len())
         && value.starts_with('b')
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || (b'2'..=b'7').contains(&byte)
-        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || (b'2'..=b'7').contains(&byte))
 }
 
 #[cfg(test)]
@@ -594,7 +586,10 @@ mod tests {
 
     #[test]
     fn filenames_are_sanitized_before_sending_to_kubo() {
-        assert_eq!(sanitize_filename("../../hello world.txt"), "______hello_world.txt");
+        assert_eq!(
+            sanitize_filename("../../hello world.txt"),
+            "______hello_world.txt"
+        );
         assert_eq!(sanitize_filename(".."), "content.bin");
     }
 }
