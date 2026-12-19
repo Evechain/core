@@ -124,7 +124,10 @@ where
     serde_json::to_writer(&mut bounded, msg)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let byte_len = u32::try_from(bounded.bytes.len()).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidData, "sync message exceeds u32 length prefix")
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "sync message exceeds u32 length prefix",
+        )
     })?;
     let len = byte_len.to_be_bytes();
     io.write_all(&len).await?;
@@ -186,7 +189,6 @@ pub fn build_behaviour(
         autonat,
     })
 }
-
 
 #[cfg(test)]
 mod tests {

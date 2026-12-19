@@ -38,7 +38,10 @@ impl RateLimiter {
             return false;
         }
 
-        let mut buckets = self.buckets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut buckets = self
+            .buckets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(bucket) = buckets.get_mut(&ip) {
             if now.saturating_duration_since(bucket.window_started) >= self.window {
                 bucket.window_started = now;
@@ -56,9 +59,8 @@ impl RateLimiter {
         // distinct source addresses. A bucket stores a counter, not one
         // timestamp per request.
         if buckets.len() >= MAX_TRACKED_IPS {
-            buckets.retain(|_, bucket| {
-                now.saturating_duration_since(bucket.last_seen) < self.window
-            });
+            buckets
+                .retain(|_, bucket| now.saturating_duration_since(bucket.last_seen) < self.window);
         }
         // Do not evict an active client's bucket: otherwise an attacker with
         // many source addresses could churn the table and reset other clients.

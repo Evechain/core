@@ -2512,7 +2512,6 @@ async fn run_node_loop(
 const MAX_SYNC_BATCH_COMMITS: usize = 16;
 const MAX_SYNC_BATCH_BYTES: usize = 12 * 1024 * 1024;
 
-
 #[allow(clippy::too_many_arguments)]
 async fn process_new_proposal(
     cfg: &NodeConfig,

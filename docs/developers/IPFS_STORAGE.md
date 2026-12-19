@@ -50,7 +50,7 @@ export EVECHAIN_IPFS_API_PASSWORD="service-password"
 
 Use environment secrets or a secret manager for credentials. Do not commit upload tokens, Kubo credentials or RPC URLs containing credentials into source control. The API username and password must be set together.
 
-The endpoint list accepts comma-separated base URLs only (scheme, host and optional port). Non-local endpoints must use HTTPS. Local HTTP endpoints such as http://127.0.0.1:5001 and private service DNS names such as http://ipfs:5001 are accepted. The Kubo RPC API itself should remain private.
+The endpoint list accepts at most 16 comma-separated base URLs (scheme, host and optional port). Non-local endpoints must use HTTPS. Local HTTP endpoints such as http://127.0.0.1:5001 and private service DNS names such as http://ipfs:5001 are accepted. The Kubo RPC API itself should remain private.
 
 ## API
 

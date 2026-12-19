@@ -159,13 +159,12 @@ impl ConsensusWal {
             if trimmed.is_empty() {
                 continue;
             }
-            let record: CommittedProposalRecord =
-                serde_json::from_str(trimmed).map_err(|e| {
-                    EvechainError::Storage(format!(
-                        "corrupt consensus_commits.wal line {}: {e}",
-                        idx + 1
-                    ))
-                })?;
+            let record: CommittedProposalRecord = serde_json::from_str(trimmed).map_err(|e| {
+                EvechainError::Storage(format!(
+                    "corrupt consensus_commits.wal line {}: {e}",
+                    idx + 1
+                ))
+            })?;
             let height = record.proposal.height;
             if previous_height.is_some_and(|previous| height <= previous) {
                 return Err(EvechainError::Storage(format!(

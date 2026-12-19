@@ -375,7 +375,6 @@ impl QuorumTracker {
     }
 }
 
-
 #[cfg(test)]
 mod bounded_buffer_tests {
     use super::*;
@@ -434,10 +433,7 @@ mod bounded_buffer_tests {
         }
         assert_eq!(tracker.orphan_support_count(), MAX_ORPHAN_SUPPORTS);
         assert!(tracker
-            .buffer_orphan_support(
-                orphan_support("proposal-a", "signer-overflow"),
-                100,
-            )
+            .buffer_orphan_support(orphan_support("proposal-a", "signer-overflow"), 100,)
             .is_err());
     }
 

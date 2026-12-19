@@ -430,7 +430,9 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         },
     );
 
-    // Cross-Space transfer (200 bps drain on 1_000 = 20 fee, 980 credited)
+    // Cross-Space transfer has a 200 bps drain: 980 is net transfer credit.
+    // The destination also earns 4 units from its creator-role reward, so its
+    // final wallet balance is 984; the source creator reward is reflected below.
     commit_operation(
         &mut engine,
         &val_kp,
@@ -452,7 +454,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     assert_eq!(bal_from.vector.token, 49_010);
     assert_eq!(bal_from.vector.auth_ratio_au, 777);
     assert_eq!(bal_from.vector.energy, 42);
-    assert_eq!(bal_to.vector.token, 980);
+    assert_eq!(bal_to.vector.token, 984);
     assert_eq!(bal_to.vector.auth_ratio_au, 0);
     assert_eq!(bal_to.vector.energy, 0);
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());

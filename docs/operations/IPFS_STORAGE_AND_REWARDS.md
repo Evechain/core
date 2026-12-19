@@ -25,7 +25,7 @@ garbage collection or unpin is automated.
 
 ### Kubo configuration
 
-Configure one or more private Kubo RPC origins on each Evechain API node:
+Configure up to 16 private Kubo RPC origins on each Evechain API node:
 
 ```sh
 EVECHAIN_IPFS_API_URLS="http://127.0.0.1:5001,http://10.0.0.12:5001"

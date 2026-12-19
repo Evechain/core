@@ -105,8 +105,7 @@ pub async fn rate_limit_middleware(
         .headers()
         .get("x-forwarded-for")
         .and_then(|value| value.to_str().ok());
-    let trusted_proxy_cidrs =
-        std::env::var("NETWORK_TRUSTED_PROXY_CIDRS").unwrap_or_default();
+    let trusted_proxy_cidrs = std::env::var("NETWORK_TRUSTED_PROXY_CIDRS").unwrap_or_default();
     let forwarded_ip = forwarded_client_ip(
         socket_ip,
         forwarded_for,
@@ -137,7 +136,10 @@ mod tests {
         assert!(ip_in_cidr("192.0.2.18".parse().unwrap(), "192.0.2.0/24"));
         assert!(!ip_in_cidr("192.0.3.18".parse().unwrap(), "192.0.2.0/24"));
         assert!(ip_in_cidr("2001:db8::12".parse().unwrap(), "2001:db8::/32"));
-        assert!(!ip_in_cidr("2001:db9::12".parse().unwrap(), "2001:db8::/32"));
+        assert!(!ip_in_cidr(
+            "2001:db9::12".parse().unwrap(),
+            "2001:db8::/32"
+        ));
         assert!(!ip_in_cidr("192.0.2.1".parse().unwrap(), "192.0.2.0/129"));
     }
 

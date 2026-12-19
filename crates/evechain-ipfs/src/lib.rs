@@ -11,6 +11,7 @@ use thiserror::Error;
 use url::Url;
 
 const DEFAULT_MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
+const MAX_IPFS_REPLICAS: usize = 16;
 const MAX_FILENAME_BYTES: usize = 128;
 
 #[derive(Debug, Error)]
@@ -259,6 +260,11 @@ impl KuboPool {
                 "EVECHAIN_IPFS_API_URLS is set but contains no endpoints".to_string(),
             ));
         }
+        if urls.len() > MAX_IPFS_REPLICAS {
+            return Err(IpfsError::Configuration(format!(
+                "EVECHAIN_IPFS_API_URLS may contain at most {MAX_IPFS_REPLICAS} endpoints"
+            )));
+        }
 
         let username = env::var("EVECHAIN_IPFS_API_USERNAME")
             .ok()
@@ -300,7 +306,7 @@ impl KuboPool {
         };
         let required_replicas =
             parse_env_usize("EVECHAIN_IPFS_REQUIRED_REPLICAS", default_required)?;
-        if required_replicas == 0 || required_replicas > 16 {
+        if required_replicas == 0 || required_replicas > MAX_IPFS_REPLICAS {
             return Err(IpfsError::Configuration(
                 "EVECHAIN_IPFS_REQUIRED_REPLICAS must be between 1 and 16".to_string(),
             ));
