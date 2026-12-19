@@ -38,8 +38,8 @@ fn creator_wallet(
         .filter(|wallet| {
             !wallet.ghost
                 && wallet.owner_pubkey == owner_pubkey
-                && region_id.map_or(true, |id| wallet.region_id == id)
-                && space_id.map_or(true, |id| wallet.space_id == id)
+                && (region_id.is_none() || region_id == Some(wallet.region_id.as_str()))
+                && (space_id.is_none() || space_id == Some(wallet.space_id.as_str()))
         })
         .min_by(|a, b| a.wallet_id.cmp(&b.wallet_id))
         .map(|wallet| (wallet.wallet_id.clone(), owner_pubkey.to_string()))

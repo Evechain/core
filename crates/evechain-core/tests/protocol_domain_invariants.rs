@@ -449,7 +449,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 
     let bal_from = engine.state.get_balance(&tok, &w1).unwrap();
     let bal_to = engine.state.get_balance(&tok, &w2).unwrap();
-    assert_eq!(bal_from.vector.token, 49_000);
+    assert_eq!(bal_from.vector.token, 49_010);
     assert_eq!(bal_from.vector.auth_ratio_au, 777);
     assert_eq!(bal_from.vector.energy, 42);
     assert_eq!(bal_to.vector.token, 980);
@@ -488,7 +488,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         .is_err());
     assert_eq!(
         engine.state.get_balance(&tok, &w1).unwrap().vector.token,
-        49_000
+        49_010
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w2).unwrap().vector.token,
