@@ -39,16 +39,6 @@ pub enum P2pSyncRequest {
         proposal_id: String,
         certificate: QuorumCertificate,
     },
-    RelayTokenTransportIntent {
-        network_id: String,
-        forward_hops: u8,
-        intent: Box<TokenTransportIntent>,
-    },
-    RelayTokenTransportCertificate {
-        network_id: String,
-        forward_hops: u8,
-        certificate: Box<TokenTransportCertificate>,
-    },
     RelayProgramSubmission {
         request_json: serde_json::Value,
     },

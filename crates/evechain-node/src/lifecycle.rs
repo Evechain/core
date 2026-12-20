@@ -2591,6 +2591,7 @@ async fn process_new_proposal(
                             storage,
                             storage_healthy,
                             shared_state,
+                            shared_membership,
                             &membership,
                             metrics,
                             ws_tx,
@@ -2730,6 +2731,7 @@ async fn handle_gossip_or_relay_message(
                                     storage,
                                     storage_healthy,
                                     shared_state,
+                                    shared_membership,
                                     &membership,
                                     metrics,
                                     ws_tx,
@@ -2830,6 +2832,7 @@ async fn handle_gossip_or_relay_message(
                         storage,
                         storage_healthy,
                         shared_state,
+                        shared_membership,
                         &membership,
                         metrics,
                         ws_tx,
@@ -2874,6 +2877,7 @@ async fn handle_gossip_or_relay_message(
                     storage,
                     storage_healthy,
                     shared_state,
+                    shared_membership,
                     &membership,
                     metrics,
                     ws_tx,
@@ -2904,6 +2908,32 @@ async fn handle_gossip_or_relay_message(
                 }
                 let _ = buffered_commits;
             }
+        }
+        P2pGossipMessage::TokenTransportIntent(intent) => {
+            if intent.validate(now).is_err()
+                || (cfg.network_id != intent.source_network_id
+                    && cfg.network_id != intent.destination_network_id)
+            {
+                return;
+            }
+            tracing::debug!(
+                transport_id = %intent.transport_id().unwrap_or_default(),
+                source_network = %intent.source_network_id,
+                destination_network = %intent.destination_network_id,
+                "observed cross-network token transport intent"
+            );
+        }
+        P2pGossipMessage::TokenTransportCertificate(certificate) => {
+            if certificate.validate_bindings(now).is_err()
+                || (cfg.network_id != certificate.intent.source_network_id
+                    && cfg.network_id != certificate.intent.destination_network_id)
+            {
+                return;
+            }
+            tracing::debug!(
+                transport_id = %certificate.transport_id,
+                "observed transport certificate envelope; full dual-network quorum verification is required before ledger acceptance"
+            );
         }
         P2pGossipMessage::Heartbeat { height, .. } => {
             if height > engine.state.height && cfg.enable_p2p {
@@ -2947,6 +2977,7 @@ async fn finalize_proposal_everywhere(
     storage: &StorageDatabase,
     storage_healthy: &Arc<AtomicBool>,
     shared_state: &Arc<RwLock<NetworkLedgerState>>,
+    shared_membership: &Arc<RwLock<SignerMembership>>,
     membership: &SignerMembership,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
