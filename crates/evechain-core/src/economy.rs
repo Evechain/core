@@ -828,6 +828,11 @@ pub(crate) fn apply_vector_economy_action_inner(
             settlement_after_ms,
             max_loss_bps,
         } => {
+            if *settlement_after_ms <= timestamp_ms {
+                return Err(EvechainError::Validation(
+                    "projection settlement time must be in the future".to_string(),
+                ));
+            }
             if state.projections.contains_key(projection_id) {
                 return Err(EvechainError::AlreadyExists(format!(
                     "projection {projection_id} already exists"
@@ -1305,6 +1310,15 @@ pub(crate) fn apply_vector_economy_action_inner(
                     (projection.wallet_id.clone(), projection.loss_amount)
                 }
             };
+            verify_asset_permission(
+                state,
+                &pool.asset,
+                &beneficiary,
+                actor_pubkey,
+                WalletPermission::Receive,
+                None,
+                timestamp_ms,
+            )?;
             let remaining_coverage = coverage.coverage_amount.saturating_sub(coverage.claims_paid);
             let remaining_exposure = exposure.saturating_sub(coverage.claims_paid);
             if *amount > remaining_coverage || *amount > remaining_exposure {
