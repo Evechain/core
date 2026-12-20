@@ -185,7 +185,6 @@ fn credit_asset(
             balance.updated_at_ms = timestamp_ms;
             balance.version = balance_version_next(balance.version)?;
             state.resource_balances.insert(wallet_id.to_string(), balance);
-            verify_resource_supply_conservation(state, dimension_id)?;
         }
     }
     Ok(())
@@ -206,6 +205,9 @@ fn move_asset(
     }
     debit_asset(state, asset, from_wallet_id, amount, timestamp_ms)?;
     credit_asset(state, asset, to_wallet_id, amount, timestamp_ms)?;
+    if let EconomicAsset::Resource(dimension_id) = asset {
+        verify_resource_supply_conservation(state, dimension_id)?;
+    }
     Ok(())
 }
 
@@ -355,7 +357,7 @@ fn apply_vector_economy_action_inner(
             transferable,
         } => {
             if state.resource_dimensions.contains_key(dimension_id) {
-                return Err(EvechainError::Conflict(format!(
+                return Err(EvechainError::AlreadyExists(format!(
                     "resource dimension {dimension_id} already exists"
                 )));
             }
@@ -593,14 +595,16 @@ fn apply_vector_economy_action_inner(
                 EvechainError::Validation("stake penalty exceeds principal".to_string())
             })?;
             let escrow = stake_escrow_wallet_id(stake_id);
-            move_asset(
-                state,
-                &stake.asset,
-                &escrow,
-                &stake.wallet_id,
-                payout,
-                timestamp_ms,
-            )?;
+            if payout > 0 {
+                move_asset(
+                    state,
+                    &stake.asset,
+                    &escrow,
+                    &stake.wallet_id,
+                    payout,
+                    timestamp_ms,
+                )?;
+            }
             if penalty > 0 {
                 move_asset(
                     state,
@@ -862,14 +866,16 @@ fn apply_vector_economy_action_inner(
                 EvechainError::Validation("projection payout underflow".to_string())
             })?;
             let escrow = projection_escrow_wallet_id(projection_id);
-            move_asset(
-                state,
-                &projection.asset,
-                &escrow,
-                &projection.wallet_id,
-                payout,
-                timestamp_ms,
-            )?;
+            if payout > 0 {
+                move_asset(
+                    state,
+                    &projection.asset,
+                    &escrow,
+                    &projection.wallet_id,
+                    payout,
+                    timestamp_ms,
+                )?;
+            }
             if *gain > 0 {
                 move_asset(
                     state,
