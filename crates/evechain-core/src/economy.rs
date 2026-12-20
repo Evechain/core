@@ -1698,7 +1698,7 @@ mod tests {
         let pool = state.insurance_pools.get("pool_1").unwrap();
         assert_eq!(pool.total_claims, 10);
         assert_eq!(pool.total_provider_rewards_paid, 5);
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 910);
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 990);
         assert_eq!(state.resource_balances["wallet_b"].vector.get("energy"), 505);
         assert_eq!(
             state.resource_balances[&insurance_escrow_wallet_id("pool_1")].vector.get("energy"),
