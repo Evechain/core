@@ -133,6 +133,8 @@ pub struct StakePosition {
     pub pending_penalty: u128,
     pub rewards_accrued: u128,
     pub rewards_claimed: u128,
+    #[serde(default)]
+    pub withdrawn_amount: u128,
     pub slashed_total: u128,
     pub early_exit_count: u32,
     pub version: u64,
@@ -186,6 +188,8 @@ pub struct InsurancePool {
     pub total_contributions: u128,
     pub total_claims: u128,
     pub claims: BTreeMap<String, u128>,
+    #[serde(default)]
+    pub claimed_references: std::collections::BTreeSet<String>,
     pub provider_contributions: BTreeMap<String, u128>,
     pub created_at_ms: u64,
     pub version: u64,
