@@ -83,6 +83,18 @@ Amounts, supplies and vector dimensions are unsigned protocol integers. Respect 
 
 Contract `rules`, `actions` and execution `args` are JSON values interpreted under the contract validation rules. A loan is a protocol state machine; allowed actions, repayment behavior, collateral handling and maturity rules are validated by Core. Do not treat a loan as an unrestricted transfer.
 
+### Borrowing-power assessment
+
+Credit capacity can be inspected without submitting a state-changing operation:
+
+```http
+GET /v1/loans/borrowing-power/{wallet_id}/{token_id}
+```
+
+The response is the `BorrowingPower` model: current available balance, 90-day external token flows, AuthRatio score and confidence, maximum unsecured principal, existing unsecured exposure and remaining capacity. It is a read against the current committed ledger snapshot. It does not reserve funds or guarantee that a lender has liquidity.
+
+For the exact score, confidence, collateral and flow-capture rules, see [AuthRatio and credit](../economy/AUTHRATIO_AND_CREDIT.md).
+
 ## Web4 Entities, Agents and capabilities
 
 | Operation | Required payload fields | Optional/defaulted fields |
@@ -160,6 +172,14 @@ Storage challenges derive sample indices from the certificate ID of a designated
 For signer rotation, the outgoing signer set's normal commit QC for the proposal that contains the rotation event is the on-ledger governance approval. The exact event ID/hash and that QC are retained in the membership history. This avoids a second certificate in the same height/phase. Beta and Live require at least four active signers, unique node IDs and no signer above one-third of active weight.
 
 Protocol upgrades have a minimum two-height delay. The runtime embeds `crates/evechain-types/protocol-release-manifest.json`; activation requires its exact BLAKE3 digest and an explicitly supported migration digest. The current manifest lists no future migration digests, so this build fails closed for migrations it does not implement. A compatible future binary must retain old protocol versions for historical replay and ship the deterministic migration before the network approves activation.
+
+## Vector-economy model status
+
+`crates/evechain-types/src/economy.rs` defines resource dimensions, resource vectors, stake positions, risk classes, reward-source labels, projections, insurance pools, loan-obligation tags and a `VectorEconomyAction` enum. `NetworkLedgerState` reserves registries for these records. In this branch, those definitions are not yet connected to the authoritative Core transition pipeline. They are not supported transaction actions and should not be presented as live staking, projection, insurance or transferable-obligation workflows.
+
+Cross-network token transport is similarly not a `NetworkOperation` or public API endpoint yet. The branch contains canonical transport intent/certificate types, strict dual-network quorum verification and P2P gossip envelopes; source escrow, destination mint/accept, remote-network registry, replay reducers and supply proofs remain outstanding. See [Token transport](../economy/TOKEN_TRANSPORT.md).
+
+The implemented DeEco operations are listed in the previous section and remain distinct from these generalized resource-economy models. See [DeEco economies](../economy/DECO_ECONOMIES.md).
 
 ## Which endpoint should receive the operation?
 
