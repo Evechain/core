@@ -1494,6 +1494,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     let captured = engine.state.loans.get(&no_mat_loan).unwrap();
     assert_eq!(captured.repaid_amount, 99);
     assert_eq!(captured.repayment_history.len(), 1);
+    let obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
+    assert_eq!(obligation.outstanding_amount, 341);
+    assert_eq!(
+        obligation.holdings.get(&w_b),
+        Some(&341)
+    );
 
     // The manual repayment settles the remaining 341 and releases collateral.
     commit_operation(
@@ -1513,6 +1519,10 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(settled.status, LoanStatus::Repaid);
     assert_eq!(settled.collateral_locked, 0);
     assert_eq!(settled.repayment_history.len(), 2);
+    let settled_obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
+    assert_eq!(settled_obligation.outstanding_amount, 0);
+    assert_eq!(settled_obligation.status, LoanObligationStatus::Repaid);
+    assert!(settled_obligation.holdings.is_empty());
     assert!(engine.verify_replay().unwrap().valid);
 
     // Proof report includes hierarchical commitments & ghost inspection
