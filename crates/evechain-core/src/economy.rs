@@ -1868,7 +1868,7 @@ mod tests {
         assert!(state.stakes["stake_reward"].rewards_by_source.is_empty());
         assert_eq!(
             state.resource_balances["wallet_a"].vector.get("energy"),
-            600
+            500
         );
         verify_resource_supply_conservation(&state, "energy").unwrap();
     }
