@@ -357,6 +357,36 @@ pub struct LoanRepaymentRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthRatioProfile {
+    pub wallet_id: String,
+    pub token_id: String,
+    pub score_bps: u16,
+    pub confidence_bps: u16,
+    pub active_days_90d: u32,
+    pub distinct_operations_90d: u32,
+    pub successful_repayment_count: u32,
+    pub default_count: u32,
+    pub incoming_flow_90d: u128,
+    pub outgoing_flow_90d: u128,
+    pub calculated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BorrowingPower {
+    pub wallet_id: String,
+    pub token_id: String,
+    pub available_balance: u128,
+    pub incoming_flow_90d: u128,
+    pub outgoing_flow_90d: u128,
+    pub auth_ratio_bps: u16,
+    pub auth_confidence_bps: u16,
+    pub maximum_unsecured_principal: u128,
+    pub existing_unsecured_exposure: u128,
+    pub available_unsecured_capacity: u128,
+    pub calculated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VLoanEntity {
     pub loan_id: String,
     pub name: String,
