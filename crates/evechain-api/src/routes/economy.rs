@@ -54,7 +54,14 @@ pub async fn get_wallet_vector(
     let resources = state
         .resource_balances
         .get(&wallet_id)
-        .map(|record| record.vector.dimensions.iter().map(|(id, amount)| (id.clone(), amount.to_string())).collect::<BTreeMap<_, _>>())
+        .map(|record| {
+            record
+                .vector
+                .dimensions
+                .iter()
+                .map(|(id, amount)| (id.clone(), amount.to_string()))
+                .collect::<BTreeMap<_, _>>()
+        })
         .unwrap_or_default();
     let resource_vector = state
         .resource_balances
