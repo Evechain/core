@@ -501,7 +501,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
             lender_wallet_id: w_a,
             borrower_wallet_id: w_b,
             principal: 500,
-            collateral: 200,
+            collateral: 500,
             interest_bps: 0,
             maturity_at_ms: None,
         },
