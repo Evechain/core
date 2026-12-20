@@ -64,6 +64,76 @@ impl ResourceVector {
         }
         Ok(())
     }
+
+    /// Computes vector magnitude in canonical base-value units. A dimension
+    /// without an explicit committed valuation makes the magnitude unavailable.
+    pub fn magnitude_base_units(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+    ) -> VResult<u128> {
+        self.dimensions.iter().try_fold(0u128, |total, (dimension_id, amount)| {
+            let dimension = registry.get(dimension_id).ok_or_else(|| {
+                VNetworkError::Validation(format!(
+                    "resource vector references unknown dimension {dimension_id}"
+                ))
+            })?;
+            if dimension.unit_value_base == 0 {
+                return Err(VNetworkError::Validation(format!(
+                    "resource dimension {dimension_id} has no canonical valuation"
+                )));
+            }
+            let value = amount.checked_mul(dimension.unit_value_base).ok_or_else(|| {
+                VNetworkError::Validation("resource vector magnitude multiplication overflow".to_string())
+            })?;
+            total.checked_add(value).ok_or_else(|| {
+                VNetworkError::Validation("resource vector magnitude overflow".to_string())
+            })
+        })
+    }
+
+    /// Returns integer basis-point shares of canonical value by dimension.
+    /// The final lexical dimension receives rounding dust so shares sum to 10000.
+    pub fn direction_bps(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+    ) -> VResult<BTreeMap<String, u16>> {
+        let magnitude = self.magnitude_base_units(registry)?;
+        if magnitude == 0 {
+            return Ok(BTreeMap::new());
+        }
+        let mut entries = Vec::new();
+        let mut allocated = 0u128;
+        for (dimension_id, amount) in &self.dimensions {
+            let dimension = registry.get(dimension_id).ok_or_else(|| {
+                VNetworkError::Validation(format!(
+                    "resource vector references unknown dimension {dimension_id}"
+                ))
+            })?;
+            let value = amount.checked_mul(dimension.unit_value_base).ok_or_else(|| {
+                VNetworkError::Validation("resource vector direction overflow".to_string())
+            })?;
+            entries.push((dimension_id.clone(), value));
+        }
+        let mut result = BTreeMap::new();
+        for (index, (dimension_id, value)) in entries.iter().enumerate() {
+            let share = if index + 1 == entries.len() {
+                10_000u128.checked_sub(allocated).ok_or_else(|| {
+                    VNetworkError::Validation("resource vector direction rounding underflow".to_string())
+                })?
+            } else {
+                value.checked_mul(10_000).ok_or_else(|| {
+                    VNetworkError::Validation("resource vector direction multiplication overflow".to_string())
+                })? / magnitude
+            };
+            allocated = allocated.checked_add(share).ok_or_else(|| {
+                VNetworkError::Validation("resource vector direction sum overflow".to_string())
+            })?;
+            result.insert(dimension_id.clone(), u16::try_from(share).map_err(|_| {
+                VNetworkError::Validation("resource vector direction exceeds basis-point range".to_string())
+            })?);
+        }
+        Ok(result)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
