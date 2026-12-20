@@ -121,9 +121,7 @@ impl ResourceVector {
                     VNetworkError::Validation("resource vector direction rounding underflow".to_string())
                 })?
             } else {
-                value.checked_mul(10_000).ok_or_else(|| {
-                    VNetworkError::Validation("resource vector direction multiplication overflow".to_string())
-                })? / magnitude
+                ratio_bps(*value, magnitude)
             };
             allocated = allocated.checked_add(share).ok_or_else(|| {
                 VNetworkError::Validation("resource vector direction sum overflow".to_string())
@@ -134,6 +132,33 @@ impl ResourceVector {
         }
         Ok(result)
     }
+}
+
+/// Calculates floor(value * 10000 / total) without overflowing u128.
+fn ratio_bps(value: u128, total: u128) -> u128 {
+    if value == 0 || total == 0 {
+        return 0;
+    }
+    if value >= total {
+        return 10_000;
+    }
+    let quotient = total / 10_000;
+    let remainder = total % 10_000;
+    let mut low = 0u128;
+    let mut high = 10_001u128;
+    while low + 1 < high {
+        let middle = (low + high) / 2;
+        let whole = quotient * middle;
+        let fractional_product = remainder * middle;
+        let fractional_ceil = (fractional_product + 9_999) / 10_000;
+        let threshold = whole + fractional_ceil;
+        if threshold <= value {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    low
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
