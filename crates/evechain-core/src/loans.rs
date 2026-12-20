@@ -204,6 +204,16 @@ pub fn compute_borrowing_power(
     token_ref: &str,
     timestamp_ms: u64,
 ) -> EResult<BorrowingPower> {
+    compute_borrowing_power_with_reserved_balance(state, wallet_ref, token_ref, timestamp_ms, 0)
+}
+
+fn compute_borrowing_power_with_reserved_balance(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    token_ref: &str,
+    timestamp_ms: u64,
+    reserved_balance: u128,
+) -> EResult<BorrowingPower> {
     let wallet = verify_wallet_exists(state, wallet_ref)?;
     let token = verify_token_exists(state, token_ref)?;
     let profile =
@@ -213,7 +223,8 @@ pub fn compute_borrowing_power(
         .balances
         .get(&key)
         .map(|balance| balance.vector.token)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .saturating_sub(reserved_balance);
     let flow_basis = available_balance.saturating_add(profile.incoming_flow_90d / 4);
     let trust_adjusted = flow_basis.checked_mul(profile.score_bps as u128)
         .ok_or_else(|| {
@@ -300,8 +311,13 @@ pub fn apply_create_loan(
 
     let unsecured_principal = principal.saturating_sub(collateral);
     if unsecured_principal > 0 {
-        let capacity =
-            compute_borrowing_power(state, &borrower.wallet_id, &token.token_id, timestamp_ms)?;
+        let capacity = compute_borrowing_power_with_reserved_balance(
+            state,
+            &borrower.wallet_id,
+            &token.token_id,
+            timestamp_ms,
+            collateral,
+        )?;
         if unsecured_principal > capacity.available_unsecured_capacity {
             return Err(EvechainError::Validation(format!(
                 "unsecured portion {unsecured_principal} exceeds remaining AuthRatio-and-flow capacity {} (limit {}, existing exposure {}, AuthRatio {} bps, confidence {} bps)",
