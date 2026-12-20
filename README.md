@@ -9,6 +9,8 @@ Evechain is a Web4 network: a shared protocol for identity, ownership, authority
 
 The codebase is intended to be read as a working network implementation, not as a collection of independent product demos. Protocol types, state transitions, signer verification and recovery logic define what the network accepts. Client libraries and interfaces provide access to that implementation; they do not create a separate source of truth.
 
+The economic layer is part of the protocol rather than a separate balance service. It combines token-vector accounting, hierarchy-aware transfer costs, lending and repayment, and DeEco economic records. The v0.2.1 work in [PR #23](https://github.com/Evechain/core/pull/23) extends that foundation with deterministic AuthRatio assessment and dual-quorum transport verification. The broader resource, staking, projection and insurance model is still being integrated; its type definitions should not be mistaken for completed ledger workflows.
+
 ## Start with the task
 
 | I need to… | Start here |
@@ -16,6 +18,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Connect an application to an existing network | [Developer quickstart](docs/developers/QUICKSTART.md) |
 | Choose an SDK | [SDK overview](docs/sdk/README.md) |
 | Understand protocol and crate boundaries | [Architecture](ARCHITECTURE.md) |
+| Understand vectors, lending and the economic model | [Economic model](docs/economy/README.md) |
 | Read the security model and operator requirements | [Security](SECURITY.md) |
 | Run a node | [Node operator guide](docs/developers/RUN_A_NODE.md) |
 | Configure IPFS storage | [IPFS storage guide](docs/developers/IPFS_STORAGE.md) |
@@ -106,13 +109,23 @@ cargo build --workspace
 
 The sandbox is disposable local infrastructure. It does not represent the public Beta or Live network. Its generated identities and state belong to the local development environment. Start with the [contributor quickstart](docs/developers/QUICKSTART.md) and [node operations guide](docs/developers/RUN_A_NODE.md) before attempting to provision a shared network.
 
+## The economic model
+
+Evechain currently has two distinct vector representations. A wallet's **TokenVector** has three fixed components: transferable token value, non-transferable AuthRatio units, and non-transferable energy. A separate **ResourceVector** schema describes extensible, named resource dimensions such as compute, reputation and access. Those models are not interchangeable, and the generalized resource actions are not yet executable through the Core transition pipeline.
+
+The active lending path derives a deterministic AuthRatio profile from ledger evidence, uses recent external flow and evidence confidence to calculate unsecured capacity, and captures a portion of incoming transfer value for repayment of active loans. Transfer drain fees are reduced by a bounded AuthRatio discount and redistributed under the current resource-reward policy. DeEco economies provide a separate, implemented model for price observations, production, trade, market state and macroeconomic reporting.
+
+Cross-network transport has reached the signed-intent, dual-certificate verification and P2P envelope stage. It is not yet an end-to-end bridge: source escrow, destination acceptance/minting, remote-network configuration and replay-safe supply accounting remain outstanding.
+
+The [economic documentation](docs/economy/README.md) separates these implemented paths from the models and workflows still under development.
+
 ## Protocol facts worth knowing
 
 - A network is bound to a shared genesis commitment, network ID, protocol version, signer set and consensus parameters. Nodes must not invent their own genesis when joining an existing network.
 - Writes are signed, network-bound operations with unique request IDs and monotonically increasing actor nonces. An accepted HTTP request is not, by itself, proof of finality.
 - The default consensus quorum is 6,667 basis points of active signer weight. A quorum certificate binds the proposal, epoch, signer set, state roots and ordered event commitments.
 - Ledger history is event-based. Recovery verifies event and consensus WALs against one another and replays certified commits; an unverified tail is not promoted to committed state.
-- A Token vector has three dimensions: [token, auth_ratio_au, energy]. Only token is transferable between wallets; AuthRatio and Energy are protocol-governed, non-transferable dimensions.
+- A TokenVector has three dimensions: [token, auth_ratio_au, energy]. Ordinary transfers move only the token component. The separately modelled ResourceVector is an extensible dimension map, not the current wallet-token transfer representation.
 - Transfer drain rates are explicit network policy. An unconfigured scope fails closed instead of silently assuming a fee.
 - Web4 is the network protocol as a whole. It models Persons, Entities and independently keyed Agents, with scoped READ, WRITE, OWN and ACT capabilities.
 
@@ -120,7 +133,7 @@ These are descriptions of implemented behavior, not a claim that a production ne
 
 ## Project status and compatibility
 
-The workspace package version is currently 0.2.0 and the protocol version for this upgrade is vector-network/2.1.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
+The workspace manifests currently identify the package as 0.2.0; PR #23 is a draft for the next vector-economy increment. The protocol identifier in this branch is `vector-network/2.1.0`. Evebook's compatibility identifiers are `v-langx/1.2.0` and `vectorspace-compiler/1.2.0`. Package versions, protocol versions and compiler compatibility identifiers serve different purposes and must not be changed independently on a running network. Treat the PR as unreleased until it is merged, tagged and passes the repository's release checks.
 
 ## License
 
