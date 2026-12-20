@@ -185,6 +185,10 @@ fn build_router_with_profile(
         )
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
         .route(
+            "/v1/loans/auth-ratio/:wallet_id/:token_id",
+            get(routes::loans::get_auth_ratio_profile),
+        )
+        .route(
             "/v1/loans/borrowing-power/:wallet_id/:token_id",
             get(routes::loans::get_borrowing_power),
         )
