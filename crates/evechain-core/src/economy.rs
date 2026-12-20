@@ -1763,6 +1763,10 @@ mod tests {
             4,
         ).unwrap();
         assert_eq!(state.stakes["stake_reward"].rewards_accrued, 100);
+        assert_eq!(
+            state.stakes["stake_reward"].rewards_by_source.get(&StakeRewardSource::LendingInterest),
+            Some(&100)
+        );
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::ClaimStakeRewards {
@@ -1772,6 +1776,7 @@ mod tests {
             5,
         ).unwrap();
         assert_eq!(state.stakes["stake_reward"].rewards_claimed, 100);
+        assert!(state.stakes["stake_reward"].rewards_by_source.is_empty());
         assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 600);
         verify_resource_supply_conservation(&state, "energy").unwrap();
     }
