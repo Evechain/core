@@ -555,6 +555,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     pending_penalty: 0,
                     rewards_accrued: 0,
                     rewards_claimed: 0,
+                    rewards_by_source: BTreeMap::new(),
                     withdrawn_amount: 0,
                     slashed_total: 0,
                     early_exit_count: 0,
@@ -590,6 +591,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     })?
                     / 10_000;
                 stake.rewards_accrued = 0;
+                stake.rewards_by_source.clear();
                 stake.early_exit_count = stake.early_exit_count.saturating_add(1);
             }
             stake.status = StakeStatus::Unstaking;
@@ -661,7 +663,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             asset,
             risk_class,
             amount,
-            source: _,
+            source,
         } => {
             verify_asset_exists(state, asset)?;
             verify_asset_permission(
@@ -737,6 +739,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                 stake.rewards_accrued = stake.rewards_accrued.checked_add(share).ok_or_else(|| {
                     EvechainError::Validation("stake accrued reward overflow".to_string())
                 })?;
+                let source_total = stake.rewards_by_source.entry(*source).or_default();
+                *source_total = source_total.checked_add(share).ok_or_else(|| {
+                    EvechainError::Validation("stake reward source total overflow".to_string())
+                })?;
                 stake.version = balance_version_next(stake.version)?;
             }
         }
@@ -767,6 +773,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             stake.rewards_accrued = 0;
+            stake.rewards_by_source.clear();
             stake.rewards_claimed = stake.rewards_claimed.checked_add(amount).ok_or_else(|| {
                 EvechainError::Validation("stake claimed rewards overflow".to_string())
             })?;
