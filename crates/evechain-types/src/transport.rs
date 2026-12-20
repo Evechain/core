@@ -77,6 +77,9 @@ pub struct TokenTransportCertificate {
 }
 
 impl TokenTransportCertificate {
+    /// Checks canonical intent, network, phase and ordering bindings. This is not a
+    /// substitute for signer/quorum cryptographic verification; use the
+    /// evechain-consensus transport verifier before accepting or minting value.
     pub fn validate_bindings(&self, now_ms: u64) -> VResult<()> {
         self.intent.validate(now_ms)?;
         let digest = self.intent.digest()?;
@@ -99,7 +102,12 @@ impl TokenTransportCertificate {
         if self.origin_lock_certificate.height == 0 || self.destination_acceptance_certificate.height == 0 {
             return Err(VNetworkError::Consensus("transport certificates must reference committed non-genesis heights".to_string()));
         }
-        if self.created_at_ms > now_ms || self.created_at_ms >= self.intent.expires_at_ms {
+        if self.origin_lock_certificate.finalized_at_ms > self.destination_acceptance_certificate.finalized_at_ms {
+            return Err(VNetworkError::Consensus("destination accepted transport before the origin lock was finalized".to_string()));
+        }
+        if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
+            || self.created_at_ms > now_ms
+            || self.created_at_ms >= self.intent.expires_at_ms {
             return Err(VNetworkError::Consensus("transport certificate timestamp is outside the intent validity window".to_string()));
         }
         Ok(())
