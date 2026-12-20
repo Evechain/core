@@ -1609,6 +1609,23 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .map(|p| p.collateral_locked)
                 .unwrap_or(0);
 
+            if ev.operation == "LOAN_RECOVER" {
+                let recover_delta = loan.obligations_recovered
+                    .saturating_sub(previous_loan.obligations_recovered);
+                let recovered = crate::loans::recover_tagged_loan_vectors(
+                    state,
+                    &loan.loan_id,
+                    &loan.lender_wallet_id,
+                    recover_delta,
+                    ev.timestamp_ms,
+                )?;
+                if recovered != recover_delta || recover_delta == 0 {
+                    return Err(EvechainError::Validation(
+                        "loan recovery event does not match the recoverable tagged vector amount"
+                            .to_string(),
+                    ));
+                }
+            }
             if ev.operation == "LOAN_CREATE" && loan.collateral_locked > 0 {
                 move_loan_escrow_balance(
                     state,
@@ -1618,7 +1635,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     loan.collateral_locked,
                     ev.timestamp_ms,
                 )?;
-            } else if ev.operation == "LOAN_REPAY"
+            } else if matches!(ev.operation.as_str(), "LOAN_REPAY" | "LOAN_RECOVER")
                 && loan.status == LoanStatus::Repaid
                 && prev_collateral > 0
                 && loan.collateral_locked == 0
@@ -1656,23 +1673,6 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     prev_collateral,
                     ev.timestamp_ms,
                 )?;
-            }
-            if ev.operation == "LOAN_RECOVER" {
-                let recover_delta = loan.obligations_recovered
-                    .saturating_sub(previous_loan.obligations_recovered);
-                let recovered = crate::loans::recover_tagged_loan_vectors(
-                    state,
-                    &loan.loan_id,
-                    &loan.lender_wallet_id,
-                    recover_delta,
-                    ev.timestamp_ms,
-                )?;
-                if recovered != recover_delta || recover_delta == 0 {
-                    return Err(EvechainError::Validation(
-                        "loan recovery event does not match the recoverable tagged vector amount"
-                            .to_string(),
-                    ));
-                }
             }
             crate::loans::reconcile_loan_obligation_delta(
                 state,
