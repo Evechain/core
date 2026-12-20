@@ -1079,4 +1079,180 @@ mod tests {
         assert_eq!(StakeRiskClass::Projection.early_exit_penalty_bps(), 500);
         assert_eq!(StakeRiskClass::Validator.early_exit_penalty_bps(), 1_000);
     }
+
+    fn test_wallet(wallet_id: &str, owner: &str) -> WalletEntity {
+        WalletEntity {
+            wallet_id: wallet_id.to_string(),
+            name: wallet_id.to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: owner.to_string(),
+            authorized_keys: BTreeMap::new(),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    fn test_state() -> NetworkLedgerState {
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "vector-economy-unit-test",
+            "Vector Economy Unit Test",
+            Vec::new(),
+        );
+        let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
+        state.wallets.insert("wallet_a".to_string(), test_wallet("wallet_a", "actor"));
+        state.wallets.insert("wallet_b".to_string(), test_wallet("wallet_b", "actor_b"));
+        state
+    }
+
+    #[test]
+    fn resource_dimension_issuance_and_stake_exit_preserve_supply() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 10_000,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_a".to_string(),
+            amount: 1_000,
+        };
+        apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 1_000);
+
+        let create_stake = VectorEconomyAction::CreateStake {
+            stake_id: "stake_1".to_string(),
+            wallet_id: "wallet_a".to_string(),
+            asset: EconomicAsset::Resource("compute".to_string()),
+            amount: 500,
+            risk_class: StakeRiskClass::Safe,
+            lock_duration_ms: 100_000,
+        };
+        let event = apply_vector_economy_action(&mut state, &create_stake, "actor", 100).unwrap();
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 500);
+        assert_eq!(state.resource_balances["stake_escrow::stake_1"].vector.get("compute"), 500);
+        verify_resource_supply_conservation(&state, "compute").unwrap();
+
+        let before_replay = {
+            let genesis = GenesisConfig::for_profile(
+                NetworkProfile::Sandbox,
+                "vector-economy-unit-test",
+                "Vector Economy Unit Test",
+                Vec::new(),
+            );
+            let mut replay_state = NetworkLedgerState::try_new(&genesis).unwrap();
+            replay_state.wallets = state.wallets.clone();
+            replay_state.resource_dimensions = state.resource_dimensions.clone();
+            replay_state.resource_balances = BTreeMap::from([(
+                "wallet_a".to_string(),
+                ResourceVectorBalance {
+                    wallet_id: "wallet_a".to_string(),
+                    vector: ResourceVector { dimensions: BTreeMap::from([("compute".to_string(), 1_000)]) },
+                    updated_at_ms: 2,
+                    version: 1,
+                },
+            )]);
+            replay_state
+        };
+        let mut replay_state = before_replay;
+        replay_vector_economy_event(&mut replay_state, &event).unwrap();
+        assert_eq!(replay_state.stakes.get("stake_1"), state.stakes.get("stake_1"));
+        assert_eq!(
+            replay_state.resource_balances.get("stake_escrow::stake_1"),
+            state.resource_balances.get("stake_escrow::stake_1")
+        );
+
+        let request = VectorEconomyAction::RequestUnstake {
+            stake_id: "stake_1".to_string(),
+        };
+        apply_vector_economy_action(&mut state, &request, "actor", 200).unwrap();
+        let complete = VectorEconomyAction::CompleteUnstake {
+            stake_id: "stake_1".to_string(),
+        };
+        apply_vector_economy_action(
+            &mut state,
+            &complete,
+            "actor",
+            200 + UNSTAKE_COOLDOWN_MS,
+        ).unwrap();
+
+        let stake = state.stakes.get("stake_1").unwrap();
+        assert_eq!(stake.status, StakeStatus::Slashed);
+        assert_eq!(stake.slashed_total, 5);
+        assert_eq!(stake.withdrawn_amount, 495);
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 995);
+        assert_eq!(
+            state.resource_balances["reserve::early-unstake::compute"].vector.get("compute"),
+            5
+        );
+        verify_resource_supply_conservation(&state, "compute").unwrap();
+    }
+
+    #[test]
+    fn stake_rewards_are_funded_and_claimed_without_minting() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "energy".to_string(),
+            kind: ResourceDimensionKind::Energy,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 10_000,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "wallet_a".to_string(),
+                amount: 1_000,
+            },
+            "actor",
+            2,
+        ).unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateStake {
+                stake_id: "stake_reward".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 500,
+                risk_class: StakeRiskClass::Lending,
+                lock_duration_ms: 30 * 24 * 60 * 60 * 1_000,
+            },
+            "actor",
+            3,
+        ).unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::FundStakeRewards {
+                funding_wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                risk_class: StakeRiskClass::Lending,
+                amount: 100,
+                source: StakeRewardSource::LendingInterest,
+            },
+            "actor",
+            4,
+        ).unwrap();
+        assert_eq!(state.stakes["stake_reward"].rewards_accrued, 100);
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ClaimStakeRewards {
+                stake_id: "stake_reward".to_string(),
+            },
+            "actor",
+            5,
+        ).unwrap();
+        assert_eq!(state.stakes["stake_reward"].rewards_claimed, 100);
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 600);
+        verify_resource_supply_conservation(&state, "energy").unwrap();
+    }
 }
