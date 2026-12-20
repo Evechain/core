@@ -55,6 +55,32 @@ A Ghost is not a conventional ledger block. Its descriptor and the protocol meta
 
 The on-ledger anchor does not prove that the off-chain payload remains available. A client that retrieves content by CID should also verify the retrieved bytes against the CID and the associated Evechain storage commitment.
 
+## Vector balances and economic state
+
+The ledger has two vector concepts, and documentation or client code should keep them separate.
+
+### Token balances
+
+Each Token balance uses the fixed `TokenVector` representation:
+
+```text
+[token, auth_ratio_au, energy]
+```
+
+Token transfers debit and credit only the first component. The sender's and recipient's `auth_ratio_au` and energy values are preserved by the transfer invariant. The `auth_ratio_au` component is not the AuthRatio score used by the lending engine: the score is calculated from history and returned as basis points in `AuthRatioProfile` and `BorrowingPower`.
+
+### General resource vectors
+
+`ResourceVector` is a separate sparse map of resource-dimension IDs to integer quantities. `ResourceDimension` records the kind, issuer, supply ceiling and transferability metadata. The schema supports currency, compute, energy, reputation, access and custom resource kinds.
+
+The current branch includes these type definitions and optional state registries, alongside stake, projection, insurance and loan-obligation records. Those registries are not by themselves evidence of an executable feature. The generic `VectorEconomy` operation actions are not yet connected to the authoritative Core transition path, so resource issuance/transfers, staking, projection settlement, insurance claims and token-following obligation recovery must be treated as unfinished.
+
+### AuthRatio and loan transitions
+
+AuthRatio is derived from committed events and loan history. Its score and confidence feed the borrowing-power calculation and the sender's transfer-drain discount. When a `TransferToken` operation credits a wallet with active loans in the same token, Core can capture 10% of the net received amount and settle it against the eligible loans in maturity order. The repayment creates ordinary ledger events in the same staged transition.
+
+See [AuthRatio and credit](../economy/AUTHRATIO_AND_CREDIT.md) for the calculation and its limitations.
+
 ## Cryptographic storage audits
 
 The storage commitment divides content into fixed 64 KiB chunks and builds a domain-separated BLAKE3 Merkle tree. A storage agreement binds the CID, content size, Merkle root, expiry height, enrolled participant and full-node identity key. Each challenge commits a nonce, signer epoch, a future consensus height for randomness, a sample count and a response deadline.
