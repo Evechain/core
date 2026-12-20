@@ -2921,10 +2921,7 @@ async fn handle_gossip_or_relay_message(
     }
 }
 
-fn certificate_matches_proposal(
-    proposal: &ConsensusProposal,
-    qc: &QuorumCertificate,
-) -> bool {
+fn certificate_matches_proposal(proposal: &ConsensusProposal, qc: &QuorumCertificate) -> bool {
     proposal.proposal_id == qc.proposal_id
         && proposal.proposal_digest == qc.proposal_digest
         && proposal.network_id == qc.network_id
