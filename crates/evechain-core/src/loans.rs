@@ -90,6 +90,14 @@ pub fn compute_auth_ratio_profile(
     let mut active_days = std::collections::BTreeSet::new();
     let mut operations = std::collections::BTreeSet::new();
     let mut external_counterparties = std::collections::BTreeSet::new();
+    let early_unstake_count = state
+        .stakes
+        .values()
+        .filter(|stake| {
+            stake.wallet_id == wallet.wallet_id
+                && stake.asset == EconomicAsset::Token(token.token_id.clone())
+        })
+        .fold(0u32, |total, stake| total.saturating_add(stake.early_exit_count));
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
 
@@ -248,7 +256,9 @@ pub fn compute_auth_ratio_profile(
             })?
             .min(4_000)
     };
-    let penalty = (defaults as u128).saturating_mul(2_000);
+    let penalty = (defaults as u128)
+        .saturating_mul(2_000)
+        .saturating_add((early_unstake_count as u128).saturating_mul(500));
     let score = 2_500u128
         .saturating_add(activity_score)
         .saturating_add(breadth_score)
@@ -258,6 +268,7 @@ pub fn compute_auth_ratio_profile(
     let evidence_count = (active_days.len() as u128 * 2)
         .saturating_add(successful_repayments as u128 * 5)
         .saturating_add(defaults as u128 * 5)
+        .saturating_add(early_unstake_count as u128 * 2)
         .saturating_add(external_counterparties.len() as u128 * 2);
     let confidence = evidence_count.saturating_mul(250).min(10_000);
 
@@ -271,6 +282,7 @@ pub fn compute_auth_ratio_profile(
         external_counterparties_90d: external_counterparties.len().min(u32::MAX as usize) as u32,
         successful_repayment_count: successful_repayments,
         default_count: defaults,
+        early_unstake_count,
         incoming_flow_90d: incoming,
         outgoing_flow_90d: outgoing,
         calculated_at_ms: timestamp_ms,
