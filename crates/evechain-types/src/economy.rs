@@ -405,10 +405,12 @@ impl VectorEconomyAction {
                 dimension_id,
                 issuer_wallet_id,
                 max_supply,
+                unit_value_base,
                 ..
             } if dimension_id.trim().is_empty()
                 || issuer_wallet_id.trim().is_empty()
-                || *max_supply == 0 =>
+                || *max_supply == 0
+                || *unit_value_base == 0 =>
             {
                 Err(bad("resource dimension requires an ID, issuer wallet and positive cap"))
             }
