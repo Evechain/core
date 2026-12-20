@@ -1299,9 +1299,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                 }
             };
             let remaining_coverage = coverage.coverage_amount.saturating_sub(coverage.claims_paid);
-            if *amount > remaining_coverage || *amount > exposure {
+            let remaining_exposure = exposure.saturating_sub(coverage.claims_paid);
+            if *amount > remaining_coverage || *amount > remaining_exposure {
                 return Err(EvechainError::Validation(format!(
-                    "claim exceeds remaining coverage or verified exposure (coverage={remaining_coverage}, exposure={exposure})"
+                    "claim exceeds remaining coverage or verified exposure (coverage={remaining_coverage}, exposure={remaining_exposure})"
                 )));
             }
             let escrow = insurance_escrow_wallet_id(pool_id);
@@ -1315,7 +1316,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             coverage.claims_paid = coverage.claims_paid.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance coverage claims total overflow".to_string())
             })?;
-            if coverage.claims_paid >= coverage.coverage_amount {
+            if coverage.claims_paid >= coverage.coverage_amount || *amount >= remaining_exposure {
                 coverage.active = false;
             }
             coverage.version = balance_version_next(coverage.version)?;
