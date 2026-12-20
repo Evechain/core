@@ -37,13 +37,17 @@ The root package (src/) remains a compatibility/native-facing Rust library with 
 
 ### Network hierarchy and value
 
-The core state contains Spaces, Regions, Wallets and Tokens, together with participant/node membership and additional protocol entities such as contracts, loans and DeEco economies. A Token balance is represented by a three-dimensional vector:
+The core state contains Spaces, Regions, Wallets and Tokens, together with participant/node membership and additional protocol entities such as contracts, loans and DeEco economies. A wallet's Token balance is represented by the fixed three-component `TokenVector`:
 
 ```text
 [token, auth_ratio_au, energy]
 ```
 
-The first component is transferable. AuthRatio and Energy do not move with a wallet-to-wallet token transfer; dedicated protocol operations govern changes to these dimensions. Supply-conservation checks are applied to token supply and balance movements.
+Only the token component moves during an ordinary wallet-to-wallet transfer. `auth_ratio_au` and `energy` remain attached to their respective wallet balances and are changed only through their dedicated protocol paths. Transfer validation checks that neither non-transferable component changes as a side effect of moving token value. Token supply conservation is checked independently.
+
+This fixed TokenVector is distinct from the extensible `ResourceVector` model. A ResourceVector is a sparse map from resource-dimension IDs to integer amounts; its associated dimension metadata describes types such as currency, compute, energy, reputation, access and custom resources. The generic resource types and state registries are present in this branch, but their actions are not yet wired into the authoritative Core transition pipeline. Do not infer executable resource issuance, resource transfer or stake behavior from the presence of those schemas.
+
+`AuthRatioProfile.score_bps` is also distinct from the TokenVector's `auth_ratio_au` component. The former is a deterministic, history-derived score used by lending and fee policy; it is not a transferable vector coordinate.
 
 Transfers also depend on the relative hierarchy of sender and recipient. The network's drain policy defines four transfer scopes: same wallet, different wallets in one Region, different Regions in one Space, and different Spaces. Each scope must be explicitly configured in genesis. An unconfigured rate is a validation failure.
 
@@ -64,6 +68,32 @@ Consensus is weighted, signature-based BFT with explicit network and signer cont
 The default quorum threshold is 6,667 basis points (66.67%) of active signer weight. The threshold is committed through the network consensus parameters and cannot be treated as a local node preference. The implementation also tracks signer epochs, round changes and equivocation evidence. A round-change support is not interchangeable with an approval for the proposal itself.
 
 Live genesis validation requires at least four active signers, unique node identities and a weight distribution in which no one active signer holds more than one third of total active weight. The current provisioning script and supplied deployment manifests are narrower: they are built for exactly four initial signers. Operational independence still has to be provided by network operators.
+
+## Economic state and execution
+
+### Lending and AuthRatio
+
+The loan engine derives an `AuthRatioProfile` for a wallet/token pair from committed ledger history and loan records. The profile includes a 90-day activity and transfer-flow window, distinct operation types, independent wallet counterparties, repayment evidence and defaults. It exposes both a score and an evidence-confidence value in basis points.
+
+Borrowing power is calculated from the token balance available after reserved collateral, one quarter of qualifying incoming 90-day flow, the AuthRatio score and evidence confidence. Existing unsecured exposure for active or newly created loans is deducted from the resulting limit. A loan's collateral offsets its secured portion; it is not treated as additional free liquidity.
+
+When a normal `TransferToken` operation credits a wallet that has active loans in the same token, the transition captures 10% of the net received amount and applies it to eligible loans in maturity order through the ordinary repayment settlement path. This is transfer-triggered repayment, not a general interception of every kind of wallet credit.
+
+The AuthRatio fee policy discounts the sender's configured transfer drain by a score-and-confidence-weighted amount, capped at 5,000 basis points. The remaining fee is allocated under the versioned resource-reward policy to eligible node hosts and resource creators, with absent allocations and rounding remainder retained by the network reserve. These are transfer-fee allocations; they are not the proposed staking reward streams.
+
+### DeEco accounting
+
+DeEco is a separate on-ledger economic-accounting model. A DeEco economy is anchored to a Space, base token, treasury and reserve wallets, and contains policy parameters, CPI/PPI baskets, submitted price observations, production records, trades and market state. Core derives macro reports from these ledger records. The reports are deterministic calculations over submitted inputs, not independent attestations that an external economic event occurred.
+
+### Cross-network token transport
+
+The transport types bind a movement intent to source and destination network IDs, genesis commitments, token/wallet mappings, amount, nonce and expiry. A transport certificate contains an origin commit certificate and a destination commit certificate. The destination acceptance digest includes the origin certificate ID, and the consensus verifier checks each certificate against that network's own signer set and verification context.
+
+The node currently defines P2P gossip envelopes for transport intents and certificates. This is verification and message scaffolding, not a complete bridge workflow. Source escrow operations, destination mint/accept operations, trusted remote-network configuration, durable replay reducers, supply-conservation proofs and end-to-end coordination remain outstanding. There is no public transport endpoint or accepted transport operation in this branch.
+
+### Resource, staking and insurance models
+
+The type layer defines generalized resource dimensions, stake risk classes, stake positions, reward sources, projection positions, insurance pools and loan-obligation tags. `NetworkLedgerState` also has corresponding registries. These are groundwork for the wider DeEco model; their presence does not mean the Core transition engine currently supports the associated issuance, staking, projection, insurance or cross-wallet obligation workflows. The implementation status is tracked in the [economic model guide](docs/economy/README.md).
 
 ## Content storage
 
