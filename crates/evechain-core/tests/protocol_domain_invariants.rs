@@ -722,8 +722,9 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             cosignatures: vec![(signer_kp.public_key_hex.clone(), additional_cosig)],
         },
     );
-    assert!(
-        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token >= 100
+    assert_eq!(
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
+        150
     );
 
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
