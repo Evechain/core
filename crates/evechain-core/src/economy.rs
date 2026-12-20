@@ -1554,6 +1554,160 @@ mod tests {
     }
 
     #[test]
+    fn insurance_collects_premiums_and_pays_providers_after_valid_projection_loss() {
+        let mut state = test_state();
+        state.signers.push(ConsensusSigner {
+            signer_id: "validator".to_string(),
+            node_id: "node_validator".to_string(),
+            signer_pubkey_hex: "actor".to_string(),
+            weight: 100,
+            active: true,
+            joined_epoch: 1,
+        });
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "wallet_a".to_string(),
+                max_supply: 10_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "actor",
+            1,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "wallet_a".to_string(),
+                amount: 1_000,
+            },
+            "actor",
+            2,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "wallet_b".to_string(),
+                amount: 1_000,
+            },
+            "actor",
+            3,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateInsurancePool {
+                pool_id: "pool_1".to_string(),
+                owner_wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                coverage_bps: 10_000,
+                premium_bps: 1_000,
+            },
+            "actor",
+            4,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ContributeInsurance {
+                pool_id: "pool_1".to_string(),
+                provider_wallet_id: "wallet_b".to_string(),
+                amount: 500,
+            },
+            "actor_b",
+            5,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_1".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_b".to_string(),
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+            },
+            "actor",
+            10,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::PurchaseInsuranceCoverage {
+                pool_id: "pool_1".to_string(),
+                coverage_id: "coverage_1".to_string(),
+                insured_wallet_id: "wallet_a".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_1".to_string(),
+                coverage_amount: 100,
+            },
+            "actor",
+            11,
+        )
+        .unwrap();
+        let pool = state.insurance_pools.get("pool_1").unwrap();
+        assert_eq!(pool.total_premiums, 10);
+        assert_eq!(pool.provider_rewards_accrued.get("wallet_b"), Some(&5));
+        assert_eq!(state.insurance_coverages["coverage_1"].premium_paid, 10);
+
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 0,
+                loss: 10,
+                outcome_tag: "verified-loss".to_string(),
+            },
+            "actor",
+            100,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ClaimInsurance {
+                pool_id: "pool_1".to_string(),
+                coverage_id: "coverage_1".to_string(),
+                claim_id: "claim_1".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_1".to_string(),
+                amount: 10,
+            },
+            "actor",
+            101,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ClaimInsuranceProviderRewards {
+                pool_id: "pool_1".to_string(),
+                provider_wallet_id: "wallet_b".to_string(),
+                amount: 5,
+            },
+            "actor_b",
+            102,
+        )
+        .unwrap();
+        let pool = state.insurance_pools.get("pool_1").unwrap();
+        assert_eq!(pool.total_claims, 10);
+        assert_eq!(pool.total_provider_rewards_paid, 5);
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 910);
+        assert_eq!(state.resource_balances["wallet_b"].vector.get("energy"), 505);
+        assert_eq!(
+            state.resource_balances[&insurance_escrow_wallet_id("pool_1")].vector.get("energy"),
+            495
+        );
+        verify_resource_supply_conservation(&state, "energy").unwrap();
+    }
+
+    #[test]
     fn stake_rewards_are_funded_and_claimed_without_minting() {
         let mut state = test_state();
         let register = VectorEconomyAction::RegisterDimension {
