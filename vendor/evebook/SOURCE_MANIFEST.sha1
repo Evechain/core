@@ -1,6 +1,6 @@
 ae4e0c1db778a9edf5bf856a1abd3e8166429f37  .gitignore
 a93de4675016b09fde98e5dd8c82f44e9abee7a8  Cargo.lock
-019ed8f5c08a59a374131eb972901cba1a15df66  Cargo.toml
+22aae11962ea89627e859af1fbd30bb27ba830c8  Cargo.toml
 556591280ee7f3255a3f6fa303046133aa6b5b75  examples/contracts.vx
 9209dbda0fe048e36964838ed076f397d05c245d  examples/policy.vdx
 80a2e270d8d47a0b2f8c40cd7cea46c5086e30c4  examples/treasury.vx
