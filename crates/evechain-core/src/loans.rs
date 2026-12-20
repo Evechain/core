@@ -338,7 +338,6 @@ fn compute_borrowing_power_with_reserved_balance(
         .values()
         .filter(|loan| {
             loan.borrower_wallet_id == wallet.wallet_id
-                && loan.borrower_pubkey == wallet.owner_pubkey
                 && loan.token_id == token.token_id
                 && matches!(loan.status, LoanStatus::Created | LoanStatus::Active)
         })
@@ -425,14 +424,7 @@ pub fn apply_flow_capture_for_incoming(
         if repay_amount == 0 {
             continue;
         }
-        let actor_pubkey = {
-            let borrower = verify_wallet_exists(state, wallet_id)?;
-            if loan.borrower_pubkey.trim().is_empty() {
-                borrower.owner_pubkey.clone()
-            } else {
-                loan.borrower_pubkey.clone()
-            }
-        };
+        let actor_pubkey = verify_wallet_exists(state, wallet_id)?.owner_pubkey.clone();
         let (_, mut repayment_events) = apply_execute_loan(
             state,
             &loan_id,
