@@ -496,7 +496,7 @@ fn apply_vector_economy_action_inner(
             lock_duration_ms,
         } => {
             if state.stakes.contains_key(stake_id) {
-                return Err(EvechainError::Conflict(format!("stake {stake_id} already exists")));
+                return Err(EvechainError::AlreadyExists(format!("stake {stake_id} already exists")));
             }
             verify_asset_exists(state, asset)?;
             verify_wallet_exists(state, wallet_id)?;
@@ -531,6 +531,7 @@ fn apply_vector_economy_action_inner(
                     pending_penalty: 0,
                     rewards_accrued: 0,
                     rewards_claimed: 0,
+                    withdrawn_amount: 0,
                     slashed_total: 0,
                     early_exit_count: 0,
                     version: 1,
@@ -617,6 +618,9 @@ fn apply_vector_economy_action_inner(
             }
             stake.slashed_total = stake.slashed_total.checked_add(penalty).ok_or_else(|| {
                 EvechainError::Validation("stake slash total overflow".to_string())
+            })?;
+            stake.withdrawn_amount = stake.withdrawn_amount.checked_add(payout).ok_or_else(|| {
+                EvechainError::Validation("stake withdrawn total overflow".to_string())
             })?;
             stake.amount = 0;
             stake.pending_penalty = 0;
@@ -794,7 +798,7 @@ fn apply_vector_economy_action_inner(
             max_loss_bps,
         } => {
             if state.projections.contains_key(projection_id) {
-                return Err(EvechainError::Conflict(format!(
+                return Err(EvechainError::AlreadyExists(format!(
                     "projection {projection_id} already exists"
                 )));
             }
@@ -911,7 +915,7 @@ fn apply_vector_economy_action_inner(
             premium_bps,
         } => {
             if state.insurance_pools.contains_key(pool_id) {
-                return Err(EvechainError::Conflict(format!(
+                return Err(EvechainError::AlreadyExists(format!(
                     "insurance pool {pool_id} already exists"
                 )));
             }
@@ -935,6 +939,7 @@ fn apply_vector_economy_action_inner(
                     total_contributions: 0,
                     total_claims: 0,
                     claims: BTreeMap::new(),
+                    claimed_references: std::collections::BTreeSet::new(),
                     provider_contributions: BTreeMap::new(),
                     created_at_ms: timestamp_ms,
                     version: 1,
@@ -981,9 +986,15 @@ fn apply_vector_economy_action_inner(
                 EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
             })?;
             if pool.claims.contains_key(claim_id) {
-                return Err(EvechainError::Conflict(format!(
+                return Err(EvechainError::AlreadyExists(format!(
                     "insurance claim {claim_id} already exists"
                 )));
+            }
+            let reference_key = format!("{reference_kind:?}::{reference_id}");
+            if pool.claimed_references.contains(&reference_key) {
+                return Err(EvechainError::AlreadyExists(
+                    "this risk reference has already been claimed from the pool".to_string(),
+                ));
             }
             let (beneficiary, exposure) = match reference_kind {
                 InsuranceReferenceKind::LoanDefault => {
@@ -1030,6 +1041,7 @@ fn apply_vector_economy_action_inner(
             }
             move_asset(state, &pool.asset, &escrow, &beneficiary, *amount, timestamp_ms)?;
             pool.claims.insert(claim_id.clone(), *amount);
+            pool.claimed_references.insert(reference_key);
             pool.total_claims = pool.total_claims.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance claim total overflow".to_string())
             })?;
