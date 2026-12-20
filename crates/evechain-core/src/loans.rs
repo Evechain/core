@@ -111,6 +111,12 @@ pub fn compute_auth_ratio_profile(
             });
             (to == Some(wallet.wallet_id.as_str()) && independent_sender)
                 || (from == Some(wallet.wallet_id.as_str()) && independent_recipient)
+        } else if event.operation.starts_with("LOAN_") {
+            let lender = payload.get("lender_wallet_id").and_then(|value| value.as_str());
+            lender.is_some_and(|lender_id| {
+                state.wallets.get(lender_id)
+                    .is_some_and(|record| record.owner_pubkey != wallet.owner_pubkey)
+            })
         } else {
             true
         };
