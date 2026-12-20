@@ -87,6 +87,17 @@ The node uses network/profile/genesis checks to reject incompatible peers and lo
 - Program submissions bind source, language/compiler versions, execution parameters and imported modules. Signers independently rebuild the compiled program and re-execute it before supporting the candidate state.
 - Network genesis commits the network's profile and operating parameters. New networks enable Web4. The historical web4_enabled field exists for legacy decode/replay; changing it in a running network's config is not a migration.
 
+## Additional economic-state controls
+
+The generalized vector-economy actions are state-changing protocol operations and must be reviewed as such:
+
+- Resource-dimension registration, valuation changes and issuance use the issuer wallet's `ManageKeys` permission. Resource transfers require a transferable dimension, sender `Send` authority and an allowed recipient receive policy.
+- Issuance is capped by the dimension's committed `max_supply`; transfers and asset movements preserve the resource supply registry. Economic actions are staged and replayed against before/after commitments.
+- Stake, projection and insurance assets are held in explicit escrow balances. Unstaking has a seven-day cooldown; early exits apply risk-class penalties and forfeit currently accrued unclaimed stake rewards.
+- Stake slashing and projection settlement require an active network signer. Insurance claims are bounded by purchased coverage, verified exposure and available pool assets. These controls do not prove external outcomes.
+- Loan-obligation recovery is available only after an explicit default and requires lender `LoanInteract` authority. Recovery is limited to currently tagged holdings and actual available token balances; it is not an unrestricted wallet seizure.
+- Transport certificate verification does not lock origin assets or mint destination assets. Until the complete workflow and cross-network supply invariants exist, do not use the transport types or P2P envelopes to move production value.
+
 ## Deployment baseline
 
 Before operating a public Beta or Live network, document and test:

@@ -1,155 +1,105 @@
-# AuthRatio, lending and flow capture
+# AuthRatio, lending and repayment capture
 
-AuthRatio is a deterministic trust signal derived from Evechain ledger evidence. In the current implementation it is calculated for a wallet/token pair and is used by the loan engine and transfer-fee policy.
+AuthRatio is a deterministic wallet/token evidence profile derived from committed Evechain records. Core uses it in unsecured borrowing-capacity calculations and as an input to the ordinary token-transfer drain discount. It is not an identity credential, external credit-bureau score or promise of repayment.
 
-It is not a conventional identity score, an external credit-bureau score or a guarantee that a borrower will repay. The result is a bounded protocol calculation over the history available to the network.
+## Evidence scope
 
-## Inputs and evidence window
+The event-derived activity and transfer-flow scan uses a rolling 90-day window. For the selected wallet and token, it considers distinct UTC activity days, distinct operation names, independent counterparties and incoming/outgoing token transfers. Wallets controlled by the same owner are not independent counterparties and their transfers do not count as qualifying external flow.
 
-The event-derived activity and transfer-flow inputs use a rolling 90-day window. For the selected wallet and token, the calculation considers:
+Network participation is derived from authenticated `NODE_HEARTBEAT` events in the 90-day window whose active participant key matches the wallet owner's public key. Settled projection evidence is selected by projection creation time in the same window.
 
-- distinct UTC days with qualifying activity;
-- distinct operation names, rather than the raw count of every operation;
-- distinct external wallet counterparties;
-- incoming net token flow from independently owned wallets;
-- outgoing token flow to independently owned wallets;
-- repayment records and default/liquidation status for matching loans with an external lender.
+Loan repayment history and default/liquidation status are aggregated from matching loan records and are not separately truncated to 90 days. Early stake exits are summed from the wallet's stake records rather than filtered by the event window. The profile therefore combines several evidence horizons; it is not a pure rolling-90-day credit score.
 
-Transfers between wallets controlled by the same owner do not count as independent counterparties or qualifying external flow. Loan evidence is also filtered to exclude loans where the lender and borrower wallets have the same owner.
+Incoming flow uses the transfer event's `net_received` when available and falls back to amount otherwise. Outgoing flow uses gross transfer amount. Both are returned, but only incoming flow enters the current borrowing-power formula.
 
-The 90-day window applies to the event-derived activity and flow scan. Repayment counts and repayment totals are aggregated from the matching loan records' repayment history; they are not separately truncated to 90 days in the current implementation.
+## Score
 
-Incoming flow is measured using the transfer's net received amount where that field is available. Outgoing flow uses the transfer amount. The two values are returned for visibility, but only incoming flow currently contributes to the borrowing-capacity formula.
-
-## Score and confidence
-
-All values are expressed in basis points, where 10,000 represents 100%.
-
-The current score is assembled from four terms:
+All terms are integer basis points. The profile starts at 2,500 bps and adds bounded activity, breadth, repayment, projection-success and network-participation terms. Defaults, early exits and projection losses reduce it.
 
 ```text
-activity_score  = min(active_days_90d × 50, 3,000)
-
-breadth_score   = min(
-  distinct_operations_90d × 300
-  + external_counterparties_90d × 200,
-  1,500
-)
-
-repayment_score = 0, if total_disbursed_value = 0
-                  min(repaid_value × 4,000 / total_disbursed_value, 4,000)
-                  otherwise
-
-default_penalty = default_count × 2,000
-
-score_bps = min(
-  max(2,500 + activity_score + breadth_score
-      + repayment_score - default_penalty, 0),
-  10,000
-)
+activity_score = min(active_days_90d * 50, 3,000)
+breadth_score = min(distinct_operations_90d * 300
+                    + external_counterparties_90d * 200, 1,500)
+repayment_score = 0 if total_disbursed_value == 0
+                  else min(repaid_value * 4,000 / total_disbursed_value, 4,000)
+projection_score = min(successful_projection_count * 200, 1,000)
+projection_penalty = min(failed_projection_count * 350, 1,750)
+participation_score = min(network_participation_days_90d * 20, 1,800)
+penalty = default_count * 2,000 + early_unstake_count * 500 + projection_penalty
+score_bps = min(saturating(2,500 + activity_score + breadth_score
+                           + repayment_score + projection_score
+                           + participation_score - penalty), 10,000)
 ```
 
-The evidence-confidence value is calculated separately:
+`repaid_value` includes recorded repayments and recovered loan-obligation value. A loan counts as a default if it is marked defaulted or liquidated. A settled projection is successful when gain exceeds loss and failed when loss exceeds gain; equal gain and loss add neither count.
+
+## Evidence confidence
+
+Confidence is computed separately:
 
 ```text
-evidence_count = 2 × active_days_90d
-               + 5 × successful_repayment_count
-               + 5 × default_count
-               + 2 × external_counterparties_90d
-
-confidence_bps = min(evidence_count × 250, 10,000)
+evidence_count = active_days_90d * 2
+               + successful_repayment_count * 5
+               + default_count * 5
+               + early_unstake_count * 2
+               + successful_projection_count * 4
+               + failed_projection_count * 4
+               + network_participation_days_90d * 3
+               + external_counterparties_90d * 2
+confidence_bps = min(evidence_count * 250, 10,000)
 ```
 
-The score expresses the direction and strength of the available evidence under this policy. Confidence expresses how much qualifying evidence exists. A high score with little evidence is therefore not treated the same as a high score supported by a deeper history.
-
-These are the current protocol weights, not universal credit-scoring constants. Changing them changes consensus-visible economic behaviour and must be handled as a protocol change.
+The response exposes the score, confidence and evidence counts. A high score with little evidence is not equivalent to the same score supported by a larger history. Confidence is not a calibrated probability of repayment.
 
 ## Borrowing-power calculation
 
-The borrowing-power assessment is calculated for one wallet and one token. In simplified form, the current implementation applies the following sequence:
-
 ```text
-available_balance = max(wallet_token_balance - reserved_collateral, 0)
-
+available_balance = max(token_balance - reserved_collateral, 0)
 flow_basis = available_balance + incoming_flow_90d / 4
-
-trust_adjusted = flow_basis × auth_ratio_bps / 10,000
-
+trust_adjusted = floor(flow_basis * score_bps / 10,000)
 maximum_unsecured_principal =
-  trust_adjusted × auth_confidence_bps / 10,000
-
+  floor(trust_adjusted * confidence_bps / 10,000)
 available_unsecured_capacity =
   max(maximum_unsecured_principal - existing_unsecured_exposure, 0)
 ```
 
-The implementation uses checked integer arithmetic and integer division at each step. It does not use floating-point calculations.
+Existing exposure is accumulated from loans for the borrower wallet and token in Created or Active status. A Created loan uses its principal. An Active loan uses disbursed amount less repayments and recovered obligations, plus accrued interest. Locked collateral is deducted from the outstanding amount when calculating unsecured exposure.
 
-Existing unsecured exposure is accumulated from loans for the same borrower wallet and token in Created or Active status. For a Created loan, the principal is used as the outstanding amount; for an Active loan, the disbursed amount less repayments is used. Locked collateral is subtracted from each loan's outstanding amount when calculating unsecured exposure.
+When creating a loan, proposed collateral is reserved against the wallet balance before the unsecured portion is checked. The historical incoming-flow component remains separate. Capacity is not an offer, lender-liquidity commitment or reservation.
 
-When a loan is created, the proposed collateral amount is passed as reserved balance and deducted from the available-balance component. The 90-day incoming-flow measure remains a separate historical input to the formula. Outgoing flow is reported in the response but is not currently part of the capacity formula.
-
-The amount returned is a ceiling on the borrower's calculated unsecured capacity under the current policy. It is not a guarantee that a lender has sufficient liquid funds, that a loan will be approved under every other validation rule, or that the borrower can repay in future conditions.
-
-## Automatic repayment from incoming transfers
-
-When a normal `TransferToken` operation credits a wallet, the transition checks for Active loans held by that wallet in the same token.
-
-The capture is 10% of the net amount received after the transfer drain. That amount is applied to eligible loans in ascending maturity order; loans without a maturity date sort after dated loans, with creation time and loan ID used as tie-breakers. The engine then uses the same loan repayment settlement path used by an explicit repayment.
-
-This behaviour is deliberately narrower than “capture every incoming balance change”:
-
-- It is triggered by a wallet-to-wallet `TransferToken` operation.
-- It applies only to Active loans in the received token.
-- It does not capture value credited by every other possible operation.
-- It does not implement a transferable obligation that follows token units into later wallets.
-
-The repayment and transfer events are recorded through the normal ledger transition, rather than through an off-ledger collector.
-
-## AuthRatio and transfer drain
-
-The configured drain is first derived from the transfer's hierarchy scope. The sender's AuthRatio profile is then used to calculate a fee discount:
+## Transfer-drain discount
 
 ```text
-discount_bps = min(
-  floor(score_bps × confidence_bps / 20,000),
-  5,000
-)
-
-discount_amount = floor(base_drain_fee × discount_bps / 10,000)
-final_drain_fee = base_drain_fee - discount_amount
+discount_bps = min(floor(score_bps * confidence_bps / 20,000), 5,000)
+final_drain_fee = base_drain_fee
+                  - floor(base_drain_fee * discount_bps / 10,000)
 ```
 
-The discount is capped at 50% of the base drain. Low evidence confidence reduces the discount even when the score is high. Protocol settlement transfers bypass the ordinary transfer drain and this discount path.
+The discount is capped at 50% of the base drain. Low confidence reduces the discount even when the score is high. Protocol settlement transfers bypass the ordinary drain path.
 
-The remaining transfer fee is redistributed under resource reward policy version 1. The configured role allocations are 20% to eligible node hosts, 15% to the token creator, 25% to wallet creators, 25% to region creators and 5% to space creators. These role shares total 90%; the protected reserve share, ineligible allocations and integer-rounding remainder stay with the network reserve.
+## Automatic incoming-flow capture
 
-This is the current transfer-fee allocation mechanism. It is not yet a staking-reward distribution system and does not implement the proposed lending-interest, projection-profit, inflation or insurance-premium reward streams.
+When a normal `TransferToken` operation credits a wallet, Core captures 10% of the net amount received for that wallet's Active loans in the same token. Loans are ordered by maturity time; loans without a maturity date sort last; creation time and loan ID break ties. The capture uses the same repayment settlement path as an explicit repayment.
 
-## Determinism, AI and limits
-
-AuthRatio is computed from committed records using fixed integer arithmetic. That makes the result reproducible by every validating node and inspectable from its inputs. An opaque AI model must not set balances, override the score, approve borrowing or influence consensus.
-
-An off-chain model may help an operator or application identify anomalies or recommend policy changes, but its output is advisory. Any change to consensus-critical scoring rules must be explicit, versioned and deterministic.
-
-Determinism does not mean the score can never be wrong. Ledger evidence can be incomplete, counterparties can behave strategically, and a heuristic cannot predict every future repayment failure. The score should be presented with its confidence and input history, not as a claim of certainty.
+This rule is narrow: it applies to incoming token transfers, not every possible wallet credit. It is separate from loan-obligation propagation, which tracks where value associated with a funded loan has moved. See [Loan obligations](LOAN_OBLIGATIONS.md).
 
 ## API
 
-The current HTTP API exposes a read-only assessment:
-
 ```http
+GET /v1/loans/auth-ratio/{wallet_id}/{token_id}
 GET /v1/loans/borrowing-power/{wallet_id}/{token_id}
 ```
 
-The response is a `BorrowingPower` object containing the wallet and token IDs, available balance, incoming and outgoing 90-day flow, AuthRatio score and confidence, maximum unsecured principal, existing unsecured exposure, available unsecured capacity and calculation timestamp.
+The profile route returns score, confidence, evidence counts and flow totals. The borrowing-power route returns available balance, flow, score/confidence, maximum unsecured principal, existing unsecured exposure and remaining capacity. Both are read-only calculations against a committed state snapshot.
 
-There is no separate public AuthRatio-profile endpoint in this API version. Creating or executing a loan remains a signed `NetworkOperation` submitted through the loan endpoint or the generic transaction interface.
+## Limits and code references
 
-## Code references
+AuthRatio is a policy heuristic. Ledger evidence can be incomplete, counterparties can behave strategically and historic behavior cannot prove future repayment. AI-based fraud/risk analysis may be advisory off-chain; an opaque model must not set the score, mutate balances or override consensus validation.
 
-- `crates/evechain-core/src/loans.rs` — score, confidence, borrowing-power, flow-capture and loan settlement logic.
-- `crates/evechain-core/src/transition.rs` — transfer-triggered repayment hook.
-- `crates/evechain-core/src/token.rs` — transfer drain discount and fee event.
-- `crates/evechain-core/src/rewards.rs` — versioned transfer-fee allocations.
-- `crates/evechain-types/src/entity.rs` — AuthRatioProfile and BorrowingPower response structures.
-- `crates/evechain-api/src/routes/loans.rs` — borrowing-power read route.
+The calculated profile is different from the non-transferable `auth_ratio_au` field in TokenVector. Existing lending and obligation-tag logic uses the legacy token asset; ResourceVector dimensions are not eligible for this loan engine.
+
+- `crates/evechain-core/src/loans.rs` — profile, confidence, borrowing power, flow capture, settlement and obligation reconciliation.
+- `crates/evechain-core/src/token.rs` — transfer drain and AuthRatio discount.
+- `crates/evechain-core/src/transition.rs` — transfer-triggered capture.
+- `crates/evechain-core/src/rewards.rs` — versioned fee allocations.
+- `crates/evechain-api/src/routes/loans.rs`, `server.rs` — read routes.

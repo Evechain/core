@@ -94,7 +94,7 @@ Create and update operations are submitted through the signed transaction interf
 
 ## Scope boundary
 
-DeEco accounting is implemented in the Core state machine. It should not be conflated with the generalized resource economy, staking reward distribution, projection markets, insurance settlement or token-following loan obligations. Those adjacent models have type/state groundwork but are not complete executable workflows in this branch.
+DeEco accounting is an implemented Core state-machine subsystem. It remains distinct from the ResourceVector registry and its `VectorEconomy` operations, from escrowed staking/projection/insurance positions, and from token-based loan-obligation tracking. These systems share the ledger, event, consensus and replay boundaries but do not automatically convert assets or economic records between models. See [Vectors and resources](VECTORS_AND_RESOURCES.md), [Staking, projections and insurance](STAKING_PROJECTIONS_AND_INSURANCE.md) and [Loan obligations](LOAN_OBLIGATIONS.md).
 
 ## Code references
 

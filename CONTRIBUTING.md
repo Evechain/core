@@ -1,5 +1,7 @@
 # Contributing to Evechain Core
 
+All contributors are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Keep reviews technically rigorous and respectful; use the private reporting route in that policy for conduct concerns.
+
 Contributions should preserve the distinction between protocol authority, node coordination and client interfaces. The Rust protocol crates define accepted state transitions; SDKs, API routes, CLI commands and Explorer components must stay aligned with those rules.
 
 ## Before changing code
@@ -63,6 +65,12 @@ A good pull request explains the behavior being changed, why the current impleme
 Do not mix unrelated formatting, release, generated-file or dependency changes into a protocol fix. Do not claim a CI job passed until the run has completed successfully. If a check cannot be run locally, say so and identify the corresponding required workflow.
 
 Use the repository pull-request template. Keep secrets, node identities, signer material, passphrases, generated deployment directories, production genesis data and personal information out of commits and logs.
+
+## Documentation standards
+
+Documentation is part of the change. Update the README, documentation index, operation/API reference, SDK guide or operator runbook affected by the code. Distinguish schema definitions from executable transitions and partial transport scaffolding from end-to-end features. Add source references for non-obvious protocol claims and never report queued or unobserved checks as passed.
+
+For consensus-visible changes, follow the [Protocol change checklist](docs/engineering/PROTOCOL_CHANGE_CHECKLIST.md).
 
 ## Generated and vendored material
 

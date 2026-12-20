@@ -1,125 +1,111 @@
 # Architecture
 
-Evechain Core is the reference implementation of the Evechain Web4 protocol. The Rust protocol crates define the canonical data model and accepted state transitions; the node coordinates peers, signers and durable state; the API, SDKs, CLI and Explorer expose network functionality to applications and operators.
+Evechain Core is the reference implementation of the Evechain Web4 protocol. Its Rust crates define canonical types, state transitions, validation, consensus and durable history. The node coordinates peers and signers. APIs, SDKs, the CLI and Explorer provide interfaces to applications and operators.
 
-This document describes the implementation in this repository. It is not a proposal for future components and does not imply that every configured network is deployed or independently operated.
+This document describes the implementation on the current development branch. It is an engineering guide, not a deployment attestation or a claim that every modeled subsystem is production-complete.
 
-## The commit path
+## Architectural rules
 
-A write moves through several distinct trust boundaries:
+1. **Core is authoritative.** Client libraries, APIs and interfaces may submit or display data; they do not grant protocol authority.
+2. **Consensus-visible execution is deterministic.** State transitions use canonical inputs and integer arithmetic. A local AI inference or uncommitted external response must not change the result.
+3. **A proposal is not committed state.** A valid quorum certificate is required before a candidate transition becomes authoritative.
+4. **Committed history must be replayable.** Recovery cross-checks certified proposals and events; an uncertified tail must not be promoted to committed state.
+5. **Compatibility is explicit.** Network ID, genesis, protocol version, signer epoch, consensus parameters and compiler compatibility are distinct controls.
 
-1. **Client construction.** An SDK, CLI or application creates a typed operation or a signed Evebook program submission. It binds the request to a network ID, actor public key, unique request ID and actor nonce.
-2. **API admission.** The node's HTTP API parses the request, verifies its signature envelope and forwards the command to the node runtime. The API is an interface, not the authority that commits state.
-3. **Proposal staging.** The node/runtime arranges execution through the current proposal path. The core applies the operation against a staged copy of the pre-state and derives candidate events and a post-state root.
-4. **Independent signer checks.** Signers check the proposal's network, genesis, protocol version, epoch, signer-set and consensus-parameter commitments, proposer eligibility, parent commitment and pre-state root. For source programs, each signer independently recompiles the submitted source and module bundle, re-executes it and checks the resulting event commitments and post-state root.
-5. **Quorum and finality.** The consensus layer verifies signed supports from active members and accumulates their configured weights. A quorum certificate is created only when the proposal has the required approving weight. The certificate is checked against the active membership and the proposal's committed context.
-6. **Durable commit and publication.** The storage layer writes the event and consensus history and the associated commit metadata/checkpoint. The node then exposes the committed result through transaction/program status and event delivery.
+## Request-to-commit path
 
-This is a responsibility map, not a promise that every handler follows a single synchronous call stack. Exact ordering, retry behavior and error handling are implemented in the node runtime, engine, consensus gate and storage code.
+```text
+Application / SDK / eve CLI
+          | signed request, network ID, request ID and actor nonce
+          v
+Node HTTP API: authentication, validation and middleware
+          v
+Node runtime: command handling and proposer coordination
+          v
+Core transition engine: staged state, authorization and deterministic events
+          v
+Consensus: proposal verification and weighted signer support
+          v
+Quorum certificate
+          v
+Storage: certified event journal, consensus record and checkpoint metadata
+          v
+Committed state, transaction status, proofs and WebSocket notifications
+```
+
+The diagram describes responsibility boundaries rather than a single synchronous call stack. The node lifecycle coordinates admission, staging, proposal publication, support collection and persistence.
+
+### Request admission
+
+Signed operations bind a unique request ID, exact network ID, actor public key, monotonically advancing actor nonce, timestamp and canonical operation payload. SDKs construct canonical signing bytes; the API authenticates and routes the envelope. Specialised endpoints may restrict operation variants; `POST /v1/transactions` is the generic signed-operation route.
+
+### State transition
+
+`crates/evechain-core/src/transition.rs` dispatches `NetworkOperation` variants to domain reducers. The engine stages updates and only commits a successful candidate to the in-memory ledger. A domain reducer may stage a narrower update, emit a domain event and validate its own before/after commitments. This avoids partial state from a multi-step failure.
+
+### Consensus and finality
+
+Proposals bind network/genesis identity, protocol version, epoch, signer-set and consensus-parameter hashes, parent and state commitments, event ordering and signer support. Signers verify the proposed transition and support it with weighted signatures. The default quorum threshold is 6,667 basis points of active signer weight. A certificate records the commit decision and verification context.
+
+For Evebook program submissions, signers independently rebuild compilation from the source and pinned module bundle and re-execute before support. A proposer-supplied execution result is not a substitute.
+
+### Persistence and recovery
+
+`crates/evechain-storage` maintains event and consensus journals, commit metadata, indexes and certified checkpoints. Recovery checks event continuity and cross-references persisted events with certified proposals before replay. Inconsistent committed history fails closed; only a narrowly defined final incomplete WAL fragment may be quarantined. Core replay reducers and reconstruction logic verify that persisted history produces the committed state.
 
 ## Crate boundaries
 
-| Crate / area | What it owns |
-|---|---|
-| evechain-types | Shared identifiers, canonical encoding, Ed25519 helpers, protocol operations, state/event/consensus types, Web4 and DeEco models |
-| evechain-core | Genesis and ledger state, authorization, semantic validation, state transitions, Evebook program execution, events, proofs, replay and reconstruction |
-| evechain-consensus | Signer membership and epochs, proposer eligibility, proposal/support checks, equivocation detection, round changes and quorum certificates |
-| evechain-storage | Persistent metadata, event WAL, consensus commit WAL, certified checkpoints, indexes, commit markers and recovery |
-| evechain-ipfs | Kubo-backed off-chain content storage, CIDv1 addressing, replicated pinning and bounded retrieval |
-| evechain-node | Node identity, P2P transport/discovery, peer registry, bootstrap, replication, signer coordination, metrics, health and lifecycle |
-| evechain-api | Axum HTTP/WebSocket server, route handlers, signed-request extraction, CORS, TLS, request-size and rate-limit middleware |
-| evechain-cli | The eve command-line application for local identity, connection, onboarding, language, submission, ledger and Web4 operations |
-| evechain-sdk | Async Rust API client, protected client keys, signing, nonce reservation and stream consumption |
+| Package | Responsibility | Key source areas |
+|---|---|---|
+| `evechain-types` | Shared identifiers, identity, canonical encodings, operations, events, commitments, consensus and domain schemas. | `ids`, `identity`, `canonical`, `operation`, `event`, `commitments`, `consensus`, `token`, `economy`, `transport`, `web4`, `deeco`. |
+| `evechain-core` | Authoritative state, authorization, deterministic reducers, program execution, replay and reconstruction. | `state`, `transition`, `validation`, `authorization`, `wallet`, `token`, `loans`, `economy`, `deeco`, `contracts`, `web4`, `governance`, `replay`, `snapshot`, `storage`, `language`. |
+| `evechain-consensus` | Proposal validation, signer membership, weighted support and certificates. | `proposal`, `membership`, `eligibility`, `support`, `quorum`, `certificate`, `equivocation`, `round_change`, `transport`. |
+| `evechain-storage` | Event and consensus persistence, transaction metadata, checkpoints and recovery. | Database, event, index, snapshot, migration and recovery modules. |
+| `evechain-node` | Runtime lifecycle, P2P network, synchronization and signer orchestration. | `lifecycle`, `config`, `peer`, `networking`, `synchronization`, `genesis_assembly`, `transport`, metrics and health. |
+| `evechain-api` | HTTP/WebSocket server, request authentication and route handling. | `server`, `authentication`, middleware, rate limits, `routes`, `websocket`. |
+| `evechain-ipfs` | Kubo-backed content storage adapter. | Kubo configuration, uploads, retrieval and pin status. |
+| `evechain-cli` | `eve` command-line client. | Command parser and developer/operator command modules. |
 
-The root package (src/) remains a compatibility/native-facing Rust library with FFI and optional Python exposure. It is not the module path to use when reasoning about the newer split protocol engine: the current protocol boundaries are the crates listed above. The separately vendored evebook-language package is built from vendor/evebook; it is a compiler dependency, not another ledger engine.
+The root Cargo package additionally exports native library artifacts (`staticlib`, `cdylib` and `rlib`) with C headers and language bindings. The authoritative state machine is implemented in `crates/evechain-core`, not in the native wrapper.
 
-## Data model
+## Economic state
 
-### Network hierarchy and value
+### Legacy token balances
 
-The core state contains Spaces, Regions, Wallets and Tokens, together with participant/node membership and additional protocol entities such as contracts, loans and DeEco economies. A wallet's Token balance is represented by the fixed three-component `TokenVector`:
+`TokenVector` remains a fixed three-component record: `[token, auth_ratio_au, energy]`. A normal token transfer moves the token component only. The other two components remain with each wallet during that transfer. Token supply and hierarchy-based drain rules are enforced by Core.
 
-```text
-[token, auth_ratio_au, energy]
-```
+### General resource economy
 
-Only the token component moves during an ordinary wallet-to-wallet transfer. `auth_ratio_au` and `energy` remain attached to their respective wallet balances and are changed only through their dedicated protocol paths. Transfer validation checks that neither non-transferable component changes as a side effect of moving token value. Token supply conservation is checked independently.
+PR #23 adds a parallel `ResourceVector` registry. A `ResourceDimension` has a kind, issuer wallet, maximum and current supply, transferability and integer base-unit valuation. Wallet resource balances are sparse maps of dimension IDs to `u128` values.
 
-This fixed TokenVector is distinct from the extensible `ResourceVector` model. A ResourceVector is a sparse map from resource-dimension IDs to integer amounts; its associated dimension metadata describes types such as currency, compute, energy, reputation, access and custom resources. The generic resource types and state registries are present in this branch, but their actions are not yet wired into the authoritative Core transition pipeline. Do not infer executable resource issuance, resource transfer or stake behavior from the presence of those schemas.
+`NetworkOperation::VectorEconomy` is dispatched by the Core transition engine to `crates/evechain-core/src/economy.rs`. The reducer supports dimension registration and valuation updates, capped issuance, resource transfer with drain, staking, projections and insurance. It stages changes, emits an economic event containing before/after state hashes, and has a deterministic replay reducer. Resource dimensions have not replaced TokenVector and are not supported by the existing token lending engine.
 
-`AuthRatioProfile.score_bps` is also distinct from the TokenVector's `auth_ratio_au` component. The former is a deterministic, history-derived score used by lending and fee policy; it is not a transferable vector coordinate.
+### Staking, projections and insurance
 
-Transfers also depend on the relative hierarchy of sender and recipient. The network's drain policy defines four transfer scopes: same wallet, different wallets in one Region, different Regions in one Space, and different Spaces. Each scope must be explicitly configured in genesis. An unconfigured rate is a validation failure.
+Stakes escrow either a token or a registered resource asset. Five risk classes define early-exit penalties; unstaking has a seven-day cooldown; rewards are explicitly funded; slashing requires an active signer. Projection positions escrow assets and can be settled after their committed time by an active signer, subject to a maximum-loss bound. Insurance pools accept provider capital, sell exposure-bound coverage and pay claims only within coverage, verified exposure and available reserve.
 
-### Web4 principals and authority
+These reducers do not create automatic inflation, a shared lending liquidity book, an independent oracle or guaranteed investment returns.
 
-Web4 distinguishes a Person, Entity or Agent principal from the network's Participant and Node records. Participants are enrolled into network scopes; Nodes provide infrastructure; Persons, Entities and Agents participate in application-level identity and authority.
+### AuthRatio and loan obligations
 
-A Person is linked to a participant and receives a personal Entity and a personal Agent record during the canonical join bootstrap. That Agent begins in PENDING_KEY and cannot act until an independent Agent public key is enrolled with proof-of-possession. Entities track creator, owner, controller, parent and lifecycle metadata. An Agent may be assigned to an Entity under a versioned assignment; it does not become its owner.
+AuthRatio is a deterministic wallet/token evidence profile. Its score and confidence influence unsecured borrowing capacity and the ordinary token-drain discount. It is not the TokenVector `auth_ratio_au` balance field.
 
-Capabilities are scoped to exact Entity resources in Web4 v1 and separate READ, WRITE, OWN and ACT rights. Grants can ALLOW or DENY and can impose operation, time, amount and delegation constraints. Explicit DENY takes precedence; OWN does not automatically confer ACT.
+Loan-obligation tags track funded/drawn loan exposure by wallet. Principal and accrued-interest increments update the tag; transfers propagate a proportional tag to the recipient and drain-reward recipients; repayment releases tag holdings; and a lender-authorised `recover` action can recover currently held tagged value after default. Event replay checks the tag movements.
 
-The network-side model is in crates/evechain-types/src/web4.rs and the authoritative rules are in crates/evechain-core/src/web4.rs. Device-side Agent execution and model integration live in the separate [Evechain Bots repository](https://github.com/Evechain/bots).
+### DeEco
 
-## Consensus model
+DeEco records price observations, production, trade, market state and policy under a scoped economy record. Macro reports are deterministic calculations over committed records. Consensus can prove which authorised actor submitted a report; it cannot independently prove the external price or production claim.
 
-Consensus is weighted, signature-based BFT with explicit network and signer context. A proposal binds at least the network ID, genesis commitment, protocol version, height, round, epoch, signer-set hash, consensus-parameter hash, parent commitment, pre/post state roots, operation scope and ordered events. Signers verify the proposal and its state transition before publishing support.
+### Cross-network transport
 
-The default quorum threshold is 6,667 basis points (66.67%) of active signer weight. The threshold is committed through the network consensus parameters and cannot be treated as a local node preference. The implementation also tracks signer epochs, round changes and equivocation evidence. A round-change support is not interchangeable with an approval for the proposal itself.
+Transport intent data binds source/destination network IDs and genesis commitments, token and wallet references, amount, nonce and expiry. The consensus transport module verifies an origin commit certificate and destination acceptance certificate against the respective network signer contexts. The node includes P2P gossip variants.
 
-Live genesis validation requires at least four active signers, unique node identities and a weight distribution in which no one active signer holds more than one third of total active weight. The current provisioning script and supplied deployment manifests are narrower: they are built for exactly four initial signers. Operational independence still has to be provided by network operators.
+The complete value-movement path is not implemented: there is no source escrow/lock transition, destination acceptance/mint transition, trusted remote-network registry, replay-safe settlement reducer or cross-network supply-conservation proof. The current transport layer must not be used as a live bridge.
 
-## Economic state and execution
+## API and client boundary
 
-### Lending and AuthRatio
+The network API is hosted by `evechain-node`, using the router and handlers in `evechain-api`. The standalone API executable does not attach a live consensus backend. SDKs, CLI and Explorer are clients; they cannot override Core authorisation or consensus. See [HTTP API](docs/reference/HTTP_API.md) and [Repository guide](docs/REPOSITORY_GUIDE.md).
 
-The loan engine derives an `AuthRatioProfile` for a wallet/token pair from committed ledger history and loan records. The profile includes a 90-day activity and transfer-flow window, distinct operation types, independent wallet counterparties, repayment evidence and defaults. It exposes both a score and an evidence-confidence value in basis points.
+## Version and migration discipline
 
-Borrowing power is calculated from the token balance available after reserved collateral, one quarter of qualifying incoming 90-day flow, the AuthRatio score and evidence confidence. Existing unsecured exposure for active or newly created loans is deducted from the resulting limit. A loan's collateral offsets its secured portion; it is not treated as additional free liquidity.
-
-When a normal `TransferToken` operation credits a wallet that has active loans in the same token, the transition captures 10% of the net received amount and applies it to eligible loans in maturity order through the ordinary repayment settlement path. This is transfer-triggered repayment, not a general interception of every kind of wallet credit.
-
-The AuthRatio fee policy discounts the sender's configured transfer drain by a score-and-confidence-weighted amount, capped at 5,000 basis points. The remaining fee is allocated under the versioned resource-reward policy to eligible node hosts and resource creators, with absent allocations and rounding remainder retained by the network reserve. These are transfer-fee allocations; they are not the proposed staking reward streams.
-
-### DeEco accounting
-
-DeEco is a separate on-ledger economic-accounting model. A DeEco economy is anchored to a Space, base token, treasury and reserve wallets, and contains policy parameters, CPI/PPI baskets, submitted price observations, production records, trades and market state. Core derives macro reports from these ledger records. The reports are deterministic calculations over submitted inputs, not independent attestations that an external economic event occurred.
-
-### Cross-network token transport
-
-The transport types bind a movement intent to source and destination network IDs, genesis commitments, token/wallet mappings, amount, nonce and expiry. A transport certificate contains an origin commit certificate and a destination commit certificate. The destination acceptance digest includes the origin certificate ID, and the consensus verifier checks each certificate against that network's own signer set and verification context.
-
-The node currently defines P2P gossip envelopes for transport intents and certificates. This is verification and message scaffolding, not a complete bridge workflow. Source escrow operations, destination mint/accept operations, trusted remote-network configuration, durable replay reducers, supply-conservation proofs and end-to-end coordination remain outstanding. There is no public transport endpoint or accepted transport operation in this branch.
-
-### Resource, staking and insurance models
-
-The type layer defines generalized resource dimensions, stake risk classes, stake positions, reward sources, projection positions, insurance pools and loan-obligation tags. `NetworkLedgerState` also has corresponding registries. These are groundwork for the wider DeEco model; their presence does not mean the Core transition engine currently supports the associated issuance, staking, projection, insurance or cross-wallet obligation workflows. The implementation status is tracked in the [economic model guide](docs/economy/README.md).
-
-## Content storage
-
-The evechain-ipfs crate is an off-chain data plane backed by Kubo RPC. It does not replace the authoritative ledger, consensus or the node's durable event WAL. Uploads return CIDv1 content identifiers and are pinned on the configured Kubo replicas. BETA/LIVE default to requiring at least two configured replicas; operators must deploy those replicas across independent hosts and administrative domains to reduce correlated failure. Replica count alone does not prove operator independence or future retention.
-
-Kubo's administrative RPC interface must remain private. Evechain exposes only bounded content upload/retrieval routes; writes require a separately configured upload token. Applications can anchor returned ipfs:// references in existing Web4 metadata or application records. A Kubo pin is not a trustless proof-of-storage and does not itself create an on-chain reward entitlement.
-
-## Event history and recovery
-
-A LedgerEvent binds its sequence and parent hashes, network/entity/operation metadata, actor key, logical clock, timestamp, payload hash, before/after hashes and event hash. Canonical serialization and BLAKE3 are used to derive and verify the commitments.
-
-Committed writes are represented in both event and consensus history. The storage implementation uses an event WAL, a consensus-commit WAL, pending/committed transaction markers and certified checkpoints. Recovery verifies genesis and consensus context, checks the event chain and exact event/commit alignment, verifies certificates, and replays committed proposals to reconstruct state. A trailing incomplete final WAL write can be quarantined under the narrowly defined recovery rule; corruption in a committed prefix is not silently repaired.
-
-Do not edit WAL files or replace a node's genesis as a routine repair procedure. Follow the [recovery guide](docs/operations/NODE_RECOVERY.md).
-
-## Interfaces and non-authoritative components
-
-- **HTTP/WebSocket API:** the API embedded in evechain-node is the network-facing API. The standalone evechain-api executable has no attached consensus backend; it must not be presented as a full network RPC.
-- **SDKs:** Rust, JavaScript, TypeScript, Python and Go clients handle transport, canonical request construction and signing. They do not bypass node validation, membership or consensus.
-- **CLI:** eve is an API client and local language/identity utility. evechain-node is the separate infrastructure executable.
-- **Explorer:** the Next.js application presents network and ledger information through APIs. It is not a validator and does not own authoritative state.
-- **Native bindings:** the bindings/ area and root compatibility crate expose integration surfaces; they do not replace the split protocol crates.
-- **Bots:** the separate project runs device-side Agents and connects their actions to Core through the network API. Model output remains untrusted input.
-
-## Version and change boundaries
-
-The current protocol version is vector-network/2.1.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
-
-For contributor workflows and required CI, see [CONTRIBUTING.md](CONTRIBUTING.md) and [the engineering references](docs/engineering/README.md).
+Package versions, protocol identifiers, compiler compatibility identifiers and genesis commitments are separate. Changes to canonical serialisation, signature domains, operation schemas, state roots, signer rules, storage formats or replay logic require explicit compatibility review and tests. Do not silently reinterpret old state or change TokenVector dimensions in a running network. Introduce versioned migrations and deterministic replay coverage before activation.

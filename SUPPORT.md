@@ -1,5 +1,7 @@
 # Support
 
+Please keep support conversations respectful and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 Use the channel that matches the kind of report.
 
 | Need | Where to go |

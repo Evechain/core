@@ -1,64 +1,59 @@
-# Evechain's economic model
+# Evechain economic model
 
-Evechain treats economic activity as part of the network state. Token balances, transfer costs, lending decisions and economic records are validated by Core and preserved in the same event history as identity, authority and governance changes.
+Economic state is part of the Evechain ledger. Token balances, resource dimensions, loan records, stake positions, projection outcomes, insurance pools and DeEco records are validated by Core and committed through the same consensus and storage path as identity and governance changes.
 
-The model is evolving in layers. Some paths are already state-machine operations; others are represented in protocol types but are not yet executable. This guide keeps that boundary visible.
+The model contains several related but distinct representations. This guide identifies what is executable in the PR #23 branch and which wider integrations remain incomplete.
 
-## At a glance
+## Implementation status
 
-| Area | Current state in this branch |
-|---|---|
-| Token vectors and transfers | Implemented. Token balances use a fixed three-component vector; only the token component moves in ordinary transfers. |
-| Drain and fee allocation | Implemented. Transfer costs are derived from hierarchy scope, can receive an AuthRatio discount and are redistributed under a versioned policy. |
-| Loans and AuthRatio | Implemented. The loan engine calculates deterministic, evidence-weighted borrowing capacity and supports transfer-triggered repayment capture. |
-| DeEco accounting | Implemented. Economies record price observations, production, trades and market changes, and expose derived macro reports. |
-| Cross-network token transport | Partial. Canonical intents, dual-quorum certificate verification and P2P message envelopes exist; the escrow-to-mint workflow is incomplete. |
-| General resource vectors, staking, projection and insurance | Model layer only. Types and state registries exist, but the corresponding actions are not connected to the Core transition pipeline. |
-| Token-following loan obligations | Model layer only. The obligation record exists; cross-wallet propagation and recovery are not implemented. |
+| Subsystem | Status on this branch | Boundary |
+|---|---|---|
+| Legacy token balances and TokenVector | Implemented | Fixed three-component record; ordinary transfers move token value only. |
+| Resource dimensions and ResourceVector | Implemented | Dimension registration/valuation, capped issuance, transfer with drain and supply-conservation checks are wired into Core transition and replay. |
+| AuthRatio and borrowing power | Implemented | Deterministic evidence score/confidence, borrowing-capacity calculation and bounded token-drain discount. |
+| Transfer-triggered repayment | Implemented | 10% of net incoming TransferToken value is applied to eligible active loans in deterministic maturity order. |
+| Loan-obligation tags | Implemented | Tags follow token transfers and drain-reward allocations; repayment releases exposure; lender recovery is available after default. |
+| Staking and funded rewards | Implemented | Escrow, risk classes, unbonding, penalties, explicit reward funding/claims and signer-authorised slashing. |
+| Projection positions | Implemented | Escrow, settlement time, bounded loss, signer-authorised outcome and deterministic outcome hash. |
+| Insurance | Implemented | Provider capital, cover against eligible loan/projection exposure, premium accounting and bounded claims. |
+| DeEco | Implemented | Scoped price observations, production, trade, market policy and deterministic macro reports. |
+| Cross-network token transport | Partial | Canonical intents, dual-quorum certificate verification and P2P message envelopes; no complete source-lock/destination-accept flow. |
 
-These statuses describe the code on [PR #23](https://github.com/Evechain/core/pull/23), which is a draft branch. They are not a release or deployment guarantee.
+These labels describe code paths, not a deployment, audit or guarantee of economic performance. PR #23 remains a draft development branch. Check the latest PR and workflow records before relying on it.
 
-## Read by topic
+## Topic guides
 
-- [Vectors and resource dimensions](VECTORS_AND_RESOURCES.md) — the fixed TokenVector, the extensible ResourceVector schema and the distinction between them.
-- [AuthRatio and credit](AUTHRATIO_AND_CREDIT.md) — evidence inputs, score and confidence calculations, borrowing capacity, flow capture and drain discounts.
-- [Token transport](TOKEN_TRANSPORT.md) — intent binding, origin/destination certificates, strict verification and the remaining bridge work.
-- [DeEco economies](DECO_ECONOMIES.md) — local economic records, policy controls, market state and macro reporting.
+- [Vectors and resource dimensions](VECTORS_AND_RESOURCES.md) — TokenVector and ResourceVector semantics, valuation, issuance, transfer and supply rules.
+- [AuthRatio and credit](AUTHRATIO_AND_CREDIT.md) — evidence, score, confidence, borrowing capacity, flow capture and fee discount.
+- [Loan obligations](LOAN_OBLIGATIONS.md) — tag lifecycle, proportional transfer propagation, repayment release and default recovery.
+- [Staking, projections and insurance](STAKING_PROJECTIONS_AND_INSURANCE.md) — escrow, lock periods, reward funding, signer settlement and insurance claims.
+- [DeEco economies](DECO_ECONOMIES.md) — policy, observations, production, trade and macro reporting.
+- [Token transport](TOKEN_TRANSPORT.md) — dual-network intent/certificate model and missing bridge operations.
 
-## How the economic state is enforced
+## How an economic operation becomes ledger state
 
-Economic operations do not form a separate ledger. A supported operation is validated by the Core state machine, staged against the current state, included in a proposal, checked by signers, and made authoritative only when the proposal reaches consensus finality and is durably committed.
+State-changing economic requests are signed `NetworkOperation` values. The generalized economy uses the outer `VectorEconomy` operation with a nested `VectorEconomyAction`. Core validates and applies the action to staged state, performs permission and arithmetic checks, emits a domain event with pre/post economic-state commitments and commits only on success. Replay reconstructs the action, checks the event context and pre-state hash, re-executes the reducer and verifies the resulting hash.
 
-This distinction matters when reading the code:
+A type defines a serializable shape; a state field provides storage; an operation variant defines a request; an executable transition, authorisation, event and replay path make it a supported protocol action. Do not infer feature maturity from a type or enum alone.
 
-- A type definition describes a possible shape of data.
-- A field in `NetworkLedgerState` provides a place to store that data.
-- A `NetworkOperation` variant describes a possible request shape.
-- An implemented transition, validation and replay path is what makes the request an executable protocol operation.
+## Shared principles
 
-For the current branch, use `crates/evechain-core/src/transition.rs` and the relevant domain modules to determine what Core actually executes. Do not infer feature completeness from a type or enum alone.
-
-## Shared economic principles
-
-**Deterministic execution.** Values use integer arithmetic and checked operations. Consensus-critical decisions must produce the same result on every validating node.
-
-**Evidence before privilege.** AuthRatio uses ledger history and loan records, with confidence kept separate from the score. It does not rely on an opaque model to decide consensus outcomes.
-
-**Explicit costs.** Transfer drain is based on the sender/recipient hierarchy and network policy. Its treatment is committed with the transfer rather than hidden in an application layer.
-
-**No implied guarantees.** A borrowing-power calculation is not a promise that lender liquidity exists. A price observation is not independent proof of an external price. A transport certificate verifier is not, by itself, a complete bridge. A schema for staking or insurance is not a live pool.
+- **Deterministic arithmetic:** quantities are integers; consensus-visible calculations must be reproducible on every validating node.
+- **Explicit authority:** issuer, wallet and active-signer requirements are checked in Core, not only in a client or route.
+- **Committed evidence:** a profile or report is reproducible from ledger records, but a submitted observation is not independent proof of an external fact.
+- **No implied return or liquidity:** borrowing capacity does not reserve lender funds; funded rewards are not automatic yield; signer settlement is not an oracle; insurance depends on available assets.
+- **Separate representations:** TokenVector, ResourceVector and DeEco records do not automatically convert between one another.
 
 ## Primary code locations
 
-| Concern | Code |
+| Concern | Source |
 |---|---|
-| Fixed token vector and drain policy | `crates/evechain-types/src/token.rs` |
-| Generic resource and stake-related models | `crates/evechain-types/src/economy.rs` |
-| AuthRatio, borrowing power, repayment capture and loan settlement | `crates/evechain-core/src/loans.rs` |
-| Token transfer, fee discount and fee distribution | `crates/evechain-core/src/token.rs`, `crates/evechain-core/src/rewards.rs` |
-| Economic operation dispatch | `crates/evechain-core/src/transition.rs` |
-| DeEco state transitions and macro report | `crates/evechain-core/src/deeco.rs` |
-| Transport intent and certificate schema | `crates/evechain-types/src/transport.rs` |
-| Dual-network certificate verification | `crates/evechain-consensus/src/transport.rs` |
-| P2P transport envelopes | `crates/evechain-node/src/transport.rs` |
-| Borrowing-power HTTP route | `crates/evechain-api/src/routes/loans.rs` |
+| Token and resource schemas | `crates/evechain-types/src/token.rs`, `economy.rs` |
+| Operation schema | `crates/evechain-types/src/operation.rs` |
+| State registries/root | `crates/evechain-core/src/state.rs` |
+| Resource, stake, projection and insurance reducers | `crates/evechain-core/src/economy.rs` |
+| Operation dispatch and replay | `crates/evechain-core/src/transition.rs`, `replay.rs` |
+| AuthRatio, loans and obligations | `crates/evechain-core/src/loans.rs` |
+| DeEco | `crates/evechain-core/src/deeco.rs` |
+| Transport model/verifier/P2P | `crates/evechain-types/src/transport.rs`, `crates/evechain-consensus/src/transport.rs`, `crates/evechain-node/src/transport.rs` |
+| Read APIs | `crates/evechain-api/src/routes/economy.rs`, `loans.rs`, `server.rs` |

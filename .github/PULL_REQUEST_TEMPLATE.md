@@ -1,27 +1,49 @@
 ## Summary
 
-Describe the problem and the change in implementation terms.
+Describe the change and the user, operator or protocol problem it addresses.
 
-## Design and compatibility
+## Scope
 
-- What behavior or interface changes?
-- Does this affect protocol types, canonical encoding, consensus, storage, replay, SDKs, CLI or deployment?
-- Is any migration or coordinated rollout required?
+- [ ] Core protocol/state machine
+- [ ] Consensus, storage, replay or recovery
+- [ ] Node runtime, API or P2P
+- [ ] SDK, CLI or bindings
+- [ ] Explorer
+- [ ] Configuration, deployment or scripts
+- [ ] Documentation or examples
 
-## Verification
+## Protocol and compatibility
 
-List the exact commands and GitHub Actions checks run. Distinguish tests that passed from checks that were not run.
+- [ ] I identified affected types, operations, reducers and tests.
+- [ ] I considered network/protocol versioning, persisted-state compatibility and migrations.
+- [ ] State-changing behavior is authorised in Core, not only in an API or client.
+- [ ] Consensus-visible values and ordering are deterministic.
+- [ ] Changed state is committed, evented and replayable.
+- [ ] Partial integrations and external dependencies are stated explicitly.
 
-## Security and operations
+## Security
 
-Describe key-handling, authorization, network exposure, data migration and operational implications where relevant.
+- [ ] I reviewed signing, authorisation, replay and secret-handling implications.
+- [ ] I did not commit private keys, credentials, passphrases, production genesis material or generated deployment data.
+- [ ] I considered rollback and recovery behavior.
 
-## Review checklist
+## Validation
 
-- [ ] I have the right to submit this contribution and agree it is made available under the repository's MIT OR Apache-2.0 terms.
-- [ ] The change is scoped and based on current main.
-- [ ] Regression tests cover the changed behavior.
-- [ ] Formatting, linting and relevant cross-language checks pass.
-- [ ] Documentation and examples match the implementation.
-- [ ] No secrets or generated deployment material are included.
-- [ ] No required CI check was weakened, disabled or bypassed.
+List the exact commands and results. Do not mark queued or skipped CI as passing.
+
+- [ ] Focused tests
+- [ ] Rust workspace check/tests/Clippy, when applicable
+- [ ] SDK and cross-language parity, when applicable
+- [ ] Multi-node/recovery tests, when applicable
+- [ ] Explorer lint/typecheck/build, when applicable
+- [ ] Required CI completed on the final commit
+
+## Documentation
+
+- [ ] README/documentation index updated where relevant
+- [ ] API/operation/configuration reference updated where relevant
+- [ ] Security, compatibility and operator impact documented where relevant
+
+## Reviewer notes
+
+List known limitations, rollout considerations and follow-up work. Link related issues or discussions.
