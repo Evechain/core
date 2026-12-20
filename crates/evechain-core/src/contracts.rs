@@ -375,7 +375,7 @@ pub fn apply_execute_contract(
     let mut touched_tokens: Vec<String> = Vec::new();
 
     // Work on cloned snapshot of balances to preserve strict atomicity on any failure
-    let balances_backup = state.balances.clone();
+    let execution_state_backup = state.clone();
     let exec_result: EResult<()> = (|| {
         let is_deposit = matches!(
             norm_action.as_str(),
@@ -607,6 +607,28 @@ pub fn apply_execute_contract(
             for (k, v) in updates {
                 contract.state_data.insert(k.clone(), v.clone());
             }
+        } else if norm_action == "vector_economy" {
+            let payload = args.get("economic_action").cloned().ok_or_else(|| {
+                EvechainError::Validation(
+                    "vector_economy contract action requires an economic_action payload".to_string(),
+                )
+            })?;
+            let economic_action: VectorEconomyAction = serde_json::from_value(payload)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            economic_action.validate()?;
+            crate::economy::apply_vector_economy_action_inner(
+                state,
+                &economic_action,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            contract.state_data.insert(
+                "last_economic_action".to_string(),
+                serde_json::json!({
+                    "operation": economic_action.operation_name(),
+                    "entity_id": economic_action.entity_id()
+                }),
+            );
         } else if norm_action == "increment" {
             let key = args
                 .get("key")
@@ -673,7 +695,7 @@ pub fn apply_execute_contract(
     })();
 
     if let Err(err) = exec_result {
-        state.balances = balances_backup;
+        *state = execution_state_backup;
         return Err(err);
     }
 
