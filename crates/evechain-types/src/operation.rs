@@ -1,6 +1,7 @@
 use crate::consensus::{ConsensusSigner, ProtocolUpgradeSchedule};
 use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
 use crate::storage::{StorageAgreement, StorageChallenge, StorageProofResponse};
+use crate::economy::VectorEconomyAction;
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use serde::{Deserialize, Serialize};
 
@@ -153,6 +154,10 @@ pub enum NetworkOperation {
         amount: u128,
     },
     /// Create an Entity owned and initially controlled by the authenticated actor.
+    /// Deterministic resource vectors, staking, projection and insurance operations.
+    VectorEconomy {
+        action: VectorEconomyAction,
+    },
     CreateEntity {
         entity_id: String,
         entity_type: EntityType,
