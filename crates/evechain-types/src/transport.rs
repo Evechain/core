@@ -122,12 +122,14 @@ impl TokenTransportCertificate {
             &self.origin_lock_certificate,
             &self.intent.source_network_id,
             &self.intent.source_genesis_commitment,
+            &self.intent_digest,
             "TOKEN_TRANSPORT_LOCK",
         )?;
         self.validate_network_certificate(
             &self.destination_acceptance_certificate,
             &self.intent.destination_network_id,
             &self.intent.destination_genesis_commitment,
+            &self.acceptance_digest()?,
             "TOKEN_TRANSPORT_ACCEPT",
         )?;
         if self.origin_lock_certificate.height == 0
@@ -135,13 +137,6 @@ impl TokenTransportCertificate {
         {
             return Err(VNetworkError::Consensus(
                 "transport certificates must reference committed non-genesis heights".to_string(),
-            ));
-        }
-        if self.origin_lock_certificate.finalized_at_ms
-            > self.destination_acceptance_certificate.finalized_at_ms
-        {
-            return Err(VNetworkError::Consensus(
-                "destination accepted transport before the origin lock was finalized".to_string(),
             ));
         }
         if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
@@ -156,18 +151,29 @@ impl TokenTransportCertificate {
         Ok(())
     }
 
+    pub fn acceptance_digest(&self) -> VResult<String> {
+        Ok(blake3_hex(
+            format!(
+                "evechain/token-transport-accept/v1:{}:{}",
+                self.intent_digest, self.origin_lock_certificate.certificate_id
+            )
+            .as_bytes(),
+        ))
+    }
+
     fn validate_network_certificate(
         &self,
         certificate: &QuorumCertificate,
         network_id: &str,
         genesis_commitment: &str,
+        expected_digest: &str,
         phase: &str,
     ) -> VResult<()> {
-        let expected_scope = format!("{phase}:{}", self.intent_digest);
+        let expected_scope = format!("{phase}:{expected_digest}");
         certificate.verify_certificate_id()?;
         if certificate.network_id != network_id
             || certificate.genesis_commitment != genesis_commitment
-            || certificate.proposal_digest != self.intent_digest
+            || certificate.proposal_digest != expected_digest
             || certificate.operation_scope != expected_scope
             || certificate.support_phase != SupportPhase::Commit
             || certificate.approving_weight == 0

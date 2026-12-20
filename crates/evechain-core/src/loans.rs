@@ -228,6 +228,22 @@ pub fn compute_auth_ratio_profile(
     })
 }
 
+/// Converts AuthRatio and evidence confidence into a bounded drain-fee discount.
+/// The maximum discount is 50%; low-confidence profiles receive proportionally less.
+pub fn compute_auth_ratio_fee_discount_bps(
+    state: &NetworkLedgerState,
+    wallet_id: &str,
+    token_id: &str,
+    timestamp_ms: u64,
+) -> EResult<u16> {
+    let profile = compute_auth_ratio_profile(state, wallet_id, token_id, timestamp_ms)?;
+    let weighted = (profile.score_bps as u128)
+        .checked_mul(profile.confidence_bps as u128)
+        .ok_or_else(|| EvechainError::Validation("AuthRatio fee discount overflow".to_string()))?
+        / 20_000;
+    Ok(weighted.min(5_000) as u16)
+}
+
 pub fn compute_borrowing_power(
     state: &NetworkLedgerState,
     wallet_ref: &str,

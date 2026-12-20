@@ -1,10 +1,10 @@
 use crate::authorization::{record_nonce_and_request, verify_non_replay};
 use crate::events::verify_event_chain;
-use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::governance::verify_and_apply_signer_epoch_transition;
-use crate::storage::{replay_storage_event, verify_storage_proof_certificate_anchors};
+use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::loans::{loan_escrow_wallet_id, move_loan_escrow_balance};
 use crate::state::{GenesisConfig, NetworkLedgerState};
+use crate::storage::{replay_storage_event, verify_storage_proof_certificate_anchors};
 use evechain_types::*;
 use serde::{Deserialize, Serialize};
 
@@ -1288,17 +1288,53 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .get("protocol_settlement")
                     .and_then(|value| value.as_bool())
                     .unwrap_or(false);
-                let (expected_bps, expected_fee, expected_net) = if protocol_settlement {
-                    (0u16, 0u128, amount)
+                let (expected_bps, base_fee) = if protocol_settlement {
+                    (0u16, 0u128)
                 } else {
-                    let (_, bps, fee, net) = crate::drain::compute_scope_drain(
+                    let (_, bps, fee, _) = crate::drain::compute_scope_drain(
                         &state.drain_policy,
                         &from_wallet,
                         &to_wallet,
                         amount,
                     )?;
-                    (bps, fee, net)
+                    (bps, fee)
                 };
+                if let Some(value) = ev.payload.get("base_drain_fee") {
+                    let recorded_base_fee = value
+                        .as_str()
+                        .and_then(|value| value.parse::<u128>().ok())
+                        .ok_or_else(|| {
+                            EvechainError::Serialization("invalid base_drain_fee".to_string())
+                        })?;
+                    if recorded_base_fee != base_fee {
+                        return Err(EvechainError::Validation(
+                            "base drain fee does not match the committed scope policy".to_string(),
+                        ));
+                    }
+                }
+                let auth_ratio_discount_bps = match ev.payload.get("auth_ratio_discount_bps") {
+                    Some(value) => value.as_u64().and_then(|value| u16::try_from(value).ok())
+                        .ok_or_else(|| EvechainError::Serialization("invalid AuthRatio discount bps".to_string()))?,
+                    None => 0,
+                };
+                let expected_discount_bps = if protocol_settlement || ev.payload.get("auth_ratio_discount_bps").is_none() {
+                    0
+                } else {
+                    crate::loans::compute_auth_ratio_fee_discount_bps(
+                        state,
+                        from_wallet_id,
+                        token_id,
+                        ev.timestamp_ms,
+                    )?
+                };
+                let expected_fee = base_fee
+                    .checked_sub(base_fee.checked_mul(expected_discount_bps as u128)
+                        .ok_or_else(|| EvechainError::Validation("AuthRatio replay discount overflow".to_string()))? / 10_000)
+                    .ok_or_else(|| EvechainError::Validation("AuthRatio replay fee underflow".to_string()))?;
+                let expected_net = amount.checked_sub(expected_fee).ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio replay fee exceeds transfer amount".to_string())
+                })?;
+
                 let event_bps = ev
                     .payload
                     .get("drain_bps")
@@ -1310,6 +1346,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         )
                     })?;
                 if event_bps != expected_bps
+                    || auth_ratio_discount_bps != expected_discount_bps
                     || drain_fee != expected_fee
                     || net_received != expected_net
                     || burned_fee != 0

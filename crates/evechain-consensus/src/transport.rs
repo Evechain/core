@@ -18,6 +18,7 @@ pub fn verify_token_transport_certificate(
 
     let intent = &certificate.intent;
     let digest = &certificate.intent_digest;
+    let acceptance_digest = certificate.acceptance_digest()?;
     if origin_context.network_id != intent.source_network_id
         || origin_context.genesis_commitment != intent.source_genesis_commitment
         || destination_context.network_id != intent.destination_network_id
@@ -41,8 +42,8 @@ pub fn verify_token_transport_certificate(
     verify_quorum_certificate_strict(origin, origin_signers, origin_context)?;
 
     let destination = &certificate.destination_acceptance_certificate;
-    if destination.proposal_digest != *digest
-        || destination.operation_scope != format!("TOKEN_TRANSPORT_ACCEPT:{digest}")
+    if destination.proposal_digest != acceptance_digest
+        || destination.operation_scope != format!("TOKEN_TRANSPORT_ACCEPT:{acceptance_digest}")
         || destination.support_phase != SupportPhase::Commit
     {
         return Err(EvechainError::Consensus(
@@ -53,7 +54,6 @@ pub fn verify_token_transport_certificate(
     verify_quorum_certificate_strict(destination, destination_signers, destination_context)?;
 
     if origin.network_id == destination.network_id
-        || origin.genesis_commitment == destination.genesis_commitment
     {
         return Err(EvechainError::Consensus(
             "origin and destination certificates must belong to distinct network trust domains"

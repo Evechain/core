@@ -361,12 +361,32 @@ fn execute_transfer_internal(
     to_wallet.verify_receive_allowed(&from_wallet.wallet_id, actor_pubkey, &cosigner_refs)?;
 
     // 4. Derive transfer scope strictly from verified ledger hierarchy and compute integer drain
-    let (scope, drain_bps, drain_fee, net_received) = if is_protocol_settlement {
+    let (scope, drain_bps, base_drain_fee, _) = if is_protocol_settlement {
         let s = crate::drain::derive_transfer_scope(&from_wallet, &to_wallet);
         (s, 0u16, 0u128, amount)
     } else {
         compute_scope_drain(&state.drain_policy, &from_wallet, &to_wallet, amount)?
     };
+    let auth_ratio_discount_bps = if is_protocol_settlement {
+        0
+    } else {
+        crate::loans::compute_auth_ratio_fee_discount_bps(
+            state,
+            &from_wallet.wallet_id,
+            &token.token_id,
+            timestamp_ms,
+        )?
+    };
+    let fee_discount = base_drain_fee
+        .checked_mul(auth_ratio_discount_bps as u128)
+        .ok_or_else(|| EvechainError::Validation("AuthRatio drain discount overflow".to_string()))?
+        / 10_000;
+    let drain_fee = base_drain_fee.checked_sub(fee_discount).ok_or_else(|| {
+        EvechainError::Validation("AuthRatio drain discount exceeds base fee".to_string())
+    })?;
+    let net_received = amount.checked_sub(drain_fee).ok_or_else(|| {
+        EvechainError::Validation("discounted drain fee exceeds transfer amount".to_string())
+    })?;
 
     let from_key = NetworkLedgerState::balance_key(&token.token_id, &from_wallet.wallet_id);
     let to_key = NetworkLedgerState::balance_key(&token.token_id, &to_wallet.wallet_id);
@@ -508,6 +528,8 @@ fn execute_transfer_internal(
             "to_wallet_id": to_wallet.wallet_id,
             "transfer_scope": scope.as_str(),
             "drain_bps": drain_bps,
+            "base_drain_fee": base_drain_fee.to_string(),
+            "auth_ratio_discount_bps": auth_ratio_discount_bps,
             "protocol_settlement": is_protocol_settlement,
             "amount": amount.to_string(),
             "drain_fee": drain_fee.to_string(),
