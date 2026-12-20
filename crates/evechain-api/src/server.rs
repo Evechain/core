@@ -177,6 +177,10 @@ fn build_router_with_profile(
             get(routes::loans::list_loans).post(routes::loans::create_or_execute_loan),
         )
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
+        .route(
+            "/v1/loans/borrowing-power/:wallet_id/:token_id",
+            get(routes::loans::get_borrowing_power),
+        )
         .route("/v1/deeco", get(routes::deeco::list_economies))
         .route("/v1/deeco/:economy_id", get(routes::deeco::get_economy))
         .route(

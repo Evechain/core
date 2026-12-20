@@ -4,8 +4,9 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
+use evechain_core::loans::compute_borrowing_power;
 use evechain_core::state::TransactionReceipt;
-use evechain_types::NetworkOperation;
+use evechain_types::{now_ms, BorrowingPower, NetworkOperation};
 
 pub async fn list_loans(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
@@ -54,4 +55,16 @@ pub async fn get_loan(
             e.to_string(),
         )
     })
+}
+
+/// Returns the deterministic AuthRatio and remaining unsecured lending capacity
+/// for a wallet/token pair using the current committed ledger snapshot.
+pub async fn get_borrowing_power(
+    State(app): State<ApiAppState>,
+    Path((wallet_id, token_id)): Path<(String, String)>,
+) -> ApiResult<Json<BorrowingPower>> {
+    let snapshot = app.backend.state_snapshot().await;
+    let capacity = compute_borrowing_power(&snapshot, &wallet_id, &token_id, now_ms())
+        .map_err(ApiError::from)?;
+    Ok(Json(capacity))
 }

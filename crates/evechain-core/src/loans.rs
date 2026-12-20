@@ -94,7 +94,7 @@ pub fn compute_auth_ratio_profile(
         let event_token = payload.get("token_id").and_then(|value| value.as_str())
             .or_else(|| payload.get("collateral_token_id").and_then(|value| value.as_str()));
         let involves_wallet = [from, to, wallet_field, borrower, lender]
-            .into_iter().flatten().any(|candidate| candidate == wallet.wallet_id);
+            .into_iter().flatten().any(|candidate| candidate == wallet.wallet_id.as_str());
         if !involves_wallet || event_token != Some(token.token_id.as_str()) {
             continue;
         }
@@ -119,28 +119,28 @@ pub fn compute_auth_ratio_profile(
     let mut successful_repayments = 0u32;
     let mut defaults = 0u32;
     let mut repaid_value = 0u128;
-    let mut defaulted_value = 0u128;
+    let mut total_disbursed_value = 0u128;
     for loan in state.loans.values().filter(|loan| loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id) {
         successful_repayments = successful_repayments.saturating_add(
             loan.repayment_history.len().min(u32::MAX as usize) as u32
         );
         repaid_value = repaid_value.checked_add(loan.repaid_amount)
             .ok_or_else(|| EvechainError::Validation("AuthRatio repayment total overflow".to_string()))?;
+        total_disbursed_value = total_disbursed_value.checked_add(loan.disbursed_amount)
+            .ok_or_else(|| EvechainError::Validation("AuthRatio disbursed total overflow".to_string()))?;
         if loan.defaulted || loan.status == LoanStatus::Liquidated {
             defaults = defaults.saturating_add(1);
-            defaulted_value = defaulted_value.checked_add(loan.disbursed_amount.saturating_sub(loan.repaid_amount))
-                .ok_or_else(|| EvechainError::Validation("AuthRatio default total overflow".to_string()))?;
         }
     }
 
     let activity_score = (active_days.len() as u128 * 50).min(3_000);
     let breadth_score = (operations.len() as u128 * 500).min(1_500);
-    let repayment_score = if repaid_value == 0 && defaulted_value == 0 {
+    let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
-        let denominator = repaid_value.checked_add(defaulted_value)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment denominator overflow".to_string()))?;
-        if denominator == 0 { 0 } else { repaid_value.saturating_mul(4_000) / denominator }
+        repaid_value.checked_mul(4_000)
+            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment score overflow".to_string()))?
+            / total_disbursed_value
     };
     let penalty = (defaults as u128).saturating_mul(2_000);
     let score = 2_500u128.saturating_add(activity_score).saturating_add(breadth_score)
