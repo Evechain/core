@@ -1225,6 +1225,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 ));
             }
 
+            let mut replay_reward_allocations = Vec::new();
             let has_reward_policy = ev.payload.get("reward_policy_version").is_some()
                 || ev.payload.get("reward_allocations").is_some()
                 || ev.payload.get("burned_fee").is_some();
@@ -1393,11 +1394,40 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             .to_string(),
                     ));
                 }
+                replay_reward_allocations = actual_allocations;
                 state.balances = expected_state.balances;
             } else if rewarded_fee > 0 {
                 return Err(EvechainError::Serialization(
                     "rewarded TOKEN_TRANSFER event is missing reward policy metadata".to_string(),
                 ));
+            }
+
+            let protocol_settlement = ev
+                .payload
+                .get("protocol_settlement")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            if !protocol_settlement && from_wallet_id != to_wallet_id {
+                let expected_transfers = crate::loans::propagate_loan_obligations_for_transfer(
+                    state,
+                    token_id,
+                    from_wallet_id,
+                    to_wallet_id,
+                    amount,
+                    net_received,
+                    &replay_reward_allocations,
+                )?;
+                if let Some(recorded) = ev.payload.get("loan_obligation_transfers") {
+                    let recorded_transfers: Vec<LoanObligationTransfer> =
+                        serde_json::from_value(recorded.clone())
+                            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                    if recorded_transfers != expected_transfers {
+                        return Err(EvechainError::Validation(
+                            "loan obligation propagation differs from the deterministic transfer result"
+                                .to_string(),
+                        ));
+                    }
+                }
             }
 
             if burned_fee > 0 {
@@ -1539,9 +1569,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
         }
         "LOAN_CREATE" | "LOAN_FUND" | "LOAN_DRAW" | "LOAN_REPAY" | "LOAN_DEFAULT"
-        | "LOAN_LIQUIDATE" | "LOAN_CANCEL" => {
+        | "LOAN_LIQUIDATE" | "LOAN_CANCEL" | "LOAN_RECOVER" => {
             let loan: VLoanEntity = serde_json::from_value(ev.payload.clone())
                 .map_err(|e| EvechainError::Serialization(e.to_string()))?;
+            let previous_loan = state.loans.get(&loan.loan_id).cloned().unwrap_or_else(|| loan.clone());
             let c_token = if loan.collateral_token_id.is_empty() {
                 loan.token_id.as_str()
             } else {
@@ -1602,6 +1633,29 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     ev.timestamp_ms,
                 )?;
             }
+            if ev.operation == "LOAN_RECOVER" {
+                let recover_delta = loan.obligations_recovered
+                    .saturating_sub(previous_loan.obligations_recovered);
+                let recovered = crate::loans::recover_tagged_loan_vectors(
+                    state,
+                    &loan.loan_id,
+                    &loan.lender_wallet_id,
+                    recover_delta,
+                    ev.timestamp_ms,
+                )?;
+                if recovered != recover_delta || recover_delta == 0 {
+                    return Err(EvechainError::Validation(
+                        "loan recovery event does not match the recoverable tagged vector amount"
+                            .to_string(),
+                    ));
+                }
+            }
+            crate::loans::reconcile_loan_obligation_delta(
+                state,
+                &previous_loan,
+                &loan,
+                ev.timestamp_ms,
+            )?;
             state.loans.insert(loan.loan_id.clone(), loan);
         }
         "ENTITY_CERTIFY" => {
