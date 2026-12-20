@@ -326,8 +326,6 @@ pub fn apply_expire_storage_challenge(
     )
 }
 
-
-
 pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent) -> EResult<()> {
     match event.operation.as_str() {
         "STORAGE_AGREEMENT_REGISTERED" => {
