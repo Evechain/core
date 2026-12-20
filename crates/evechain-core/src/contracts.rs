@@ -610,7 +610,8 @@ pub fn apply_execute_contract(
         } else if norm_action == "vector_economy" {
             let payload = args.get("economic_action").cloned().ok_or_else(|| {
                 EvechainError::Validation(
-                    "vector_economy contract action requires an economic_action payload".to_string(),
+                    "vector_economy contract action requires an economic_action payload"
+                        .to_string(),
                 )
             })?;
             let economic_action: VectorEconomyAction = serde_json::from_value(payload)
