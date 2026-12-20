@@ -79,3 +79,15 @@ pub async fn get_wallet_vector(
         "updated_at_ms": state.resource_balances.get(&wallet_id).map(|b| b.updated_at_ms)
     }))
 }
+
+pub async fn list_insurance_coverages(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let coverages: Vec<_> = state.insurance_coverages.values().collect();
+    Json(json!({ "coverages": coverages, "count": coverages.len() }))
+}
+
+pub async fn list_loan_obligations(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let obligations: Vec<_> = state.loan_obligations.values().collect();
+    Json(json!({ "loan_obligations": obligations, "count": obligations.len() }))
+}
