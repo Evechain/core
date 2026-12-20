@@ -451,6 +451,187 @@ pub fn apply_flow_capture_for_incoming(
     Ok(events)
 }
 
+pub fn reconcile_loan_obligation_delta(
+    state: &mut NetworkLedgerState, previous: &VLoanEntity, current: &VLoanEntity, timestamp_ms: u64,
+) -> EResult<()> {
+    let disbursed_delta = current.disbursed_amount.saturating_sub(previous.disbursed_amount);
+    let repaid_delta = current.repaid_amount.saturating_sub(previous.repaid_amount);
+    if disbursed_delta > 0 {
+        let tag = state.loan_obligations.entry(current.loan_id.clone()).or_insert_with(|| LoanObligationTag {
+            loan_id: current.loan_id.clone(), token_id: current.token_id.clone(),
+            borrower_wallet_id: current.borrower_wallet_id.clone(), outstanding_amount: 0,
+            holdings: BTreeMap::new(), due_at_ms: current.maturity_at_ms,
+            status: LoanObligationStatus::Active, created_at_ms: timestamp_ms, version: 0,
+        });
+        if tag.token_id != current.token_id || tag.borrower_wallet_id != current.borrower_wallet_id {
+            return Err(EvechainError::Validation("loan obligation tag identity does not match its loan".to_string()));
+        }
+        tag.outstanding_amount = tag.outstanding_amount.checked_add(disbursed_delta)
+            .ok_or_else(|| EvechainError::Validation("loan obligation amount overflow".to_string()))?;
+        let held = tag.holdings.entry(current.borrower_wallet_id.clone()).or_default();
+        *held = held.checked_add(disbursed_delta)
+            .ok_or_else(|| EvechainError::Validation("loan obligation holding overflow".to_string()))?;
+        tag.due_at_ms = current.maturity_at_ms;
+        tag.status = LoanObligationStatus::Active;
+        tag.version = tag.version.checked_add(1)
+            .ok_or_else(|| EvechainError::Validation("loan obligation version overflow".to_string()))?;
+    }
+    if repaid_delta > 0 {
+        if let Some(tag) = state.loan_obligations.get_mut(&current.loan_id) {
+            let released_total = repaid_delta.min(tag.outstanding_amount);
+            let mut remaining = released_total;
+            let mut holders: Vec<String> = tag.holdings.keys().cloned().collect();
+            holders.sort_by(|a, b| {
+                let a_borrower = a == &tag.borrower_wallet_id;
+                let b_borrower = b == &tag.borrower_wallet_id;
+                b_borrower.cmp(&a_borrower).then_with(|| a.cmp(b))
+            });
+            for wallet_id in holders {
+                if remaining == 0 { break; }
+                let held = tag.holdings.get(&wallet_id).copied().unwrap_or(0);
+                let released = held.min(remaining);
+                let next = held.checked_sub(released)
+                    .ok_or_else(|| EvechainError::Validation("loan obligation holding underflow".to_string()))?;
+                if next == 0 { tag.holdings.remove(&wallet_id); } else { tag.holdings.insert(wallet_id, next); }
+                remaining = remaining.saturating_sub(released);
+            }
+            tag.outstanding_amount = tag.outstanding_amount.checked_sub(released_total)
+                .ok_or_else(|| EvechainError::Validation("loan obligation underflow".to_string()))?;
+            if tag.outstanding_amount == 0 {
+                tag.status = LoanObligationStatus::Repaid;
+                tag.holdings.clear();
+            }
+            tag.version = tag.version.checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("loan obligation version overflow".to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn propagate_loan_obligations_for_transfer(
+    state: &mut NetworkLedgerState, token_id: &str, from_wallet_id: &str, to_wallet_id: &str,
+    gross_amount: u128, net_received: u128,
+    reward_allocations: &[crate::rewards::ResourceRewardAllocation],
+) -> EResult<Vec<LoanObligationTransfer>> {
+    if gross_amount == 0 || from_wallet_id == to_wallet_id { return Ok(Vec::new()); }
+    let mut recipients = BTreeMap::<String, u128>::new();
+    if net_received > 0 { recipients.insert(to_wallet_id.to_string(), net_received); }
+    for allocation in reward_allocations {
+        let amount = allocation.amount.parse::<u128>().map_err(|error| {
+            EvechainError::Serialization(format!("invalid reward allocation amount: {error}"))
+        })?;
+        if amount > 0 {
+            let current = recipients.get(&allocation.wallet_id).copied().unwrap_or(0);
+            recipients.insert(allocation.wallet_id.clone(), current.checked_add(amount)
+                .ok_or_else(|| EvechainError::Validation("obligation recipient amount overflow".to_string()))?);
+        }
+    }
+    let delivered_total = recipients.values().try_fold(0u128, |sum, amount| {
+        sum.checked_add(*amount).ok_or_else(|| EvechainError::Validation("obligation recipient total overflow".to_string()))
+    })?;
+    if delivered_total > gross_amount {
+        return Err(EvechainError::Validation("obligation recipient value exceeds gross transfer amount".to_string()));
+    }
+    if delivered_total == 0 { return Ok(Vec::new()); }
+    let mut eligible: Vec<(u64, String)> = state.loan_obligations.values()
+        .filter(|tag| tag.token_id == token_id && tag.status == LoanObligationStatus::Active
+            && tag.holdings.get(from_wallet_id).copied().unwrap_or(0) > 0)
+        .map(|tag| (tag.due_at_ms.unwrap_or(u64::MAX), tag.loan_id.clone())).collect();
+    eligible.sort();
+    let mut results = Vec::new();
+    for (_, loan_id) in eligible {
+        let snapshot = state.loan_obligations.get(&loan_id).cloned()
+            .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id} not found")))?;
+        let held = snapshot.holdings.get(from_wallet_id).copied().unwrap_or(0);
+        let gross_tagged = held.min(gross_amount);
+        if gross_tagged == 0 { continue; }
+        let delivered_tagged = gross_tagged.checked_mul(delivered_total)
+            .ok_or_else(|| EvechainError::Validation("tagged delivery multiplication overflow".to_string()))?
+            / gross_amount;
+        let mut remaining_distribution = delivered_tagged;
+        let recipient_items: Vec<(String, u128)> = recipients.iter()
+            .map(|(wallet, amount)| (wallet.clone(), *amount)).collect();
+        let mut distributions = BTreeMap::new();
+        for (index, (wallet_id, recipient_amount)) in recipient_items.iter().enumerate() {
+            let share = if index + 1 == recipient_items.len() { remaining_distribution } else {
+                delivered_tagged.checked_mul(*recipient_amount)
+                    .ok_or_else(|| EvechainError::Validation("tagged share overflow".to_string()))?
+                    / delivered_total
+            };
+            if share > 0 {
+                distributions.insert(wallet_id.clone(), share);
+                remaining_distribution = remaining_distribution.checked_sub(share)
+                    .ok_or_else(|| EvechainError::Validation("tagged distribution underflow".to_string()))?;
+            }
+        }
+        let tag = state.loan_obligations.get_mut(&loan_id)
+            .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id} not found")))?;
+        let next_source = held.checked_sub(gross_tagged)
+            .ok_or_else(|| EvechainError::Validation("source obligation holding underflow".to_string()))?;
+        if next_source == 0 { tag.holdings.remove(from_wallet_id); }
+        else { tag.holdings.insert(from_wallet_id.to_string(), next_source); }
+        for (wallet_id, share) in &distributions {
+            let current = tag.holdings.get(wallet_id).copied().unwrap_or(0);
+            tag.holdings.insert(wallet_id.clone(), current.checked_add(*share)
+                .ok_or_else(|| EvechainError::Validation("destination obligation holding overflow".to_string()))?);
+        }
+        tag.version = tag.version.checked_add(1)
+            .ok_or_else(|| EvechainError::Validation("loan obligation version overflow".to_string()))?;
+        results.push(LoanObligationTransfer { loan_id, gross_tagged_amount: gross_tagged,
+            delivered_tagged_amount: delivered_tagged, distributions });
+    }
+    Ok(results)
+}
+
+pub fn recover_tagged_loan_vectors(
+    state: &mut NetworkLedgerState, loan_id: &str, lender_wallet_id: &str,
+    maximum_amount: u128, timestamp_ms: u64,
+) -> EResult<u128> {
+    let snapshot = state.loan_obligations.get(loan_id).cloned()
+        .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id} not found")))?;
+    if snapshot.status != LoanObligationStatus::Active { return Ok(0); }
+    let mut holders: Vec<(String, u128)> = snapshot.holdings.iter()
+        .map(|(wallet_id, amount)| (wallet_id.clone(), *amount)).collect();
+    holders.sort_by(|(a, _), (b, _)| {
+        let a_borrower = a == &snapshot.borrower_wallet_id;
+        let b_borrower = b == &snapshot.borrower_wallet_id;
+        b_borrower.cmp(&a_borrower).then_with(|| a.cmp(b))
+    });
+    let mut remaining = maximum_amount.min(snapshot.outstanding_amount);
+    let mut recovered = 0u128;
+    for (wallet_id, tagged_amount) in holders {
+        if remaining == 0 { break; }
+        if wallet_id == lender_wallet_id { continue; }
+        let available = state.get_balance(&snapshot.token_id, &wallet_id)
+            .map(|balance| balance.vector.token).unwrap_or(0);
+        let amount = tagged_amount.min(available).min(remaining);
+        if amount == 0 { continue; }
+        move_loan_escrow_balance(state, &snapshot.token_id, &wallet_id, lender_wallet_id, amount, timestamp_ms)?;
+        let tag = state.loan_obligations.get_mut(loan_id)
+            .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id} not found")))?;
+        let held = tag.holdings.get(&wallet_id).copied().unwrap_or(0);
+        let next = held.checked_sub(amount)
+            .ok_or_else(|| EvechainError::Validation("recovered obligation holding underflow".to_string()))?;
+        if next == 0 { tag.holdings.remove(&wallet_id); } else { tag.holdings.insert(wallet_id, next); }
+        tag.outstanding_amount = tag.outstanding_amount.checked_sub(amount)
+            .ok_or_else(|| EvechainError::Validation("recovered obligation total underflow".to_string()))?;
+        recovered = recovered.checked_add(amount)
+            .ok_or_else(|| EvechainError::Validation("recovered amount overflow".to_string()))?;
+        remaining = remaining.saturating_sub(amount);
+    }
+    if recovered > 0 {
+        let tag = state.loan_obligations.get_mut(loan_id)
+            .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id} not found")))?;
+        if tag.outstanding_amount == 0 {
+            tag.status = LoanObligationStatus::Recovered;
+            tag.holdings.clear();
+        }
+        tag.version = tag.version.checked_add(1)
+            .ok_or_else(|| EvechainError::Validation("loan obligation version overflow".to_string()))?;
+    }
+    Ok(recovered)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_create_loan(
     state: &mut NetworkLedgerState,
@@ -578,6 +759,7 @@ pub fn apply_create_loan(
         borrower_pubkey: borrower.owner_pubkey,
         principal,
         disbursed_amount: 0,
+        obligations_recovered: 0,
         collateral_locked: collateral,
         repaid_amount: 0,
         accrued_interest: 0,
@@ -639,6 +821,7 @@ pub fn apply_execute_loan(
         .cloned()
         .ok_or_else(|| EvechainError::NotFound(format!("loan `{loan_ref}` not found")))?;
 
+    let previous_loan = loan.clone();
     let lender = verify_wallet_exists(state, &loan.lender_wallet_id)?.clone();
     let borrower = verify_wallet_exists(state, &loan.borrower_wallet_id)?.clone();
 
@@ -989,6 +1172,7 @@ pub fn apply_execute_loan(
         .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("loan version overflow".to_string()))?;
+    reconcile_loan_obligation_delta(state, &previous_loan, &loan, timestamp_ms)?;
     state.loans.insert(loan.loan_id.clone(), loan.clone());
     state.logical_clock = state
         .logical_clock
