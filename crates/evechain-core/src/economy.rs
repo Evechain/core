@@ -1,0 +1,1059 @@
+use crate::hierarchy::{verify_token_exists, verify_wallet_exists};
+use crate::state::NetworkLedgerState;
+use crate::supply::verify_token_supply_conservation;
+use evechain_types::*;
+use std::collections::BTreeMap;
+
+const UNSTAKE_COOLDOWN_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
+
+pub fn stake_escrow_wallet_id(stake_id: &str) -> String {
+    format!("stake_escrow::{stake_id}")
+}
+
+pub fn projection_escrow_wallet_id(projection_id: &str) -> String {
+    format!("projection_escrow::{projection_id}")
+}
+
+pub fn insurance_escrow_wallet_id(pool_id: &str) -> String {
+    format!("insurance_escrow::{pool_id}")
+}
+
+fn resource_reserve_wallet_id(dimension_id: &str) -> String {
+    format!("reserve::resource-drain::{dimension_id}")
+}
+
+fn stake_reward_wallet_id(asset: &EconomicAsset, risk: StakeRiskClass) -> String {
+    format!("stake_rewards::{:?}::{}::{risk:?}", asset, asset.id())
+}
+
+fn economic_state_hash(state: &NetworkLedgerState) -> EResult<String> {
+    Ok(blake3_hex(&canonical_json_bytes(&(
+        &state.resource_dimensions,
+        &state.resource_balances,
+        &state.stakes,
+        &state.projections,
+        &state.insurance_pools,
+        &state.loan_obligations,
+    ))?))
+}
+
+fn is_active_signer(state: &NetworkLedgerState, actor_pubkey: &str) -> bool {
+    state
+        .signers
+        .iter()
+        .any(|signer| signer.active && signer.signer_pubkey_hex == actor_pubkey)
+}
+
+fn verify_asset_exists(state: &NetworkLedgerState, asset: &EconomicAsset) -> EResult<()> {
+    match asset {
+        EconomicAsset::Token(token_id) => {
+            verify_token_exists(state, token_id)?;
+        }
+        EconomicAsset::Resource(dimension_id) => {
+            if !state.resource_dimensions.contains_key(dimension_id) {
+                return Err(EvechainError::NotFound(format!(
+                    "resource dimension {dimension_id} not found"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn verify_asset_permission(
+    state: &NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    amount: Option<u128>,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let wallet = verify_wallet_exists(state, wallet_id)?;
+    let token_id = match asset {
+        EconomicAsset::Token(id) => Some(id.as_str()),
+        EconomicAsset::Resource(_) => None,
+    };
+    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)
+}
+
+fn balance_version_next(version: u64) -> EResult<u64> {
+    version
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("economic balance version overflow".to_string()))
+}
+
+fn debit_asset(
+    state: &mut NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if amount == 0 {
+        return Err(EvechainError::Validation(
+            "economic asset movement must be positive".to_string(),
+        ));
+    }
+    match asset {
+        EconomicAsset::Token(token_id) => {
+            verify_token_exists(state, token_id)?;
+            let key = NetworkLedgerState::balance_key(token_id, wallet_id);
+            let mut balance = state.balances.get(&key).cloned().ok_or_else(|| {
+                EvechainError::InsufficientBalance(format!(
+                    "wallet {wallet_id} has no balance for token {token_id}"
+                ))
+            })?;
+            balance.vector = balance.vector.checked_sub_token(amount)?;
+            balance.updated_at_ms = timestamp_ms;
+            balance.version = balance_version_next(balance.version)?;
+            state.balances.insert(key, balance);
+        }
+        EconomicAsset::Resource(dimension_id) => {
+            if !state.resource_dimensions.contains_key(dimension_id) {
+                return Err(EvechainError::NotFound(format!(
+                    "resource dimension {dimension_id} not found"
+                )));
+            }
+            let mut balance = state
+                .resource_balances
+                .get(wallet_id)
+                .cloned()
+                .unwrap_or(ResourceVectorBalance {
+                    wallet_id: wallet_id.to_string(),
+                    vector: ResourceVector::default(),
+                    updated_at_ms: timestamp_ms,
+                    version: 0,
+                });
+            balance.vector.checked_sub(dimension_id, amount)?;
+            balance.updated_at_ms = timestamp_ms;
+            balance.version = balance_version_next(balance.version)?;
+            state.resource_balances.insert(wallet_id.to_string(), balance);
+        }
+    }
+    Ok(())
+}
+
+fn credit_asset(
+    state: &mut NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    match asset {
+        EconomicAsset::Token(token_id) => {
+            let token = verify_token_exists(state, token_id)?.clone();
+            let key = NetworkLedgerState::balance_key(token_id, wallet_id);
+            let mut balance = state.balances.get(&key).cloned().unwrap_or(TokenBalanceRecord {
+                token_id: token_id.clone(),
+                wallet_id: wallet_id.to_string(),
+                vector: TokenVector::zero(),
+                updated_at_ms: timestamp_ms,
+                version: 0,
+            });
+            balance.vector = balance.vector.checked_add_token(amount)?;
+            balance.updated_at_ms = timestamp_ms;
+            balance.version = balance_version_next(balance.version)?;
+            state.balances.insert(key, balance);
+            if !verify_token_supply_conservation(state, &token.token_id)? {
+                return Err(EvechainError::Validation(format!(
+                    "token supply conservation failed while crediting {token_id}"
+                )));
+            }
+        }
+        EconomicAsset::Resource(dimension_id) => {
+            if !state.resource_dimensions.contains_key(dimension_id) {
+                return Err(EvechainError::NotFound(format!(
+                    "resource dimension {dimension_id} not found"
+                )));
+            }
+            let mut balance = state
+                .resource_balances
+                .get(wallet_id)
+                .cloned()
+                .unwrap_or(ResourceVectorBalance {
+                    wallet_id: wallet_id.to_string(),
+                    vector: ResourceVector::default(),
+                    updated_at_ms: timestamp_ms,
+                    version: 0,
+                });
+            balance.vector.checked_add(dimension_id, amount)?;
+            balance.updated_at_ms = timestamp_ms;
+            balance.version = balance_version_next(balance.version)?;
+            state.resource_balances.insert(wallet_id.to_string(), balance);
+            verify_resource_supply_conservation(state, dimension_id)?;
+        }
+    }
+    Ok(())
+}
+
+fn move_asset(
+    state: &mut NetworkLedgerState,
+    asset: &EconomicAsset,
+    from_wallet_id: &str,
+    to_wallet_id: &str,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if from_wallet_id == to_wallet_id {
+        return Err(EvechainError::Validation(
+            "economic asset movement requires distinct wallets".to_string(),
+        ));
+    }
+    debit_asset(state, asset, from_wallet_id, amount, timestamp_ms)?;
+    credit_asset(state, asset, to_wallet_id, amount, timestamp_ms)?;
+    Ok(())
+}
+
+fn asset_balance(
+    state: &NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+) -> u128 {
+    match asset {
+        EconomicAsset::Token(token_id) => state
+            .get_balance(token_id, wallet_id)
+            .map(|balance| balance.vector.token)
+            .unwrap_or(0),
+        EconomicAsset::Resource(dimension_id) => state
+            .resource_balances
+            .get(wallet_id)
+            .map(|balance| balance.vector.get(dimension_id))
+            .unwrap_or(0),
+    }
+}
+
+pub fn verify_resource_supply_conservation(
+    state: &NetworkLedgerState,
+    dimension_id: &str,
+) -> EResult<bool> {
+    let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
+        EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+    })?;
+    let total = state.resource_balances.values().try_fold(0u128, |sum, balance| {
+        sum.checked_add(balance.vector.get(dimension_id))
+            .ok_or_else(|| {
+                EvechainError::Validation("resource supply total overflow".to_string())
+            })
+    })?;
+    if total != dimension.total_supply {
+        return Err(EvechainError::Validation(format!(
+            "resource dimension {dimension_id} supply mismatch: balances={total}, registry={}",
+            dimension.total_supply
+        )));
+    }
+    Ok(true)
+}
+
+fn economic_event(
+    state: &mut NetworkLedgerState,
+    action: &VectorEconomyAction,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+    before_hash: String,
+) -> EResult<LedgerEvent> {
+    state.logical_clock = state
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    let sequence = (state.events.len() as u64)
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let parents = state.latest_event_hash().into_iter().collect();
+    let after_hash = economic_state_hash(state)?;
+    let event = LedgerEvent::build(
+        sequence,
+        parents,
+        &state.network_id,
+        "vector_economy",
+        action.entity_id(),
+        action.operation_name(),
+        actor_pubkey,
+        state.logical_clock,
+        timestamp_ms,
+        serde_json::json!({ "action": action }),
+        before_hash,
+        after_hash,
+    )?;
+    state.events.push(event.clone());
+    Ok(event)
+}
+
+/// Applies a signed economic operation atomically. The action and both hashes
+/// are committed into one deterministic ledger event so every node can replay it.
+pub fn apply_vector_economy_action(
+    state: &mut NetworkLedgerState,
+    action: &VectorEconomyAction,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<LedgerEvent> {
+    action.validate()?;
+    let mut staged = state.clone();
+    let before_hash = economic_state_hash(&staged)?;
+    apply_vector_economy_action_inner(&mut staged, action, actor_pubkey, timestamp_ms)?;
+    let event = economic_event(&mut staged, action, actor_pubkey, timestamp_ms, before_hash)?;
+    *state = staged;
+    Ok(event)
+}
+
+/// Re-executes a vector-economy event during replay. State is changed only if
+/// its action, entity binding and before/after economic-state commitments agree.
+pub fn replay_vector_economy_event(
+    state: &mut NetworkLedgerState,
+    event: &LedgerEvent,
+) -> EResult<()> {
+    if event.network_id != state.network_id
+        || event.entity_kind != "vector_economy"
+        || !event.operation.starts_with("VEC_ECONOMY_")
+    {
+        return Err(EvechainError::ProfileMismatch(
+            "vector economy event belongs to another network or event domain".to_string(),
+        ));
+    }
+    let action: VectorEconomyAction = serde_json::from_value(
+        event.payload.get("action").cloned().ok_or_else(|| {
+            EvechainError::Serialization("missing action in vector economy event".to_string())
+        })?,
+    )
+    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+    if action.operation_name() != event.operation || action.entity_id() != event.entity_id {
+        return Err(EvechainError::Validation(
+            "vector economy event does not match its committed action".to_string(),
+        ));
+    }
+    if economic_state_hash(state)? != event.before_hash {
+        return Err(EvechainError::Validation(
+            "vector economy event before-state commitment mismatch".to_string(),
+        ));
+    }
+    action.validate()?;
+    apply_vector_economy_action_inner(state, &action, &event.actor_pubkey, event.timestamp_ms)?;
+    if economic_state_hash(state)? != event.after_hash {
+        return Err(EvechainError::Validation(
+            "vector economy event after-state commitment mismatch".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn apply_vector_economy_action_inner(
+    state: &mut NetworkLedgerState,
+    action: &VectorEconomyAction,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    match action {
+        VectorEconomyAction::RegisterDimension {
+            dimension_id,
+            kind,
+            issuer_wallet_id,
+            max_supply,
+            transferable,
+        } => {
+            if state.resource_dimensions.contains_key(dimension_id) {
+                return Err(EvechainError::Conflict(format!(
+                    "resource dimension {dimension_id} already exists"
+                )));
+            }
+            let issuer = verify_wallet_exists(state, issuer_wallet_id)?;
+            issuer.verify_permission(
+                actor_pubkey,
+                WalletPermission::ManageKeys,
+                None,
+                None,
+                timestamp_ms,
+            )?;
+            state.resource_dimensions.insert(
+                dimension_id.clone(),
+                ResourceDimension {
+                    dimension_id: dimension_id.clone(),
+                    kind: *kind,
+                    issuer_wallet_id: issuer.wallet_id.clone(),
+                    max_supply: *max_supply,
+                    total_supply: 0,
+                    transferable: *transferable,
+                    created_at_ms: timestamp_ms,
+                    created_by: actor_pubkey.to_string(),
+                    version: 1,
+                },
+            );
+        }
+        VectorEconomyAction::IssueResource {
+            dimension_id,
+            to_wallet_id,
+            amount,
+        } => {
+            let dimension = state
+                .resource_dimensions
+                .get(dimension_id)
+                .cloned()
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!(
+                        "resource dimension {dimension_id} not found"
+                    ))
+                })?;
+            let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
+            issuer.verify_permission(
+                actor_pubkey,
+                WalletPermission::ManageKeys,
+                None,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            verify_wallet_exists(state, to_wallet_id)?;
+            let next_supply = dimension
+                .total_supply
+                .checked_add(*amount)
+                .ok_or_else(|| EvechainError::Validation("resource supply overflow".to_string()))?;
+            if next_supply > dimension.max_supply {
+                return Err(EvechainError::Validation(format!(
+                    "resource issuance exceeds dimension cap {}",
+                    dimension.max_supply
+                )));
+            }
+            credit_asset(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                to_wallet_id,
+                *amount,
+                timestamp_ms,
+            )?;
+            let entry = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
+            entry.total_supply = next_supply;
+            entry.version = balance_version_next(entry.version)?;
+            verify_resource_supply_conservation(state, dimension_id)?;
+        }
+        VectorEconomyAction::TransferResource {
+            dimension_id,
+            from_wallet_id,
+            to_wallet_id,
+            amount,
+        } => {
+            let dimension = state
+                .resource_dimensions
+                .get(dimension_id)
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!(
+                        "resource dimension {dimension_id} not found"
+                    ))
+                })?;
+            if !dimension.transferable {
+                return Err(EvechainError::Validation(format!(
+                    "resource dimension {dimension_id} is non-transferable"
+                )));
+            }
+            let from = verify_wallet_exists(state, from_wallet_id)?.clone();
+            let to = verify_wallet_exists(state, to_wallet_id)?.clone();
+            from.verify_permission(
+                actor_pubkey,
+                WalletPermission::Send,
+                None,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            to.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])?;
+            let scope = crate::drain::derive_transfer_scope(&from, &to);
+            let (_, fee, net) = state.drain_policy.compute_drain(scope, *amount)?;
+            debit_asset(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                from_wallet_id,
+                *amount,
+                timestamp_ms,
+            )?;
+            credit_asset(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                to_wallet_id,
+                net,
+                timestamp_ms,
+            )?;
+            if fee > 0 {
+                credit_asset(
+                    state,
+                    &EconomicAsset::Resource(dimension_id.clone()),
+                    &resource_reserve_wallet_id(dimension_id),
+                    fee,
+                    timestamp_ms,
+                )?;
+            }
+            verify_resource_supply_conservation(state, dimension_id)?;
+        }
+        VectorEconomyAction::CreateStake {
+            stake_id,
+            wallet_id,
+            asset,
+            amount,
+            risk_class,
+            lock_duration_ms,
+        } => {
+            if state.stakes.contains_key(stake_id) {
+                return Err(EvechainError::Conflict(format!("stake {stake_id} already exists")));
+            }
+            verify_asset_exists(state, asset)?;
+            verify_wallet_exists(state, wallet_id)?;
+            verify_asset_permission(
+                state,
+                asset,
+                wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            let escrow = stake_escrow_wallet_id(stake_id);
+            move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
+            let unlock_at_ms = timestamp_ms
+                .checked_add(*lock_duration_ms)
+                .ok_or_else(|| EvechainError::Validation("stake lock time overflow".to_string()))?;
+            state.stakes.insert(
+                stake_id.clone(),
+                StakePosition {
+                    stake_id: stake_id.clone(),
+                    wallet_id: wallet_id.clone(),
+                    asset: asset.clone(),
+                    amount: *amount,
+                    risk_class: *risk_class,
+                    created_at_ms: timestamp_ms,
+                    lock_duration_ms: *lock_duration_ms,
+                    unlock_at_ms,
+                    status: StakeStatus::Active,
+                    unstake_requested_at_ms: None,
+                    withdrawable_at_ms: None,
+                    pending_penalty: 0,
+                    rewards_accrued: 0,
+                    rewards_claimed: 0,
+                    slashed_total: 0,
+                    early_exit_count: 0,
+                    version: 1,
+                },
+            );
+        }
+        VectorEconomyAction::RequestUnstake { stake_id } => {
+            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("stake {stake_id} not found"))
+            })?;
+            if stake.status != StakeStatus::Active {
+                return Err(EvechainError::Validation(
+                    "only an active stake can request unstaking".to_string(),
+                ));
+            }
+            verify_asset_permission(
+                state,
+                &stake.asset,
+                &stake.wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                None,
+                timestamp_ms,
+            )?;
+            let early = timestamp_ms < stake.unlock_at_ms;
+            if early {
+                stake.pending_penalty = stake
+                    .amount
+                    .checked_mul(stake.risk_class.early_exit_penalty_bps() as u128)
+                    .ok_or_else(|| {
+                        EvechainError::Validation("early unstake penalty overflow".to_string())
+                    })?
+                    / 10_000;
+                stake.rewards_accrued = 0;
+                stake.early_exit_count = stake.early_exit_count.saturating_add(1);
+            }
+            stake.status = StakeStatus::Unstaking;
+            stake.unstake_requested_at_ms = Some(timestamp_ms);
+            stake.withdrawable_at_ms = Some(
+                timestamp_ms
+                    .checked_add(UNSTAKE_COOLDOWN_MS)
+                    .ok_or_else(|| {
+                        EvechainError::Validation("unstake cooldown overflow".to_string())
+                    })?,
+            );
+            stake.version = balance_version_next(stake.version)?;
+            state.stakes.insert(stake_id.clone(), stake);
+        }
+        VectorEconomyAction::CompleteUnstake { stake_id } => {
+            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("stake {stake_id} not found"))
+            })?;
+            if stake.status != StakeStatus::Unstaking
+                || stake.withdrawable_at_ms.is_none_or(|at| timestamp_ms < at)
+            {
+                return Err(EvechainError::Validation(
+                    "stake is not yet withdrawable".to_string(),
+                ));
+            }
+            let penalty = stake.pending_penalty.min(stake.amount);
+            let payout = stake.amount.checked_sub(penalty).ok_or_else(|| {
+                EvechainError::Validation("stake penalty exceeds principal".to_string())
+            })?;
+            let escrow = stake_escrow_wallet_id(stake_id);
+            move_asset(
+                state,
+                &stake.asset,
+                &escrow,
+                &stake.wallet_id,
+                payout,
+                timestamp_ms,
+            )?;
+            if penalty > 0 {
+                move_asset(
+                    state,
+                    &stake.asset,
+                    &escrow,
+                    &format!("reserve::early-unstake::{}", stake.asset.id()),
+                    penalty,
+                    timestamp_ms,
+                )?;
+            }
+            stake.slashed_total = stake.slashed_total.checked_add(penalty).ok_or_else(|| {
+                EvechainError::Validation("stake slash total overflow".to_string())
+            })?;
+            stake.amount = 0;
+            stake.pending_penalty = 0;
+            stake.status = if penalty > 0 {
+                StakeStatus::Slashed
+            } else {
+                StakeStatus::Unstaked
+            };
+            stake.version = balance_version_next(stake.version)?;
+            state.stakes.insert(stake_id.clone(), stake);
+        }
+        VectorEconomyAction::FundStakeRewards {
+            funding_wallet_id,
+            asset,
+            risk_class,
+            amount,
+            source: _,
+        } => {
+            verify_asset_exists(state, asset)?;
+            verify_asset_permission(
+                state,
+                asset,
+                funding_wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            let mut eligible: Vec<StakePosition> = state
+                .stakes
+                .values()
+                .filter(|stake| {
+                    stake.asset == *asset
+                        && stake.risk_class == *risk_class
+                        && stake.status == StakeStatus::Active
+                        && stake.amount > 0
+                })
+                .cloned()
+                .collect();
+            eligible.sort_by(|a, b| a.stake_id.cmp(&b.stake_id));
+            if eligible.is_empty() {
+                return Err(EvechainError::Validation(
+                    "there are no active stakes in the selected reward pool".to_string(),
+                ));
+            }
+            let weight_for = |stake: &StakePosition| -> EResult<u128> {
+                let months = (stake.lock_duration_ms / (30 * 24 * 60 * 60 * 1_000)).min(12);
+                let multiplier = 10_000u128 + months as u128 * 2_500;
+                stake.amount.checked_mul(multiplier).ok_or_else(|| {
+                    EvechainError::Validation("stake reward weight overflow".to_string())
+                })
+            };
+            let total_weight = eligible.iter().try_fold(0u128, |sum, stake| {
+                sum.checked_add(weight_for(stake)?).ok_or_else(|| {
+                    EvechainError::Validation("stake reward weight sum overflow".to_string())
+                })
+            })?;
+            if total_weight == 0 {
+                return Err(EvechainError::Validation("stake reward pool weight is zero".to_string()));
+            }
+            let reward_wallet = stake_reward_wallet_id(asset, *risk_class);
+            move_asset(
+                state,
+                asset,
+                funding_wallet_id,
+                &reward_wallet,
+                *amount,
+                timestamp_ms,
+            )?;
+            let mut allocated = 0u128;
+            for (index, snapshot) in eligible.iter().enumerate() {
+                let share = if index + 1 == eligible.len() {
+                    amount.checked_sub(allocated).ok_or_else(|| {
+                        EvechainError::Validation("stake reward allocation underflow".to_string())
+                    })?
+                } else {
+                    amount
+                        .checked_mul(weight_for(snapshot)?)
+                        .ok_or_else(|| {
+                            EvechainError::Validation("stake reward allocation overflow".to_string())
+                        })?
+                        / total_weight
+                };
+                allocated = allocated.checked_add(share).ok_or_else(|| {
+                    EvechainError::Validation("stake reward allocation sum overflow".to_string())
+                })?;
+                let stake = state.stakes.get_mut(&snapshot.stake_id).ok_or_else(|| {
+                    EvechainError::NotFound(format!("stake {} not found", snapshot.stake_id))
+                })?;
+                stake.rewards_accrued = stake.rewards_accrued.checked_add(share).ok_or_else(|| {
+                    EvechainError::Validation("stake accrued reward overflow".to_string())
+                })?;
+                stake.version = balance_version_next(stake.version)?;
+            }
+        }
+        VectorEconomyAction::ClaimStakeRewards { stake_id } => {
+            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("stake {stake_id} not found"))
+            })?;
+            if stake.rewards_accrued == 0 {
+                return Err(EvechainError::Validation("stake has no claimable rewards".to_string()));
+            }
+            verify_asset_permission(
+                state,
+                &stake.asset,
+                &stake.wallet_id,
+                actor_pubkey,
+                WalletPermission::Receive,
+                None,
+                timestamp_ms,
+            )?;
+            let reward_wallet = stake_reward_wallet_id(&stake.asset, stake.risk_class);
+            let amount = stake.rewards_accrued;
+            move_asset(
+                state,
+                &stake.asset,
+                &reward_wallet,
+                &stake.wallet_id,
+                amount,
+                timestamp_ms,
+            )?;
+            stake.rewards_accrued = 0;
+            stake.rewards_claimed = stake.rewards_claimed.checked_add(amount).ok_or_else(|| {
+                EvechainError::Validation("stake claimed rewards overflow".to_string())
+            })?;
+            stake.version = balance_version_next(stake.version)?;
+            state.stakes.insert(stake_id.clone(), stake);
+        }
+        VectorEconomyAction::SlashStake {
+            stake_id,
+            amount,
+            reason: _,
+        } => {
+            if !is_active_signer(state, actor_pubkey) {
+                return Err(EvechainError::Authorization(
+                    "stake slashing requires an active network signer".to_string(),
+                ));
+            }
+            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("stake {stake_id} not found"))
+            })?;
+            if stake.status != StakeStatus::Active || *amount > stake.amount {
+                return Err(EvechainError::Validation(
+                    "stake slash amount exceeds active stake".to_string(),
+                ));
+            }
+            let escrow = stake_escrow_wallet_id(stake_id);
+            move_asset(
+                state,
+                &stake.asset,
+                &escrow,
+                &format!("reserve::validator-slashing::{}", stake.asset.id()),
+                *amount,
+                timestamp_ms,
+            )?;
+            stake.amount = stake.amount.checked_sub(*amount).ok_or_else(|| {
+                EvechainError::Validation("stake slash underflow".to_string())
+            })?;
+            stake.slashed_total = stake.slashed_total.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("stake slash total overflow".to_string())
+            })?;
+            if stake.amount == 0 {
+                stake.status = StakeStatus::Slashed;
+            }
+            stake.version = balance_version_next(stake.version)?;
+            state.stakes.insert(stake_id.clone(), stake);
+        }
+        VectorEconomyAction::CreateProjection {
+            projection_id,
+            wallet_id,
+            asset,
+            amount,
+            payout_wallet_id,
+            settlement_after_ms,
+            max_loss_bps,
+        } => {
+            if state.projections.contains_key(projection_id) {
+                return Err(EvechainError::Conflict(format!(
+                    "projection {projection_id} already exists"
+                )));
+            }
+            verify_asset_exists(state, asset)?;
+            verify_wallet_exists(state, payout_wallet_id)?;
+            verify_asset_permission(
+                state,
+                asset,
+                wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            let escrow = projection_escrow_wallet_id(projection_id);
+            move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
+            state.projections.insert(
+                projection_id.clone(),
+                ProjectionPosition {
+                    projection_id: projection_id.clone(),
+                    wallet_id: wallet_id.clone(),
+                    asset: asset.clone(),
+                    principal: *amount,
+                    payout_wallet_id: payout_wallet_id.clone(),
+                    created_at_ms: timestamp_ms,
+                    settlement_after_ms: *settlement_after_ms,
+                    max_loss_bps: *max_loss_bps,
+                    status: ProjectionStatus::Active,
+                    loss_amount: 0,
+                    gain_amount: 0,
+                    outcome_tag: None,
+                    outcome_hash: None,
+                    version: 1,
+                },
+            );
+        }
+        VectorEconomyAction::SettleProjection {
+            projection_id,
+            gain,
+            loss,
+            outcome_tag,
+        } => {
+            if !is_active_signer(state, actor_pubkey) {
+                return Err(EvechainError::Authorization(
+                    "projection settlement requires an active network signer".to_string(),
+                ));
+            }
+            let mut projection = state.projections.get(projection_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("projection {projection_id} not found"))
+            })?;
+            if projection.status != ProjectionStatus::Active
+                || timestamp_ms < projection.settlement_after_ms
+            {
+                return Err(EvechainError::Validation(
+                    "projection is not yet eligible for settlement".to_string(),
+                ));
+            }
+            let max_loss = projection
+                .principal
+                .checked_mul(projection.max_loss_bps as u128)
+                .ok_or_else(|| EvechainError::Validation("projection loss cap overflow".to_string()))?
+                / 10_000;
+            if *loss > max_loss || *loss > projection.principal {
+                return Err(EvechainError::Validation(
+                    "projection loss exceeds its committed loss limit".to_string(),
+                ));
+            }
+            let payout = projection.principal.checked_sub(*loss).ok_or_else(|| {
+                EvechainError::Validation("projection payout underflow".to_string())
+            })?;
+            let escrow = projection_escrow_wallet_id(projection_id);
+            move_asset(
+                state,
+                &projection.asset,
+                &escrow,
+                &projection.wallet_id,
+                payout,
+                timestamp_ms,
+            )?;
+            if *gain > 0 {
+                move_asset(
+                    state,
+                    &projection.asset,
+                    &projection.payout_wallet_id,
+                    &projection.wallet_id,
+                    *gain,
+                    timestamp_ms,
+                )?;
+            }
+            projection.status = ProjectionStatus::Settled;
+            projection.loss_amount = *loss;
+            projection.gain_amount = *gain;
+            projection.outcome_tag = Some(outcome_tag.clone());
+            projection.outcome_hash = Some(blake3_hex(
+                &canonical_json_bytes(&(
+                    projection_id,
+                    projection.principal,
+                    gain,
+                    loss,
+                    outcome_tag,
+                    timestamp_ms,
+                ))?,
+            ));
+            projection.version = balance_version_next(projection.version)?;
+            state.projections.insert(projection_id.clone(), projection);
+        }
+        VectorEconomyAction::CreateInsurancePool {
+            pool_id,
+            owner_wallet_id,
+            asset,
+            coverage_bps,
+            premium_bps,
+        } => {
+            if state.insurance_pools.contains_key(pool_id) {
+                return Err(EvechainError::Conflict(format!(
+                    "insurance pool {pool_id} already exists"
+                )));
+            }
+            verify_asset_exists(state, asset)?;
+            let owner = verify_wallet_exists(state, owner_wallet_id)?;
+            owner.verify_permission(
+                actor_pubkey,
+                WalletPermission::ManageKeys,
+                match asset { EconomicAsset::Token(id) => Some(id.as_str()), _ => None },
+                None,
+                timestamp_ms,
+            )?;
+            state.insurance_pools.insert(
+                pool_id.clone(),
+                InsurancePool {
+                    pool_id: pool_id.clone(),
+                    owner_wallet_id: owner_wallet_id.clone(),
+                    asset: asset.clone(),
+                    coverage_bps: *coverage_bps,
+                    premium_bps: *premium_bps,
+                    total_contributions: 0,
+                    total_claims: 0,
+                    claims: BTreeMap::new(),
+                    provider_contributions: BTreeMap::new(),
+                    created_at_ms: timestamp_ms,
+                    version: 1,
+                },
+            );
+        }
+        VectorEconomyAction::ContributeInsurance {
+            pool_id,
+            provider_wallet_id,
+            amount,
+        } => {
+            let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
+            })?;
+            verify_asset_permission(
+                state,
+                &pool.asset,
+                provider_wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            let escrow = insurance_escrow_wallet_id(pool_id);
+            move_asset(state, &pool.asset, provider_wallet_id, &escrow, *amount, timestamp_ms)?;
+            pool.total_contributions = pool.total_contributions.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance contribution total overflow".to_string())
+            })?;
+            let contribution = pool.provider_contributions.entry(provider_wallet_id.clone()).or_default();
+            *contribution = contribution.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance provider contribution overflow".to_string())
+            })?;
+            pool.version = balance_version_next(pool.version)?;
+            state.insurance_pools.insert(pool_id.clone(), pool);
+        }
+        VectorEconomyAction::ClaimInsurance {
+            pool_id,
+            claim_id,
+            reference_kind,
+            reference_id,
+            amount,
+        } => {
+            let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
+            })?;
+            if pool.claims.contains_key(claim_id) {
+                return Err(EvechainError::Conflict(format!(
+                    "insurance claim {claim_id} already exists"
+                )));
+            }
+            let (beneficiary, exposure) = match reference_kind {
+                InsuranceReferenceKind::LoanDefault => {
+                    let loan = state.loans.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("loan {reference_id} not found"))
+                    })?;
+                    if !loan.defaulted {
+                        return Err(EvechainError::Validation(
+                            "loan insurance claim requires a defaulted loan".to_string(),
+                        ));
+                    }
+                    let principal = if loan.disbursed_amount > 0 {
+                        loan.disbursed_amount
+                    } else {
+                        loan.principal
+                    };
+                    let owed = principal
+                        .checked_add(loan.accrued_interest)
+                        .ok_or_else(|| EvechainError::Validation("loan debt overflow".to_string()))?;
+                    (loan.lender_wallet_id.clone(), owed.saturating_sub(loan.repaid_amount))
+                }
+                InsuranceReferenceKind::ProjectionLoss => {
+                    let projection = state.projections.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("projection {reference_id} not found"))
+                    })?;
+                    if projection.status != ProjectionStatus::Settled || projection.loss_amount == 0 {
+                        return Err(EvechainError::Validation(
+                            "projection insurance claim requires a settled loss".to_string(),
+                        ));
+                    }
+                    (projection.wallet_id.clone(), projection.loss_amount)
+                }
+            };
+            let coverage_limit = exposure
+                .checked_mul(pool.coverage_bps as u128)
+                .ok_or_else(|| EvechainError::Validation("insurance coverage overflow".to_string()))?
+                / 10_000;
+            let escrow = insurance_escrow_wallet_id(pool_id);
+            let available = asset_balance(state, &pool.asset, &escrow);
+            if *amount > coverage_limit || *amount > available {
+                return Err(EvechainError::Validation(format!(
+                    "claim exceeds coverage limit or available pool balance (coverage={coverage_limit}, available={available})"
+                )));
+            }
+            move_asset(state, &pool.asset, &escrow, &beneficiary, *amount, timestamp_ms)?;
+            pool.claims.insert(claim_id.clone(), *amount);
+            pool.total_claims = pool.total_claims.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance claim total overflow".to_string())
+            })?;
+            pool.version = balance_version_next(pool.version)?;
+            state.insurance_pools.insert(pool_id.clone(), pool);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_vector_uses_integer_components_and_checked_arithmetic() {
+        let mut vector = ResourceVector::default();
+        vector.checked_add("compute", 5).unwrap();
+        vector.checked_add("reputation", 2).unwrap();
+        assert_eq!(vector.get("compute"), 5);
+        assert_eq!(vector.get("reputation"), 2);
+        vector.checked_sub("compute", 3).unwrap();
+        assert_eq!(vector.get("compute"), 2);
+        assert!(vector.checked_sub("compute", 3).is_err());
+    }
+
+    #[test]
+    fn stake_early_exit_penalties_are_bounded_by_risk_class() {
+        assert_eq!(StakeRiskClass::Safe.early_exit_penalty_bps(), 100);
+        assert_eq!(StakeRiskClass::Projection.early_exit_penalty_bps(), 500);
+        assert_eq!(StakeRiskClass::Validator.early_exit_penalty_bps(), 1_000);
+    }
+}
