@@ -1,7 +1,7 @@
 use crate::canonical::{blake3_hex, canonical_json_bytes};
+use crate::consensus::QuorumCertificate;
 use crate::error::{VNetworkError, VResult};
 use crate::identity::{canonical_ed25519_pubkey_bytes, verify_ed25519};
-use crate::consensus::QuorumCertificate;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -107,7 +107,7 @@ impl StorageCommitment {
         let mut position = index as usize;
         let mut siblings = Vec::new();
         while level.len() > 1 {
-            let sibling_index = if position % 2 == 0 {
+            let sibling_index = if position.is_multiple_of(2) {
                 position + 1
             } else {
                 position - 1
@@ -180,7 +180,7 @@ impl StorageMerkleProof {
                 ));
             }
             let sibling = sibling_hex.to_ascii_lowercase();
-            if position % 2 == 0 {
+            if position.is_multiple_of(2) {
                 if position + 1 >= width && sibling != current {
                     return Err(VNetworkError::Validation(
                         "storage proof does not duplicate the final odd Merkle node".to_string(),

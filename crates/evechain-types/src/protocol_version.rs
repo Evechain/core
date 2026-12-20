@@ -84,16 +84,13 @@ pub struct ProtocolCompatibility {
     pub profile: NetworkProfile,
 }
 
-
 // A release must explicitly retain compatible historic protocol versions.
 // When publishing a new protocol version, keep the previous version here so
 // upgraded nodes can replay the old ledger through the on-ledger activation.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
 
 pub fn is_protocol_version_supported(value: &str) -> bool {
-    SUPPORTED_PROTOCOL_VERSIONS
-        .iter()
-        .any(|version| *version == value)
+    SUPPORTED_PROTOCOL_VERSIONS.contains(&value)
 }
 
 pub fn is_protocol_version_identifier_valid(value: &str) -> bool {
