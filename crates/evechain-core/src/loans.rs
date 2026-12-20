@@ -94,10 +94,7 @@ pub fn compute_auth_ratio_profile(
     let early_unstake_count = state
         .stakes
         .values()
-        .filter(|stake| {
-            stake.wallet_id == wallet.wallet_id
-                && stake.asset == EconomicAsset::Token(token.token_id.clone())
-        })
+        .filter(|stake| stake.wallet_id == wallet.wallet_id)
         .fold(0u32, |total, stake| total.saturating_add(stake.early_exit_count));
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
@@ -223,9 +220,11 @@ pub fn compute_auth_ratio_profile(
                 .is_some_and(|lender| lender.owner_pubkey != wallet.owner_pubkey)
     }) {
         successful_repayments = successful_repayments
-            .saturating_add(loan.repayment_history.len().min(u32::MAX as usize) as u32);
+            .saturating_add(loan.repayment_history.len().min(u32::MAX as usize) as u32)
+            .saturating_add(u32::from(loan.obligations_recovered > 0));
         repaid_value = repaid_value
             .checked_add(loan.repaid_amount)
+            .and_then(|value| value.checked_add(loan.obligations_recovered))
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio repayment total overflow".to_string())
             })?;
