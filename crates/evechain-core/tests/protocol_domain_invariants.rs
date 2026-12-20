@@ -1106,6 +1106,88 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             ghost: false,
         },
     );
+    // Register an extensible compute dimension and issue resource units.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: VectorEconomyAction::RegisterDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: w_a.clone(),
+                max_supply: 10_000,
+                unit_value_base: 2,
+                transferable: true,
+            },
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: VectorEconomyAction::IssueResource {
+                dimension_id: "compute".to_string(),
+                to_wallet_id: w_a.clone(),
+                amount: 1_000,
+            },
+        },
+    );
+    let economic_contract = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::CreateContract {
+            name: "VectorEconomyController".to_string(),
+            region_id: None,
+            rules: serde_json::json!({}),
+            actions: vec![serde_json::json!({ "name": "vector_economy" })],
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::ExecuteContract {
+            contract_id: economic_contract,
+            action: "vector_economy".to_string(),
+            args: serde_json::json!({
+                "economic_action": {
+                    "action": "CREATE_STAKE",
+                    "payload": {
+                        "stake_id": "contract_stake",
+                        "wallet_id": w_a,
+                        "asset": { "kind": "RESOURCE", "id": "compute" },
+                        "amount": 100,
+                        "risk_class": "SAFE",
+                        "lock_duration_ms": 10_000
+                    }
+                }
+            }),
+        },
+    );
+    assert_eq!(
+        engine.state.stakes.get("contract_stake").unwrap().amount,
+        100
+    );
+    assert_eq!(
+        engine.state.resource_balances.get(&w_a).unwrap().vector.get("compute"),
+        900
+    );
+
     commit_operation(
         &mut engine,
         &val_kp,
