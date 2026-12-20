@@ -360,6 +360,7 @@ fn compute_borrowing_power_with_reserved_balance(
                 loan.disbursed_amount
                     .saturating_sub(loan.repaid_amount)
                     .saturating_sub(loan.obligations_recovered)
+                    .saturating_add(loan.accrued_interest)
             };
             let unsecured = outstanding.saturating_sub(loan.collateral_locked);
             total.checked_add(unsecured).ok_or_else(|| {
@@ -433,7 +434,9 @@ pub fn apply_flow_capture_for_incoming(
         let total_owed = base_principal
             .checked_add(loan.accrued_interest)
             .ok_or_else(|| EvechainError::Validation("loan total owed overflow".to_string()))?;
-        let outstanding = total_owed.saturating_sub(loan.repaid_amount);
+        let outstanding = total_owed
+            .saturating_sub(loan.repaid_amount)
+            .saturating_sub(loan.obligations_recovered);
         let repay_amount = remaining_capture.min(outstanding);
         if repay_amount == 0 {
             continue;
@@ -457,8 +460,12 @@ pub fn reconcile_loan_obligation_delta(
     state: &mut NetworkLedgerState, previous: &VLoanEntity, current: &VLoanEntity, timestamp_ms: u64,
 ) -> EResult<()> {
     let disbursed_delta = current.disbursed_amount.saturating_sub(previous.disbursed_amount);
+    let interest_delta = current.accrued_interest.saturating_sub(previous.accrued_interest);
+    let obligation_delta = disbursed_delta.checked_add(interest_delta).ok_or_else(|| {
+        EvechainError::Validation("loan obligation delta overflow".to_string())
+    })?;
     let repaid_delta = current.repaid_amount.saturating_sub(previous.repaid_amount);
-    if disbursed_delta > 0 {
+    if obligation_delta > 0 {
         let tag = state.loan_obligations.entry(current.loan_id.clone()).or_insert_with(|| LoanObligationTag {
             loan_id: current.loan_id.clone(), token_id: current.token_id.clone(),
             borrower_wallet_id: current.borrower_wallet_id.clone(), outstanding_amount: 0,
@@ -468,10 +475,10 @@ pub fn reconcile_loan_obligation_delta(
         if tag.token_id != current.token_id || tag.borrower_wallet_id != current.borrower_wallet_id {
             return Err(EvechainError::Validation("loan obligation tag identity does not match its loan".to_string()));
         }
-        tag.outstanding_amount = tag.outstanding_amount.checked_add(disbursed_delta)
+        tag.outstanding_amount = tag.outstanding_amount.checked_add(obligation_delta)
             .ok_or_else(|| EvechainError::Validation("loan obligation amount overflow".to_string()))?;
         let held = tag.holdings.entry(current.borrower_wallet_id.clone()).or_default();
-        *held = held.checked_add(disbursed_delta)
+        *held = held.checked_add(obligation_delta)
             .ok_or_else(|| EvechainError::Validation("loan obligation holding overflow".to_string()))?;
         tag.due_at_ms = current.maturity_at_ms;
         tag.status = LoanObligationStatus::Active;
@@ -1022,8 +1029,11 @@ pub fn apply_execute_loan(
             let total_owed = base_principal
                 .checked_add(loan.accrued_interest)
                 .ok_or_else(|| EvechainError::Validation("loan total owed overflow".to_string()))?;
-            let remaining = total_owed.checked_sub(loan.repaid_amount).ok_or_else(|| {
-                EvechainError::Validation("loan repaid_amount exceeds total owed".to_string())
+            let already_settled = loan.repaid_amount.checked_add(loan.obligations_recovered).ok_or_else(|| {
+                EvechainError::Validation("loan settled amount overflow".to_string())
+            })?;
+            let remaining = total_owed.checked_sub(already_settled).ok_or_else(|| {
+                EvechainError::Validation("loan settled amount exceeds total owed".to_string())
             })?;
             if remaining == 0 {
                 return Err(EvechainError::Validation(
@@ -1055,7 +1065,10 @@ pub fn apply_execute_loan(
                 actor_pubkey: actor_pubkey.to_string(),
                 timestamp_ms,
             });
-            if loan.repaid_amount >= total_owed {
+            let settled_total = loan.repaid_amount.checked_add(loan.obligations_recovered).ok_or_else(|| {
+                EvechainError::Validation("loan settled total overflow".to_string())
+            })?;
+            if settled_total >= total_owed {
                 loan.status = LoanStatus::Repaid;
                 if loan.collateral_locked > 0 {
                     let escrow_id = loan_escrow_wallet_id(&loan.loan_id);
@@ -1166,6 +1179,22 @@ pub fn apply_execute_loan(
                 return Err(EvechainError::Validation(
                     "loan must complete the explicit default transition before liquidation"
                         .to_string(),
+                ));
+            }
+            let base_principal = if loan.disbursed_amount > 0 {
+                loan.disbursed_amount
+            } else {
+                loan.principal
+            };
+            let total_owed = base_principal.checked_add(loan.accrued_interest).ok_or_else(|| {
+                EvechainError::Validation("loan total owed overflow".to_string())
+            })?;
+            let settled_total = loan.repaid_amount.checked_add(loan.obligations_recovered).ok_or_else(|| {
+                EvechainError::Validation("loan settled total overflow".to_string())
+            })?;
+            if settled_total >= total_owed {
+                return Err(EvechainError::Validation(
+                    "fully recovered or repaid loan cannot be liquidated".to_string(),
                 ));
             }
             if loan.collateral_locked > 0 {
