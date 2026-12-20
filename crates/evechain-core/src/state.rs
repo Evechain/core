@@ -300,6 +300,19 @@ pub struct NetworkLedgerState {
     pub balances: BTreeMap<String, TokenBalanceRecord>,
     pub contracts: BTreeMap<String, VContractEntity>,
     pub loans: BTreeMap<String, VLoanEntity>,
+    /// Optional vector-economy registries. Empty maps are omitted from legacy state roots.
+    #[serde(default)]
+    pub resource_dimensions: BTreeMap<String, ResourceDimension>,
+    #[serde(default)]
+    pub resource_balances: BTreeMap<String, ResourceVectorBalance>,
+    #[serde(default)]
+    pub stakes: BTreeMap<String, StakePosition>,
+    #[serde(default)]
+    pub projections: BTreeMap<String, ProjectionPosition>,
+    #[serde(default)]
+    pub insurance_pools: BTreeMap<String, InsurancePool>,
+    #[serde(default)]
+    pub loan_obligations: BTreeMap<String, LoanObligationTag>,
     #[serde(default)]
     pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
     pub participants: BTreeMap<String, ParticipantRecord>,
@@ -376,6 +389,12 @@ impl NetworkLedgerState {
             balances: BTreeMap::new(),
             contracts: BTreeMap::new(),
             loans: BTreeMap::new(),
+            resource_dimensions: BTreeMap::new(),
+            resource_balances: BTreeMap::new(),
+            stakes: BTreeMap::new(),
+            projections: BTreeMap::new(),
+            insurance_pools: BTreeMap::new(),
+            loan_obligations: BTreeMap::new(),
             deeco_economies: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
@@ -542,6 +561,47 @@ impl NetworkLedgerState {
             root_map.insert(
                 "deeco_economies".to_string(),
                 serde_json::to_value(&self.deeco_economies)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+        }
+        if !self.resource_dimensions.is_empty()
+            || !self.resource_balances.is_empty()
+            || !self.stakes.is_empty()
+            || !self.projections.is_empty()
+            || !self.insurance_pools.is_empty()
+            || !self.loan_obligations.is_empty()
+        {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                EvechainError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert(
+                "resource_dimensions".to_string(),
+                serde_json::to_value(&self.resource_dimensions)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "resource_balances".to_string(),
+                serde_json::to_value(&self.resource_balances)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "stakes".to_string(),
+                serde_json::to_value(&self.stakes)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "projections".to_string(),
+                serde_json::to_value(&self.projections)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "insurance_pools".to_string(),
+                serde_json::to_value(&self.insurance_pools)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "loan_obligations".to_string(),
+                serde_json::to_value(&self.loan_obligations)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
         }
