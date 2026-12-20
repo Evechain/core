@@ -116,20 +116,23 @@ fn debit_asset(
                     "resource dimension {dimension_id} not found"
                 )));
             }
-            let mut balance = state
-                .resource_balances
-                .get(wallet_id)
-                .cloned()
-                .unwrap_or(ResourceVectorBalance {
-                    wallet_id: wallet_id.to_string(),
-                    vector: ResourceVector::default(),
-                    updated_at_ms: timestamp_ms,
-                    version: 0,
-                });
+            let mut balance =
+                state
+                    .resource_balances
+                    .get(wallet_id)
+                    .cloned()
+                    .unwrap_or(ResourceVectorBalance {
+                        wallet_id: wallet_id.to_string(),
+                        vector: ResourceVector::default(),
+                        updated_at_ms: timestamp_ms,
+                        version: 0,
+                    });
             balance.vector.checked_sub(dimension_id, amount)?;
             balance.updated_at_ms = timestamp_ms;
             balance.version = balance_version_next(balance.version)?;
-            state.resource_balances.insert(wallet_id.to_string(), balance);
+            state
+                .resource_balances
+                .insert(wallet_id.to_string(), balance);
         }
     }
     Ok(())
@@ -149,13 +152,17 @@ fn credit_asset(
         EconomicAsset::Token(token_id) => {
             let token = verify_token_exists(state, token_id)?.clone();
             let key = NetworkLedgerState::balance_key(token_id, wallet_id);
-            let mut balance = state.balances.get(&key).cloned().unwrap_or(TokenBalanceRecord {
-                token_id: token_id.clone(),
-                wallet_id: wallet_id.to_string(),
-                vector: TokenVector::zero(),
-                updated_at_ms: timestamp_ms,
-                version: 0,
-            });
+            let mut balance = state
+                .balances
+                .get(&key)
+                .cloned()
+                .unwrap_or(TokenBalanceRecord {
+                    token_id: token_id.clone(),
+                    wallet_id: wallet_id.to_string(),
+                    vector: TokenVector::zero(),
+                    updated_at_ms: timestamp_ms,
+                    version: 0,
+                });
             balance.vector = balance.vector.checked_add_token(amount)?;
             balance.updated_at_ms = timestamp_ms;
             balance.version = balance_version_next(balance.version)?;
@@ -172,20 +179,23 @@ fn credit_asset(
                     "resource dimension {dimension_id} not found"
                 )));
             }
-            let mut balance = state
-                .resource_balances
-                .get(wallet_id)
-                .cloned()
-                .unwrap_or(ResourceVectorBalance {
-                    wallet_id: wallet_id.to_string(),
-                    vector: ResourceVector::default(),
-                    updated_at_ms: timestamp_ms,
-                    version: 0,
-                });
+            let mut balance =
+                state
+                    .resource_balances
+                    .get(wallet_id)
+                    .cloned()
+                    .unwrap_or(ResourceVectorBalance {
+                        wallet_id: wallet_id.to_string(),
+                        vector: ResourceVector::default(),
+                        updated_at_ms: timestamp_ms,
+                        version: 0,
+                    });
             balance.vector.checked_add(dimension_id, amount)?;
             balance.updated_at_ms = timestamp_ms;
             balance.version = balance_version_next(balance.version)?;
-            state.resource_balances.insert(wallet_id.to_string(), balance);
+            state
+                .resource_balances
+                .insert(wallet_id.to_string(), balance);
         }
     }
     Ok(())
@@ -212,11 +222,7 @@ fn move_asset(
     Ok(())
 }
 
-fn asset_balance(
-    state: &NetworkLedgerState,
-    asset: &EconomicAsset,
-    wallet_id: &str,
-) -> u128 {
+fn asset_balance(state: &NetworkLedgerState, asset: &EconomicAsset, wallet_id: &str) -> u128 {
     match asset {
         EconomicAsset::Token(token_id) => state
             .get_balance(token_id, wallet_id)
@@ -237,12 +243,15 @@ pub fn verify_resource_supply_conservation(
     let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
         EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
     })?;
-    let total = state.resource_balances.values().try_fold(0u128, |sum, balance| {
-        sum.checked_add(balance.vector.get(dimension_id))
-            .ok_or_else(|| {
-                EvechainError::Validation("resource supply total overflow".to_string())
-            })
-    })?;
+    let total = state
+        .resource_balances
+        .values()
+        .try_fold(0u128, |sum, balance| {
+            sum.checked_add(balance.vector.get(dimension_id))
+                .ok_or_else(|| {
+                    EvechainError::Validation("resource supply total overflow".to_string())
+                })
+        })?;
     if total != dimension.total_supply {
         return Err(EvechainError::Validation(format!(
             "resource dimension {dimension_id} supply mismatch: balances={total}, registry={}",
@@ -317,12 +326,11 @@ pub fn replay_vector_economy_event(
             "vector economy event belongs to another network or event domain".to_string(),
         ));
     }
-    let action: VectorEconomyAction = serde_json::from_value(
-        event.payload.get("action").cloned().ok_or_else(|| {
+    let action: VectorEconomyAction =
+        serde_json::from_value(event.payload.get("action").cloned().ok_or_else(|| {
             EvechainError::Serialization("missing action in vector economy event".to_string())
-        })?,
-    )
-    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+        })?)
+        .map_err(|error| EvechainError::Serialization(error.to_string()))?;
     if action.operation_name() != event.operation || action.entity_id() != event.entity_id {
         return Err(EvechainError::Validation(
             "vector economy event does not match its committed action".to_string(),
@@ -391,9 +399,13 @@ pub(crate) fn apply_vector_economy_action_inner(
             dimension_id,
             unit_value_base,
         } => {
-            let dimension = state.resource_dimensions.get(dimension_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
+            let dimension = state
+                .resource_dimensions
+                .get(dimension_id)
+                .cloned()
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
             let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
             issuer.verify_permission(
                 actor_pubkey,
@@ -402,9 +414,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 None,
                 timestamp_ms,
             )?;
-            let updated = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
+            let updated = state
+                .resource_dimensions
+                .get_mut(dimension_id)
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
             updated.unit_value_base = *unit_value_base;
             updated.version = balance_version_next(updated.version)?;
         }
@@ -418,9 +433,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .get(dimension_id)
                 .cloned()
                 .ok_or_else(|| {
-                    EvechainError::NotFound(format!(
-                        "resource dimension {dimension_id} not found"
-                    ))
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
                 })?;
             let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
             issuer.verify_permission(
@@ -448,9 +461,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 *amount,
                 timestamp_ms,
             )?;
-            let entry = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
+            let entry = state
+                .resource_dimensions
+                .get_mut(dimension_id)
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
             entry.total_supply = next_supply;
             entry.version = balance_version_next(entry.version)?;
             verify_resource_supply_conservation(state, dimension_id)?;
@@ -461,14 +477,9 @@ pub(crate) fn apply_vector_economy_action_inner(
             to_wallet_id,
             amount,
         } => {
-            let dimension = state
-                .resource_dimensions
-                .get(dimension_id)
-                .ok_or_else(|| {
-                    EvechainError::NotFound(format!(
-                        "resource dimension {dimension_id} not found"
-                    ))
-                })?;
+            let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
             if !dimension.transferable {
                 return Err(EvechainError::Validation(format!(
                     "resource dimension {dimension_id} is non-transferable"
@@ -520,7 +531,9 @@ pub(crate) fn apply_vector_economy_action_inner(
             lock_duration_ms,
         } => {
             if state.stakes.contains_key(stake_id) {
-                return Err(EvechainError::AlreadyExists(format!("stake {stake_id} already exists")));
+                return Err(EvechainError::AlreadyExists(format!(
+                    "stake {stake_id} already exists"
+                )));
             }
             verify_asset_exists(state, asset)?;
             verify_wallet_exists(state, wallet_id)?;
@@ -564,9 +577,10 @@ pub(crate) fn apply_vector_economy_action_inner(
             );
         }
         VectorEconomyAction::RequestUnstake { stake_id } => {
-            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("stake {stake_id} not found"))
-            })?;
+            let mut stake =
+                state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!("stake {stake_id} not found"))
+                })?;
             if stake.status != StakeStatus::Active {
                 return Err(EvechainError::Validation(
                     "only an active stake can request unstaking".to_string(),
@@ -607,9 +621,10 @@ pub(crate) fn apply_vector_economy_action_inner(
             state.stakes.insert(stake_id.clone(), stake);
         }
         VectorEconomyAction::CompleteUnstake { stake_id } => {
-            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("stake {stake_id} not found"))
-            })?;
+            let mut stake =
+                state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!("stake {stake_id} not found"))
+                })?;
             if stake.status != StakeStatus::Unstaking
                 || stake.withdrawable_at_ms.is_none_or(|at| timestamp_ms < at)
             {
@@ -645,9 +660,10 @@ pub(crate) fn apply_vector_economy_action_inner(
             stake.slashed_total = stake.slashed_total.checked_add(penalty).ok_or_else(|| {
                 EvechainError::Validation("stake slash total overflow".to_string())
             })?;
-            stake.withdrawn_amount = stake.withdrawn_amount.checked_add(payout).ok_or_else(|| {
-                EvechainError::Validation("stake withdrawn total overflow".to_string())
-            })?;
+            stake.withdrawn_amount =
+                stake.withdrawn_amount.checked_add(payout).ok_or_else(|| {
+                    EvechainError::Validation("stake withdrawn total overflow".to_string())
+                })?;
             stake.amount = 0;
             stake.pending_penalty = 0;
             stake.status = if penalty > 0 {
@@ -705,7 +721,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                 })
             })?;
             if total_weight == 0 {
-                return Err(EvechainError::Validation("stake reward pool weight is zero".to_string()));
+                return Err(EvechainError::Validation(
+                    "stake reward pool weight is zero".to_string(),
+                ));
             }
             let reward_wallet = stake_reward_wallet_id(asset, *risk_class);
             move_asset(
@@ -723,12 +741,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                         EvechainError::Validation("stake reward allocation underflow".to_string())
                     })?
                 } else {
-                    amount
-                        .checked_mul(weight_for(snapshot)?)
-                        .ok_or_else(|| {
-                            EvechainError::Validation("stake reward allocation overflow".to_string())
-                        })?
-                        / total_weight
+                    amount.checked_mul(weight_for(snapshot)?).ok_or_else(|| {
+                        EvechainError::Validation("stake reward allocation overflow".to_string())
+                    })? / total_weight
                 };
                 allocated = allocated.checked_add(share).ok_or_else(|| {
                     EvechainError::Validation("stake reward allocation sum overflow".to_string())
@@ -736,9 +751,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                 let stake = state.stakes.get_mut(&snapshot.stake_id).ok_or_else(|| {
                     EvechainError::NotFound(format!("stake {} not found", snapshot.stake_id))
                 })?;
-                stake.rewards_accrued = stake.rewards_accrued.checked_add(share).ok_or_else(|| {
-                    EvechainError::Validation("stake accrued reward overflow".to_string())
-                })?;
+                stake.rewards_accrued =
+                    stake.rewards_accrued.checked_add(share).ok_or_else(|| {
+                        EvechainError::Validation("stake accrued reward overflow".to_string())
+                    })?;
                 let source_total = stake.rewards_by_source.entry(*source).or_default();
                 *source_total = source_total.checked_add(share).ok_or_else(|| {
                     EvechainError::Validation("stake reward source total overflow".to_string())
@@ -747,11 +763,14 @@ pub(crate) fn apply_vector_economy_action_inner(
             }
         }
         VectorEconomyAction::ClaimStakeRewards { stake_id } => {
-            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("stake {stake_id} not found"))
-            })?;
+            let mut stake =
+                state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!("stake {stake_id} not found"))
+                })?;
             if stake.rewards_accrued == 0 {
-                return Err(EvechainError::Validation("stake has no claimable rewards".to_string()));
+                return Err(EvechainError::Validation(
+                    "stake has no claimable rewards".to_string(),
+                ));
             }
             verify_asset_permission(
                 state,
@@ -790,9 +809,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "stake slashing requires an active network signer".to_string(),
                 ));
             }
-            let mut stake = state.stakes.get(stake_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("stake {stake_id} not found"))
-            })?;
+            let mut stake =
+                state.stakes.get(stake_id).cloned().ok_or_else(|| {
+                    EvechainError::NotFound(format!("stake {stake_id} not found"))
+                })?;
             if stake.status != StakeStatus::Active || *amount > stake.amount {
                 return Err(EvechainError::Validation(
                     "stake slash amount exceeds active stake".to_string(),
@@ -807,9 +827,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                 *amount,
                 timestamp_ms,
             )?;
-            stake.amount = stake.amount.checked_sub(*amount).ok_or_else(|| {
-                EvechainError::Validation("stake slash underflow".to_string())
-            })?;
+            stake.amount = stake
+                .amount
+                .checked_sub(*amount)
+                .ok_or_else(|| EvechainError::Validation("stake slash underflow".to_string()))?;
             stake.slashed_total = stake.slashed_total.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("stake slash total overflow".to_string())
             })?;
@@ -882,9 +903,14 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "projection settlement requires an active network signer".to_string(),
                 ));
             }
-            let mut projection = state.projections.get(projection_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("projection {projection_id} not found"))
-            })?;
+            let mut projection =
+                state
+                    .projections
+                    .get(projection_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        EvechainError::NotFound(format!("projection {projection_id} not found"))
+                    })?;
             if projection.status != ProjectionStatus::Active
                 || timestamp_ms < projection.settlement_after_ms
             {
@@ -895,7 +921,9 @@ pub(crate) fn apply_vector_economy_action_inner(
             let max_loss = projection
                 .principal
                 .checked_mul(projection.max_loss_bps as u128)
-                .ok_or_else(|| EvechainError::Validation("projection loss cap overflow".to_string()))?
+                .ok_or_else(|| {
+                    EvechainError::Validation("projection loss cap overflow".to_string())
+                })?
                 / 10_000;
             if *loss > max_loss || *loss > projection.principal {
                 return Err(EvechainError::Validation(
@@ -930,16 +958,14 @@ pub(crate) fn apply_vector_economy_action_inner(
             projection.loss_amount = *loss;
             projection.gain_amount = *gain;
             projection.outcome_tag = Some(outcome_tag.clone());
-            projection.outcome_hash = Some(blake3_hex(
-                &canonical_json_bytes(&(
-                    projection_id,
-                    projection.principal,
-                    gain,
-                    loss,
-                    outcome_tag,
-                    timestamp_ms,
-                ))?,
-            ));
+            projection.outcome_hash = Some(blake3_hex(&canonical_json_bytes(&(
+                projection_id,
+                projection.principal,
+                gain,
+                loss,
+                outcome_tag,
+                timestamp_ms,
+            ))?));
             projection.version = balance_version_next(projection.version)?;
             state.projections.insert(projection_id.clone(), projection);
         }
@@ -960,7 +986,10 @@ pub(crate) fn apply_vector_economy_action_inner(
             owner.verify_permission(
                 actor_pubkey,
                 WalletPermission::ManageKeys,
-                match asset { EconomicAsset::Token(id) => Some(id.as_str()), _ => None },
+                match asset {
+                    EconomicAsset::Token(id) => Some(id.as_str()),
+                    _ => None,
+                },
                 None,
                 timestamp_ms,
             )?;
@@ -1004,11 +1033,26 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = insurance_escrow_wallet_id(pool_id);
-            move_asset(state, &pool.asset, provider_wallet_id, &escrow, *amount, timestamp_ms)?;
-            pool.total_contributions = pool.total_contributions.checked_add(*amount).ok_or_else(|| {
-                EvechainError::Validation("insurance contribution total overflow".to_string())
-            })?;
-            let contribution = pool.provider_contributions.entry(provider_wallet_id.clone()).or_default();
+            move_asset(
+                state,
+                &pool.asset,
+                provider_wallet_id,
+                &escrow,
+                *amount,
+                timestamp_ms,
+            )?;
+            pool.total_contributions =
+                pool.total_contributions
+                    .checked_add(*amount)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "insurance contribution total overflow".to_string(),
+                        )
+                    })?;
+            let contribution = pool
+                .provider_contributions
+                .entry(provider_wallet_id.clone())
+                .or_default();
             *contribution = contribution.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance provider contribution overflow".to_string())
             })?;
@@ -1079,10 +1123,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "insurance reference has no remaining exposure".to_string(),
                 ));
             }
-            let maximum_coverage = exposure
-                .checked_mul(pool.coverage_bps as u128)
-                .ok_or_else(|| EvechainError::Validation("insurance coverage limit overflow".to_string()))?
-                / 10_000;
+            let maximum_coverage =
+                exposure
+                    .checked_mul(pool.coverage_bps as u128)
+                    .ok_or_else(|| {
+                        EvechainError::Validation("insurance coverage limit overflow".to_string())
+                    })?
+                    / 10_000;
             if *coverage_amount > maximum_coverage {
                 return Err(EvechainError::Validation(format!(
                     "coverage amount exceeds pool coverage limit {maximum_coverage}"
@@ -1096,27 +1143,45 @@ pub(crate) fn apply_vector_economy_action_inner(
 
             let escrow = insurance_escrow_wallet_id(pool_id);
             let escrow_balance = asset_balance(state, &pool.asset, &escrow);
-            let reward_liability = pool.provider_rewards_accrued.values().try_fold(0u128, |sum, value| {
-                sum.checked_add(*value).ok_or_else(|| {
-                    EvechainError::Validation("insurance reward liability overflow".to_string())
-                })
-            })?;
-            let reserved_coverage = state.insurance_coverages.values()
+            let reward_liability =
+                pool.provider_rewards_accrued
+                    .values()
+                    .try_fold(0u128, |sum, value| {
+                        sum.checked_add(*value).ok_or_else(|| {
+                            EvechainError::Validation(
+                                "insurance reward liability overflow".to_string(),
+                            )
+                        })
+                    })?;
+            let reserved_coverage = state
+                .insurance_coverages
+                .values()
                 .filter(|coverage| coverage.pool_id == *pool_id && coverage.active)
                 .try_fold(0u128, |sum, coverage| {
-                    sum.checked_add(coverage.coverage_amount.saturating_sub(coverage.claims_paid))
-                        .ok_or_else(|| EvechainError::Validation("insurance coverage commitment overflow".to_string()))
+                    sum.checked_add(
+                        coverage
+                            .coverage_amount
+                            .saturating_sub(coverage.claims_paid),
+                    )
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "insurance coverage commitment overflow".to_string(),
+                        )
+                    })
                 })?;
             let unencumbered = escrow_balance.saturating_sub(reward_liability);
             if *coverage_amount > unencumbered.saturating_sub(reserved_coverage) {
                 return Err(EvechainError::Validation(
-                    "insurance pool lacks unencumbered capital for this coverage commitment".to_string(),
+                    "insurance pool lacks unencumbered capital for this coverage commitment"
+                        .to_string(),
                 ));
             }
 
             let premium_product = coverage_amount
                 .checked_mul(pool.premium_bps as u128)
-                .ok_or_else(|| EvechainError::Validation("insurance premium overflow".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::Validation("insurance premium overflow".to_string())
+                })?;
             let premium_floor = premium_product / 10_000;
             let premium = if premium_product % 10_000 == 0 {
                 premium_floor
@@ -1135,20 +1200,32 @@ pub(crate) fn apply_vector_economy_action_inner(
                     Some(premium),
                     timestamp_ms,
                 )?;
-                move_asset(state, &pool.asset, insured_wallet_id, &escrow, premium, timestamp_ms)?;
+                move_asset(
+                    state,
+                    &pool.asset,
+                    insured_wallet_id,
+                    &escrow,
+                    premium,
+                    timestamp_ms,
+                )?;
 
                 // Half of every premium is allocated pro-rata to capital providers;
                 // the other half remains in the pool as additional loss-absorbing reserve.
                 let provider_reward_pool = premium / 2;
                 if provider_reward_pool > 0 {
-                    let providers: Vec<(String, u128)> = pool.provider_contributions.iter()
+                    let providers: Vec<(String, u128)> = pool
+                        .provider_contributions
+                        .iter()
                         .map(|(wallet, amount)| (wallet.clone(), *amount))
                         .collect();
-                    let total_provider_weight = providers.iter().try_fold(0u128, |sum, (_, amount)| {
-                        sum.checked_add(*amount).ok_or_else(|| {
-                            EvechainError::Validation("insurance provider weight overflow".to_string())
-                        })
-                    })?;
+                    let total_provider_weight =
+                        providers.iter().try_fold(0u128, |sum, (_, amount)| {
+                            sum.checked_add(*amount).ok_or_else(|| {
+                                EvechainError::Validation(
+                                    "insurance provider weight overflow".to_string(),
+                                )
+                            })
+                        })?;
                     if total_provider_weight == 0 {
                         return Err(EvechainError::Validation(
                             "insurance premium cannot be distributed without providers".to_string(),
@@ -1158,20 +1235,30 @@ pub(crate) fn apply_vector_economy_action_inner(
                     for (index, (provider_wallet_id, weight)) in providers.iter().enumerate() {
                         let share = if index + 1 == providers.len() {
                             provider_reward_pool.checked_sub(allocated).ok_or_else(|| {
-                                EvechainError::Validation("insurance reward remainder underflow".to_string())
+                                EvechainError::Validation(
+                                    "insurance reward remainder underflow".to_string(),
+                                )
                             })?
                         } else {
-                            provider_reward_pool
-                                .checked_mul(*weight)
-                                .ok_or_else(|| EvechainError::Validation("insurance reward share overflow".to_string()))?
-                                / total_provider_weight
+                            provider_reward_pool.checked_mul(*weight).ok_or_else(|| {
+                                EvechainError::Validation(
+                                    "insurance reward share overflow".to_string(),
+                                )
+                            })? / total_provider_weight
                         };
                         allocated = allocated.checked_add(share).ok_or_else(|| {
-                            EvechainError::Validation("insurance reward allocation overflow".to_string())
+                            EvechainError::Validation(
+                                "insurance reward allocation overflow".to_string(),
+                            )
                         })?;
-                        let accrued = pool.provider_rewards_accrued.entry(provider_wallet_id.clone()).or_default();
+                        let accrued = pool
+                            .provider_rewards_accrued
+                            .entry(provider_wallet_id.clone())
+                            .or_default();
                         *accrued = accrued.checked_add(share).ok_or_else(|| {
-                            EvechainError::Validation("insurance provider reward overflow".to_string())
+                            EvechainError::Validation(
+                                "insurance provider reward overflow".to_string(),
+                            )
                         })?;
                     }
                 }
@@ -1207,7 +1294,11 @@ pub(crate) fn apply_vector_economy_action_inner(
             let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
                 EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
             })?;
-            let accrued = pool.provider_rewards_accrued.get(provider_wallet_id).copied().unwrap_or(0);
+            let accrued = pool
+                .provider_rewards_accrued
+                .get(provider_wallet_id)
+                .copied()
+                .unwrap_or(0);
             if *amount > accrued || *amount == 0 {
                 return Err(EvechainError::Validation(
                     "insurance provider reward claim exceeds accrued rewards".to_string(),
@@ -1223,18 +1314,31 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = insurance_escrow_wallet_id(pool_id);
-            move_asset(state, &pool.asset, &escrow, provider_wallet_id, *amount, timestamp_ms)?;
+            move_asset(
+                state,
+                &pool.asset,
+                &escrow,
+                provider_wallet_id,
+                *amount,
+                timestamp_ms,
+            )?;
             let remaining = accrued.checked_sub(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance provider reward underflow".to_string())
             })?;
             if remaining == 0 {
                 pool.provider_rewards_accrued.remove(provider_wallet_id);
             } else {
-                pool.provider_rewards_accrued.insert(provider_wallet_id.clone(), remaining);
+                pool.provider_rewards_accrued
+                    .insert(provider_wallet_id.clone(), remaining);
             }
-            pool.total_provider_rewards_paid = pool.total_provider_rewards_paid.checked_add(*amount).ok_or_else(|| {
-                EvechainError::Validation("insurance provider rewards paid overflow".to_string())
-            })?;
+            pool.total_provider_rewards_paid = pool
+                .total_provider_rewards_paid
+                .checked_add(*amount)
+                .ok_or_else(|| {
+                    EvechainError::Validation(
+                        "insurance provider rewards paid overflow".to_string(),
+                    )
+                })?;
             pool.version = balance_version_next(pool.version)?;
             state.insurance_pools.insert(pool_id.clone(), pool);
         }
@@ -1254,9 +1358,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "insurance claim {claim_id} already exists"
                 )));
             }
-            let mut coverage = state.insurance_coverages.get(coverage_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("insurance coverage {coverage_id} not found"))
-            })?;
+            let mut coverage = state
+                .insurance_coverages
+                .get(coverage_id)
+                .cloned()
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("insurance coverage {coverage_id} not found"))
+                })?;
             if coverage.pool_id != *pool_id
                 || coverage.reference_kind != *reference_kind
                 || coverage.reference_id != *reference_id
@@ -1286,11 +1394,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                     };
                     let owed = principal
                         .checked_add(loan.accrued_interest)
-                        .ok_or_else(|| EvechainError::Validation("loan debt overflow".to_string()))?;
+                        .ok_or_else(|| {
+                            EvechainError::Validation("loan debt overflow".to_string())
+                        })?;
                     (
                         loan.lender_wallet_id.clone(),
-                        owed
-                            .saturating_sub(loan.repaid_amount)
+                        owed.saturating_sub(loan.repaid_amount)
                             .saturating_sub(loan.obligations_recovered),
                     )
                 }
@@ -1304,7 +1413,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                         || projection.loss_amount == 0
                     {
                         return Err(EvechainError::Validation(
-                            "projection insurance claim requires matching settled-loss coverage".to_string(),
+                            "projection insurance claim requires matching settled-loss coverage"
+                                .to_string(),
                         ));
                     }
                     (projection.wallet_id.clone(), projection.loss_amount)
@@ -1319,7 +1429,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                 None,
                 timestamp_ms,
             )?;
-            let remaining_coverage = coverage.coverage_amount.saturating_sub(coverage.claims_paid);
+            let remaining_coverage = coverage
+                .coverage_amount
+                .saturating_sub(coverage.claims_paid);
             let remaining_exposure = exposure.saturating_sub(coverage.claims_paid);
             if *amount > remaining_coverage || *amount > remaining_exposure {
                 return Err(EvechainError::Validation(format!(
@@ -1333,7 +1445,14 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "claim exceeds available insurance pool balance (available={available})"
                 )));
             }
-            move_asset(state, &pool.asset, &escrow, &beneficiary, *amount, timestamp_ms)?;
+            move_asset(
+                state,
+                &pool.asset,
+                &escrow,
+                &beneficiary,
+                *amount,
+                timestamp_ms,
+            )?;
             coverage.claims_paid = coverage.claims_paid.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance coverage claims total overflow".to_string())
             })?;
@@ -1341,7 +1460,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                 coverage.active = false;
             }
             coverage.version = balance_version_next(coverage.version)?;
-            state.insurance_coverages.insert(coverage_id.clone(), coverage);
+            state
+                .insurance_coverages
+                .insert(coverage_id.clone(), coverage);
             pool.claims.insert(claim_id.clone(), *amount);
             pool.total_claims = pool.total_claims.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("insurance claim total overflow".to_string())
@@ -1349,7 +1470,6 @@ pub(crate) fn apply_vector_economy_action_inner(
             pool.version = balance_version_next(pool.version)?;
             state.insurance_pools.insert(pool_id.clone(), pool);
         }
-
     }
     Ok(())
 }
@@ -1401,8 +1521,12 @@ mod tests {
             Vec::new(),
         );
         let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
-        state.wallets.insert("wallet_a".to_string(), test_wallet("wallet_a", "actor"));
-        state.wallets.insert("wallet_b".to_string(), test_wallet("wallet_b", "actor_b"));
+        state
+            .wallets
+            .insert("wallet_a".to_string(), test_wallet("wallet_a", "actor"));
+        state
+            .wallets
+            .insert("wallet_b".to_string(), test_wallet("wallet_b", "actor_b"));
         state
     }
 
@@ -1424,7 +1548,10 @@ mod tests {
             amount: 1_000,
         };
         apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 1_000);
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            1_000
+        );
 
         let create_stake = VectorEconomyAction::CreateStake {
             stake_id: "stake_1".to_string(),
@@ -1435,8 +1562,16 @@ mod tests {
             lock_duration_ms: 100_000,
         };
         let event = apply_vector_economy_action(&mut state, &create_stake, "actor", 100).unwrap();
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 500);
-        assert_eq!(state.resource_balances["stake_escrow::stake_1"].vector.get("compute"), 500);
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            500
+        );
+        assert_eq!(
+            state.resource_balances["stake_escrow::stake_1"]
+                .vector
+                .get("compute"),
+            500
+        );
         verify_resource_supply_conservation(&state, "compute").unwrap();
 
         let before_replay = {
@@ -1453,7 +1588,9 @@ mod tests {
                 "wallet_a".to_string(),
                 ResourceVectorBalance {
                     wallet_id: "wallet_a".to_string(),
-                    vector: ResourceVector { dimensions: BTreeMap::from([("compute".to_string(), 1_000)]) },
+                    vector: ResourceVector {
+                        dimensions: BTreeMap::from([("compute".to_string(), 1_000)]),
+                    },
                     updated_at_ms: 2,
                     version: 1,
                 },
@@ -1462,7 +1599,10 @@ mod tests {
         };
         let mut replay_state = before_replay;
         replay_vector_economy_event(&mut replay_state, &event).unwrap();
-        assert_eq!(replay_state.stakes.get("stake_1"), state.stakes.get("stake_1"));
+        assert_eq!(
+            replay_state.stakes.get("stake_1"),
+            state.stakes.get("stake_1")
+        );
         assert_eq!(
             replay_state.resource_balances.get("stake_escrow::stake_1"),
             state.resource_balances.get("stake_escrow::stake_1")
@@ -1475,20 +1615,21 @@ mod tests {
         let complete = VectorEconomyAction::CompleteUnstake {
             stake_id: "stake_1".to_string(),
         };
-        apply_vector_economy_action(
-            &mut state,
-            &complete,
-            "actor",
-            200 + UNSTAKE_COOLDOWN_MS,
-        ).unwrap();
+        apply_vector_economy_action(&mut state, &complete, "actor", 200 + UNSTAKE_COOLDOWN_MS)
+            .unwrap();
 
         let stake = state.stakes.get("stake_1").unwrap();
         assert_eq!(stake.status, StakeStatus::Slashed);
         assert_eq!(stake.slashed_total, 5);
         assert_eq!(stake.withdrawn_amount, 495);
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 995);
         assert_eq!(
-            state.resource_balances["reserve::early-unstake::compute"].vector.get("compute"),
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            995
+        );
+        assert_eq!(
+            state.resource_balances["reserve::early-unstake::compute"]
+                .vector
+                .get("compute"),
             5
         );
         verify_resource_supply_conservation(&state, "compute").unwrap();
@@ -1639,10 +1780,18 @@ mod tests {
         let pool = state.insurance_pools.get("pool_1").unwrap();
         assert_eq!(pool.total_claims, 10);
         assert_eq!(pool.total_provider_rewards_paid, 5);
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 990);
-        assert_eq!(state.resource_balances["wallet_b"].vector.get("energy"), 505);
         assert_eq!(
-            state.resource_balances[&insurance_escrow_wallet_id("pool_1")].vector.get("energy"),
+            state.resource_balances["wallet_a"].vector.get("energy"),
+            990
+        );
+        assert_eq!(
+            state.resource_balances["wallet_b"].vector.get("energy"),
+            505
+        );
+        assert_eq!(
+            state.resource_balances[&insurance_escrow_wallet_id("pool_1")]
+                .vector
+                .get("energy"),
             495
         );
         verify_resource_supply_conservation(&state, "energy").unwrap();
@@ -1669,7 +1818,8 @@ mod tests {
             },
             "actor",
             2,
-        ).unwrap();
+        )
+        .unwrap();
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::CreateStake {
@@ -1682,7 +1832,8 @@ mod tests {
             },
             "actor",
             3,
-        ).unwrap();
+        )
+        .unwrap();
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::FundStakeRewards {
@@ -1694,10 +1845,13 @@ mod tests {
             },
             "actor",
             4,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(state.stakes["stake_reward"].rewards_accrued, 100);
         assert_eq!(
-            state.stakes["stake_reward"].rewards_by_source.get(&StakeRewardSource::LendingInterest),
+            state.stakes["stake_reward"]
+                .rewards_by_source
+                .get(&StakeRewardSource::LendingInterest),
             Some(&100)
         );
         apply_vector_economy_action(
@@ -1707,10 +1861,14 @@ mod tests {
             },
             "actor",
             5,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(state.stakes["stake_reward"].rewards_claimed, 100);
         assert!(state.stakes["stake_reward"].rewards_by_source.is_empty());
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("energy"), 600);
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("energy"),
+            600
+        );
         verify_resource_supply_conservation(&state, "energy").unwrap();
     }
 }
