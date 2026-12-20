@@ -312,6 +312,8 @@ pub struct NetworkLedgerState {
     #[serde(default)]
     pub insurance_pools: BTreeMap<String, InsurancePool>,
     #[serde(default)]
+    pub insurance_coverages: BTreeMap<String, InsuranceCoverage>,
+    #[serde(default)]
     pub loan_obligations: BTreeMap<String, LoanObligationTag>,
     #[serde(default)]
     pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
@@ -394,6 +396,7 @@ impl NetworkLedgerState {
             stakes: BTreeMap::new(),
             projections: BTreeMap::new(),
             insurance_pools: BTreeMap::new(),
+            insurance_coverages: BTreeMap::new(),
             loan_obligations: BTreeMap::new(),
             deeco_economies: BTreeMap::new(),
             participants: BTreeMap::new(),
@@ -569,6 +572,7 @@ impl NetworkLedgerState {
             || !self.stakes.is_empty()
             || !self.projections.is_empty()
             || !self.insurance_pools.is_empty()
+            || !self.insurance_coverages.is_empty()
             || !self.loan_obligations.is_empty()
         {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
@@ -597,6 +601,11 @@ impl NetworkLedgerState {
             root_map.insert(
                 "insurance_pools".to_string(),
                 serde_json::to_value(&self.insurance_pools)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "insurance_coverages".to_string(),
+                serde_json::to_value(&self.insurance_coverages)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
             root_map.insert(
