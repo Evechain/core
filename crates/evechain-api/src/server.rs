@@ -154,6 +154,8 @@ fn build_router_with_profile(
         .route("/v1/economy/stakes", get(routes::economy::list_stakes))
         .route("/v1/economy/projections", get(routes::economy::list_projections))
         .route("/v1/economy/insurance-pools", get(routes::economy::list_insurance_pools))
+        .route("/v1/economy/insurance-coverages", get(routes::economy::list_insurance_coverages))
+        .route("/v1/economy/loan-obligations", get(routes::economy::list_loan_obligations))
         .route("/v1/tokens", get(routes::tokens::list_tokens))
         .route("/v1/tokens/:token_id", get(routes::tokens::get_token))
         .route(
