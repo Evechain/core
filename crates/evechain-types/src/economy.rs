@@ -232,6 +232,8 @@ pub struct StakePosition {
     pub rewards_accrued: u128,
     pub rewards_claimed: u128,
     #[serde(default)]
+    pub rewards_by_source: BTreeMap<StakeRewardSource, u128>,
+    #[serde(default)]
     pub withdrawn_amount: u128,
     pub slashed_total: u128,
     pub early_exit_count: u32,
