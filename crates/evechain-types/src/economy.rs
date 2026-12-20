@@ -259,11 +259,32 @@ pub struct InsurancePool {
     pub coverage_bps: u16,
     pub premium_bps: u16,
     pub total_contributions: u128,
+    pub total_premiums: u128,
     pub total_claims: u128,
+    pub total_provider_rewards_paid: u128,
     pub claims: BTreeMap<String, u128>,
     #[serde(default)]
     pub claimed_references: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub insured_references: std::collections::BTreeSet<String>,
     pub provider_contributions: BTreeMap<String, u128>,
+    #[serde(default)]
+    pub provider_rewards_accrued: BTreeMap<String, u128>,
+    pub created_at_ms: u64,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InsuranceCoverage {
+    pub coverage_id: String,
+    pub pool_id: String,
+    pub insured_wallet_id: String,
+    pub reference_kind: InsuranceReferenceKind,
+    pub reference_id: String,
+    pub coverage_amount: u128,
+    pub premium_paid: u128,
+    pub claims_paid: u128,
+    pub active: bool,
     pub created_at_ms: u64,
     pub version: u64,
 }
@@ -388,11 +409,25 @@ pub enum VectorEconomyAction {
         provider_wallet_id: String,
         amount: u128,
     },
+    PurchaseInsuranceCoverage {
+        pool_id: String,
+        coverage_id: String,
+        insured_wallet_id: String,
+        reference_kind: InsuranceReferenceKind,
+        reference_id: String,
+        coverage_amount: u128,
+    },
     ClaimInsurance {
         pool_id: String,
+        coverage_id: String,
         claim_id: String,
         reference_kind: InsuranceReferenceKind,
         reference_id: String,
+        amount: u128,
+    },
+    ClaimInsuranceProviderRewards {
+        pool_id: String,
+        provider_wallet_id: String,
         amount: u128,
     },
 }
@@ -522,18 +557,45 @@ impl VectorEconomyAction {
             {
                 Err(bad("insurance contribution requires a pool, provider and positive amount"))
             }
+            Self::PurchaseInsuranceCoverage {
+                pool_id,
+                coverage_id,
+                insured_wallet_id,
+                reference_id,
+                coverage_amount,
+                ..
+            } if pool_id.trim().is_empty()
+                || coverage_id.trim().is_empty()
+                || insured_wallet_id.trim().is_empty()
+                || reference_id.trim().is_empty()
+                || *coverage_amount == 0 =>
+            {
+                Err(bad("insurance coverage requires a pool, coverage ID, insured wallet, reference and positive amount"))
+            }
             Self::ClaimInsurance {
                 pool_id,
+                coverage_id,
                 claim_id,
                 reference_id,
                 amount,
                 ..
             } if pool_id.trim().is_empty()
+                || coverage_id.trim().is_empty()
                 || claim_id.trim().is_empty()
                 || reference_id.trim().is_empty()
                 || *amount == 0 =>
             {
-                Err(bad("insurance claim requires a pool, claim, reference and positive amount"))
+                Err(bad("insurance claim requires a pool, coverage, claim, reference and positive amount"))
+            }
+            Self::ClaimInsuranceProviderRewards {
+                pool_id,
+                provider_wallet_id,
+                amount,
+            } if pool_id.trim().is_empty()
+                || provider_wallet_id.trim().is_empty()
+                || *amount == 0 =>
+            {
+                Err(bad("insurance provider reward claim requires a pool, wallet and positive amount"))
             }
             _ => Ok(()),
         }
@@ -555,7 +617,9 @@ impl VectorEconomyAction {
             Self::SettleProjection { .. } => "VEC_ECONOMY_PROJECTION_SETTLE",
             Self::CreateInsurancePool { .. } => "VEC_ECONOMY_INSURANCE_CREATE",
             Self::ContributeInsurance { .. } => "VEC_ECONOMY_INSURANCE_CONTRIBUTE",
+            Self::PurchaseInsuranceCoverage { .. } => "VEC_ECONOMY_INSURANCE_COVERAGE_PURCHASE",
             Self::ClaimInsurance { .. } => "VEC_ECONOMY_INSURANCE_CLAIM",
+            Self::ClaimInsuranceProviderRewards { .. } => "VEC_ECONOMY_INSURANCE_REWARD_CLAIM",
         }
     }
 
@@ -575,7 +639,9 @@ impl VectorEconomyAction {
             | Self::SettleProjection { projection_id, .. } => projection_id,
             Self::CreateInsurancePool { pool_id, .. }
             | Self::ContributeInsurance { pool_id, .. }
-            | Self::ClaimInsurance { pool_id, .. } => pool_id,
+            | Self::PurchaseInsuranceCoverage { pool_id, .. }
+            | Self::ClaimInsurance { pool_id, .. }
+            | Self::ClaimInsuranceProviderRewards { pool_id, .. } => pool_id,
         }
     }
 }
