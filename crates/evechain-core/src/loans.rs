@@ -357,7 +357,9 @@ fn compute_borrowing_power_with_reserved_balance(
             let outstanding = if loan.status == LoanStatus::Created {
                 loan.principal
             } else {
-                loan.disbursed_amount.saturating_sub(loan.repaid_amount)
+                loan.disbursed_amount
+                    .saturating_sub(loan.repaid_amount)
+                    .saturating_sub(loan.obligations_recovered)
             };
             let unsecured = outstanding.saturating_sub(loan.collateral_locked);
             total.checked_add(unsecured).ok_or_else(|| {
@@ -1116,6 +1118,36 @@ pub fn apply_execute_loan(
                     )));
                 }
             }
+        }
+        "recover" => {
+            if loan.status != LoanStatus::Active || !loan.defaulted {
+                return Err(EvechainError::Validation(
+                    "tagged vector recovery requires an active defaulted loan".to_string(),
+                ));
+            }
+            lender.verify_permission(
+                actor_pubkey,
+                WalletPermission::LoanInteract,
+                Some(&loan.token_id),
+                None,
+                timestamp_ms,
+            )?;
+            let recovered = recover_tagged_loan_vectors(
+                state,
+                &loan.loan_id,
+                &loan.lender_wallet_id,
+                u128::MAX,
+                timestamp_ms,
+            )?;
+            if recovered == 0 {
+                return Err(EvechainError::Validation(
+                    "there are no recoverable tagged vectors for this loan".to_string(),
+                ));
+            }
+            loan.obligations_recovered = loan
+                .obligations_recovered
+                .checked_add(recovered)
+                .ok_or_else(|| EvechainError::Validation("recovered obligation total overflow".to_string()))?;
         }
         "liquidate" => {
             if loan.status != LoanStatus::Active {
