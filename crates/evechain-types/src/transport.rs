@@ -143,8 +143,7 @@ impl TokenTransportCertificate {
             || self.created_at_ms >= self.intent.expires_at_ms
         {
             return Err(VNetworkError::Consensus(
-                "transport certificate timestamp is outside the intent validity window"
-                    .to_string(),
+                "transport certificate timestamp is outside the intent validity window".to_string(),
             ));
         }
         Ok(())

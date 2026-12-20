@@ -379,7 +379,9 @@ fn execute_transfer_internal(
     };
     let fee_discount = base_drain_fee
         .checked_mul(auth_ratio_discount_bps as u128)
-        .ok_or_else(|| EvechainError::Validation("AuthRatio drain discount overflow".to_string()))?
+        .ok_or_else(|| {
+            EvechainError::Validation("AuthRatio drain discount overflow".to_string())
+        })?
         / 10_000;
     let drain_fee = base_drain_fee.checked_sub(fee_discount).ok_or_else(|| {
         EvechainError::Validation("AuthRatio drain discount exceeds base fee".to_string())

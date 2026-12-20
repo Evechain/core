@@ -53,8 +53,7 @@ pub fn verify_token_transport_certificate(
     }
     verify_quorum_certificate_strict(destination, destination_signers, destination_context)?;
 
-    if origin.network_id == destination.network_id
-    {
+    if origin.network_id == destination.network_id {
         return Err(EvechainError::Consensus(
             "origin and destination certificates must belong to distinct network trust domains"
                 .to_string(),

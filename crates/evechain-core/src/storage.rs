@@ -432,12 +432,15 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let expired_height = event.payload
+            let expired_height = event
+                .payload
                 .get("expired_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing storage challenge expired height".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing storage challenge expired height".to_string(),
+                    )
+                })?;
             if state.storage_challenges.get(&challenge.challenge_id) != Some(&challenge)
                 || event.entity_id != challenge.challenge_id
                 || expired_height <= challenge.deadline_height

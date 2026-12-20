@@ -61,10 +61,18 @@ pub fn move_loan_escrow_balance(
 const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
 
 fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
-    event.payload.get(key)
+    event
+        .payload
+        .get(key)
         .and_then(|value| value.as_str())
         .and_then(|value| value.parse::<u128>().ok())
-        .or_else(|| event.payload.get(key).and_then(|value| value.as_u64()).map(u128::from))
+        .or_else(|| {
+            event
+                .payload
+                .get(key)
+                .and_then(|value| value.as_u64())
+                .map(u128::from)
+        })
         .unwrap_or(0)
 }
 
@@ -85,45 +93,64 @@ pub fn compute_auth_ratio_profile(
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
 
-    for event in state.events.iter().filter(|event| {
-        event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms
-    }) {
+    for event in state
+        .events
+        .iter()
+        .filter(|event| event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms)
+    {
         let payload = &event.payload;
-        let from = payload.get("from_wallet_id").and_then(|value| value.as_str());
+        let from = payload
+            .get("from_wallet_id")
+            .and_then(|value| value.as_str());
         let to = payload.get("to_wallet_id").and_then(|value| value.as_str());
         let wallet_field = payload.get("wallet_id").and_then(|value| value.as_str());
-        let borrower = payload.get("borrower_wallet_id").and_then(|value| value.as_str());
-        let lender = payload.get("lender_wallet_id").and_then(|value| value.as_str());
-        let event_token = payload.get("token_id").and_then(|value| value.as_str())
-            .or_else(|| payload.get("collateral_token_id").and_then(|value| value.as_str()));
+        let borrower = payload
+            .get("borrower_wallet_id")
+            .and_then(|value| value.as_str());
+        let lender = payload
+            .get("lender_wallet_id")
+            .and_then(|value| value.as_str());
+        let event_token = payload
+            .get("token_id")
+            .and_then(|value| value.as_str())
+            .or_else(|| {
+                payload
+                    .get("collateral_token_id")
+                    .and_then(|value| value.as_str())
+            });
         let involves_wallet = [from, to, wallet_field, borrower, lender]
             .into_iter()
             .flatten()
             .any(|candidate| candidate == wallet.wallet_id.as_str());
         let independent_flow = if event.operation == "TOKEN_TRANSFER" {
             let independent_sender = from.is_some_and(|sender_id| {
-                state.wallets.get(sender_id)
+                state
+                    .wallets
+                    .get(sender_id)
                     .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey)
             });
             let independent_recipient = to.is_some_and(|recipient_id| {
-                state.wallets.get(recipient_id)
+                state
+                    .wallets
+                    .get(recipient_id)
                     .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey)
             });
             (to == Some(wallet.wallet_id.as_str()) && independent_sender)
                 || (from == Some(wallet.wallet_id.as_str()) && independent_recipient)
         } else if event.operation.starts_with("LOAN_") {
-            let lender = payload.get("lender_wallet_id").and_then(|value| value.as_str());
+            let lender = payload
+                .get("lender_wallet_id")
+                .and_then(|value| value.as_str());
             lender.is_some_and(|lender_id| {
-                state.wallets.get(lender_id)
+                state
+                    .wallets
+                    .get(lender_id)
                     .is_some_and(|record| record.owner_pubkey != wallet.owner_pubkey)
             })
         } else {
             true
         };
-        if !involves_wallet
-            || event_token != Some(token.token_id.as_str())
-            || !independent_flow
-        {
+        if !involves_wallet || event_token != Some(token.token_id.as_str()) || !independent_flow {
             continue;
         }
         active_days.insert(event.timestamp_ms / 86_400_000);
@@ -136,10 +163,12 @@ pub fn compute_auth_ratio_profile(
                 amount
             };
             if to == Some(wallet.wallet_id.as_str()) {
-                if let Some(sender_id) = from.filter(|sender_id| {
-                    *sender_id != wallet.wallet_id.as_str()
-                }) {
-                    let independent_sender = state.wallets.get(sender_id)
+                if let Some(sender_id) =
+                    from.filter(|sender_id| *sender_id != wallet.wallet_id.as_str())
+                {
+                    let independent_sender = state
+                        .wallets
+                        .get(sender_id)
                         .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey);
                     if independent_sender {
                         incoming = incoming.checked_add(net).ok_or_else(|| {
@@ -152,10 +181,12 @@ pub fn compute_auth_ratio_profile(
                 }
             }
             if from == Some(wallet.wallet_id.as_str()) {
-                if let Some(recipient_id) = to.filter(|recipient_id| {
-                    *recipient_id != wallet.wallet_id.as_str()
-                }) {
-                    let independent_recipient = state.wallets.get(recipient_id)
+                if let Some(recipient_id) =
+                    to.filter(|recipient_id| *recipient_id != wallet.wallet_id.as_str())
+                {
+                    let independent_recipient = state
+                        .wallets
+                        .get(recipient_id)
                         .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey);
                     if independent_recipient {
                         outgoing = outgoing.checked_add(amount).ok_or_else(|| {
@@ -177,17 +208,20 @@ pub fn compute_auth_ratio_profile(
     for loan in state.loans.values().filter(|loan| {
         loan.borrower_wallet_id == wallet.wallet_id
             && loan.token_id == token.token_id
-            && state.wallets.get(&loan.lender_wallet_id)
+            && state
+                .wallets
+                .get(&loan.lender_wallet_id)
                 .is_some_and(|lender| lender.owner_pubkey != wallet.owner_pubkey)
     }) {
-        successful_repayments = successful_repayments.saturating_add(
-            loan.repayment_history.len().min(u32::MAX as usize) as u32
-        );
-        repaid_value = repaid_value.checked_add(loan.repaid_amount)
+        successful_repayments = successful_repayments
+            .saturating_add(loan.repayment_history.len().min(u32::MAX as usize) as u32);
+        repaid_value = repaid_value
+            .checked_add(loan.repaid_amount)
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio repayment total overflow".to_string())
             })?;
-        total_disbursed_value = total_disbursed_value.checked_add(loan.disbursed_amount)
+        total_disbursed_value = total_disbursed_value
+            .checked_add(loan.disbursed_amount)
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio disbursed total overflow".to_string())
             })?;
@@ -199,11 +233,12 @@ pub fn compute_auth_ratio_profile(
     let activity_score = (active_days.len() as u128 * 50).min(3_000);
     let breadth_score = ((operations.len() as u128 * 300)
         .saturating_add(external_counterparties.len() as u128 * 200))
-        .min(1_500);
+    .min(1_500);
     let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
-        repaid_value.checked_mul(4_000)
+        repaid_value
+            .checked_mul(4_000)
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio repayment score overflow".to_string())
             })?
@@ -214,8 +249,12 @@ pub fn compute_auth_ratio_profile(
             .min(4_000)
     };
     let penalty = (defaults as u128).saturating_mul(2_000);
-    let score = 2_500u128.saturating_add(activity_score).saturating_add(breadth_score)
-        .saturating_add(repayment_score).saturating_sub(penalty).min(10_000);
+    let score = 2_500u128
+        .saturating_add(activity_score)
+        .saturating_add(breadth_score)
+        .saturating_add(repayment_score)
+        .saturating_sub(penalty)
+        .min(10_000);
     let evidence_count = (active_days.len() as u128 * 2)
         .saturating_add(successful_repayments as u128 * 5)
         .saturating_add(defaults as u128 * 5)
@@ -282,21 +321,27 @@ fn compute_borrowing_power_with_reserved_balance(
         .unwrap_or(0)
         .saturating_sub(reserved_balance);
     let flow_basis = available_balance.saturating_add(profile.incoming_flow_90d / 4);
-    let trust_adjusted = flow_basis.checked_mul(profile.score_bps as u128)
+    let trust_adjusted = flow_basis
+        .checked_mul(profile.score_bps as u128)
         .ok_or_else(|| {
             EvechainError::Validation("borrowing power multiplication overflow".to_string())
         })?
         / 10_000;
-    let maximum = trust_adjusted.checked_mul(profile.confidence_bps as u128)
+    let maximum = trust_adjusted
+        .checked_mul(profile.confidence_bps as u128)
         .ok_or_else(|| {
             EvechainError::Validation("borrowing confidence multiplication overflow".to_string())
         })?
         / 10_000;
-    let exposure = state.loans.values()
-        .filter(|loan| loan.borrower_wallet_id == wallet.wallet_id
-            && loan.borrower_pubkey == wallet.owner_pubkey
-            && loan.token_id == token.token_id
-            && matches!(loan.status, LoanStatus::Created | LoanStatus::Active))
+    let exposure = state
+        .loans
+        .values()
+        .filter(|loan| {
+            loan.borrower_wallet_id == wallet.wallet_id
+                && loan.borrower_pubkey == wallet.owner_pubkey
+                && loan.token_id == token.token_id
+                && matches!(loan.status, LoanStatus::Created | LoanStatus::Active)
+        })
         .try_fold(0u128, |total, loan| {
             let outstanding = if loan.status == LoanStatus::Created {
                 loan.principal
@@ -304,10 +349,9 @@ fn compute_borrowing_power_with_reserved_balance(
                 loan.disbursed_amount.saturating_sub(loan.repaid_amount)
             };
             let unsecured = outstanding.saturating_sub(loan.collateral_locked);
-            total.checked_add(unsecured)
-                .ok_or_else(|| {
-                    EvechainError::Validation("existing unsecured exposure overflow".to_string())
-                })
+            total.checked_add(unsecured).ok_or_else(|| {
+                EvechainError::Validation("existing unsecured exposure overflow".to_string())
+            })
         })?;
     Ok(BorrowingPower {
         wallet_id: wallet.wallet_id.clone(),

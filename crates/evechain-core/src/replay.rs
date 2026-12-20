@@ -1313,7 +1313,9 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     }
                 }
                 let auth_ratio_discount_bps = match ev.payload.get("auth_ratio_discount_bps") {
-                    Some(value) => value.as_u64().and_then(|value| u16::try_from(value).ok())
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|value| u16::try_from(value).ok())
                         .ok_or_else(|| {
                             EvechainError::Serialization(
                                 "invalid AuthRatio discount bps".to_string(),
@@ -1321,29 +1323,35 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         })?,
                     None => 0,
                 };
-                let expected_discount_bps = if protocol_settlement
-                    || ev.payload.get("auth_ratio_discount_bps").is_none()
-                {
-                    0
-                } else {
-                    crate::loans::compute_auth_ratio_fee_discount_bps(
-                        state,
-                        from_wallet_id,
-                        token_id,
-                        ev.timestamp_ms,
-                    )?
-                };
+                let expected_discount_bps =
+                    if protocol_settlement || ev.payload.get("auth_ratio_discount_bps").is_none() {
+                        0
+                    } else {
+                        crate::loans::compute_auth_ratio_fee_discount_bps(
+                            state,
+                            from_wallet_id,
+                            token_id,
+                            ev.timestamp_ms,
+                        )?
+                    };
                 let expected_fee = base_fee
-                    .checked_sub(base_fee.checked_mul(expected_discount_bps as u128)
-                        .ok_or_else(|| {
-                            EvechainError::Validation(
-                                "AuthRatio replay discount overflow".to_string(),
-                            )
-                        })?
-                        / 10_000)
-                    .ok_or_else(|| EvechainError::Validation("AuthRatio replay fee underflow".to_string()))?;
+                    .checked_sub(
+                        base_fee
+                            .checked_mul(expected_discount_bps as u128)
+                            .ok_or_else(|| {
+                                EvechainError::Validation(
+                                    "AuthRatio replay discount overflow".to_string(),
+                                )
+                            })?
+                            / 10_000,
+                    )
+                    .ok_or_else(|| {
+                        EvechainError::Validation("AuthRatio replay fee underflow".to_string())
+                    })?;
                 let expected_net = amount.checked_sub(expected_fee).ok_or_else(|| {
-                    EvechainError::Validation("AuthRatio replay fee exceeds transfer amount".to_string())
+                    EvechainError::Validation(
+                        "AuthRatio replay fee exceeds transfer amount".to_string(),
+                    )
                 })?;
 
                 let event_bps = ev
