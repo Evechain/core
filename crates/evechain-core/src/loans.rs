@@ -3,6 +3,7 @@ use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
 use crate::token::apply_protocol_settlement_transfer;
 use evechain_types::*;
+use std::collections::BTreeMap;
 
 pub fn loan_escrow_wallet_id(loan_id: &str) -> String {
     format!("escrow::{loan_id}")
