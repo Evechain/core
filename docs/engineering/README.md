@@ -6,6 +6,7 @@ This directory contains engineering documents that describe invariants, design d
 - [Consensus invariants](CONSENSUS_INVARIANTS.md)
 - [Consensus verification](CONSENSUS_VERIFICATION.md)
 - [Storage invariants](STORAGE_INVARIANTS.md)
+- [Ledger structure and Ghost commitments](../network/LEDGER_STRUCTURE.md)
 - [Storage and recovery verification](STORAGE_AND_RECOVERY_VERIFICATION.md)
 - [Testing strategy](TESTING_STRATEGY.md)
 - [Implementation roadmap](IMPLEMENTATION_ROADMAP.md)

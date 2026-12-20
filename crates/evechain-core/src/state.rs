@@ -91,7 +91,7 @@ impl GenesisConfig {
                 "genesis network_id cannot be empty".to_string(),
             ));
         }
-        if self.protocol_version != PROTOCOL_VERSION {
+        if !is_protocol_version_supported(&self.protocol_version) {
             return Err(EvechainError::ProfileMismatch(format!(
                 "genesis protocol_version `{}` != `{PROTOCOL_VERSION}`",
                 self.protocol_version
@@ -204,7 +204,16 @@ pub struct SignerEpochTransition {
     #[serde(default)]
     pub transition_payload_digest: String,
     pub new_signers: Vec<ConsensusSigner>,
-    pub transition_certificate: QuorumCertificate,
+    #[serde(default)]
+    pub new_signer_acceptances: BTreeMap<String, String>,
+    #[serde(default)]
+    pub transition_event_id: String,
+    #[serde(default)]
+    pub transition_event_hash: String,
+    /// The ordinary commit QC that certified the transition event. Stored for
+    /// historical membership verification, but excluded from state-root hashing.
+    #[serde(default)]
+    pub transition_certificate: Option<QuorumCertificate>,
 }
 
 impl SignerEpochTransition {
@@ -221,6 +230,11 @@ impl SignerEpochTransition {
             "prev_epoch": self.prev_epoch,
             "prev_signer_set_hash": self.prev_signer_set_hash,
         });
+        let mut obj = obj;
+        if !self.new_signer_acceptances.is_empty() {
+            obj["new_signer_acceptances"] = serde_json::to_value(&self.new_signer_acceptances)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+        }
         Ok(blake3_hex(&canonical_json_bytes(&obj)?))
     }
 
@@ -258,6 +272,16 @@ pub struct NetworkLedgerState {
     pub signers: Vec<ConsensusSigner>,
     #[serde(default)]
     pub signer_membership_history: Vec<SignerEpochTransition>,
+    #[serde(default)]
+    pub pending_protocol_upgrade: Option<ProtocolUpgradeSchedule>,
+    #[serde(default)]
+    pub protocol_upgrade_history: Vec<ProtocolUpgradeRecord>,
+    #[serde(default)]
+    pub storage_agreements: BTreeMap<String, StorageAgreement>,
+    #[serde(default)]
+    pub storage_challenges: BTreeMap<String, StorageChallenge>,
+    #[serde(default)]
+    pub storage_proof_receipts: BTreeMap<String, StorageProofReceipt>,
     #[serde(default)]
     pub drain_policy: DrainPolicy,
     #[serde(default)]
@@ -335,6 +359,11 @@ impl NetworkLedgerState {
             signer_epoch: genesis.genesis_epoch,
             signers: genesis.initial_signers.clone(),
             signer_membership_history: Vec::new(),
+            pending_protocol_upgrade: None,
+            protocol_upgrade_history: Vec::new(),
+            storage_agreements: BTreeMap::new(),
+            storage_challenges: BTreeMap::new(),
+            storage_proof_receipts: BTreeMap::new(),
             drain_policy: genesis.drain_policy.clone(),
             consensus_parameters: genesis.consensus_parameters.clone(),
             consensus_parameters_hash,
@@ -428,6 +457,23 @@ impl NetworkLedgerState {
     pub fn compute_state_root(&self) -> EResult<String> {
         let mut sorted_signers = self.signers.clone();
         sorted_signers.sort_by(|a, b| a.signer_id.cmp(&b.signer_id));
+        let signer_history_commitments: Vec<serde_json::Value> = self
+            .signer_membership_history
+            .iter()
+            .map(|transition| {
+                serde_json::json!({
+                    "consensus_parameters_hash": transition.consensus_parameters_hash,
+                    "epoch": transition.epoch,
+                    "height": transition.height,
+                    "new_signer_acceptances": transition.new_signer_acceptances,
+                    "new_signer_set_hash": transition.new_signer_set_hash,
+                    "new_signers": transition.new_signers,
+                    "prev_epoch": transition.prev_epoch,
+                    "prev_signer_set_hash": transition.prev_signer_set_hash,
+                    "transition_payload_digest": transition.transition_payload_digest,
+                })
+            })
+            .collect();
         let mut root_obj = serde_json::json!({
             "actor_nonces": self.actor_nonces,
             "balances": self.balances,
@@ -450,10 +496,30 @@ impl NetworkLedgerState {
             "tokens": self.tokens,
             "used_wallet_pop_nonces": self.used_wallet_pop_nonces,
             "signer_epoch": self.signer_epoch,
-            "signer_membership_history": self.signer_membership_history,
+            "signer_membership_history": signer_history_commitments,
             "signers": sorted_signers,
             "wallets": self.wallets,
         });
+        if self.pending_protocol_upgrade.is_some()
+            || !self.protocol_upgrade_history.is_empty()
+            || !self.storage_agreements.is_empty()
+            || !self.storage_challenges.is_empty()
+            || !self.storage_proof_receipts.is_empty()
+        {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                EvechainError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert("pending_protocol_upgrade".to_string(), serde_json::to_value(&self.pending_protocol_upgrade)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+            root_map.insert("protocol_upgrade_history".to_string(), serde_json::to_value(&self.protocol_upgrade_history)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+            root_map.insert("storage_agreements".to_string(), serde_json::to_value(&self.storage_agreements)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+            root_map.insert("storage_challenges".to_string(), serde_json::to_value(&self.storage_challenges)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+            root_map.insert("storage_proof_receipts".to_string(), serde_json::to_value(&self.storage_proof_receipts)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+        }
         if !self.deeco_economies.is_empty() {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
                 EvechainError::Serialization("state root must be a JSON object".to_string())

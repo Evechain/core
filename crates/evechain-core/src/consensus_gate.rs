@@ -37,7 +37,7 @@ pub fn verify_quorum_certificate_strict(
     let expected_vset_hash = validate_signer_set(signers)?;
 
     // 2. Mandatory QC metadata, domain fields & canonical certificate_id derivation
-    if qc.protocol_version != ctx.protocol_version || qc.protocol_version != PROTOCOL_VERSION {
+    if qc.protocol_version != ctx.protocol_version || !is_protocol_version_supported(&qc.protocol_version) {
         return Err(EvechainError::ProfileMismatch(format!(
             "QC protocol_version `{}` != expected `{}`",
             qc.protocol_version, ctx.protocol_version
@@ -280,23 +280,75 @@ pub fn verify_membership_chain_from_genesis(
             )));
         }
 
-        let epoch_ctx = ctx.for_epoch(current_epoch)?;
-        verify_quorum_certificate_strict(&tr.transition_certificate, &current_signers, &epoch_ctx)?;
-
-        let qc = &tr.transition_certificate;
-        let bound_to_transition = qc.post_state_root == tr.transition_payload_digest
-            || qc.event_hashes.contains(&tr.transition_payload_digest);
-        if qc.height != tr.height
-            || qc.epoch != tr.prev_epoch
-            || qc.signer_set_hash != tr.prev_signer_set_hash
-            || qc.consensus_parameters_hash != tr.consensus_parameters_hash
-            || !bound_to_transition
-        {
-            return Err(EvechainError::Consensus(format!(
-                "signer transition certificate at epoch {} does not certify transition payload digest",
-                tr.epoch
-            )));
+        let mut required_acceptances = BTreeSet::new();
+        for signer in &tr.new_signers {
+            let previous = current_signers
+                .iter()
+                .find(|current| current.signer_id == signer.signer_id);
+            let key_changed = previous
+                .map(|current| {
+                    current.signer_pubkey_hex != signer.signer_pubkey_hex
+                        || current.node_id != signer.node_id
+                })
+                .unwrap_or(true);
+            if key_changed {
+                if signer.joined_epoch != tr.epoch {
+                    return Err(EvechainError::Consensus(format!(
+                        "new or identity-rotated signer {} has an invalid joined_epoch",
+                        signer.signer_id
+                    )));
+                }
+                required_acceptances.insert(signer.signer_id.clone());
+                let signature = tr.new_signer_acceptances.get(&signer.signer_id).ok_or_else(|| {
+                    EvechainError::Authorization(format!(
+                        "new signer {} is missing proof of possession",
+                        signer.signer_id
+                    ))
+                })?;
+                let bytes = canonical_json_bytes(&serde_json::json!({
+                    "domain": "evechain/signer-acceptance/v1",
+                    "epoch": tr.epoch,
+                    "genesis_commitment": ctx.genesis_commitment,
+                    "height": tr.height,
+                    "joined_epoch": signer.joined_epoch,
+                    "active": signer.active,
+                    "network_id": ctx.network_id,
+                    "node_id": signer.node_id,
+                    "signer_id": signer.signer_id,
+                    "signer_pubkey_hex": signer.signer_pubkey_hex.to_ascii_lowercase(),
+                    "weight": signer.weight,
+                }))?;
+                verify_ed25519(&signer.signer_pubkey_hex, &bytes, signature)?;
+            } else if previous.is_some_and(|current| current.joined_epoch != signer.joined_epoch) {
+                return Err(EvechainError::Consensus(format!(
+                    "unchanged signer {} rewrites its joined_epoch",
+                    signer.signer_id
+                )));
+            }
         }
+        let supplied_acceptances: BTreeSet<String> =
+            tr.new_signer_acceptances.keys().cloned().collect();
+        if supplied_acceptances != required_acceptances {
+            return Err(EvechainError::Authorization(
+                "signer transition contains missing or unexpected proof-of-possession signatures"
+                    .to_string(),
+            ));
+        }
+
+        let certificate = tr.transition_certificate.as_ref().ok_or_else(|| {
+            EvechainError::Consensus(format!(
+                "signer transition at epoch {} has no committed approval certificate",
+                tr.epoch
+            ))
+        })?;
+        let mut epoch_ctx = ctx.for_epoch(current_epoch)?;
+        epoch_ctx.protocol_version = certificate.protocol_version.clone();
+        crate::governance::verify_signer_transition_certificate(
+            tr,
+            certificate,
+            &current_signers,
+            &epoch_ctx,
+        )?;
 
         current_epoch = tr.epoch;
         current_signers = tr.new_signers.clone();
@@ -442,6 +494,46 @@ pub fn commit_verified_proposal(
         return Err(EvechainError::Consensus(
             "executed proposal event IDs diverge from certified QC".to_string(),
         ));
+    }
+
+    let signer_transition_events: Vec<&LedgerEvent> = proposal
+        .events
+        .iter()
+        .filter(|event| event.operation == "SIGNER_EPOCH_TRANSITION")
+        .collect();
+    if signer_transition_events.len() > 1 {
+        return Err(EvechainError::Consensus(
+            "a single proposal cannot activate more than one signer epoch transition".to_string(),
+        ));
+    }
+    for event in signer_transition_events {
+        let transition_epoch = event.entity_id.parse::<u64>().map_err(|_| {
+            EvechainError::Consensus("signer transition event has an invalid epoch id".to_string())
+        })?;
+        let transition = staged
+            .signer_membership_history
+            .iter_mut()
+            .find(|transition| transition.epoch == transition_epoch)
+            .ok_or_else(|| EvechainError::Consensus(
+                "committed signer transition event is missing from replayed membership history"
+                    .to_string(),
+            ))?;
+        if transition.transition_event_id != event.event_id
+            || transition.transition_event_hash != event.event_hash
+            || transition.transition_certificate.is_some()
+        {
+            return Err(EvechainError::Consensus(
+                "signer transition event metadata does not match its replayed history record"
+                    .to_string(),
+            ));
+        }
+        transition.transition_certificate = Some(qc.clone());
+        crate::governance::verify_signer_transition_certificate(
+            transition,
+            qc,
+            signers,
+            &ctx.for_epoch(transition.prev_epoch)?,
+        )?;
     }
     match &proposal.nonce_binding {
         Some((actor_pubkey, request_id, nonce)) => {

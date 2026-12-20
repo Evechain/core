@@ -5,6 +5,7 @@ use crate::identity::{canonical_ed25519_pubkey_bytes, pubkey_fingerprint, verify
 use crate::protocol_version::{
     COMPILER_VERSION, DOM_CONSENSUS_PARAMS_V1, DOM_PROPOSAL_DIGEST_V1, DOM_PROPOSAL_SIGN_V1,
     DOM_QC_V1, DOM_SUPPORT_SIGN_V1, LANGUAGE_VERSION, PROPOSAL_VERSION, PROTOCOL_VERSION,
+    is_protocol_version_supported, is_protocol_version_identifier_valid, compare_protocol_versions,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -154,7 +155,7 @@ impl ConsensusVerificationContext {
                     .to_string(),
             ));
         }
-        if protocol_version != PROTOCOL_VERSION {
+        if !is_protocol_version_supported(&protocol_version) {
             return Err(VNetworkError::ProfileMismatch(format!(
                 "consensus verification context protocol_version `{protocol_version}` != `{PROTOCOL_VERSION}`"
             )));
@@ -230,6 +231,88 @@ impl ConsensusSigner {
     pub fn pubkey_fingerprint(&self) -> VResult<String> {
         pubkey_fingerprint(&self.signer_pubkey_hex)
     }
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolUpgradeSchedule {
+    pub upgrade_id: String,
+    pub network_id: String,
+    pub from_protocol_version: String,
+    pub to_protocol_version: String,
+    pub release_manifest_hash: String,
+    pub migration_digest: String,
+    pub scheduled_height: u64,
+    pub activation_height: u64,
+}
+
+impl ProtocolUpgradeSchedule {
+    pub fn compute_id(&self) -> VResult<String> {
+        let payload = serde_json::json!({
+            "activation_height": self.activation_height,
+            "domain": "evechain/protocol-upgrade-schedule/v1",
+            "from_protocol_version": self.from_protocol_version,
+            "migration_digest": self.migration_digest,
+            "network_id": self.network_id,
+            "release_manifest_hash": self.release_manifest_hash,
+            "scheduled_height": self.scheduled_height,
+            "to_protocol_version": self.to_protocol_version,
+        });
+        Ok(format!("upgrade_{}", &blake3_hex(&canonical_json_bytes(&payload)?)[..32]))
+    }
+
+    pub fn validate(&self, current_height: u64, current_protocol_version: &str, network_id: &str) -> VResult<()> {
+        let valid_hash = |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let minimum_activation = current_height.checked_add(3).ok_or_else(|| {
+            VNetworkError::Validation("protocol upgrade activation height overflow".to_string())
+        })?;
+        self.validate_for_replay(current_protocol_version, network_id)?;
+        if self.scheduled_height != current_height.saturating_add(1)
+            || self.activation_height < minimum_activation
+            || !valid_hash(&self.release_manifest_hash)
+            || !valid_hash(&self.migration_digest)
+        {
+            return Err(VNetworkError::Validation(
+                "protocol upgrade schedule is stale or activates too early".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates an already-recorded schedule without assuming the replay
+    /// cursor's state.height was advanced by a proposal boundary.
+    pub fn validate_for_replay(&self, current_protocol_version: &str, network_id: &str) -> VResult<()> {
+        let valid_hash = |value: &str| {
+            value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        let minimum_activation = self.scheduled_height.checked_add(2).ok_or_else(|| {
+            VNetworkError::Validation("protocol upgrade activation height overflow".to_string())
+        })?;
+        if self.network_id != network_id
+            || self.from_protocol_version != current_protocol_version
+            || !is_protocol_version_identifier_valid(&self.to_protocol_version)
+            || compare_protocol_versions(&self.to_protocol_version, &self.from_protocol_version)
+                != Some(std::cmp::Ordering::Greater)
+            || !valid_hash(&self.release_manifest_hash)
+            || !valid_hash(&self.migration_digest)
+            || self.scheduled_height == 0
+            || self.activation_height < minimum_activation
+            || self.upgrade_id != self.compute_id()?
+        {
+            return Err(VNetworkError::Validation(
+                "protocol upgrade schedule is malformed, non-monotonic, or activates too early"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolUpgradeRecord {
+    pub schedule: ProtocolUpgradeSchedule,
+    pub activated_height: u64,
+    pub release_manifest_hash: String,
 }
 
 pub fn validate_signer_set(signers: &[ConsensusSigner]) -> VResult<String> {
@@ -437,7 +520,7 @@ impl ConsensusProposal {
                 self.proposal_version
             )));
         }
-        if self.protocol_version != PROTOCOL_VERSION {
+        if !is_protocol_version_supported(&self.protocol_version) {
             return Err(VNetworkError::Consensus(format!(
                 "proposal protocol_version `{}` != expected `{PROTOCOL_VERSION}`",
                 self.protocol_version
@@ -597,9 +680,9 @@ impl ConsensusSupport {
                 "signer inactive, zero-weight, or mismatched".to_string(),
             ));
         }
-        if self.protocol_version != PROTOCOL_VERSION {
+        if !is_protocol_version_supported(&self.protocol_version) {
             return Err(VNetworkError::Consensus(format!(
-                "support protocol_version `{}` != `{PROTOCOL_VERSION}`",
+                "unsupported support protocol_version `{}`",
                 self.protocol_version
             )));
         }

@@ -948,6 +948,7 @@ dependencies = [
 name = "evechain-ipfs"
 version = "0.2.0"
 dependencies = [
+ "evechain-types",
  "futures",
  "reqwest",
  "serde",

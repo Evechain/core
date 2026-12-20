@@ -138,6 +138,29 @@ The Entity/Agent protocol creates identity and authority records; it does not ru
 
 A `DeEcoBasketItem` contains `token_id`, `weight_bps` and `base_price`. A `DeEcoPolicy` contains the import/export flags and tariff/levy parameters, minimum reserve ratio, target inflation, maximum price shock, maximum credit-to-GDP ratio, minimum price reporters, optional maximum trade value, and blocked token/counterparty sets. The exact nested model and validation are in `crates/evechain-types/src/deeco.rs`.
 
+## Storage audits and network governance operations
+
+These are ordinary signed `NetworkOperation` variants submitted through the existing transaction endpoint and finalized by the proposal's normal quorum certificate.
+
+| Operation | Payload | Purpose |
+|---|---|---|
+| `RegisterStorageAgreement` | `agreement` | Anchor CID, 64 KiB BLAKE3 chunk-Merkle root, byte size, expiry, owner participant key and provider node key. |
+| `IssueStorageChallenge` | `challenge` | Commit a nonce, signer epoch, future finalized height for sample derivation, bounded sample count and deadline. |
+| `SubmitStorageProof` | `response` | Return the exact sampled chunks and Merkle paths, future QC and provider node-key signature. |
+| `ExpireStorageChallenge` | `challenge_id` | Clear an unanswered challenge only after its committed deadline. |
+| `RotateSignerSet` | `new_epoch`, `new_signers`, `new_signer_acceptances` | Propose the next signer epoch. New or key/node-rotated signers need Ed25519 proof-of-possession signatures. |
+| `ScheduleProtocolUpgrade` | `schedule` | Commit target version, release-manifest digest, migration digest and delayed activation height. |
+| `CancelProtocolUpgrade` | `upgrade_id` | Cancel the exact pending upgrade before activation height via a separately finalized event. |
+| `ActivateProtocolUpgrade` | `upgrade_id`, `release_manifest_hash` | Activate only at the scheduled height on a matching runtime binary. |
+
+A `StorageAgreement` has separate owner and provider role keys. The owner participant key signs the agreement; the registered full node's identity key signs and submits its storage audit response. The node must remain healthy and bound to the active participant. The storage Merkle root is a separate BLAKE3 commitment over content chunks, not the UnixFS/IPFS DAG root.
+
+Storage challenges derive sample indices from the certificate ID of a designated future finalized height and the challenge nonce. The provider returns sampled content chunks and Merkle paths. A successful proof receipt becomes part of Evechain state and the immutable event journal. This is sampled-chunk evidence; it is not Filecoin-equivalent proof-of-replication or proof-of-spacetime, and it does not prove continuous retention of every byte. Storage rewards are not yet gated on these receipts.
+
+For signer rotation, the outgoing signer set's normal commit QC for the proposal that contains the rotation event is the on-ledger governance approval. The exact event ID/hash and that QC are retained in the membership history. This avoids a second certificate in the same height/phase. Beta and Live require at least four active signers, unique node IDs and no signer above one-third of active weight.
+
+Protocol upgrades have a minimum two-height delay. The runtime embeds `crates/evechain-types/protocol-release-manifest.json`; activation requires its exact BLAKE3 digest and an explicitly supported migration digest. The current manifest lists no future migration digests, so this build fails closed for migrations it does not implement. A compatible future binary must retain old protocol versions for historical replay and ship the deterministic migration before the network approves activation.
+
 ## Which endpoint should receive the operation?
 
 For ordinary application code, use the SDK generic transaction method. The general `POST /v1/transactions` route accepts the signed `NetworkOperation` envelope. Some specialized routes accept only a restricted subset:

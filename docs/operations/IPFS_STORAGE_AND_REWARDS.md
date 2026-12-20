@@ -15,9 +15,11 @@ This is not a local-only fake storage adapter. For Beta/Live the default
 required replica count is two; Sandbox defaults to one. For meaningful
 decentralization, configure replicas on separate machines, regions and
 administrative domains. A replica count alone cannot prove that operators are
-independent. The API does not yet commit a storage registry or cryptographic
-retention proofs to the Evechain ledger. Kubo pins are node-global; a failed
-replicated write can therefore leave a successful pin behind. This version
+independent. The feature branch adds on-ledger storage agreements and sampled
+chunk Merkle audit receipts. These are committed in Evechain state and event
+history, but do not constitute full proof-of-replication/proof-of-spacetime or
+continuous-custody proof. Kubo pins are node-global; a failed replicated
+write can therefore leave a successful pin behind. This version
 deliberately does not issue compensating `pin/rm` calls, because removing a CID
 could also remove content another application has pinned on the same Kubo
 node. A future pin manager must track durable ownership/reference counts before
@@ -57,6 +59,31 @@ It does not by itself prove long-term retention; operators must keep the
 replicas online and content pinned. See
 `docs/developers/IPFS_STORAGE.md` for the Kubo deployment guide and detailed
 API behavior.
+
+## On-ledger cryptographic storage audits
+
+The Kubo upload receipt now includes a deterministic storage commitment:
+CIDv1, content size, 64 KiB chunk size, chunk count and a domain-separated
+BLAKE3 Merkle root. The participant registers that exact commitment with
+`RegisterStorageAgreement`. The agreement binds an enrolled participant
+owner key separately from the full node's provider identity key.
+
+A challenger issues `IssueStorageChallenge` with a nonce, current signer
+epoch, future finalized consensus height, sample count and deadline. After the
+future height is finalized, sample indices derive from its certificate ID,
+the challenge ID and nonce. The provider returns the sampled chunks and Merkle
+paths in `SubmitStorageProof`, signed and submitted by the registered node
+identity key. Core checks the provider remains healthy and enrolled, validates
+the committed QC, paths, response signature and deadline, then records a proof
+receipt in state and event history. An unanswered audit can be cleared only
+through `ExpireStorageChallenge` after the deadline.
+
+This is sampled-chunk Merkle evidence, not proof-of-replication,
+proof-of-spacetime or proof that every byte was continuously available. The
+future QC is a consensus-committed sampling input, not an independent public
+randomness beacon. The existing node-host transfer-drain reward is still a
+liveness incentive and is not paid as a consequence of storage proof receipts.
+
 
 ## Scoped drain rewards
 

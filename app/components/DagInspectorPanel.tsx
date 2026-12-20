@@ -345,10 +345,10 @@ export function DagInspectorPanel({
             <GitCommitHorizontal className="h-4 w-4 text-blue-600" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Canonical Event DAG Ancestry Graph (Latest {dagLayout.nodes.length})
+                Immutable Event Journal (Latest {dagLayout.nodes.length})
               </h2>
               <p className="text-xs text-slate-500">
-                BLAKE3 parent-linked transitions; click any vertex to inspect full payload and proofs
+                Hash-linked immutable events with certified consensus-height transitions. Evechain does not create a block for each transaction.
               </p>
             </div>
           </div>
@@ -369,7 +369,7 @@ export function DagInspectorPanel({
           </div>
         ) : (
           <div className="overflow-x-auto bg-slate-50/40 p-3">
-            <svg viewBox="0 0 820 190" className="h-44 w-full min-w-[640px]" role="img" aria-label="Event DAG visualization">
+            <svg viewBox="0 0 820 190" className="h-44 w-full min-w-[640px]" role="img" aria-label="Evechain immutable event journal visualization">
               {dagLayout.edges.map((edge) => (
                 <line
                   key={edge.key}
@@ -383,6 +383,7 @@ export function DagInspectorPanel({
               ))}
               {dagLayout.nodes.map(({ ev, x, y }) => {
                 const label = extractOperationLabel(ev.operation);
+                const isGhost = ev.operation.startsWith("GHOST_");
                 return (
                   <g
                     key={ev.event_hash}
@@ -398,15 +399,16 @@ export function DagInspectorPanel({
                       width={96}
                       height={40}
                       rx={2}
-                      fill={ev.certified ? "#ecfdf5" : "#ffffff"}
-                      stroke={ev.certified ? "#10b981" : "#cbd5e1"}
+                      fill={isGhost ? "#f1f5f9" : ev.certified ? "#ecfdf5" : "#ffffff"}
+                      stroke={isGhost ? "#64748b" : ev.certified ? "#10b981" : "#cbd5e1"}
                       strokeWidth={1.2}
+                      strokeDasharray={isGhost ? "4 2" : undefined}
                     />
                     <text x={x} y={y - 3} textAnchor="middle" className="fill-slate-900 font-mono text-[10px] font-semibold">
                       #{ev.logical_clock}
                     </text>
                     <text x={x} y={y + 11} textAnchor="middle" className="fill-slate-600 font-mono text-[8.5px]">
-                      {label.slice(0, 14)}
+                      {isGhost ? "GHOST · " : ""}{label.slice(0, 14)}
                     </text>
                   </g>
                 );
@@ -414,6 +416,56 @@ export function DagInspectorPanel({
             </svg>
           </div>
         )}
+      </section>
+
+      <section className="border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-5 py-3.5">
+          <h2 className="text-sm font-semibold text-slate-900">How the Evechain ledger is structured</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Transactions are immutable event records. Consensus certifies ordered state transitions; it does not wrap each transaction in a traditional block.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 divide-y divide-slate-200 md:grid-cols-3 md:divide-x md:divide-y-0">
+          <div className="p-4">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-slate-500">01 · IMMUTABLE JOURNAL</p>
+            <p className="mt-2 text-xs font-semibold text-slate-900">Transaction and event records</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">
+              Each event commits to its payload, actor, entity, sequence, logical clock and before/after state commitments. Parent event hashes preserve journal ancestry.
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-slate-500">02 · CONSENSUS FINALITY</p>
+            <p className="mt-2 text-xs font-semibold text-slate-900">Certified state transitions</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">
+              Signers approve a proposal at a consensus height with a quorum certificate. The certificate binds the ordered events and resulting state root.
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-slate-500">03 · DETERMINISTIC STATE</p>
+            <p className="mt-2 text-xs font-semibold text-slate-900">Replay and verification roots</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">
+              Nodes replay the same events into state maps and compare the state root, event-history root, replay hash and certified checkpoints.
+            </p>
+          </div>
+        </div>
+        <div className="border-t border-slate-200 p-4">
+          <p className="mb-2 font-mono text-[10px] font-semibold tracking-wider text-slate-500">RESOURCE AND GHOST COMMITMENTS</p>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {["Network", "Space", "Region", "Wallet", "Token"].map((item, index) => (
+              <div key={item} className="flex items-center gap-2">
+                <span className="border border-slate-300 bg-slate-50 px-3 py-2 font-medium text-slate-800">{item}</span>
+                {index < 4 && <span aria-hidden="true" className="text-slate-400">→</span>}
+              </div>
+            ))}
+            <span className="mx-1 text-slate-400">·</span>
+            <span className="border border-dashed border-slate-500 bg-slate-100 px-3 py-2 font-medium text-slate-800">
+              Ghost descriptor / commitment
+            </span>
+          </div>
+          <p className="mt-3 max-w-4xl text-xs leading-5 text-slate-600">
+            A Ghost descriptor and its commitment are anchored in Evechain's immutable state. The referenced resource or payload can remain off-chain (for example, in IPFS); the on-ledger anchor does not mean the full off-chain bytes are stored in the ledger. Dashed nodes in the journal mark Ghost creation events.
+          </p>
+        </div>
       </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

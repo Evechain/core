@@ -562,7 +562,7 @@ impl NetworkNodeBackend for NodeHandle {
             "network_id": self.config.network_id,
             "network_name": self.config.network_name,
             "profile": self.config.profile,
-            "protocol_version": self.config.protocol_version,
+            "protocol_version": state.protocol_version,
             "web4_enabled": state.web4_enabled,
             "kernel_version": format!("evechain-node/{}", env!("CARGO_PKG_VERSION")),
             "genesis_commitment": state.genesis_commitment,
@@ -1045,9 +1045,9 @@ pub async fn start_node_runtime(
     } else {
         recovered_state.signers.clone()
     };
-    let membership = SignerMembership::try_new(
+    let membership = SignerMembership::try_new_with_parameters(
         active_signers,
-        genesis.consensus_parameters.quorum_threshold_bps,
+        recovered_state.consensus_parameters.clone(),
     )?;
     let mut round_tracker = RoundChangeTracker::new(1);
     for support in equivocation_store.round_change_supports(
@@ -3022,6 +3022,23 @@ async fn finalize_proposal_everywhere(
             round_tracker.reset_for_next_height();
             current_round.store(1, Ordering::Relaxed);
             *shared_state.write().await = engine.state.clone();
+            match SignerMembership::try_new_with_parameters(
+                engine.state.signers.clone(),
+                engine.state.consensus_parameters.clone(),
+            ) {
+                Ok(next_membership) => {
+                    *shared_membership.write().await = next_membership;
+                }
+                Err(error) => {
+                    storage_healthy.store(false, Ordering::Relaxed);
+                    tracing::error!(
+                        proposal_id = %proposal_id,
+                        error = %error,
+                        "committed signer epoch cannot be materialized into runtime membership"
+                    );
+                    return;
+                }
+            }
             metrics.proposals_committed.fetch_add(1, Ordering::Relaxed);
 
             broadcast_gossip_and_direct(

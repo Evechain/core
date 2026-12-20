@@ -616,10 +616,14 @@ impl NodeConfig {
                 self.profile, genesis.profile
             )));
         }
-        if self.protocol_version != genesis.protocol_version {
+        // The local runtime must be this binary's compiled protocol version
+        // (checked by validate()). Genesis may intentionally be older after
+        // an on-ledger protocol activation; the binary must still support it
+        // so it can replay the immutable pre-activation history.
+        if !is_protocol_version_supported(&genesis.protocol_version) {
             return Err(EvechainError::ProfileMismatch(format!(
-                "config protocol_version `{}` conflicts with genesis protocol_version `{}`",
-                self.protocol_version, genesis.protocol_version
+                "genesis protocol_version `{}` is not supported by runtime `{}`",
+                genesis.protocol_version, PROTOCOL_VERSION
             )));
         }
         if self.quorum_threshold_bps != genesis.consensus_parameters.quorum_threshold_bps {

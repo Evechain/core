@@ -1,6 +1,8 @@
 use crate::authorization::{record_nonce_and_request, verify_non_replay};
 use crate::events::verify_event_chain;
 use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
+use crate::governance::verify_and_apply_signer_epoch_transition;
+use crate::storage::{replay_storage_event, verify_storage_proof_certificate_anchors};
 use crate::loans::{loan_escrow_wallet_id, move_loan_escrow_balance};
 use crate::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
@@ -1582,6 +1584,117 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 }
             }
         }
+        "SIGNER_EPOCH_TRANSITION" => {
+            let transition: crate::state::SignerEpochTransition =
+                serde_json::from_value(ev.payload.get("transition").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing signer transition in SIGNER_EPOCH_TRANSITION".to_string(),
+                    )
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            if ev.entity_kind != "signer_epoch"
+                || ev.entity_id != transition.epoch.to_string()
+                || ev.network_id != state.network_id
+            {
+                return Err(EvechainError::Validation(
+                    "signer transition event is not bound to its network and epoch".to_string(),
+                ));
+            }
+            verify_and_apply_signer_epoch_transition(state, &transition, false)?;
+            if let Some(committed) = state.signer_membership_history.last_mut() {
+                committed.transition_event_id = ev.event_id.clone();
+                committed.transition_event_hash = ev.event_hash.clone();
+            }
+        }
+        "PROTOCOL_UPGRADE_SCHEDULED" => {
+            let schedule: ProtocolUpgradeSchedule =
+                serde_json::from_value(ev.payload.get("schedule").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("missing protocol upgrade schedule".to_string())
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            schedule.validate_for_replay(&state.protocol_version, &state.network_id)?;
+            if state.pending_protocol_upgrade.is_some()
+                || ev.entity_kind != "protocol_upgrade"
+                || ev.entity_id != schedule.upgrade_id
+            {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade schedule event is duplicate or incorrectly bound".to_string(),
+                ));
+            }
+            state.pending_protocol_upgrade = Some(schedule);
+        }
+        "PROTOCOL_UPGRADE_CANCELLED" => {
+            let schedule: ProtocolUpgradeSchedule =
+                serde_json::from_value(ev.payload.get("schedule").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("missing cancelled protocol upgrade schedule".to_string())
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let cancellation_height = ev.payload
+                .get("cancellation_height")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "missing protocol upgrade cancellation height".to_string()
+                ))?;
+            if state.pending_protocol_upgrade.as_ref() != Some(&schedule)
+                || cancellation_height >= schedule.activation_height
+                || ev.entity_kind != "protocol_upgrade"
+                || ev.entity_id != schedule.upgrade_id
+            {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade cancellation is not bound to the exact pending schedule before activation"
+                        .to_string(),
+                ));
+            }
+            state.pending_protocol_upgrade = None;
+        }
+        "PROTOCOL_UPGRADE_ACTIVATED" => {
+            let schedule: ProtocolUpgradeSchedule =
+                serde_json::from_value(ev.payload.get("schedule").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("missing activated protocol upgrade schedule".to_string())
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let activation_height = ev.payload
+                .get("activation_height")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "missing protocol upgrade activation height".to_string()
+                ))?;
+            let release_manifest_hash = ev.payload
+                .get("release_manifest_hash")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "missing protocol upgrade release manifest hash".to_string()
+                ))?;
+            schedule.validate_for_replay(&state.protocol_version, &state.network_id)?;
+            if state.pending_protocol_upgrade.as_ref() != Some(&schedule)
+                || activation_height != schedule.activation_height
+                || release_manifest_hash != schedule.release_manifest_hash
+                || ev.entity_kind != "protocol_upgrade"
+                || ev.entity_id != schedule.upgrade_id
+                || schedule.to_protocol_version != PROTOCOL_VERSION
+                || !is_protocol_version_supported(&schedule.to_protocol_version)
+                || release_manifest_hash != compiled_release_manifest_hash()
+                || !compiled_migration_digest_supported(&schedule.migration_digest)
+            {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade activation is not authorized by the exact scheduled manifest and runtime version"
+                        .to_string(),
+                ));
+            }
+            state.protocol_version = schedule.to_protocol_version.clone();
+            state.protocol_upgrade_history.push(ProtocolUpgradeRecord {
+                schedule,
+                activated_height: activation_height,
+                release_manifest_hash: release_manifest_hash.to_string(),
+            });
+            state.pending_protocol_upgrade = None;
+        }
+        "STORAGE_AGREEMENT_REGISTERED"
+        | "STORAGE_CHALLENGE_ISSUED"
+        | "STORAGE_PROOF_SUBMITTED"
+        | "STORAGE_CHALLENGE_EXPIRED" => {
+            replay_storage_event(state, ev)?;
+        }
         "CONSENSUS_HEIGHT_COMMIT" => {
             if let Some(h) = ev.payload.get("height").and_then(|v| v.as_u64()) {
                 state.height = h;
@@ -1605,6 +1718,8 @@ pub fn verify_replay_equivalence(
     genesis: &GenesisConfig,
 ) -> EResult<ReplayVerificationReport> {
     let mut replayed = replay_from_events(genesis, &live_state.events)?;
+    verify_storage_proof_certificate_anchors(live_state)?;
+    crate::governance::verify_governance_event_certificate_anchors(live_state)?;
     replayed.height = live_state.height;
     if !live_state.signer_membership_history.is_empty()
         || live_state.signer_epoch != genesis.genesis_epoch

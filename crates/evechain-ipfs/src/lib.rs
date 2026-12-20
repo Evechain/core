@@ -1,3 +1,4 @@
+use evechain_types::StorageCommitment;
 use futures::future::join_all;
 use futures::StreamExt;
 use reqwest::{Client, RequestBuilder};
@@ -42,6 +43,8 @@ pub struct IpfsUploadReceipt {
     pub pinned_replicas: usize,
     pub configured_replicas: usize,
     pub required_replicas: usize,
+    /// Reproducible BLAKE3 chunk-Merkle commitment used by on-ledger audits.
+    pub storage_commitment: StorageCommitment,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -431,6 +434,8 @@ impl KuboPool {
             });
         }
 
+        let storage_commitment = StorageCommitment::from_content(&canonical_cid, content)
+            .map_err(|error| IpfsError::Configuration(error.to_string()))?;
         Ok(IpfsUploadReceipt {
             cid: canonical_cid.clone(),
             uri: format!("ipfs://{canonical_cid}"),
@@ -438,6 +443,7 @@ impl KuboPool {
             pinned_replicas: successes.len(),
             configured_replicas: self.nodes.len(),
             required_replicas: self.required_replicas,
+            storage_commitment,
         })
     }
 

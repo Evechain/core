@@ -83,3 +83,97 @@ pub struct ProtocolCompatibility {
     pub network_id: String,
     pub profile: NetworkProfile,
 }
+
+
+// A release must explicitly retain compatible historic protocol versions.
+// When publishing a new protocol version, keep the previous version here so
+// upgraded nodes can replay the old ledger through the on-ledger activation.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
+
+pub fn is_protocol_version_supported(value: &str) -> bool {
+    SUPPORTED_PROTOCOL_VERSIONS.iter().any(|version| *version == value)
+}
+
+pub fn is_protocol_version_identifier_valid(value: &str) -> bool {
+    let Some(version) = value.strip_prefix("vector-network/") else {
+        return false;
+    };
+    let mut parts = version.split('.');
+    let Some(major) = parts.next() else { return false };
+    let Some(minor) = parts.next() else { return false };
+    let Some(patch) = parts.next() else { return false };
+    parts.next().is_none()
+        && [major, minor, patch].iter().all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (part == &"0" || !part.starts_with('0'))
+        })
+}
+
+pub fn compare_protocol_versions(left: &str, right: &str) -> Option<std::cmp::Ordering> {
+    fn parse(value: &str) -> Option<[u64; 3]> {
+        let value = value.strip_prefix("vector-network/")?;
+        let mut parts = value.split('.');
+        let parsed = [
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ];
+        if parts.next().is_some() { return None; }
+        Some(parsed)
+    }
+    Some(parse(left)?.cmp(&parse(right)?))
+}
+
+/// Bytes of the release manifest embedded in every Evechain types/core build.
+/// Upgrade activation compares the on-ledger digest to this exact compiled file.
+pub const PROTOCOL_RELEASE_MANIFEST_BYTES: &[u8] =
+    include_bytes!("../protocol-release-manifest.json");
+
+pub fn compiled_release_manifest_hash() -> String {
+    blake3::hash(PROTOCOL_RELEASE_MANIFEST_BYTES)
+        .to_hex()
+        .to_string()
+}
+
+/// An activation is accepted only when this binary's embedded release manifest
+/// declares the exact migration digest. New releases must list reviewed,
+/// deterministic migration implementations here; an empty list fails closed.
+pub fn compiled_migration_digest_supported(digest: &str) -> bool {
+    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(
+        PROTOCOL_RELEASE_MANIFEST_BYTES,
+    ) else {
+        return false;
+    };
+    manifest.get("protocol_version").and_then(|value| value.as_str())
+        == Some(PROTOCOL_VERSION)
+        && manifest
+            .get("supported_migration_digests")
+            .and_then(|value| value.as_array())
+            .is_some_and(|items| {
+                items.iter().any(|item| item.as_str() == Some(digest))
+            })
+}
+
+#[cfg(test)]
+mod release_manifest_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_release_manifest_matches_compiled_protocol() {
+        let manifest: serde_json::Value =
+            serde_json::from_slice(PROTOCOL_RELEASE_MANIFEST_BYTES).expect("valid manifest JSON");
+        assert_eq!(
+            manifest.get("protocol_version").and_then(|value| value.as_str()),
+            Some(PROTOCOL_VERSION)
+        );
+        let digest = compiled_release_manifest_hash();
+        assert_eq!(digest.len(), 64);
+        assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn unsupported_migration_digest_fails_closed() {
+        assert!(!compiled_migration_digest_supported(&"f".repeat(64)));
+    }
+}

@@ -1,4 +1,6 @@
+use crate::consensus::{ConsensusSigner, ProtocolUpgradeSchedule};
 use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
+use crate::storage::{StorageAgreement, StorageChallenge, StorageProofResponse};
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use serde::{Deserialize, Serialize};
 
@@ -268,6 +270,35 @@ pub enum NetworkOperation {
         market_id: String,
         shock_type: DeEcoShockType,
         magnitude_bps: i32,
+    },
+
+    RotateSignerSet {
+        new_epoch: u64,
+        new_signers: Vec<ConsensusSigner>,
+        #[serde(default)]
+        new_signer_acceptances: std::collections::BTreeMap<String, String>,
+    },
+    ScheduleProtocolUpgrade {
+        schedule: ProtocolUpgradeSchedule,
+    },
+    ActivateProtocolUpgrade {
+        upgrade_id: String,
+        release_manifest_hash: String,
+    },
+    CancelProtocolUpgrade {
+        upgrade_id: String,
+    },
+    RegisterStorageAgreement {
+        agreement: StorageAgreement,
+    },
+    IssueStorageChallenge {
+        challenge: StorageChallenge,
+    },
+    ExpireStorageChallenge {
+        challenge_id: String,
+    },
+    SubmitStorageProof {
+        response: StorageProofResponse,
     },
     UpdateDeEcoPolicy {
         economy_id: String,
