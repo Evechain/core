@@ -1,0 +1,66 @@
+use crate::state::ApiAppState;
+use axum::extract::{Path, State};
+use axum::Json;
+use serde_json::json;
+use std::collections::BTreeMap;
+
+pub async fn list_dimensions(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let dimensions: Vec<_> = state.resource_dimensions.values().collect();
+    Json(json!({ "dimensions": dimensions, "count": dimensions.len() }))
+}
+
+pub async fn list_stakes(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let stakes: Vec<_> = state.stakes.values().collect();
+    Json(json!({ "stakes": stakes, "count": stakes.len() }))
+}
+
+pub async fn list_projections(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let projections: Vec<_> = state.projections.values().collect();
+    Json(json!({ "projections": projections, "count": projections.len() }))
+}
+
+pub async fn list_insurance_pools(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let pools: Vec<_> = state.insurance_pools.values().collect();
+    Json(json!({ "insurance_pools": pools, "count": pools.len() }))
+}
+
+/// Returns a wallet's complete visible vector: legacy token dimensions plus
+/// every registered extensible resource dimension.
+pub async fn get_wallet_vector(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let mut currency = BTreeMap::new();
+    let mut token_components = BTreeMap::new();
+    for token in state.tokens.values() {
+        if let Some(balance) = state.get_balance(&token.token_id, &wallet_id) {
+            currency.insert(token.token_id.clone(), balance.vector.token.to_string());
+            token_components.insert(
+                token.token_id.clone(),
+                json!({
+                    "symbol": token.symbol,
+                    "token": balance.vector.token.to_string(),
+                    "auth_ratio_au": balance.vector.auth_ratio_au.to_string(),
+                    "energy": balance.vector.energy.to_string()
+                }),
+            );
+        }
+    }
+    let resources = state
+        .resource_balances
+        .get(&wallet_id)
+        .map(|record| record.vector.dimensions.iter().map(|(id, amount)| (id.clone(), amount.to_string())).collect::<BTreeMap<_, _>>())
+        .unwrap_or_default();
+    Json(json!({
+        "wallet_id": wallet_id,
+        "currency": currency,
+        "resources": resources,
+        "token_components": token_components,
+        "updated_at_ms": state.resource_balances.get(&wallet_id).map(|b| b.updated_at_ms)
+    }))
+}
