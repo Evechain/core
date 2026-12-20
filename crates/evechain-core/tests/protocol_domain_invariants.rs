@@ -433,12 +433,17 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     // Cross-Space transfer has a 200 bps drain: 980 is net transfer credit.
     // Creator-pool remainders go to the lexicographically first wallet ID;
     // 6 units remain reserved after the creator rewards are distributed.
-    let (expected_source_balance, expected_destination_balance) =
-        if w1.as_str() < w2.as_str() {
-            (49_010, 984)
-        } else {
-            (49_007, 987)
-        };
+    let remainder_belongs_to_source = w1.as_str() < w2.as_str();
+    let expected_source_balance = if remainder_belongs_to_source {
+        49_010
+    } else {
+        49_007
+    };
+    let expected_destination_balance = if remainder_belongs_to_source {
+        984
+    } else {
+        987
+    };
     commit_operation(
         &mut engine,
         &val_kp,
