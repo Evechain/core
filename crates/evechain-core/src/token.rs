@@ -491,6 +491,19 @@ fn execute_transfer_internal(
     } else {
         Vec::new()
     };
+    let loan_obligation_transfers = if !is_protocol_settlement && !same_wallet {
+        crate::loans::propagate_loan_obligations_for_transfer(
+            state,
+            &token.token_id,
+            &from_wallet.wallet_id,
+            &to_wallet.wallet_id,
+            amount,
+            net_received,
+            &reward_allocations,
+        )?
+    } else {
+        Vec::new()
+    };
     let after_from = state.balances.get(&from_key).cloned().ok_or_else(|| {
         EvechainError::Validation("source balance disappeared during reward settlement".to_string())
     })?;
@@ -539,6 +552,7 @@ fn execute_transfer_internal(
             "rewarded_fee": drain_fee.to_string(),
             "reward_policy_version": RESOURCE_REWARD_POLICY_VERSION,
             "reward_allocations": reward_allocations,
+            "loan_obligation_transfers": loan_obligation_transfers,
             "net_received": net_received.to_string(),
             "from_vector_after": after_from.vector.as_array(),
             "to_vector_after": after_to.vector.as_array(),
