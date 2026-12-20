@@ -173,13 +173,69 @@ For signer rotation, the outgoing signer set's normal commit QC for the proposal
 
 Protocol upgrades have a minimum two-height delay. The runtime embeds `crates/evechain-types/protocol-release-manifest.json`; activation requires its exact BLAKE3 digest and an explicitly supported migration digest. The current manifest lists no future migration digests, so this build fails closed for migrations it does not implement. A compatible future binary must retain old protocol versions for historical replay and ship the deterministic migration before the network approves activation.
 
-## Vector-economy model status
+## Vector-economy operations
 
-`crates/evechain-types/src/economy.rs` defines resource dimensions, resource vectors, stake positions, risk classes, reward-source labels, projections, insurance pools, loan-obligation tags and a `VectorEconomyAction` enum. `NetworkLedgerState` reserves registries for these records. In this branch, those definitions are not yet connected to the authoritative Core transition pipeline. They are not supported transaction actions and should not be presented as live staking, projection, insurance or transferable-obligation workflows.
+The generalized vector economy is connected to the signed Core transition pipeline through:
 
-Cross-network token transport is similarly not a `NetworkOperation` or public API endpoint yet. The branch contains canonical transport intent/certificate types, strict dual-network quorum verification and P2P gossip envelopes; source escrow, destination mint/accept, remote-network registry, replay reducers and supply proofs remain outstanding. See [Token transport](../economy/TOKEN_TRANSPORT.md).
+```json
+{
+  "op": "VectorEconomy",
+  "payload": {
+    "action": {
+      "action": "REGISTER_DIMENSION",
+      "payload": {
+        "dimension_id": "compute",
+        "kind": "COMPUTE",
+        "issuer_wallet_id": "wallet_issuer",
+        "max_supply": 1000000,
+        "unit_value_base": 2,
+        "transferable": true
+      }
+    }
+  }
+}
+```
 
-The implemented DeEco operations are listed in the previous section and remain distinct from these generalized resource-economy models. See [DeEco economies](../economy/DECO_ECONOMIES.md).
+Every `VectorEconomy` action is validated, applied atomically, committed into the canonical state root and replayed by re-executing the same deterministic reducer. The supported action names are:
+
+| Action | Payload purpose |
+|---|---|
+| `REGISTER_DIMENSION` | Register a typed resource dimension with a hard issuance cap, issuer and canonical base-unit valuation. |
+| `UPDATE_DIMENSION_VALUATION` | Update the issuer-controlled integer valuation used for vector magnitude and direction. |
+| `ISSUE_RESOURCE` | Issue resource units within the registered supply cap. |
+| `TRANSFER_RESOURCE` | Transfer a transferable resource, applying the configured drain and crediting the resource reserve. |
+| `CREATE_STAKE` | Escrow a token or resource under one of the five risk classes. |
+| `REQUEST_UNSTAKE` / `COMPLETE_UNSTAKE` | Begin the unbonding delay and complete a matured withdrawal. Early exits forfeit unclaimed rewards and apply a risk-class penalty. |
+| `FUND_STAKE_REWARDS` / `CLAIM_STAKE_REWARDS` | Fund a reward pool from an existing wallet and allocate it deterministically by stake amount and lock-duration weight. |
+| `SLASH_STAKE` | Apply a bounded stake slash; only an active network signer can submit the action. |
+| `CREATE_PROJECTION` / `SETTLE_PROJECTION` | Escrow an investment position and settle it after its committed time with a bounded loss and committed outcome. |
+| `CREATE_INSURANCE_POOL` / `CONTRIBUTE_INSURANCE` | Create a coverage pool and contribute loss-absorbing capital. |
+| `PURCHASE_INSURANCE_COVERAGE` | Purchase coverage against an active loan or projection and pay the configured premium. |
+| `CLAIM_INSURANCE` | Pay a verified default or settled projection loss, capped by purchased coverage and available pool funds. |
+| `CLAIM_INSURANCE_PROVIDER_REWARDS` | Withdraw the provider's pro-rata share of collected premiums. |
+
+Resource vectors use integer components keyed by registered dimension IDs. A dimension's `unit_value_base` is a committed integer valuation in the network's canonical base-value unit. The wallet-vector API exposes the dynamic resource amounts, base-value magnitude and per-dimension direction in basis points. A vector with an unpriced dimension has no computed magnitude until that dimension receives a valuation.
+
+Staking is escrowed and risk-class-specific. Early-exit penalties are 1% for Safe, 2% for Lending, 5% for Projection, 10% for Validator and 2.5% for Insurance positions, with a seven-day withdrawal cooldown. Early exits also contribute negative evidence to the wallet's deterministic AuthRatio calculation. Reward funding is transferred from an existing wallet; it does not mint supply.
+
+Projection outcomes are consensus-visible actions, not arbitrary callbacks. Settlement can return principal less loss and pay a gain from the named payout wallet. A settled loss can then be insured only where the pool asset matches the risk asset and the insured wallet matches the exposure beneficiary. Insurance requires provider capital before coverage can be sold; half of collected premiums is accrued pro-rata to providers and the remainder stays in the pool reserve.
+
+Loan principal tags are created on funding or drawing, follow the corresponding proportion of value to transfer recipients and drain-reward recipients, and are released by repayment. A defaulted loan can execute the `recover` action to recover tagged units from their current holders. Tag movements and recoveries are replayed from committed ledger events. The API exposes `GET /v1/economy/loan-obligations` and `GET /v1/economy/insurance-coverages`.
+
+vContracts can invoke a declared `vector_economy` action with an `economic_action` payload. The nested reducer executes atomically within the contract event and is replayed from that event; the contract's usual actor, region and AuthRatio restrictions still apply.
+
+### Current boundaries
+
+These additions are real ledger operations, but they do not mean every part of the broader economic vision is complete:
+
+- The legacy `TokenVector` remains the original three-component token/auth-ratio/energy record. Extensible resource dimensions are an additional canonical resource-vector registry; a future protocol migration is still needed to unify both representations into a single generalized vector type.
+- Lending underwriting and loan obligations currently operate on the legacy fungible token asset. Staking and projection can hold either legacy tokens or registered resource dimensions. Resource-dimension lending is not yet enabled.
+- Staked assets are escrowed, weighted for rewards and slashable, but they are not yet re-deployed as a shared lending liquidity book or validator-weight source. The current reward mechanism requires a funded wallet; no automatic inflation mint schedule or integrated protocol-wide interest distribution is active.
+- Projection settlement is deterministic, but the network does not yet provide a native market/oracle or computation marketplace that produces trusted outcomes automatically. An authorized signer commits the settlement outcome.
+- AuthRatio is deterministic and auditable. AI may operate as an advisory fraud/risk-analysis layer, but no AI model is allowed to mutate consensus state or unilaterally decide credit.
+- Cross-network transport still has canonical intent/certificate types, strict dual-network quorum verification and P2P gossip envelopes, but it does not yet have a complete source-lock, destination-mint, remote-network registry and end-to-end replay/supply-conservation workflow. It must not be treated as a live bridge. See [Token transport](../economy/TOKEN_TRANSPORT.md).
+
+The implemented DeEco operations are separate from these generalized resource-economy operations. See [DeEco economies](../economy/DECO_ECONOMIES.md).
 
 ## Which endpoint should receive the operation?
 
