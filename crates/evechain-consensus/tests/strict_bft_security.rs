@@ -225,7 +225,7 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
     assert!(validate_proposal_against_state(&state, &genesis, &membership, &tampered).is_err());
 
     // Valid transition from epoch 5 -> epoch 6 (tests non-1 genesis_epoch support)
-    let (_epoch5_keys, epoch5_vals) = make_signers(4, 5);
+    let (epoch5_keys, epoch5_vals) = make_signers(4, 5);
     let genesis_e5 = {
         let mut g = GenesisConfig::for_profile(
             NetworkProfile::Beta,
@@ -239,6 +239,29 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
     let e5_ctx = genesis_e5.consensus_context_for_epoch(5).unwrap();
     let e5_hash = validate_signer_set(&signers).unwrap();
     let e6_hash = validate_signer_set(&epoch5_vals).unwrap();
+    let transition_event_id = "signer-transition-6".to_string();
+    let transition_event_hash = blake3_hex(b"signer-transition-event");
+    let mut new_signer_acceptances = std::collections::BTreeMap::new();
+    for (signer, key) in epoch5_vals.iter().zip(epoch5_keys.iter()) {
+        let acceptance_bytes = canonical_json_bytes(&serde_json::json!({
+            "domain": "evechain/signer-acceptance/v1",
+            "epoch": 6,
+            "genesis_commitment": e5_ctx.genesis_commitment,
+            "height": 10,
+            "joined_epoch": signer.joined_epoch,
+            "active": signer.active,
+            "network_id": e5_ctx.network_id,
+            "node_id": signer.node_id,
+            "signer_id": signer.signer_id,
+            "signer_pubkey_hex": signer.signer_pubkey_hex.to_ascii_lowercase(),
+            "weight": signer.weight,
+        })).unwrap();
+        new_signer_acceptances.insert(
+            signer.signer_id.clone(),
+            key.sign(&acceptance_bytes).unwrap(),
+        );
+    }
+
     let mut valid_tr = SignerEpochTransition {
         prev_epoch: 5,
         epoch: 6,
@@ -248,7 +271,10 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
         consensus_parameters_hash: e5_ctx.consensus_parameters_hash.clone(),
         transition_payload_digest: String::new(),
         new_signers: epoch5_vals.clone(),
-        transition_certificate: QuorumCertificate {
+        new_signer_acceptances,
+        transition_event_id: transition_event_id.clone(),
+        transition_event_hash: transition_event_hash.clone(),
+        transition_certificate: Some(QuorumCertificate {
             certificate_id: String::new(),
             proposal_id: String::new(),
             proposal_digest: String::new(),
@@ -263,16 +289,16 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
             parent_commitment: e5_ctx.genesis_commitment.clone(),
             pre_state_root: "pre_tr".to_string(),
             post_state_root: String::new(),
-            operation_scope: "SIGNER_EPOCH_TRANSITION".to_string(),
+            operation_scope: "rotate_signer_set".to_string(),
             support_phase: SupportPhase::Commit,
-            ordered_event_ids: vec![],
-            event_hashes: vec![],
+            ordered_event_ids: vec![transition_event_id.clone()],
+            event_hashes: vec![transition_event_hash.clone()],
             total_weight: 400,
             approving_weight: 300,
             quorum_threshold_bps: DEFAULT_BFT_QUORUM_BPS,
             supports: vec![],
             finalized_at_ms: 2500,
-        },
+        }),
     };
     valid_tr.finalize_payload_digest().unwrap();
     let mut tr_prop = ConsensusProposal {
@@ -291,7 +317,7 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
         pre_state_root: "pre_tr".to_string(),
         post_state_root: valid_tr.transition_payload_digest.clone(),
         proposal_digest: String::new(),
-        operation_scope: "SIGNER_EPOCH_TRANSITION".to_string(),
+        operation_scope: "rotate_signer_set".to_string(),
         events: vec![],
         program_id: None,
         tx_id: None,
@@ -307,14 +333,12 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
         sign_consensus_support(&tr_prop, &signers[1], &keys[1], true, 2502).unwrap(),
         sign_consensus_support(&tr_prop, &signers[2], &keys[2], true, 2503).unwrap(),
     ];
-    valid_tr.transition_certificate.proposal_id = tr_prop.proposal_id;
-    valid_tr.transition_certificate.proposal_digest = tr_prop.proposal_digest;
-    valid_tr.transition_certificate.post_state_root = valid_tr.transition_payload_digest.clone();
-    valid_tr.transition_certificate.supports = tr_supports;
-    valid_tr
-        .transition_certificate
-        .finalize_certificate_id()
-        .unwrap();
+    let transition_certificate = valid_tr.transition_certificate.as_mut().unwrap();
+    transition_certificate.proposal_id = tr_prop.proposal_id;
+    transition_certificate.proposal_digest = tr_prop.proposal_digest;
+    transition_certificate.post_state_root = valid_tr.transition_payload_digest.clone();
+    transition_certificate.supports = tr_supports;
+    transition_certificate.finalize_certificate_id().unwrap();
 
     let (replayed_ep, replayed_vals, _) =
         replay_signer_epoch_history(&signers, 5, &e5_ctx, &[valid_tr.clone()]).unwrap();
@@ -406,7 +430,10 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
         consensus_parameters_hash: params_hash,
         transition_payload_digest: String::new(),
         new_signers: rogue_vals.clone(),
-        transition_certificate: forged_qc,
+        new_signer_acceptances: std::collections::BTreeMap::new(),
+        transition_event_id: "forged-transition".to_string(),
+        transition_event_hash: blake3_hex(b"forged-transition-event"),
+        transition_certificate: Some(forged_qc),
     };
     bad_transition.finalize_payload_digest().unwrap();
 

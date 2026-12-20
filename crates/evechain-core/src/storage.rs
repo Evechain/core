@@ -9,6 +9,7 @@ fn next_height(state: &NetworkLedgerState) -> EResult<u64> {
         .ok_or_else(|| EvechainError::Validation("ledger height overflow".to_string()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_event(
     state: &mut NetworkLedgerState,
     actor_pubkey: &str,
@@ -397,33 +398,6 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
             state
                 .storage_challenges
                 .insert(challenge.challenge_id.clone(), challenge);
-        }
-        "STORAGE_CHALLENGE_EXPIRED" => {
-            let challenge: StorageChallenge = serde_json::from_value(
-                event.payload.get("challenge").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing expired storage challenge".to_string())
-                })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let expired_height = event
-                .payload
-                .get("expired_height")
-                .and_then(|value| value.as_u64())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "missing storage challenge expired height".to_string(),
-                    )
-                })?;
-            if state.storage_challenges.get(&challenge.challenge_id) != Some(&challenge)
-                || event.entity_id != challenge.challenge_id
-                || expired_height <= challenge.deadline_height
-            {
-                return Err(EvechainError::Consensus(
-                    "storage challenge expiration is not bound to an expired pending challenge"
-                        .to_string(),
-                ));
-            }
-            state.storage_challenges.remove(&challenge.challenge_id);
         }
         "STORAGE_CHALLENGE_EXPIRED" => {
             let challenge: StorageChallenge = serde_json::from_value(

@@ -439,6 +439,7 @@ pub fn apply_flow_capture_for_incoming(
     Ok(events)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn apply_create_loan(
     state: &mut NetworkLedgerState,
     name: &str,

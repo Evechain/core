@@ -237,7 +237,7 @@ pub fn apply_signer_epoch_transition_event(
         state.latest_event_hash().into_iter().collect(),
         &state.network_id,
         "signer_epoch",
-        &transition.epoch.to_string(),
+        transition.epoch.to_string(),
         "SIGNER_EPOCH_TRANSITION",
         actor_pubkey,
         state.logical_clock,

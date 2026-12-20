@@ -763,7 +763,7 @@ pub fn validate_operation_preconditions_with_policy(
                         .signers
                         .iter()
                         .find(|current| current.signer_id == signer.signer_id)
-                        .map_or(true, |current| {
+                        .is_none_or(|current| {
                             current.signer_pubkey_hex != signer.signer_pubkey_hex
                                 || current.node_id != signer.node_id
                         })
@@ -819,7 +819,7 @@ pub fn validate_operation_preconditions_with_policy(
             if state
                 .pending_protocol_upgrade
                 .as_ref()
-                .map_or(true, |schedule| {
+                .is_none_or(|schedule| {
                     schedule.upgrade_id != *upgrade_id
                         || schedule.release_manifest_hash != *release_manifest_hash
                 })
