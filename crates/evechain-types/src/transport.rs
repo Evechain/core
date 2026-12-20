@@ -108,7 +108,7 @@ impl TokenTransportCertificate {
     /// Checks canonical intent, network, phase and ordering bindings. This is not a
     /// substitute for signer/quorum cryptographic verification; use the
     /// evechain-consensus transport verifier before accepting or minting value.
-    pub fn validate_bindings(&self, now_ms: u64) -> VResult<()> {
+    pub fn validate_bindings(&self, _now_ms: u64) -> VResult<()> {
         self.intent.validate(self.created_at_ms)?;
         let digest = self.intent.digest()?;
         let id = self.intent.transport_id()?;
@@ -140,7 +140,6 @@ impl TokenTransportCertificate {
             ));
         }
         if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
-            || self.created_at_ms > now_ms
             || self.created_at_ms >= self.intent.expires_at_ms
         {
             return Err(VNetworkError::Consensus(
