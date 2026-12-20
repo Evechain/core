@@ -606,7 +606,7 @@ mod tests {
             "______hello_world.txt"
         );
         assert_eq!(
-            sanitize_filename(r"..\\..\\hello world.txt"),
+            sanitize_filename(r"..\..\hello world.txt"),
             "______hello_world.txt"
         );
         assert_eq!(sanitize_filename("report..txt"), "report__txt");
