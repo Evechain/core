@@ -1161,6 +1161,43 @@ pub fn apply_execute_loan(
                 .obligations_recovered
                 .checked_add(recovered)
                 .ok_or_else(|| EvechainError::Validation("recovered obligation total overflow".to_string()))?;
+            let base_principal = if loan.disbursed_amount > 0 {
+                loan.disbursed_amount
+            } else {
+                loan.principal
+            };
+            let total_owed = base_principal.checked_add(loan.accrued_interest).ok_or_else(|| {
+                EvechainError::Validation("loan total owed overflow".to_string())
+            })?;
+            let settled_total = loan.repaid_amount.checked_add(loan.obligations_recovered).ok_or_else(|| {
+                EvechainError::Validation("loan settled total overflow".to_string())
+            })?;
+            if settled_total >= total_owed {
+                loan.status = LoanStatus::Repaid;
+                if loan.collateral_locked > 0 {
+                    let escrow_id = loan_escrow_wallet_id(&loan.loan_id);
+                    let collateral = loan.collateral_locked;
+                    let collateral_token = if loan.collateral_token_id.is_empty() {
+                        loan.token_id.as_str()
+                    } else {
+                        loan.collateral_token_id.as_str()
+                    };
+                    move_loan_escrow_balance(
+                        state,
+                        collateral_token,
+                        &escrow_id,
+                        &loan.borrower_wallet_id,
+                        collateral,
+                        timestamp_ms,
+                    )?;
+                    loan.collateral_locked = 0;
+                    if !verify_token_supply_conservation(state, collateral_token)? {
+                        return Err(EvechainError::Validation(
+                            "token supply conservation failed releasing recovered loan collateral".to_string(),
+                        ));
+                    }
+                }
+            }
         }
         "liquidate" => {
             if loan.status != LoanStatus::Active {
