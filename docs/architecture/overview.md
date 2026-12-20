@@ -57,9 +57,22 @@ The outline describes responsibilities, not a single synchronous call stack. Exa
 - The network is bound to genesis, network ID, protocol version, signer membership and consensus parameters.
 - The default quorum threshold is 6,667 bps of active signer weight.
 - New networks enable Web4; the historical genesis field remains for legacy decoding/replay and is not a casual runtime toggle.
-- Only the token dimension of a three-dimensional Token vector transfers between wallets. AuthRatio and Energy remain non-transferable during transfers.
+- `TokenVector` is fixed at three dimensions: token, `auth_ratio_au` and energy. Ordinary transfers move only token value. The separate `ResourceVector` schema is extensible but its action set is not yet wired into the Core transition engine.
+- AuthRatio score and evidence confidence are deterministic loan/fee inputs; neither is the same field as `auth_ratio_au`.
+- `TransferToken` can trigger a 10% net-flow capture for the receiving wallet's active loans. This does not apply to every possible wallet credit.
+- Cross-network transport currently has canonical intent/certificate types, strict dual-network verification and P2P envelopes. Escrow, mint/accept transitions and end-to-end replay-safe supply accounting remain future work.
 - Drain policy must explicitly define every supported hierarchy scope. Unconfigured scopes fail closed.
 - Web4 v1 capability resource scopes are exact Entity resources; rights are distinct, and DENY overrides matching ALLOW.
+
+## Economic subsystems
+
+The core currently combines three distinct economic surfaces:
+
+- **Token and lending state:** fixed TokenVectors, supply checks, hierarchy-based drain, deterministic AuthRatio, unsecured borrowing capacity and transfer-triggered repayment.
+- **DeEco:** an implemented economic record model for price observations, production, trades, market changes and derived macro reports.
+- **Cross-network transport:** intent binding and dual-quorum certificate verification, with the complete value-movement workflow still outstanding.
+
+The generalized ResourceVector, staking, projection, insurance and loan-obligation structures are protocol groundwork, not currently executable state transitions. See the [economic model guide](../economy/README.md) for the feature boundary and code references.
 
 ## External Agent runtime
 
