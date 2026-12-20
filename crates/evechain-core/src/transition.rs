@@ -1111,6 +1111,20 @@ fn apply_network_operation_inner(
             ));
             events.push(event);
         }
+        NetworkOperation::VectorEconomy { action } => {
+            let event = crate::economy::apply_vector_economy_action(
+                state,
+                action,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "vector economy action accepted: {} on {}",
+                action.operation_name(),
+                action.entity_id()
+            ));
+            events.push(event);
+        }
         NetworkOperation::NodeHeartbeat {
             node_id,
             sync_height,
