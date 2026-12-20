@@ -1233,3 +1233,123 @@ pub fn apply_execute_loan(
     events.push(loan_ev);
     Ok((loan, events))
 }
+
+#[cfg(test)]
+mod loan_obligation_tests {
+    use super::*;
+
+    fn empty_state() -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "loan-obligation-test",
+            "Loan Obligation Test",
+            Vec::new(),
+        );
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    #[test]
+    fn obligation_tags_follow_net_tokens_and_drain_rewards() {
+        let mut state = empty_state();
+        state.loan_obligations.insert(
+            "loan_1".to_string(),
+            LoanObligationTag {
+                loan_id: "loan_1".to_string(),
+                token_id: "token_1".to_string(),
+                borrower_wallet_id: "wallet_borrower".to_string(),
+                outstanding_amount: 500,
+                holdings: BTreeMap::from([("wallet_borrower".to_string(), 500)]),
+                due_at_ms: Some(10_000),
+                status: LoanObligationStatus::Active,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+        let rewards = vec![crate::rewards::ResourceRewardAllocation {
+            policy_version: crate::rewards::RESOURCE_REWARD_POLICY_VERSION,
+            role: "network_reserve".to_string(),
+            wallet_id: "network_reserve".to_string(),
+            beneficiary_pubkey: None,
+            amount: "10".to_string(),
+        }];
+
+        let transfers = propagate_loan_obligations_for_transfer(
+            &mut state,
+            "token_1",
+            "wallet_borrower",
+            "wallet_recipient",
+            100,
+            90,
+            &rewards,
+        )
+        .unwrap();
+
+        assert_eq!(transfers.len(), 1);
+        assert_eq!(transfers[0].gross_tagged_amount, 100);
+        assert_eq!(transfers[0].delivered_tagged_amount, 100);
+        assert_eq!(transfers[0].distributions.get("wallet_recipient"), Some(&90));
+        assert_eq!(transfers[0].distributions.get("network_reserve"), Some(&10));
+
+        let tag = state.loan_obligations.get("loan_1").unwrap();
+        assert_eq!(tag.outstanding_amount, 500);
+        assert_eq!(tag.holdings.get("wallet_borrower"), Some(&400));
+        assert_eq!(tag.holdings.get("wallet_recipient"), Some(&90));
+        assert_eq!(tag.holdings.get("network_reserve"), Some(&10));
+    }
+
+    #[test]
+    fn repayment_releases_tagged_exposure_from_borrower_first() {
+        let mut state = empty_state();
+        state.loan_obligations.insert(
+            "loan_2".to_string(),
+            LoanObligationTag {
+                loan_id: "loan_2".to_string(),
+                token_id: "token_1".to_string(),
+                borrower_wallet_id: "wallet_borrower".to_string(),
+                outstanding_amount: 300,
+                holdings: BTreeMap::from([
+                    ("wallet_borrower".to_string(), 100),
+                    ("wallet_recipient".to_string(), 200),
+                ]),
+                due_at_ms: None,
+                status: LoanObligationStatus::Active,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+        let previous = VLoanEntity {
+            loan_id: "loan_2".to_string(),
+            name: "loan".to_string(),
+            token_id: "token_1".to_string(),
+            collateral_token_id: "token_1".to_string(),
+            lender_wallet_id: "wallet_lender".to_string(),
+            borrower_wallet_id: "wallet_borrower".to_string(),
+            lender_pubkey: "lender".to_string(),
+            borrower_pubkey: "borrower".to_string(),
+            principal: 300,
+            disbursed_amount: 300,
+            obligations_recovered: 0,
+            collateral_locked: 0,
+            repaid_amount: 0,
+            accrued_interest: 0,
+            interest_bps: 0,
+            maturity_at_ms: None,
+            defaulted: false,
+            repayment_history: Vec::new(),
+            status: LoanStatus::Active,
+            creator_pubkey: "lender".to_string(),
+            created_at_ms: 1,
+            version: 1,
+        };
+        let mut current = previous.clone();
+        current.repaid_amount = 150;
+
+        reconcile_loan_obligation_delta(&mut state, &previous, &current, 2).unwrap();
+        let tag = state.loan_obligations.get("loan_2").unwrap();
+        assert_eq!(tag.outstanding_amount, 150);
+        assert_eq!(tag.holdings.get("wallet_borrower"), None);
+        assert_eq!(tag.holdings.get("wallet_recipient"), Some(&150));
+        assert_eq!(tag.status, LoanObligationStatus::Active);
+    }
+}
+
