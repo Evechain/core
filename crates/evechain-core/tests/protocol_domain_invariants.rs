@@ -1184,7 +1184,13 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         100
     );
     assert_eq!(
-        engine.state.resource_balances.get(&w_a).unwrap().vector.get("compute"),
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("compute"),
         900
     );
 
@@ -1496,10 +1502,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(captured.repayment_history.len(), 1);
     let obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
     assert_eq!(obligation.outstanding_amount, 341);
-    assert_eq!(
-        obligation.holdings.get(&w_b),
-        Some(&341)
-    );
+    assert_eq!(obligation.holdings.get(&w_b), Some(&341));
 
     // The manual repayment settles the remaining 341 and releases collateral.
     commit_operation(
