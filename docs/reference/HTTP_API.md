@@ -43,6 +43,7 @@ Replace BASE_URL with the HTTPS endpoint supplied by the network operator. The l
 | GET | /v1/contracts/{contract_id} | Read contract |
 | GET/POST | /v1/loans | List loans; create/execute through POST |
 | GET | /v1/loans/{loan_id} | Read loan |
+| GET | /v1/loans/borrowing-power/{wallet_id}/{token_id} | Calculate AuthRatio and remaining unsecured capacity for a wallet/token pair |
 | GET | /v1/deeco | List DeEco economies |
 | GET | /v1/deeco/{economy_id} | Read DeEco economy |
 | GET | /v1/deeco/{economy_id}/report | Read economy report |
@@ -77,6 +78,23 @@ The recommended write interface is the language SDK. It builds the signed reques
 Do not put the actor signature inside the operation payload. The SDK constructs canonical signing bytes; an implementation that signs a different serialization will be rejected. The participant join flow is a separate challenge-response request and must include the signed challenge material expected by the route.
 
 A successful HTTP response is not necessarily finality. Query transaction/program status and verify the consensus certificate and state root when required by the application. If a write times out, query the original request/transaction status before attempting a new write.
+
+## Borrowing-power assessment
+
+```http
+GET /v1/loans/borrowing-power/{wallet_id}/{token_id}
+```
+
+This read-only route calculates a `BorrowingPower` response from the node's current committed ledger snapshot. It includes:
+
+- `available_balance`, `incoming_flow_90d` and `outgoing_flow_90d`;
+- `auth_ratio_bps` and `auth_confidence_bps`;
+- `maximum_unsecured_principal`, `existing_unsecured_exposure` and `available_unsecured_capacity`;
+- `calculated_at_ms`.
+
+The score is scoped to the wallet and token in the path. The response is a capacity calculation, not a loan offer or reservation of lender liquidity. Creating a loan still goes through the signed loan operation and normal authorization, collateral, balance and consensus checks. There is no separate public AuthRatio-profile route in this API version.
+
+See [AuthRatio and credit](../economy/AUTHRATIO_AND_CREDIT.md) for the inputs and calculation.
 
 ## Program submissions
 
