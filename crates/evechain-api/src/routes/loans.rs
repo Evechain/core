@@ -4,7 +4,7 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use evechain_core::loans::compute_borrowing_power;
+use evechain_core::loans::{compute_auth_ratio_profile, compute_borrowing_power};
 use evechain_core::state::TransactionReceipt;
 use evechain_types::{now_ms, BorrowingPower, NetworkOperation};
 
@@ -67,4 +67,17 @@ pub async fn get_borrowing_power(
     let capacity = compute_borrowing_power(&snapshot, &wallet_id, &token_id, now_ms())
         .map_err(ApiError::from)?;
     Ok(Json(capacity))
+}
+
+/// Returns the deterministic, evidence-backed AuthRatio profile for a wallet
+/// and token. Scores are computed from committed activity, loan outcomes,
+/// projections, stake exits and authenticated network participation.
+pub async fn get_auth_ratio_profile(
+    State(app): State<ApiAppState>,
+    Path((wallet_id, token_id)): Path<(String, String)>,
+) -> ApiResult<Json<evechain_types::AuthRatioProfile>> {
+    let snapshot = app.backend.state_snapshot().await;
+    let profile = compute_auth_ratio_profile(&snapshot, &wallet_id, &token_id, now_ms())
+        .map_err(ApiError::from)?;
+    Ok(Json(profile))
 }
