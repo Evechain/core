@@ -354,6 +354,7 @@ fn apply_vector_economy_action_inner(
             kind,
             issuer_wallet_id,
             max_supply,
+            unit_value_base,
             transferable,
         } => {
             if state.resource_dimensions.contains_key(dimension_id) {
@@ -377,12 +378,34 @@ fn apply_vector_economy_action_inner(
                     issuer_wallet_id: issuer.wallet_id.clone(),
                     max_supply: *max_supply,
                     total_supply: 0,
+                    unit_value_base: *unit_value_base,
                     transferable: *transferable,
                     created_at_ms: timestamp_ms,
                     created_by: actor_pubkey.to_string(),
                     version: 1,
                 },
             );
+        }
+        VectorEconomyAction::UpdateDimensionValuation {
+            dimension_id,
+            unit_value_base,
+        } => {
+            let dimension = state.resource_dimensions.get(dimension_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
+            let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
+            issuer.verify_permission(
+                actor_pubkey,
+                WalletPermission::ManageKeys,
+                None,
+                None,
+                timestamp_ms,
+            )?;
+            let updated = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
+            updated.unit_value_base = *unit_value_base;
+            updated.version = balance_version_next(updated.version)?;
         }
         VectorEconomyAction::IssueResource {
             dimension_id,
