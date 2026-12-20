@@ -226,6 +226,14 @@ pub struct LoanObligationTag {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoanObligationTransfer {
+    pub loan_id: String,
+    pub gross_tagged_amount: u128,
+    pub delivered_tagged_amount: u128,
+    pub distributions: BTreeMap<String, u128>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", content = "payload", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum VectorEconomyAction {
     RegisterDimension {
