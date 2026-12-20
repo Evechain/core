@@ -74,27 +74,27 @@ impl ResourceVector {
         self.dimensions
             .iter()
             .try_fold(0u128, |total, (dimension_id, amount)| {
-            let dimension = registry.get(dimension_id).ok_or_else(|| {
-                VNetworkError::Validation(format!(
-                    "resource vector references unknown dimension {dimension_id}"
-                ))
-            })?;
-            if dimension.unit_value_base == 0 {
-                return Err(VNetworkError::Validation(format!(
-                    "resource dimension {dimension_id} has no canonical valuation"
-                )));
-            }
-            let value = amount
-                .checked_mul(dimension.unit_value_base)
-                .ok_or_else(|| {
-                    VNetworkError::Validation(
-                        "resource vector magnitude multiplication overflow".to_string(),
-                    )
+                let dimension = registry.get(dimension_id).ok_or_else(|| {
+                    VNetworkError::Validation(format!(
+                        "resource vector references unknown dimension {dimension_id}"
+                    ))
                 })?;
-            total.checked_add(value).ok_or_else(|| {
-                VNetworkError::Validation("resource vector magnitude overflow".to_string())
+                if dimension.unit_value_base == 0 {
+                    return Err(VNetworkError::Validation(format!(
+                        "resource dimension {dimension_id} has no canonical valuation"
+                    )));
+                }
+                let value = amount
+                    .checked_mul(dimension.unit_value_base)
+                    .ok_or_else(|| {
+                        VNetworkError::Validation(
+                            "resource vector magnitude multiplication overflow".to_string(),
+                        )
+                    })?;
+                total.checked_add(value).ok_or_else(|| {
+                    VNetworkError::Validation("resource vector magnitude overflow".to_string())
+                })
             })
-        })
     }
 
     /// Returns integer basis-point shares of canonical value by dimension.
