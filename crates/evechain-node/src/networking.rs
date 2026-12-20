@@ -5,8 +5,44 @@ use libp2p::{
     autonat, gossipsub, identify, kad, relay, request_response, swarm::NetworkBehaviour,
     StreamProtocol,
 };
-use std::io;
+use std::io::{self, Write};
 use std::time::Duration;
+
+const MAX_SYNC_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+struct BoundedBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl BoundedBuffer {
+    fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+        }
+    }
+}
+
+impl Write for BoundedBuffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let next_len = self.bytes.len().checked_add(bytes.len()).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "sync message length overflow")
+        })?;
+        if next_len > self.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "outbound sync message exceeds 16 MiB limit",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct VNetworkSyncCodec;
@@ -68,7 +104,7 @@ where
     let mut len_buf = [0u8; 4];
     io.read_exact(&mut len_buf).await?;
     let len = u32::from_be_bytes(len_buf) as usize;
-    if len > 16 * 1024 * 1024 {
+    if len == 0 || len > MAX_SYNC_MESSAGE_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "sync message exceeds 16 MiB limit",
@@ -84,11 +120,18 @@ where
     T: AsyncWrite + Unpin + Send,
     M: serde::Serialize,
 {
-    let bytes =
-        serde_json::to_vec(msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let len = (bytes.len() as u32).to_be_bytes();
+    let mut bounded = BoundedBuffer::new(MAX_SYNC_MESSAGE_BYTES);
+    serde_json::to_writer(&mut bounded, msg)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let byte_len = u32::try_from(bounded.bytes.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "sync message exceeds u32 length prefix",
+        )
+    })?;
+    let len = byte_len.to_be_bytes();
     io.write_all(&len).await?;
-    io.write_all(&bytes).await?;
+    io.write_all(&bounded.bytes).await?;
     io.flush().await
 }
 
@@ -145,4 +188,17 @@ pub fn build_behaviour(
         relay_client,
         autonat,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outbound_sync_encoding_is_bounded() {
+        let mut writer = BoundedBuffer::new(4);
+        assert!(writer.write_all(b"1234").is_ok());
+        assert!(writer.write_all(b"5").is_err());
+        assert_eq!(writer.bytes, b"1234");
+    }
 }

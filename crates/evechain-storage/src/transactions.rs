@@ -134,6 +134,67 @@ impl ConsensusWal {
         Ok(out)
     }
 
+    /// Read a bounded forward sync page without materializing the entire
+    /// append-only consensus WAL in memory.
+    pub fn read_from_height(
+        &self,
+        from_height: u64,
+        max_records: usize,
+        max_bytes: usize,
+    ) -> VResult<Vec<CommittedProposalRecord>> {
+        if max_records == 0 || max_bytes == 0 || !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let file = File::open(&self.path).map_err(|e| {
+            EvechainError::Storage(format!("read consensus_commits.wal failed: {e}"))
+        })?;
+        let reader = BufReader::new(file);
+        let mut out = Vec::with_capacity(max_records.min(16));
+        let mut encoded_bytes = 0usize;
+        let mut previous_height = None;
+
+        for (idx, line) in reader.lines().enumerate() {
+            let line = line.map_err(|e| EvechainError::Storage(e.to_string()))?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let record: CommittedProposalRecord = serde_json::from_str(trimmed).map_err(|e| {
+                EvechainError::Storage(format!(
+                    "corrupt consensus_commits.wal line {}: {e}",
+                    idx + 1
+                ))
+            })?;
+            let height = record.proposal.height;
+            if previous_height.is_some_and(|previous| height <= previous) {
+                return Err(EvechainError::Storage(format!(
+                    "consensus_commits.wal heights are not strictly increasing at line {}",
+                    idx + 1
+                )));
+            }
+            previous_height = Some(height);
+
+            if height < from_height {
+                continue;
+            }
+            if out.len() >= max_records {
+                break;
+            }
+            let record_bytes = trimmed.len();
+            if record_bytes > max_bytes && out.is_empty() {
+                return Err(EvechainError::Storage(format!(
+                    "committed record at height {height} exceeds the bounded sync byte budget"
+                )));
+            }
+            if encoded_bytes.saturating_add(record_bytes) > max_bytes {
+                break;
+            }
+            encoded_bytes += record_bytes;
+            out.push(record);
+        }
+        Ok(out)
+    }
+
     /// Reads consensus WAL records. If a crash interrupted the final trailing line without a newline,
     /// quarantines the incomplete trailing fragment into `forensic_quarantine/` and safely truncates
     /// back to the last complete `\n`-terminated record. Complete lines with corrupt JSON always fail closed.

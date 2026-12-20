@@ -133,6 +133,7 @@ jobs:
             evechain-storage \
             evechain-consensus \
             evechain-api \
+            evechain-ipfs \
             evechain-node \
             evechain-cli \
             evechain-sdk; do

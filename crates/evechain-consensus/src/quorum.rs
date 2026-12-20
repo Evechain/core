@@ -3,6 +3,28 @@ use crate::membership::SignerMembership;
 use crate::support::verify_consensus_support;
 use evechain_types::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_TRACKED_PROPOSALS: usize = 256;
+const MAX_ORPHAN_PROPOSALS: usize = 128;
+const MAX_ORPHAN_SUPPORTS: usize = 512;
+const MAX_SUPPORTS_PER_PROPOSAL: usize = 2_048;
+const ORPHAN_SUPPORT_TTL_MS: u64 = 2 * 60 * 1_000;
+
+fn current_time_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
+#[derive(Debug, Clone)]
+struct BufferedSupport {
+    support: ConsensusSupport,
+    received_at_ms: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct ProposalSupportCollector {
@@ -13,7 +35,7 @@ pub struct ProposalSupportCollector {
 #[derive(Debug, Clone)]
 pub struct QuorumTracker {
     proposals: BTreeMap<String, ProposalSupportCollector>,
-    orphan_supports: BTreeMap<String, Vec<ConsensusSupport>>,
+    orphan_supports: BTreeMap<String, BTreeMap<String, BufferedSupport>>,
     equivocation: EquivocationDetector,
 }
 
@@ -49,20 +71,110 @@ impl QuorumTracker {
         }
     }
 
+    fn expire_orphan_supports(&mut self, now_ms: u64) {
+        self.orphan_supports.retain(|_, supports| {
+            supports.retain(|_, buffered| {
+                now_ms.saturating_sub(buffered.received_at_ms) <= ORPHAN_SUPPORT_TTL_MS
+            });
+            !supports.is_empty()
+        });
+    }
+
+    fn orphan_support_count(&self) -> usize {
+        self.orphan_supports.values().map(|items| items.len()).sum()
+    }
+
+    fn buffer_orphan_support(
+        &mut self,
+        support: ConsensusSupport,
+        received_at_ms: u64,
+    ) -> VResult<()> {
+        self.expire_orphan_supports(received_at_ms);
+        let proposal_id = support.proposal_id.clone();
+        let signer_id = support.signer_id.clone();
+        let proposal_is_new = !self.orphan_supports.contains_key(&proposal_id);
+        if proposal_is_new && self.orphan_supports.len() >= MAX_ORPHAN_PROPOSALS {
+            return Err(EvechainError::Consensus(
+                "orphan support proposal buffer is full".to_string(),
+            ));
+        }
+        if self
+            .orphan_supports
+            .get(&proposal_id)
+            .is_some_and(|items| items.contains_key(&signer_id))
+        {
+            return Ok(());
+        }
+        if self.orphan_support_count() >= MAX_ORPHAN_SUPPORTS {
+            return Err(EvechainError::Consensus(
+                "orphan support buffer is full".to_string(),
+            ));
+        }
+        let items = self.orphan_supports.entry(proposal_id).or_default();
+        if items.len() >= MAX_SUPPORTS_PER_PROPOSAL {
+            return Err(EvechainError::Consensus(
+                "too many orphan supports for one proposal".to_string(),
+            ));
+        }
+        items.insert(
+            signer_id,
+            BufferedSupport {
+                support,
+                received_at_ms,
+            },
+        );
+        Ok(())
+    }
+
+    /// Release all consensus buffers when a round changes. Proposals and
+    /// pre-proposal supports from the prior round can no longer contribute.
+    pub fn clear_pending(&mut self) {
+        self.proposals.clear();
+        self.orphan_supports.clear();
+    }
+
+    /// Release memory for a proposal after finality or timeout.
+    pub fn remove_proposal(&mut self, proposal_id: &str) {
+        self.proposals.remove(proposal_id);
+        self.orphan_supports.remove(proposal_id);
+    }
+
     pub fn register_proposal(&mut self, proposal: ConsensusProposal) -> VResult<()> {
         proposal.verify_digest_and_metadata()?;
+        self.expire_orphan_supports(current_time_ms());
         let pid = proposal.proposal_id.clone();
-        self.proposals
-            .entry(pid.clone())
-            .or_insert(ProposalSupportCollector {
-                proposal,
-                supports: BTreeMap::new(),
-            });
+
+        if let Some(existing) = self.proposals.get(&pid) {
+            if existing.proposal.proposal_digest != proposal.proposal_digest {
+                return Err(EvechainError::Consensus(
+                    "proposal identifier is already registered with a different digest".to_string(),
+                ));
+            }
+        } else {
+            if self.proposals.len() >= MAX_TRACKED_PROPOSALS {
+                return Err(EvechainError::Consensus(
+                    "consensus proposal buffer is full; retry after pending proposals are finalized or expire"
+                        .to_string(),
+                ));
+            }
+            self.proposals.insert(
+                pid.clone(),
+                ProposalSupportCollector {
+                    proposal,
+                    supports: BTreeMap::new(),
+                },
+            );
+        }
+
         if let Some(buffered) = self.orphan_supports.remove(&pid) {
             if let Some(collector) = self.proposals.get_mut(&pid) {
-                for v in buffered {
-                    if support_matches_proposal(&v, &collector.proposal) {
-                        collector.supports.insert(v.signer_id.clone(), v);
+                for (_, item) in buffered {
+                    let support = item.support;
+                    if support_matches_proposal(&support, &collector.proposal) {
+                        collector
+                            .supports
+                            .entry(support.signer_id.clone())
+                            .or_insert(support);
                     }
                 }
             }
@@ -113,11 +225,12 @@ impl QuorumTracker {
         }
         self.equivocation.check_and_record(&support, timestamp_ms)?;
 
+        if !self.proposals.contains_key(&support.proposal_id) {
+            self.buffer_orphan_support(support, timestamp_ms)?;
+            return Ok(None);
+        }
+
         let Some(collector) = self.proposals.get_mut(&support.proposal_id) else {
-            self.orphan_supports
-                .entry(support.proposal_id.clone())
-                .or_default()
-                .push(support);
             return Ok(None);
         };
 
@@ -127,9 +240,17 @@ impl QuorumTracker {
             ));
         }
 
+        if !collector.supports.contains_key(&support.signer_id)
+            && collector.supports.len() >= MAX_SUPPORTS_PER_PROPOSAL
+        {
+            return Err(EvechainError::Consensus(
+                "too many supports for one proposal".to_string(),
+            ));
+        }
         collector
             .supports
-            .insert(support.signer_id.clone(), support.clone());
+            .entry(support.signer_id.clone())
+            .or_insert(support.clone());
 
         self.try_build_certificate(membership, &support.proposal_id, timestamp_ms)
     }
@@ -251,5 +372,79 @@ impl QuorumTracker {
             .get(proposal_id)
             .map(|c| c.supports.len())
             .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod bounded_buffer_tests {
+    use super::*;
+
+    fn orphan_support(proposal_id: &str, signer_id: &str) -> ConsensusSupport {
+        ConsensusSupport {
+            proposal_id: proposal_id.to_string(),
+            proposal_digest: "digest".to_string(),
+            network_id: "network".to_string(),
+            genesis_commitment: "genesis".to_string(),
+            protocol_version: PROTOCOL_VERSION.to_string(),
+            height: 1,
+            round: 1,
+            epoch: 1,
+            signer_set_hash: "signers".to_string(),
+            consensus_parameters_hash: "params".to_string(),
+            parent_commitment: "parent".to_string(),
+            pre_state_root: "before".to_string(),
+            post_state_root: "after".to_string(),
+            operation_scope: "scope".to_string(),
+            support_phase: SupportPhase::Commit,
+            signer_id: signer_id.to_string(),
+            signer_pubkey_hex: String::new(),
+            approve: true,
+            timestamp_ms: 1,
+            signature: String::new(),
+        }
+    }
+
+    #[test]
+    fn orphan_supports_are_deduplicated_and_expire() {
+        let mut tracker = QuorumTracker::new();
+        tracker
+            .buffer_orphan_support(orphan_support("proposal-a", "signer-a"), 10)
+            .unwrap();
+        tracker
+            .buffer_orphan_support(orphan_support("proposal-a", "signer-a"), 11)
+            .unwrap();
+        assert_eq!(tracker.orphan_support_count(), 1);
+
+        tracker.expire_orphan_supports(10 + ORPHAN_SUPPORT_TTL_MS + 1);
+        assert_eq!(tracker.orphan_support_count(), 0);
+        assert!(tracker.orphan_supports.is_empty());
+    }
+
+    #[test]
+    fn orphan_support_capacity_is_bounded() {
+        let mut tracker = QuorumTracker::new();
+        for index in 0..MAX_ORPHAN_SUPPORTS {
+            tracker
+                .buffer_orphan_support(
+                    orphan_support("proposal-a", &format!("signer-{index}")),
+                    100,
+                )
+                .unwrap();
+        }
+        assert_eq!(tracker.orphan_support_count(), MAX_ORPHAN_SUPPORTS);
+        assert!(tracker
+            .buffer_orphan_support(orphan_support("proposal-a", "signer-overflow"), 100,)
+            .is_err());
+    }
+
+    #[test]
+    fn round_cleanup_releases_orphan_buffers() {
+        let mut tracker = QuorumTracker::new();
+        tracker
+            .buffer_orphan_support(orphan_support("proposal-a", "signer-a"), 100)
+            .unwrap();
+        tracker.clear_pending();
+        assert!(tracker.orphan_supports.is_empty());
+        assert_eq!(tracker.orphan_support_count(), 0);
     }
 }

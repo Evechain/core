@@ -18,6 +18,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Understand protocol and crate boundaries | [Architecture](ARCHITECTURE.md) |
 | Read the security model and operator requirements | [Security](SECURITY.md) |
 | Run a node | [Node operator guide](docs/developers/RUN_A_NODE.md) |
+| Configure IPFS storage | [IPFS storage guide](docs/developers/IPFS_STORAGE.md) |
 | Submit signed operations or Evebook programs | [Network operations](docs/developers/NETWORK_OPERATIONS.md) |
 | Understand .vx and .vdx | [Evebook and Vector Language](docs/language/README.md) |
 | Inspect API routes | [HTTP API reference](docs/reference/HTTP_API.md) |
@@ -32,6 +33,7 @@ The codebase is intended to be read as a working network implementation, not as 
 | Protocol engine | crates/evechain-core | Genesis, authoritative state, validation, authorization, transitions, event replay and reconstruction |
 | Consensus | crates/evechain-consensus | Signer membership, proposal validation, weighted support, equivocation evidence and quorum certificates |
 | Durable storage | crates/evechain-storage | Event and consensus WALs, certified checkpoints, indexes and crash recovery |
+| IPFS storage adapter | crates/evechain-ipfs | Kubo RPC uploads, CIDv1 addressing, replicated pinning and bounded retrieval |
 | Node runtime | crates/evechain-node | P2P transport, peer discovery, synchronization, signer coordination and lifecycle |
 | Network API | crates/evechain-api | HTTP routes, signed request handling, WebSocket event delivery and middleware |
 | CLI | crates/evechain-cli | The eve application client |
@@ -114,11 +116,11 @@ The sandbox is disposable local infrastructure. It does not represent the public
 - Transfer drain rates are explicit network policy. An unconfigured scope fails closed instead of silently assuming a fee.
 - Web4 is the network protocol as a whole. It models Persons, Entities and independently keyed Agents, with scoped READ, WRITE, OWN and ACT capabilities.
 
-These are descriptions of implemented behavior, not a claim that a production network is already deployed, independently operated or externally audited. Production safety also depends on signer independence, secure key custody, public network configuration, monitoring, backup and tested incident/recovery procedures.
+These are descriptions of implemented behavior, not a claim that a production network is already deployed, independently operated or externally audited. Production safety also depends on signer independence, secure key custody, public network configuration, monitoring, backup and tested incident/recovery procedures. See the [decentralisation and security threat model](docs/security/DECENTRALIZATION_THREAT_MODEL.md) for explicit assumptions, outstanding governance/storage work and launch acceptance gates.
 
 ## Project status and compatibility
 
-The workspace package version is currently 0.2.0 and the protocol version is vector-network/2.0.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
+The workspace package version is currently 0.2.0 and the protocol version for this upgrade is vector-network/2.1.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
 
 ## License
 

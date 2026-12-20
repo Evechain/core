@@ -25,6 +25,7 @@ This is a responsibility map, not a promise that every handler follows a single 
 | evechain-core | Genesis and ledger state, authorization, semantic validation, state transitions, Evebook program execution, events, proofs, replay and reconstruction |
 | evechain-consensus | Signer membership and epochs, proposer eligibility, proposal/support checks, equivocation detection, round changes and quorum certificates |
 | evechain-storage | Persistent metadata, event WAL, consensus commit WAL, certified checkpoints, indexes, commit markers and recovery |
+| evechain-ipfs | Kubo-backed off-chain content storage, CIDv1 addressing, replicated pinning and bounded retrieval |
 | evechain-node | Node identity, P2P transport/discovery, peer registry, bootstrap, replication, signer coordination, metrics, health and lifecycle |
 | evechain-api | Axum HTTP/WebSocket server, route handlers, signed-request extraction, CORS, TLS, request-size and rate-limit middleware |
 | evechain-cli | The eve command-line application for local identity, connection, onboarding, language, submission, ledger and Web4 operations |
@@ -64,6 +65,12 @@ The default quorum threshold is 6,667 basis points (66.67%) of active signer wei
 
 Live genesis validation requires at least four active signers, unique node identities and a weight distribution in which no one active signer holds more than one third of total active weight. The current provisioning script and supplied deployment manifests are narrower: they are built for exactly four initial signers. Operational independence still has to be provided by network operators.
 
+## Content storage
+
+The evechain-ipfs crate is an off-chain data plane backed by Kubo RPC. It does not replace the authoritative ledger, consensus or the node's durable event WAL. Uploads return CIDv1 content identifiers and are pinned on the configured Kubo replicas. BETA/LIVE default to requiring at least two configured replicas; operators must deploy those replicas across independent hosts and administrative domains to reduce correlated failure. Replica count alone does not prove operator independence or future retention.
+
+Kubo's administrative RPC interface must remain private. Evechain exposes only bounded content upload/retrieval routes; writes require a separately configured upload token. Applications can anchor returned ipfs:// references in existing Web4 metadata or application records. A Kubo pin is not a trustless proof-of-storage and does not itself create an on-chain reward entitlement.
+
 ## Event history and recovery
 
 A LedgerEvent binds its sequence and parent hashes, network/entity/operation metadata, actor key, logical clock, timestamp, payload hash, before/after hashes and event hash. Canonical serialization and BLAKE3 are used to derive and verify the commitments.
@@ -83,6 +90,6 @@ Do not edit WAL files or replace a node's genesis as a routine repair procedure.
 
 ## Version and change boundaries
 
-The current protocol version is vector-network/2.0.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
+The current protocol version is vector-network/2.1.0; proposal version 2 requires the submitter-authenticated source-program bundle and nonce binding. Evebook identifies its current language/compiler compatibility as v-langx/1.2.0 and vectorspace-compiler/1.2.0. A mixed-version signer quorum is not a safe upgrade strategy. Any change to canonical encoding, operation schemas, consensus commitments, genesis fields, execution semantics or recovery formats requires a compatibility review and coordinated network-upgrade plan.
 
 For contributor workflows and required CI, see [CONTRIBUTING.md](CONTRIBUTING.md) and [the engineering references](docs/engineering/README.md).

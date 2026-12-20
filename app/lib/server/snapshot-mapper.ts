@@ -608,6 +608,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
     let unknownBalancesStr = unknownSum.toString();
     let burnedSupplyStr: string | null = null;
     let drainedFeesStr: string | null = null;
+    let rewardedFeesStr: string | null = null;
 
     if (breakdown) {
       sumOfBalancesStr = String(
@@ -623,6 +624,8 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
         breakdown.burned_supply != null ? String(breakdown.burned_supply) : null;
       drainedFeesStr =
         breakdown.drained_fees_total != null ? String(breakdown.drained_fees_total) : null;
+      rewardedFeesStr =
+        breakdown.rewarded_fees_total != null ? String(breakdown.rewarded_fees_total) : null;
       verificationReason =
         typeof breakdown.verification_reason === "string" ? breakdown.verification_reason : null;
 
@@ -727,6 +730,7 @@ export function mapNetworkSnapshotToWorkbenchProps(snapshot: {
         unknown_account_balances_total: unknownBalancesStr,
         burned_supply: burnedSupplyStr,
         drained_fees_total: drainedFeesStr,
+        rewarded_fees_total: rewardedFeesStr,
         minted_minus_burned:
           initialBig !== null && burnedNum !== null
             ? (initialBig - burnedNum).toString()

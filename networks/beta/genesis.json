@@ -2,7 +2,7 @@
   "network_id": "evechain-beta-1",
   "network_name": "Evechain Beta",
   "profile": "BETA",
-  "protocol_version": "vector-network/2.0.0",
+  "protocol_version": "vector-network/2.1.0",
   "web4_enabled": true,
   "genesis_timestamp_ms": 1796952865202,
   "genesis_epoch": 1,

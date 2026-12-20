@@ -2,6 +2,7 @@ pub mod consensus;
 pub mod contracts;
 pub mod deeco;
 pub mod explorer;
+pub mod ipfs;
 pub mod language;
 pub mod ledgers;
 pub mod loans;

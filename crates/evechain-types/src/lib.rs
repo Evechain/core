@@ -13,6 +13,7 @@ pub mod ids;
 pub mod network_manifest;
 pub mod operation;
 pub mod protocol_version;
+pub mod storage;
 pub mod token;
 pub mod web4;
 
@@ -31,6 +32,7 @@ pub use ids::*;
 pub use network_manifest::*;
 pub use operation::*;
 pub use protocol_version::*;
+pub use storage::*;
 pub use token::*;
 pub use web4::*;
 

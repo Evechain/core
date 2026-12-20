@@ -22,7 +22,7 @@ services:
       EVECHAIN_PROFILE: BETA
       EVECHAIN_ID: ${EVECHAIN_ID:?set the canonical Beta network ID}
       EVECHAIN_NAME: Evechain Beta
-      EVECHAIN_PROTOCOL_VERSION: vector-network/2.0.0
+      EVECHAIN_PROTOCOL_VERSION: vector-network/2.1.0
       EVECHAIN_WEB4_ENABLED: "true"
       EVECHAIN_GENESIS_FILE: /etc/evechain/genesis.json
       EVECHAIN_NODE_KIND: SIGNER_NODE

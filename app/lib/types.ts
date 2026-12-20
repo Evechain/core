@@ -206,6 +206,7 @@ export interface SupplyConservationDto {
   unknown_account_balances_total?: string;
   burned_supply?: string | null;
   drained_fees_total?: string | null;
+  rewarded_fees_total?: string | null;
   minted_minus_burned: string;
   transported_minus_burned?: string;
 }

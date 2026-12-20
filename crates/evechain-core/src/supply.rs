@@ -17,6 +17,8 @@ pub struct SupplyConservationBreakdown {
     pub recorded_total_supply: u128,
     pub burned_supply: u128,
     pub drained_fees_total: u128,
+    #[serde(default)]
+    pub rewarded_fees_total: u128,
     pub burned_or_drained_total: u128,
     pub max_supply: u128,
     pub unlimited_supply: bool,
@@ -94,6 +96,7 @@ pub fn compute_token_supply_breakdown(
 
     let mut burned_supply: u128 = 0;
     let mut drained_fees_total: u128 = 0;
+    let mut rewarded_fees_total: u128 = 0;
     for ev in &state.events {
         if ev.payload.get("token_id").and_then(|v| v.as_str()) != Some(token_id) {
             continue;
@@ -111,6 +114,62 @@ pub fn compute_token_supply_breakdown(
                         EvechainError::Validation("drained fees overflow".to_string())
                     })?;
                 }
+                // Older events burned the whole drain. New events carry an
+                // explicit burned_fee and rewarded_fee split.
+                let burned_fee = match ev.payload.get("burned_fee").and_then(|v| v.as_str()) {
+                    Some(raw) => raw.parse::<u128>().map_err(|error| {
+                        EvechainError::Validation(format!(
+                            "invalid burned_fee `{raw}` in event `{}`: {error}",
+                            ev.event_id
+                        ))
+                    })?,
+                    None => ev
+                        .payload
+                        .get("drain_fee")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("0")
+                        .parse::<u128>()
+                        .map_err(|error| {
+                            EvechainError::Validation(format!(
+                                "invalid legacy drain_fee in event `{}`: {error}",
+                                ev.event_id
+                            ))
+                        })?,
+                };
+                let rewarded_fee = ev
+                    .payload
+                    .get("rewarded_fee")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("0")
+                    .parse::<u128>()
+                    .map_err(|error| {
+                        EvechainError::Validation(format!(
+                            "invalid rewarded_fee in event `{}`: {error}",
+                            ev.event_id
+                        ))
+                    })?;
+                if burned_fee.checked_add(rewarded_fee)
+                    != ev
+                        .payload
+                        .get("drain_fee")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("0")
+                        .parse::<u128>()
+                        .ok()
+                {
+                    return Err(EvechainError::Validation(format!(
+                        "transfer fee split does not reconcile in event `{}`",
+                        ev.event_id
+                    )));
+                }
+                rewarded_fees_total =
+                    rewarded_fees_total
+                        .checked_add(rewarded_fee)
+                        .ok_or_else(|| {
+                            EvechainError::Validation("rewarded fees overflow".to_string())
+                        })?;
+                // Keep gross drains visible; rewarded fees are subtracted from
+                // the net supply reduction when the final breakdown is built.
             }
             "TOKEN_DRAIN" => {
                 let amt_str = ev
@@ -160,7 +219,13 @@ pub fn compute_token_supply_breakdown(
 
     let burned_or_drained_total = burned_supply
         .checked_add(drained_fees_total)
-        .ok_or_else(|| EvechainError::Validation("burned_or_drained_total overflow".to_string()))?;
+        .ok_or_else(|| EvechainError::Validation("burned_or_drained_total overflow".to_string()))?
+        .checked_sub(rewarded_fees_total)
+        .ok_or_else(|| {
+            EvechainError::Validation(
+                "rewarded fees exceed gross burned and drained amounts".to_string(),
+            )
+        })?;
 
     let supply_reduction = token.initial_vector.token.checked_sub(token.total_supply);
     let cap_ok = token.unlimited_supply || token.total_supply <= token.max_supply;
@@ -217,6 +282,7 @@ pub fn compute_token_supply_breakdown(
         recorded_total_supply: token.total_supply,
         burned_supply,
         drained_fees_total,
+        rewarded_fees_total,
         burned_or_drained_total,
         max_supply: token.max_supply,
         unlimited_supply: token.unlimited_supply,

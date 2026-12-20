@@ -430,7 +430,9 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         },
     );
 
-    // Cross-Space transfer (200 bps drain on 1_000 = 20 fee, 980 credited)
+    // Cross-Space transfer has a 200 bps drain: 980 is net transfer credit.
+    // Scoped creator rewards return 7 units to the source and 4 to the
+    // destination, producing final balances of 49,007 and 984 respectively.
     commit_operation(
         &mut engine,
         &val_kp,
@@ -449,10 +451,10 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 
     let bal_from = engine.state.get_balance(&tok, &w1).unwrap();
     let bal_to = engine.state.get_balance(&tok, &w2).unwrap();
-    assert_eq!(bal_from.vector.token, 49_000);
+    assert_eq!(bal_from.vector.token, 49_007);
     assert_eq!(bal_from.vector.auth_ratio_au, 777);
     assert_eq!(bal_from.vector.energy, 42);
-    assert_eq!(bal_to.vector.token, 980);
+    assert_eq!(bal_to.vector.token, 984);
     assert_eq!(bal_to.vector.auth_ratio_au, 0);
     assert_eq!(bal_to.vector.energy, 0);
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());
@@ -488,11 +490,11 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         .is_err());
     assert_eq!(
         engine.state.get_balance(&tok, &w1).unwrap().vector.token,
-        49_000
+        49_007
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w2).unwrap().vector.token,
-        980
+        984
     );
 
     // Replay equivalence & entity reconstruction verify deterministically

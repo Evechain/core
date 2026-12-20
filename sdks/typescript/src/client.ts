@@ -29,6 +29,8 @@ import type {
   ProgramSubmission,
   ReconstructionReport,
   NetworkOperationSigner,
+  IpfsUploadReceipt,
+  IpfsStorageStatus,
 } from "./types.js";
 
 const IMPORT_RE = /^\s*import\s+"([^"]+)"(?:\s+(?:blake3|sha256)\s+"([^"]+)")?(?:\s+as\s+[A-Za-z0-9_]+)?\s*;/gm;
@@ -392,6 +394,22 @@ export class EvechainClient {
         wallet_id: walletId,
         mode,
         allowed_senders: allowedSenders,
+      },
+    });
+  }
+
+  /** Submit the node-key-signed liveness proof for this participant's enrolled node. */
+  nodeHeartbeat(
+    nodeId: string,
+    syncHeight: number,
+    nodeSignature: string,
+  ): Promise<Record<string, unknown>> {
+    return this.submitOperation({
+      op: "NodeHeartbeat",
+      payload: {
+        node_id: nodeId,
+        sync_height: syncHeight,
+        node_signature: nodeSignature,
       },
     });
   }
@@ -766,6 +784,52 @@ export class EvechainClient {
       }
     });
     return ws;
+  }
+
+  /** Read IPFS node/pinning readiness without exposing Kubo RPC credentials. */
+  getIpfsStorageStatus(): Promise<IpfsStorageStatus> {
+    return this.getJson("/v1/storage/ipfs/status");
+  }
+
+  /**
+   * Upload binary content to the node's Kubo replica pool.
+   * Keep uploadToken on a trusted server; never bundle it into browser code.
+   */
+  async uploadIpfsContent(content: Uint8Array, uploadToken: string): Promise<IpfsUploadReceipt> {
+    if (!uploadToken.trim()) throw new Error("An IPFS upload token is required");
+    if (content.byteLength === 0) throw new Error("IPFS content cannot be empty");
+    const stableBytes = new Uint8Array(content.byteLength);
+    stableBytes.set(content);
+    const response = await fetch(`${this.baseUrl}/v1/storage/ipfs`, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "content-type": "application/octet-stream",
+        authorization: `Bearer ${uploadToken}`,
+      },
+      body: stableBytes.buffer as ArrayBuffer,
+    });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${String(body.error ?? body.code ?? "IPFS upload failed")}`);
+    }
+    return body as unknown as IpfsUploadReceipt;
+  }
+
+  /** Fetch bytes through a configured Kubo replica. CIDv1 is required. */
+  async getIpfsContent(cid: string): Promise<Uint8Array> {
+    if (!/^b[a-z2-7]{31,127}$/.test(cid)) {
+      throw new Error("Expected a CIDv1 base32 content identifier");
+    }
+    const response = await fetch(`${this.baseUrl}/v1/storage/ipfs/${encodeURIComponent(cid)}`, {
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+      throw new Error(`HTTP ${response.status}: ${String(body.error ?? body.code ?? "IPFS retrieval failed")}`);
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   async getJson<T = Record<string, unknown>>(endpointPath: string): Promise<T> {

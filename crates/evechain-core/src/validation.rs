@@ -740,5 +740,170 @@ pub fn validate_operation_preconditions_with_policy(
             }
             policy.validate().map_err(EvechainError::Validation)
         }
+        NetworkOperation::RotateSignerSet {
+            new_epoch,
+            new_signers,
+            new_signer_acceptances,
+        } => {
+            let expected_epoch = state
+                .signer_epoch
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("signer epoch overflow".to_string()))?;
+            if *new_epoch != expected_epoch || new_signers.is_empty() {
+                return Err(EvechainError::Validation(
+                    "signer rotation must advance exactly one epoch and include a signer set"
+                        .to_string(),
+                ));
+            }
+            validate_signer_set(new_signers)?;
+            let expected_acceptances = new_signers
+                .iter()
+                .filter(|signer| {
+                    state
+                        .signers
+                        .iter()
+                        .find(|current| current.signer_id == signer.signer_id)
+                        .map_or(true, |current| {
+                            current.signer_pubkey_hex != signer.signer_pubkey_hex
+                                || current.node_id != signer.node_id
+                        })
+                })
+                .count();
+            if new_signer_acceptances.len() != expected_acceptances {
+                return Err(EvechainError::Authorization(
+                    "signer rotation has missing or unexpected new-key acceptances".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::ScheduleProtocolUpgrade { schedule } => {
+            if state.pending_protocol_upgrade.is_some() {
+                return Err(EvechainError::Consensus(
+                    "a protocol upgrade is already scheduled".to_string(),
+                ));
+            }
+            schedule.validate(state.height, &state.protocol_version, &state.network_id)
+        }
+        NetworkOperation::CancelProtocolUpgrade { upgrade_id } => {
+            let Some(schedule) = state.pending_protocol_upgrade.as_ref() else {
+                return Err(EvechainError::NotFound(
+                    "no pending protocol upgrade is scheduled".to_string(),
+                ));
+            };
+            let next_height = state
+                .height
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
+            if schedule.upgrade_id != *upgrade_id || next_height >= schedule.activation_height {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade cancellation must match the pending id and precede activation"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::ActivateProtocolUpgrade {
+            upgrade_id,
+            release_manifest_hash,
+        } => {
+            if upgrade_id.trim().is_empty()
+                || release_manifest_hash.len() != 64
+                || !release_manifest_hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "protocol upgrade activation requires an upgrade id and 32-byte manifest digest".to_string(),
+                ));
+            }
+            if state
+                .pending_protocol_upgrade
+                .as_ref()
+                .map_or(true, |schedule| {
+                    schedule.upgrade_id != *upgrade_id
+                        || schedule.release_manifest_hash != *release_manifest_hash
+                })
+            {
+                return Err(EvechainError::Consensus(
+                    "activation does not match the currently approved upgrade".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::RegisterStorageAgreement { agreement } => {
+            agreement.validate()?;
+            if agreement.network_id != state.network_id
+                || agreement.created_height != state.height.saturating_add(1)
+            {
+                return Err(EvechainError::Validation(
+                    "storage agreement must bind this network, next height, and actor".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::IssueStorageChallenge { challenge } => {
+            challenge.validate()?;
+            if !state
+                .storage_agreements
+                .contains_key(&challenge.agreement_id)
+                || state
+                    .storage_challenges
+                    .contains_key(&challenge.challenge_id)
+            {
+                return Err(EvechainError::Validation(
+                    "storage challenge references a missing agreement or duplicate challenge"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::ExpireStorageChallenge { challenge_id } => {
+            if challenge_id.trim().is_empty()
+                || !state.storage_challenges.contains_key(challenge_id)
+            {
+                return Err(EvechainError::Validation(
+                    "storage challenge expiration requires a pending challenge id".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::SubmitStorageProof { response } => {
+            if response.challenge_id.trim().is_empty()
+                || response.agreement_id.trim().is_empty()
+                || response.proofs.is_empty()
+                || response.proofs.len() > MAX_STORAGE_AUDIT_SAMPLES
+            {
+                return Err(EvechainError::Validation(
+                    "storage proof response has invalid challenge/agreement binding or sample count".to_string(),
+                ));
+            }
+            if response.provider_signature.len() != 128
+                || !response
+                    .provider_signature
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "storage proof response requires a 64-byte hex provider signature".to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::NodeHeartbeat {
+            node_id,
+            node_signature,
+            ..
+        } => {
+            let signature = node_signature.trim();
+            if node_id.trim().is_empty()
+                || signature.len() != 128
+                || !signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "node heartbeat requires a node_id and 64-byte hex node_signature".to_string(),
+                ));
+            }
+            Ok(())
+        }
     }
 }

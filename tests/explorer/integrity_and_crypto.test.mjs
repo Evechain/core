@@ -256,7 +256,7 @@ test("Explorer verifies quorum-signed NetworkManifest against pinned network ide
     profile: "BETA",
     network_id: "vector-beta-test",
     genesis_commitment: "ab".repeat(32),
-    protocol_version: "vector-network/2.0.0",
+    protocol_version: "vector-network/2.1.0",
     signer_epoch: 1,
     signer_set_hash: manifestHash(signers.slice().sort((a, b) => a.signer_id.localeCompare(b.signer_id))),
     quorum_threshold_bps: 6667,

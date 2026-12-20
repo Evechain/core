@@ -1,6 +1,7 @@
 use crate::drain::compute_scope_drain;
 use crate::hierarchy::{verify_token_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
+use crate::rewards::{distribute_transfer_fee, RESOURCE_REWARD_POLICY_VERSION};
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
 use evechain_types::*;
@@ -381,88 +382,106 @@ fn execute_transfer_internal(
         )));
     }
 
-    let (before_to, after_from, after_to, before_hash, after_hash) = if same_wallet {
-        let before_to = before_from.clone();
-        let after_vec = before_from
-            .vector
-            .checked_sub_token(amount)?
-            .checked_add_token(net_received)?;
-        let mut after_single = before_from.clone();
-        after_single.vector = after_vec;
-        after_single.updated_at_ms = timestamp_ms;
-        after_single.version = after_single
-            .version
-            .checked_add(1)
-            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
-        TokenVector::verify_transfer_invariant(
-            &before_from.vector,
-            &after_single.vector,
-            &before_to.vector,
-            &after_single.vector,
-        )?;
-        let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
-        state.balances.insert(from_key, after_single.clone());
-        let a_hash = blake3_hex(&canonical_json_bytes(&(&after_single, &after_single))?);
-        (
-            before_to,
-            after_single.clone(),
-            after_single,
-            b_hash,
-            a_hash,
-        )
-    } else {
-        let before_to = state
-            .balances
-            .get(&to_key)
-            .cloned()
-            .unwrap_or(TokenBalanceRecord {
-                token_id: token.token_id.clone(),
-                wallet_id: to_wallet.wallet_id.clone(),
-                vector: TokenVector::zero(),
-                updated_at_ms: timestamp_ms,
-                version: 0,
-            });
-        let mut after_from = before_from.clone();
-        after_from.vector = before_from.vector.checked_sub_token(amount)?;
-        after_from.updated_at_ms = timestamp_ms;
-        after_from.version = after_from
-            .version
-            .checked_add(1)
-            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
+    let (before_to, _intermediate_from, _intermediate_to, before_hash, _intermediate_after_hash) =
+        if same_wallet {
+            let before_to = before_from.clone();
+            let after_vec = before_from
+                .vector
+                .checked_sub_token(amount)?
+                .checked_add_token(net_received)?;
+            let mut after_single = before_from.clone();
+            after_single.vector = after_vec;
+            after_single.updated_at_ms = timestamp_ms;
+            after_single.version = after_single
+                .version
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
+            TokenVector::verify_transfer_invariant(
+                &before_from.vector,
+                &after_single.vector,
+                &before_to.vector,
+                &after_single.vector,
+            )?;
+            let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
+            state
+                .balances
+                .insert(from_key.clone(), after_single.clone());
+            let a_hash = blake3_hex(&canonical_json_bytes(&(&after_single, &after_single))?);
+            (
+                before_to,
+                after_single.clone(),
+                after_single,
+                b_hash,
+                a_hash,
+            )
+        } else {
+            let before_to = state
+                .balances
+                .get(&to_key)
+                .cloned()
+                .unwrap_or(TokenBalanceRecord {
+                    token_id: token.token_id.clone(),
+                    wallet_id: to_wallet.wallet_id.clone(),
+                    vector: TokenVector::zero(),
+                    updated_at_ms: timestamp_ms,
+                    version: 0,
+                });
+            let mut after_from = before_from.clone();
+            after_from.vector = before_from.vector.checked_sub_token(amount)?;
+            after_from.updated_at_ms = timestamp_ms;
+            after_from.version = after_from
+                .version
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
-        let mut after_to = before_to.clone();
-        after_to.vector = before_to.vector.checked_add_token(net_received)?;
-        after_to.updated_at_ms = timestamp_ms;
-        after_to.version = after_to
-            .version
-            .checked_add(1)
-            .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
+            let mut after_to = before_to.clone();
+            after_to.vector = before_to.vector.checked_add_token(net_received)?;
+            after_to.updated_at_ms = timestamp_ms;
+            after_to.version = after_to
+                .version
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
-        TokenVector::verify_transfer_invariant(
-            &before_from.vector,
-            &after_from.vector,
-            &before_to.vector,
-            &after_to.vector,
-        )?;
-        let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
-        state.balances.insert(from_key, after_from.clone());
-        state.balances.insert(to_key, after_to.clone());
-        let a_hash = blake3_hex(&canonical_json_bytes(&(&after_from, &after_to))?);
-        (before_to, after_from, after_to, b_hash, a_hash)
-    };
+            TokenVector::verify_transfer_invariant(
+                &before_from.vector,
+                &after_from.vector,
+                &before_to.vector,
+                &after_to.vector,
+            )?;
+            let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
+            state.balances.insert(from_key.clone(), after_from.clone());
+            state.balances.insert(to_key.clone(), after_to.clone());
+            let a_hash = blake3_hex(&canonical_json_bytes(&(&after_from, &after_to))?);
+            (before_to, after_from, after_to, b_hash, a_hash)
+        };
     let _ = before_to;
 
-    if drain_fee > 0 {
-        let mut t = token.clone();
-        t.total_supply = t.total_supply.checked_sub(drain_fee).ok_or_else(|| {
-            EvechainError::Validation("token total_supply underflow on drain fee".to_string())
-        })?;
-        t.version = t
-            .version
-            .checked_add(1)
-            .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
-        state.tokens.insert(t.token_id.clone(), t);
-    }
+    let reward_allocations = if drain_fee > 0 && !is_protocol_settlement {
+        distribute_transfer_fee(
+            state,
+            &token,
+            &from_wallet,
+            &to_wallet,
+            scope,
+            drain_fee,
+            timestamp_ms,
+        )?
+    } else {
+        Vec::new()
+    };
+    let after_from = state.balances.get(&from_key).cloned().ok_or_else(|| {
+        EvechainError::Validation("source balance disappeared during reward settlement".to_string())
+    })?;
+    let after_to = state.balances.get(&to_key).cloned().ok_or_else(|| {
+        EvechainError::Validation(
+            "destination balance disappeared during reward settlement".to_string(),
+        )
+    })?;
+    let after_hash = blake3_hex(&canonical_json_bytes(&(
+        &after_from,
+        &after_to,
+        &reward_allocations,
+    ))?);
 
     state.logical_clock = state
         .logical_clock
@@ -492,6 +511,10 @@ fn execute_transfer_internal(
             "protocol_settlement": is_protocol_settlement,
             "amount": amount.to_string(),
             "drain_fee": drain_fee.to_string(),
+            "burned_fee": "0",
+            "rewarded_fee": drain_fee.to_string(),
+            "reward_policy_version": RESOURCE_REWARD_POLICY_VERSION,
+            "reward_allocations": reward_allocations,
             "net_received": net_received.to_string(),
             "from_vector_after": after_from.vector.as_array(),
             "to_vector_after": after_to.vector.as_array(),
@@ -499,9 +522,8 @@ fn execute_transfer_internal(
         before_hash,
         after_hash,
     )?;
-    // Supply reduction from a scoped drain is reconciled against the
-    // TOKEN_TRANSFER event's drain_fee. Verify only after the event has been
-    // appended to the staged state, otherwise the reduction appears unmatched.
+    // The drain is redistributed to scoped recipients and the network reserve,
+    // not burned. Verify supply only after all credits and this event are staged.
     state.events.push(event.clone());
     if !verify_token_supply_conservation(state, &token.token_id)? {
         return Err(EvechainError::Validation(

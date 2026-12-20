@@ -74,6 +74,8 @@ pub struct TokenConservationSummary {
     pub unknown_account_balances_total: u128,
     pub burned_supply: u128,
     pub drained_fees_total: u128,
+    #[serde(default)]
+    pub rewarded_fees_total: u128,
     pub burned_or_drained_total: u128,
     pub verification_status: VerificationStatus,
     pub verification_reason: Option<String>,
@@ -95,6 +97,7 @@ impl From<SupplyConservationBreakdown> for TokenConservationSummary {
             unknown_account_balances_total: b.unknown_account_balances_total,
             burned_supply: b.burned_supply,
             drained_fees_total: b.drained_fees_total,
+            rewarded_fees_total: b.rewarded_fees_total,
             burned_or_drained_total: b.burned_or_drained_total,
             verification_status: b.verification_status,
             verification_reason: b.verification_reason,

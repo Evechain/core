@@ -9,6 +9,7 @@ use evechain_core::reconstruction::ReconstructionReport;
 use evechain_core::replay::ReplayVerificationReport;
 use evechain_core::state::{NetworkLedgerState, TransactionReceipt};
 use evechain_core::supply::SupplyConservationBreakdown;
+use evechain_ipfs::KuboPool;
 use evechain_types::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -92,4 +93,6 @@ pub trait NetworkNodeBackend: Send + Sync {
 pub struct ApiAppState {
     pub backend: Arc<dyn NetworkNodeBackend>,
     pub rate_limiter: Arc<RateLimiter>,
+    pub ipfs: Option<Arc<KuboPool>>,
+    pub ipfs_config_error: Option<String>,
 }

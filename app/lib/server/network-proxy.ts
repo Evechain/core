@@ -66,7 +66,7 @@ type VerifiedProvider = {
 };
 
 const encoder = new TextEncoder();
-const PROTOCOL_VERSION = "vector-network/2.0.0";
+const PROTOCOL_VERSION = "vector-network/2.1.0";
 const MANIFEST_DOMAIN = "evechain/network-manifest/v2";
 const BFT_QUORUM_BPS = 6667;
 const MANIFEST_MAX_AGE_MS = 31 * 24 * 60 * 60 * 1000;
@@ -591,6 +591,44 @@ export async function fetchNetworkApiJson<T = Record<string, unknown>>(
     return { ok: false, status: 503, data: null, error: "All verified " + profile + " providers failed. " + failures.join("; ") };
   } catch (error) {
     return { ok: false, status: 503, data: null, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export async function fetchNetworkApiBytes(
+  endpointPath: string,
+  profile: ExplorerNetworkProfile = "BETA",
+): Promise<{ ok: boolean; status: number; bytes: Uint8Array | null; error?: string; endpoint?: string }> {
+  if (!endpointPath.startsWith("/") || endpointPath.startsWith("//")
+    || endpointPath.split("/").some(segment => segment === "." || segment === "..")) {
+    return { ok: false, status: 400, bytes: null, error: "Unsafe upstream API path" };
+  }
+  try {
+    const { providers } = await resolveHealthyProviders(profile);
+    const failures: string[] = [];
+    for (const provider of rotateProviderOrder(providers)) {
+      try {
+        const response = await fetch(provider.endpoint + endpointPath, {
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) {
+          failures.push(provider.endpoint + ": HTTP " + response.status);
+          continue;
+        }
+        return {
+          ok: true,
+          status: response.status,
+          bytes: new Uint8Array(await response.arrayBuffer()),
+          endpoint: provider.endpoint,
+        };
+      } catch (error) {
+        failures.push(provider.endpoint + ": " + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    return { ok: false, status: 503, bytes: null, error: "All verified " + profile + " providers failed. " + failures.join("; ") };
+  } catch (error) {
+    return { ok: false, status: 503, bytes: null, error: error instanceof Error ? error.message : String(error) };
   }
 }
 

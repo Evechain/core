@@ -5,7 +5,7 @@ use evechain_core::identity::{
 };
 use evechain_core::loans::apply_execute_loan;
 use evechain_core::state::GenesisConfig;
-use evechain_core::supply::verify_token_supply_conservation;
+use evechain_core::supply::{compute_token_supply_breakdown, verify_token_supply_conservation};
 use evechain_types::*;
 
 fn single_val_qc(
@@ -99,7 +99,14 @@ fn sign_operation(
     env
 }
 
-fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
+fn bootstrap_engine(
+    policy: DrainPolicy,
+) -> (
+    ProtocolEngine,
+    KeypairMaterial,
+    KeypairMaterial,
+    KeypairMaterial,
+) {
     let val_kp = KeypairMaterial::generate("signer");
     let genesis = GenesisConfig::for_profile(
         NetworkProfile::Sandbox,
@@ -166,7 +173,7 @@ fn bootstrap_engine(policy: DrainPolicy) -> (ProtocolEngine, KeypairMaterial, Ke
         .unwrap();
     let qc = single_val_qc(&prop, &val_kp, "qc_join", 102);
     engine.commit_proposal_with_qc(&prop, &qc, 102).unwrap();
-    (engine, val_kp, actor_kp)
+    (engine, val_kp, actor_kp, node_kp)
 }
 
 #[test]
@@ -242,7 +249,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
         ScopeDrainRate::ConfiguredBps(150),
     )
     .unwrap();
-    let (mut engine, val_kp, actor_kp) = bootstrap_engine(policy);
+    let (mut engine, val_kp, actor_kp, node_kp) = bootstrap_engine(policy);
 
     let commit_op = |engine: &mut ProtocolEngine, nonce: u64, op: NetworkOperation| -> String {
         let env = sign_operation(
@@ -390,7 +397,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
         .stage_signed_operation(&env_r, &frozen_xfer, "val_1", |b| val_kp.sign(b), 301)
         .is_err());
 
-    // Allow w_a -> transfer succeeds and deducts exact scope drain (25 bps of 1000 = 2)
+    // Allow w_a -> transfer, then establish fresh dual-signed node liveness.
     commit_op(
         &mut engine,
         9,
@@ -400,7 +407,80 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
             allowed_senders: vec![w_a.clone()],
         },
     );
-    commit_op(&mut engine, 10, frozen_xfer);
+    let participant_id = derive_participant_id(&actor_kp.public_key_hex);
+    let node_id = engine
+        .state
+        .participants
+        .get(&participant_id)
+        .unwrap()
+        .node_id
+        .clone();
+    let heartbeat_timestamp_ms = 210;
+    let sync_height = engine.state.height;
+    let heartbeat_proof = serde_json::json!({
+        "domain": "evechain/node-heartbeat/v1",
+        "network_id": engine.state.network_id,
+        "protocol_version": engine.state.protocol_version,
+        "node_id": node_id,
+        "sync_height": sync_height,
+        "timestamp_ms": heartbeat_timestamp_ms,
+    });
+    let node_signature = node_kp
+        .sign(&canonical_json_bytes(&heartbeat_proof).unwrap())
+        .unwrap();
+    commit_op(
+        &mut engine,
+        10,
+        NetworkOperation::NodeHeartbeat {
+            node_id,
+            sync_height,
+            node_signature,
+        },
+    );
+    let rewarded_transfer = NetworkOperation::TransferToken {
+        token_id: tok_id.clone(),
+        from_wallet_id: w_a.clone(),
+        to_wallet_id: w_b.clone(),
+        amount: 10_000,
+        cosignatures: vec![],
+    };
+    commit_op(&mut engine, 11, rewarded_transfer);
+    assert!(verify_token_supply_conservation(&engine.state, &tok_id).unwrap());
+
+    let breakdown = compute_token_supply_breakdown(&engine.state, &tok_id).unwrap();
+    assert_eq!(breakdown.drained_fees_total, 25);
+    assert_eq!(breakdown.rewarded_fees_total, 25);
+    assert_eq!(breakdown.burned_or_drained_total, 0);
+    assert_eq!(breakdown.reserve_balances_total, 4);
+
+    let transfer_event = engine
+        .state
+        .events
+        .iter()
+        .rev()
+        .find(|event| event.operation == "TOKEN_TRANSFER")
+        .unwrap();
+    let allocations: Vec<evechain_core::rewards::ResourceRewardAllocation> =
+        serde_json::from_value(transfer_event.payload["reward_allocations"].clone()).unwrap();
+    let sum_role = |role: &str| {
+        allocations
+            .iter()
+            .filter(|allocation| allocation.role == role)
+            .map(|allocation| allocation.amount.parse::<u128>().unwrap())
+            .sum::<u128>()
+    };
+    assert_eq!(sum_role("node_host"), 5);
+    assert_eq!(sum_role("token_creator"), 3);
+    assert_eq!(sum_role("wallet_creator"), 6);
+    assert_eq!(sum_role("region_creator"), 6);
+    assert_eq!(sum_role("space_creator"), 1);
+    assert_eq!(sum_role("network_reserve"), 4);
+
+    let destination_rewards = allocations
+        .iter()
+        .filter(|allocation| allocation.wallet_id == w_b)
+        .map(|allocation| allocation.amount.parse::<u128>().unwrap())
+        .sum::<u128>();
     assert_eq!(
         engine
             .state
@@ -408,14 +488,13 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
             .unwrap()
             .vector
             .token,
-        998
+        9_975 + destination_rewards
     );
-    assert!(verify_token_supply_conservation(&engine.state, &tok_id).unwrap());
 
     // Collateralized loan fund + repay uses protocol settlement transfer without Send permission issues
     let loan_id = commit_op(
         &mut engine,
-        11,
+        12,
         NetworkOperation::CreateLoan {
             name: "SettlementLoan".to_string(),
             token_id: tok_id.clone(),

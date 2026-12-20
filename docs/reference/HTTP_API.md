@@ -104,10 +104,22 @@ The node-to-node peer protocol can advertise the api-forward-v1 capability. When
 
 Applications should use the stable RPC endpoint and should not pin writes to a particular signer or try to schedule proposals themselves. If no eligible proposer is reachable, the request may fail with an availability error. Query the original transaction/program status before retrying with a new nonce.
 
+## IPFS content storage
+
+The node can use one or more Kubo IPFS daemons for off-chain content. Configure EVECHAIN_IPFS_API_URLS with comma-separated Kubo RPC base URLs and set EVECHAIN_IPFS_UPLOAD_TOKEN before enabling writes.
+
+- GET /v1/storage/ipfs/status reports Kubo replica health and the required replica count.
+- POST /v1/storage/ipfs accepts raw application/octet-stream bytes and requires Authorization: Bearer (EVECHAIN_IPFS_UPLOAD_TOKEN). A successful response returns a CIDv1 identifier and an ipfs:// URI.
+- GET /v1/storage/ipfs/{cid} retrieves content by CIDv1.
+
+BETA/LIVE default to requiring two pinned replicas; SANDBOX defaults to one. Set EVECHAIN_IPFS_REQUIRED_REPLICAS to override. The default upload limit is 32 MiB and EVECHAIN_IPFS_MAX_UPLOAD_BYTES may lower it. IPFS content is public to anyone who knows its CID; encrypt private content before upload. Never expose the Kubo RPC API (normally port 5001) to the public internet. See the [IPFS operator guide](../developers/IPFS_STORAGE.md) for setup and the security model.
+
+A successful Kubo pin is not a cryptographic proof of future retention and does not yet create an on-chain storage reward. Storage-provider proofs and rewards require a separate consensus-reviewed extension.
+
 ## CORS, TLS and request limits
 
-The API server defaults to a 2 MiB request body limit, 1,200 requests per minute and a loopback bind address. These are server defaults; the node runtime configuration may supply values for the API instance. Default CORS origins are local Explorer development origins. Set EVECHAIN_CORS_ALLOWED_ORIGINS to an explicit comma-separated list for deployed browser clients. Wildcard origin is rejected.
+The API server defaults to a 2 MiB request body limit, 1,200 requests per minute and a loopback bind address. The IPFS upload route has its own 32 MiB cap; other endpoints keep the normal API limit. These are server defaults; the node runtime configuration may supply values for the API instance. Default CORS origins are local Explorer development origins. Set EVECHAIN_CORS_ALLOWED_ORIGINS to an explicit comma-separated list for deployed browser clients. Wildcard origin is rejected.
 
-Expose public API and WebSocket traffic through verified HTTPS/WSS. TLS may terminate in the node listener or an audited reverse proxy configured to forward WebSocket upgrade headers. Trust forwarded client-IP headers only when NETWORK_TRUST_PROXY_HEADERS is enabled behind a proxy whose forwarding behavior you control.
+Expose public API and WebSocket traffic through verified HTTPS/WSS. TLS may terminate in the node listener or an audited reverse proxy configured to forward WebSocket upgrade headers. Forwarded client-IP headers are ignored by default. To enable them, set NETWORK_TRUST_PROXY_HEADERS=true and NETWORK_TRUSTED_PROXY_CIDRS to explicit immediate-proxy source CIDRs. The ingress proxy must overwrite X-Forwarded-For with one canonical client IP; direct clients and comma-separated chains are not trusted.
 
 Do not expose administrative operations without their required controls. Keep API secrets out of URLs, query strings, source code and logs.

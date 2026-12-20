@@ -330,6 +330,18 @@ export class EvechainClient {
     });
   }
 
+  /** Submit the node-key-signed liveness proof for this participant's enrolled node. */
+  nodeHeartbeat(nodeId, syncHeight, nodeSignature) {
+    return this.submitOperation({
+      op: "NodeHeartbeat",
+      payload: {
+        node_id: nodeId,
+        sync_height: syncHeight,
+        node_signature: nodeSignature,
+      },
+    });
+  }
+
   async submitOperation(operation) {
     const participant = this.identity.participant_key;
     return this.submitOperationAs(operation, {
@@ -371,6 +383,51 @@ export class EvechainClient {
       signature,
       operation,
     });
+  }
+
+  getIpfsStorageStatus() {
+    return this.getJson("/v1/storage/ipfs/status");
+  }
+
+  /**
+   * Upload from a trusted Node.js environment. Never expose the upload token
+   * in a browser bundle or public client code.
+   */
+  async uploadIpfsContent(content, uploadToken) {
+    if (typeof uploadToken !== "string" || uploadToken.trim().length < 32) {
+      throw new Error("An IPFS upload token of at least 32 characters is required");
+    }
+    const bytes = content instanceof Uint8Array ? content : new Uint8Array(content);
+    if (bytes.byteLength === 0) throw new Error("IPFS content cannot be empty");
+    const response = await fetch(this.baseUrl + "/v1/storage/ipfs", {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "content-type": "application/octet-stream",
+        authorization: "Bearer " + uploadToken.trim(),
+      },
+      body: Buffer.from(bytes),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status + ": " + (body.error || body.code || "IPFS upload failed"));
+    }
+    return body;
+  }
+
+  async getIpfsContent(cid) {
+    if (typeof cid !== "string" || !/^b[a-z2-7]{31,127}$/.test(cid)) {
+      throw new Error("Expected a CIDv1 base32 content identifier");
+    }
+    const response = await fetch(this.baseUrl + "/v1/storage/ipfs/" + encodeURIComponent(cid), {
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error("HTTP " + response.status + ": " + (body.error || body.code || "IPFS retrieval failed"));
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   getNetworkInfo() { return this.getJson("/v1/network/info"); }

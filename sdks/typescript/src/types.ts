@@ -15,6 +15,32 @@ export type ProgramLifecycleStatus =
 
 export type VerificationStatus = "VERIFIED" | "UNVERIFIED" | "INVALID" | "UNAVAILABLE";
 
+export interface IpfsUploadReceipt {
+  cid: string;
+  uri: string;
+  size: number;
+  pinned_replicas: number;
+  configured_replicas: number;
+  required_replicas: number;
+}
+
+export interface IpfsReplicaStatus {
+  replica: string;
+  healthy: boolean;
+}
+
+export interface IpfsStorageStatus {
+  enabled: boolean;
+  ready: boolean;
+  configured_replicas?: number;
+  healthy_replicas?: number;
+  required_replicas?: number;
+  max_upload_bytes?: number;
+  replicas?: IpfsReplicaStatus[];
+  reason?: string;
+  error?: string;
+}
+
 export interface KeypairMaterial {
   key_role: string;
   derived_id: string;
@@ -322,6 +348,14 @@ export type NetworkOperation =
         to_wallet_id: string;
         amount: number;
         cosignatures?: Array<[string, string]>;
+      };
+    }
+  | {
+      op: "NodeHeartbeat";
+      payload: {
+        node_id: string;
+        sync_height: number;
+        node_signature: string;
       };
     }
   | {

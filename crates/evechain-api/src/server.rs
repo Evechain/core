@@ -20,6 +20,7 @@ pub struct ApiServerConfig {
     pub bind_addr: String,
     pub max_body_bytes: usize,
     pub rate_limit_per_min: usize,
+    pub network_profile: Option<String>,
     pub tls_enabled: bool,
     pub tls_cert_path: Option<PathBuf>,
     pub tls_key_path: Option<PathBuf>,
@@ -31,6 +32,7 @@ impl Default for ApiServerConfig {
             bind_addr: "127.0.0.1:8080".to_string(),
             max_body_bytes: 2 * 1024 * 1024,
             rate_limit_per_min: 1200,
+            network_profile: None,
             tls_enabled: false,
             tls_cert_path: None,
             tls_key_path: None,
@@ -43,9 +45,28 @@ pub fn build_router(
     rate_limit_per_min: usize,
     max_body_bytes: usize,
 ) -> Router {
+    build_router_with_profile(backend, rate_limit_per_min, max_body_bytes, None)
+}
+
+fn build_router_with_profile(
+    backend: Arc<dyn NetworkNodeBackend>,
+    rate_limit_per_min: usize,
+    max_body_bytes: usize,
+    network_profile: Option<&str>,
+) -> Router {
+    let (ipfs, ipfs_config_error) =
+        match evechain_ipfs::KuboPool::from_env_with_profile(network_profile) {
+            Ok(pool) => (pool.map(Arc::new), None),
+            Err(error) => {
+                tracing::error!(%error, "IPFS storage configuration is invalid");
+                (None, Some(error.to_string()))
+            }
+        };
     let app_state = ApiAppState {
         backend,
         rate_limiter: Arc::new(RateLimiter::new(rate_limit_per_min, 60)),
+        ipfs,
+        ipfs_config_error,
     };
 
     Router::new()
@@ -59,6 +80,12 @@ pub fn build_router(
             get(routes::network::network_manifest),
         )
         .route("/v1/network/status", get(routes::network::network_status))
+        .route("/v1/storage/ipfs/status", get(routes::ipfs::ipfs_status))
+        .route(
+            "/v1/storage/ipfs",
+            post(routes::ipfs::upload_ipfs).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route("/v1/storage/ipfs/:cid", get(routes::ipfs::get_ipfs))
         .route("/v1/nodes", get(routes::nodes::list_nodes))
         .route("/v1/nodes/:node_id", get(routes::nodes::get_node))
         .route("/v1/nodes/:node_id/status", get(routes::nodes::node_status))
@@ -233,7 +260,12 @@ pub async fn serve_api(
     backend: Arc<dyn NetworkNodeBackend>,
     cfg: ApiServerConfig,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let router = build_router(backend, cfg.rate_limit_per_min, cfg.max_body_bytes);
+    let router = build_router_with_profile(
+        backend,
+        cfg.rate_limit_per_min,
+        cfg.max_body_bytes,
+        cfg.network_profile.as_deref(),
+    );
     let addr: SocketAddr = cfg.bind_addr.parse()?;
     tracing::info!(%addr, tls = cfg.tls_enabled, "Evechain API listening");
 

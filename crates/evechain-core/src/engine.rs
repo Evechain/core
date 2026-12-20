@@ -439,6 +439,9 @@ impl ProtocolEngine {
         timestamp_ms: u64,
     ) -> EResult<String> {
         let post_root = commit_verified_proposal(&mut self.state, proposal, qc, &self.signers)?;
+        // The old signer set authorized this QC. The next state may now
+        // carry a governance-approved signer set for the following height.
+        self.signers = self.state.signers.clone();
 
         if let Some(pid) = &proposal.program_id {
             if let Some(sub) = self.state.programs.get_mut(pid) {

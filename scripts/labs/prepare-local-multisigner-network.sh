@@ -142,7 +142,7 @@ genesis = {
     "network_id": network_id,
     "network_name": "Evechain Beta Local Lab",
     "profile": "BETA",
-    "protocol_version": "vector-network/2.0.0",
+    "protocol_version": "vector-network/2.1.0",
     "web4_enabled": True,
     "genesis_timestamp_ms": time.time_ns() // 1_000_000,
     "genesis_epoch": 1,
