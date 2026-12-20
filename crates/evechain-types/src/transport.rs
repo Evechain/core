@@ -209,6 +209,88 @@ mod tests {
         }
     }
 
+    fn quorum_certificate(
+        network_id: &str,
+        genesis_commitment: &str,
+        proposal_digest: &str,
+        operation_scope: String,
+        finalized_at_ms: u64,
+    ) -> QuorumCertificate {
+        let mut certificate = QuorumCertificate {
+            certificate_id: String::new(),
+            proposal_id: format!("transport-test-{proposal_digest}"),
+            proposal_digest: proposal_digest.to_string(),
+            network_id: network_id.to_string(),
+            genesis_commitment: genesis_commitment.to_string(),
+            protocol_version: crate::protocol_version::PROTOCOL_VERSION.to_string(),
+            height: 1,
+            round: 0,
+            epoch: 0,
+            signer_set_hash: "signers".to_string(),
+            consensus_parameters_hash: "parameters".to_string(),
+            parent_commitment: "parent".to_string(),
+            pre_state_root: "before".to_string(),
+            post_state_root: "after".to_string(),
+            operation_scope,
+            support_phase: SupportPhase::Commit,
+            ordered_event_ids: vec!["event-1".to_string()],
+            event_hashes: vec!["event-hash-1".to_string()],
+            total_weight: 3,
+            approving_weight: 2,
+            quorum_threshold_bps: 6_667,
+            supports: Vec::new(),
+            finalized_at_ms,
+        };
+        certificate.finalize_certificate_id().unwrap();
+        certificate
+    }
+
+    #[test]
+    fn transport_acceptance_commits_origin_certificate_and_survives_expiry() {
+        let intent = intent();
+        let intent_digest = intent.digest().unwrap();
+        let origin = quorum_certificate(
+            &intent.source_network_id,
+            &intent.source_genesis_commitment,
+            &intent_digest,
+            format!("TOKEN_TRANSPORT_LOCK:{intent_digest}"),
+            1_000,
+        );
+        let placeholder_destination = quorum_certificate(
+            &intent.destination_network_id,
+            &intent.destination_genesis_commitment,
+            "placeholder",
+            "TOKEN_TRANSPORT_ACCEPT:placeholder".to_string(),
+            1_400,
+        );
+        let mut certificate = TokenTransportCertificate {
+            transport_id: intent.transport_id().unwrap(),
+            intent,
+            intent_digest,
+            origin_lock_certificate: origin,
+            destination_acceptance_certificate: placeholder_destination,
+            created_at_ms: 1_500,
+        };
+        let acceptance_digest = certificate.acceptance_digest().unwrap();
+        certificate.destination_acceptance_certificate = quorum_certificate(
+            &certificate.intent.destination_network_id,
+            &certificate.intent.destination_genesis_commitment,
+            &acceptance_digest,
+            format!("TOKEN_TRANSPORT_ACCEPT:{acceptance_digest}"),
+            1_400,
+        );
+
+        // The intent must be live when the destination commits, but a later
+        // relay must not invalidate an already finalized transport.
+        assert!(certificate.validate_bindings(3_000).is_ok());
+        let mut altered = certificate.clone();
+        altered.origin_lock_certificate.certificate_id.push('x');
+        assert_ne!(
+            certificate.acceptance_digest().unwrap(),
+            altered.acceptance_digest().unwrap()
+        );
+    }
+
     #[test]
     fn transport_intent_digest_is_deterministic() {
         let first = intent();
