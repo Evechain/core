@@ -34,23 +34,33 @@ impl TokenTransportIntent {
             ("nonce", self.nonce.as_str()),
         ] {
             if value.trim().is_empty() {
-                return Err(VNetworkError::Validation(format!("transport {field} is required")));
+                return Err(VNetworkError::Validation(format!(
+                    "transport {field} is required"
+                )));
             }
         }
         if self.source_network_id == self.destination_network_id {
-            return Err(VNetworkError::Validation("token transport requires distinct source and destination networks".to_string()));
+            return Err(VNetworkError::Validation(
+                "token transport requires distinct source and destination networks".to_string(),
+            ));
         }
         if self.amount == 0 {
-            return Err(VNetworkError::Validation("transport amount must be positive".to_string()));
+            return Err(VNetworkError::Validation(
+                "transport amount must be positive".to_string(),
+            ));
         }
         if self.expires_at_ms <= now_ms {
-            return Err(VNetworkError::Validation("transport intent is expired".to_string()));
+            return Err(VNetworkError::Validation(
+                "transport intent is expired".to_string(),
+            ));
         }
         if self.source_genesis_commitment.len() != 64
             || self.destination_genesis_commitment.len() != 64
             || !self.source_genesis_commitment.chars().all(|c| c.is_ascii_hexdigit())
             || !self.destination_genesis_commitment.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(VNetworkError::Validation("transport genesis commitments must be 64-character hashes".to_string()));
+            return Err(VNetworkError::Validation(
+                "transport genesis commitments must be 64-character hashes".to_string(),
+            ));
         }
         Ok(())
     }
@@ -60,7 +70,9 @@ impl TokenTransportIntent {
     }
 
     pub fn transport_id(&self) -> VResult<String> {
-        Ok(blake3_hex(format!("evechain/token-transport/v1:{}", self.digest()?).as_bytes()))
+        Ok(blake3_hex(
+            format!("evechain/token-transport/v1:{}", self.digest()?).as_bytes(),
+        ))
     }
 }
 
@@ -85,7 +97,10 @@ impl TokenTransportCertificate {
         let digest = self.intent.digest()?;
         let id = self.intent.transport_id()?;
         if self.intent_digest != digest || self.transport_id != id {
-            return Err(VNetworkError::Consensus("transport certificate does not bind the canonical intent digest and identifier".to_string()));
+            return Err(VNetworkError::Consensus(
+                "transport certificate does not bind the canonical intent digest and identifier"
+                    .to_string(),
+            ));
         }
         self.validate_network_certificate(
             &self.origin_lock_certificate,
@@ -99,16 +114,27 @@ impl TokenTransportCertificate {
             &self.intent.destination_genesis_commitment,
             "TOKEN_TRANSPORT_ACCEPT",
         )?;
-        if self.origin_lock_certificate.height == 0 || self.destination_acceptance_certificate.height == 0 {
-            return Err(VNetworkError::Consensus("transport certificates must reference committed non-genesis heights".to_string()));
+        if self.origin_lock_certificate.height == 0
+            || self.destination_acceptance_certificate.height == 0
+        {
+            return Err(VNetworkError::Consensus(
+                "transport certificates must reference committed non-genesis heights".to_string(),
+            ));
         }
-        if self.origin_lock_certificate.finalized_at_ms > self.destination_acceptance_certificate.finalized_at_ms {
-            return Err(VNetworkError::Consensus("destination accepted transport before the origin lock was finalized".to_string()));
+        if self.origin_lock_certificate.finalized_at_ms
+            > self.destination_acceptance_certificate.finalized_at_ms
+        {
+            return Err(VNetworkError::Consensus(
+                "destination accepted transport before the origin lock was finalized".to_string(),
+            ));
         }
         if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
             || self.created_at_ms > now_ms
             || self.created_at_ms >= self.intent.expires_at_ms {
-            return Err(VNetworkError::Consensus("transport certificate timestamp is outside the intent validity window".to_string()));
+            return Err(VNetworkError::Consensus(
+                "transport certificate timestamp is outside the intent validity window"
+                    .to_string(),
+            ));
         }
         Ok(())
     }

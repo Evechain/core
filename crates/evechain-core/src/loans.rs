@@ -84,7 +84,9 @@ pub fn compute_auth_ratio_profile(
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
 
-    for event in state.events.iter().filter(|event| event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms) {
+    for event in state.events.iter().filter(|event| {
+        event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms
+    }) {
         let payload = &event.payload;
         let from = payload.get("from_wallet_id").and_then(|value| value.as_str());
         let to = payload.get("to_wallet_id").and_then(|value| value.as_str());
@@ -108,10 +110,14 @@ pub fn compute_auth_ratio_profile(
                 amount
             };
             if to == Some(wallet.wallet_id.as_str()) {
-                incoming = incoming.checked_add(net).ok_or_else(|| EvechainError::Validation("AuthRatio incoming flow overflow".to_string()))?;
+                incoming = incoming.checked_add(net).ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio incoming flow overflow".to_string())
+                })?;
             }
             if from == Some(wallet.wallet_id.as_str()) {
-                outgoing = outgoing.checked_add(amount).ok_or_else(|| EvechainError::Validation("AuthRatio outgoing flow overflow".to_string()))?;
+                outgoing = outgoing.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio outgoing flow overflow".to_string())
+                })?;
             }
         }
     }
@@ -120,14 +126,20 @@ pub fn compute_auth_ratio_profile(
     let mut defaults = 0u32;
     let mut repaid_value = 0u128;
     let mut total_disbursed_value = 0u128;
-    for loan in state.loans.values().filter(|loan| loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id) {
+    for loan in state.loans.values().filter(|loan| {
+        loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
+    }) {
         successful_repayments = successful_repayments.saturating_add(
             loan.repayment_history.len().min(u32::MAX as usize) as u32
         );
         repaid_value = repaid_value.checked_add(loan.repaid_amount)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment total overflow".to_string()))?;
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment total overflow".to_string())
+            })?;
         total_disbursed_value = total_disbursed_value.checked_add(loan.disbursed_amount)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio disbursed total overflow".to_string()))?;
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio disbursed total overflow".to_string())
+            })?;
         if loan.defaulted || loan.status == LoanStatus::Liquidated {
             defaults = defaults.saturating_add(1);
         }
@@ -139,7 +151,9 @@ pub fn compute_auth_ratio_profile(
         0
     } else {
         repaid_value.checked_mul(4_000)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment score overflow".to_string()))?
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment score overflow".to_string())
+            })?
             / total_disbursed_value
     };
     let penalty = (defaults as u128).saturating_mul(2_000);
@@ -173,19 +187,29 @@ pub fn compute_borrowing_power(
 ) -> EResult<BorrowingPower> {
     let wallet = verify_wallet_exists(state, wallet_ref)?;
     let token = verify_token_exists(state, token_ref)?;
-    let profile = compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
+    let profile =
+        compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
     let key = NetworkLedgerState::balance_key(&token.token_id, &wallet.wallet_id);
-    let available_balance = state.balances.get(&key).map(|balance| balance.vector.token).unwrap_or(0);
+    let available_balance = state
+        .balances
+        .get(&key)
+        .map(|balance| balance.vector.token)
+        .unwrap_or(0);
     let flow_basis = available_balance.saturating_add(profile.incoming_flow_90d / 4);
     let trust_adjusted = flow_basis.checked_mul(profile.score_bps as u128)
-        .ok_or_else(|| EvechainError::Validation("borrowing power multiplication overflow".to_string()))? / 10_000;
+        .ok_or_else(|| {
+            EvechainError::Validation("borrowing power multiplication overflow".to_string())
+        })?
+        / 10_000;
     let maximum = trust_adjusted.checked_mul(profile.confidence_bps as u128)
-        .ok_or_else(|| EvechainError::Validation("borrowing confidence multiplication overflow".to_string()))? / 10_000;
+        .ok_or_else(|| {
+            EvechainError::Validation("borrowing confidence multiplication overflow".to_string())
+        })?
+        / 10_000;
     let exposure = state.loans.values()
         .filter(|loan| loan.borrower_wallet_id == wallet.wallet_id
             && loan.borrower_pubkey == wallet.owner_pubkey
             && loan.token_id == token.token_id
-            && loan.collateral_locked == 0
             && matches!(loan.status, LoanStatus::Created | LoanStatus::Active))
         .try_fold(0u128, |total, loan| {
             let outstanding = if loan.status == LoanStatus::Created {
@@ -195,7 +219,9 @@ pub fn compute_borrowing_power(
             };
             let unsecured = outstanding.saturating_sub(loan.collateral_locked);
             total.checked_add(unsecured)
-                .ok_or_else(|| EvechainError::Validation("existing unsecured exposure overflow".to_string()))
+                .ok_or_else(|| {
+                    EvechainError::Validation("existing unsecured exposure overflow".to_string())
+                })
         })?;
     Ok(BorrowingPower {
         wallet_id: wallet.wallet_id.clone(),
@@ -255,7 +281,8 @@ pub fn apply_create_loan(
 
     let unsecured_principal = principal.saturating_sub(collateral);
     if unsecured_principal > 0 {
-        let capacity = compute_borrowing_power(state, &borrower.wallet_id, &token.token_id, timestamp_ms)?;
+        let capacity =
+            compute_borrowing_power(state, &borrower.wallet_id, &token.token_id, timestamp_ms)?;
         if unsecured_principal > capacity.available_unsecured_capacity {
             return Err(EvechainError::Validation(format!(
                 "unsecured portion {unsecured_principal} exceeds remaining AuthRatio-and-flow capacity {} (limit {}, existing exposure {}, AuthRatio {} bps, confidence {} bps)",
