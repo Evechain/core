@@ -55,6 +55,8 @@ Use the SDK's typed methods or generic signed operation method for protocol writ
 
 For multi-step deterministic source programs, use .vx files and the pinned Evebook compiler. Reusable declarative modules use .vdx; imports are content-pinned and bundled with the submission. See [Evebook and Vector Language](../language/README.md).
 
+For token-vector semantics, DeEco operations, borrowing-power reads and the current maturity of the wider resource economy, see the [economic model guide](../economy/README.md). The guide distinguishes transaction paths supported by Core from type definitions and transport scaffolding that are not yet executable.
+
 A successful HTTP response can mean the request has been admitted or staged; it does not by itself establish finality. Read the transaction/program status and verify the returned certificate and state root where the application requires independent confirmation. Do not blindly retry an uncertain write with a new nonce.
 
 ## 5. Build an Agent application
