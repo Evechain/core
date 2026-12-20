@@ -1,7 +1,7 @@
 use crate::consensus::{ConsensusSigner, ProtocolUpgradeSchedule};
 use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
-use crate::storage::{StorageAgreement, StorageChallenge, StorageProofResponse};
 use crate::economy::VectorEconomyAction;
+use crate::storage::{StorageAgreement, StorageChallenge, StorageProofResponse};
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use serde::{Deserialize, Serialize};
 
