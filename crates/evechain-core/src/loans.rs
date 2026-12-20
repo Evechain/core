@@ -201,7 +201,11 @@ pub fn compute_auth_ratio_profile(
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio repayment score overflow".to_string())
             })?
-            / total_disbursed_value
+            .checked_div(total_disbursed_value)
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment division by zero".to_string())
+            })?
+            .min(4_000)
     };
     let penalty = (defaults as u128).saturating_mul(2_000);
     let score = 2_500u128.saturating_add(activity_score).saturating_add(breadth_score)
@@ -210,7 +214,7 @@ pub fn compute_auth_ratio_profile(
         .saturating_add(successful_repayments as u128 * 5)
         .saturating_add(defaults as u128 * 5)
         .saturating_add(external_counterparties.len() as u128 * 2);
-    let confidence = (evidence_count * 250).min(10_000);
+    let confidence = evidence_count.saturating_mul(250).min(10_000);
 
     Ok(AuthRatioProfile {
         wallet_id: wallet.wallet_id.clone(),
