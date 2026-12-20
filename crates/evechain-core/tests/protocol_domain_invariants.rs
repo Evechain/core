@@ -431,8 +431,10 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     );
 
     // Cross-Space transfer has a 200 bps drain: 980 is net transfer credit.
-    // Scoped creator rewards return 7 units to the source and 4 to the
-    // destination, producing final balances of 49,007 and 984 respectively.
+    // The source receives 3 token-creator, 3 wallet-creator, 3 region-creator,
+    // and 1 space-creator reward units. The destination receives 2 wallet-
+    // creator and 2 region-creator units; the remaining 6 units stay reserved.
+    // Final balances are 49,010 and 984 respectively.
     commit_operation(
         &mut engine,
         &val_kp,
@@ -451,7 +453,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 
     let bal_from = engine.state.get_balance(&tok, &w1).unwrap();
     let bal_to = engine.state.get_balance(&tok, &w2).unwrap();
-    assert_eq!(bal_from.vector.token, 49_007);
+    assert_eq!(bal_from.vector.token, 49_010);
     assert_eq!(bal_from.vector.auth_ratio_au, 777);
     assert_eq!(bal_from.vector.energy, 42);
     assert_eq!(bal_to.vector.token, 984);
@@ -490,7 +492,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         .is_err());
     assert_eq!(
         engine.state.get_balance(&tok, &w1).unwrap().vector.token,
-        49_007
+        49_010
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w2).unwrap().vector.token,
@@ -691,6 +693,38 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     assert_eq!(
         engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
         50
+    );
+
+    // Seed the borrower with the additional 50 units needed for the later
+    // 100-unit collateral position while the second multisig signer is active.
+    let additional_approval_bytes = canonical_transfer_approval_bytes(
+        "vector-sandbox-invariants",
+        PROTOCOL_VERSION,
+        &tok,
+        &w_ms,
+        &w_dst,
+        50,
+    )
+    .unwrap();
+    let additional_cosig = signer_kp.sign(&additional_approval_bytes).unwrap();
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_ms.clone(),
+            to_wallet_id: w_dst.clone(),
+            amount: 50,
+            cosignatures: vec![(signer_kp.public_key_hex.clone(), additional_cosig)],
+        },
+    );
+    assert_eq!(
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
+        100
     );
 
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
