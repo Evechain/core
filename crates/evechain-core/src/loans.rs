@@ -97,8 +97,27 @@ pub fn compute_auth_ratio_profile(
         let event_token = payload.get("token_id").and_then(|value| value.as_str())
             .or_else(|| payload.get("collateral_token_id").and_then(|value| value.as_str()));
         let involves_wallet = [from, to, wallet_field, borrower, lender]
-            .into_iter().flatten().any(|candidate| candidate == wallet.wallet_id.as_str());
-        if !involves_wallet || event_token != Some(token.token_id.as_str()) {
+            .into_iter()
+            .flatten()
+            .any(|candidate| candidate == wallet.wallet_id.as_str());
+        let independent_flow = if event.operation == "TOKEN_TRANSFER" {
+            let independent_sender = from.is_some_and(|sender_id| {
+                state.wallets.get(sender_id)
+                    .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey)
+            });
+            let independent_recipient = to.is_some_and(|recipient_id| {
+                state.wallets.get(recipient_id)
+                    .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey)
+            });
+            (to == Some(wallet.wallet_id.as_str()) && independent_sender)
+                || (from == Some(wallet.wallet_id.as_str()) && independent_recipient)
+        } else {
+            true
+        };
+        if !involves_wallet
+            || event_token != Some(token.token_id.as_str())
+            || !independent_flow
+        {
             continue;
         }
         active_days.insert(event.timestamp_ms / 86_400_000);
@@ -146,7 +165,10 @@ pub fn compute_auth_ratio_profile(
     let mut repaid_value = 0u128;
     let mut total_disbursed_value = 0u128;
     for loan in state.loans.values().filter(|loan| {
-        loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
+        loan.borrower_wallet_id == wallet.wallet_id
+            && loan.token_id == token.token_id
+            && state.wallets.get(&loan.lender_wallet_id)
+                .is_some_and(|lender| lender.owner_pubkey != wallet.owner_pubkey)
     }) {
         successful_repayments = successful_repayments.saturating_add(
             loan.repayment_history.len().min(u32::MAX as usize) as u32
