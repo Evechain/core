@@ -15,6 +15,7 @@ pub mod operation;
 pub mod protocol_version;
 pub mod storage;
 pub mod token;
+pub mod transport;
 pub mod web4;
 
 pub use amount::*;
@@ -34,6 +35,7 @@ pub use operation::*;
 pub use protocol_version::*;
 pub use storage::*;
 pub use token::*;
+pub use transport::*;
 pub use web4::*;
 
 pub fn now_ms() -> u64 {

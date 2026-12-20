@@ -10,6 +10,7 @@ pub mod recovery;
 pub mod round_change;
 pub mod support;
 pub mod synchronization;
+pub mod transport;
 
 pub use certificate::*;
 pub use eligibility::*;
@@ -23,3 +24,4 @@ pub use recovery::*;
 pub use round_change::*;
 pub use support::*;
 pub use synchronization::*;
+pub use transport::*;
