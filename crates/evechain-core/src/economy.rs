@@ -1140,6 +1140,7 @@ mod tests {
             kind: ResourceDimensionKind::Compute,
             issuer_wallet_id: "wallet_a".to_string(),
             max_supply: 10_000,
+            unit_value_base: 1,
             transferable: true,
         };
         apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
@@ -1227,6 +1228,7 @@ mod tests {
             kind: ResourceDimensionKind::Energy,
             issuer_wallet_id: "wallet_a".to_string(),
             max_supply: 10_000,
+            unit_value_base: 1,
             transferable: true,
         };
         apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
