@@ -98,6 +98,43 @@ pub fn compute_auth_ratio_profile(
         .fold(0u32, |total, stake| total.saturating_add(stake.early_exit_count));
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
+    let mut network_participation_days = std::collections::BTreeSet::new();
+
+    for event in state
+        .events
+        .iter()
+        .filter(|event| event.operation == "NODE_HEARTBEAT"
+            && event.timestamp_ms >= cutoff
+            && event.timestamp_ms <= timestamp_ms)
+    {
+        let participant = event.payload.get("participant");
+        let participant_key = participant
+            .and_then(|record| record.get("public_key_hex"))
+            .and_then(|value| value.as_str());
+        let participant_status = participant
+            .and_then(|record| record.get("status"))
+            .and_then(|value| value.as_str());
+        if participant_key == Some(wallet.owner_pubkey.as_str())
+            && participant_status == Some("ACTIVE")
+        {
+            network_participation_days.insert(event.timestamp_ms / 86_400_000);
+        }
+    }
+
+    let mut successful_projection_count = 0u32;
+    let mut failed_projection_count = 0u32;
+    for projection in state.projections.values().filter(|projection| {
+        projection.wallet_id == wallet.wallet_id
+            && projection.created_at_ms >= cutoff
+            && projection.created_at_ms <= timestamp_ms
+            && projection.status == ProjectionStatus::Settled
+    }) {
+        if projection.gain_amount > projection.loss_amount {
+            successful_projection_count = successful_projection_count.saturating_add(1);
+        } else if projection.loss_amount > projection.gain_amount {
+            failed_projection_count = failed_projection_count.saturating_add(1);
+        }
+    }
 
     for event in state
         .events
@@ -242,6 +279,10 @@ pub fn compute_auth_ratio_profile(
     let breadth_score = ((operations.len() as u128 * 300)
         .saturating_add(external_counterparties.len() as u128 * 200))
     .min(1_500);
+    let projection_score = (successful_projection_count as u128 * 200).min(1_000);
+    let projection_penalty = (failed_projection_count as u128 * 350).min(1_750);
+    let network_participation_score =
+        (network_participation_days.len() as u128 * 20).min(1_800);
     let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
@@ -258,17 +299,23 @@ pub fn compute_auth_ratio_profile(
     };
     let penalty = (defaults as u128)
         .saturating_mul(2_000)
-        .saturating_add((early_unstake_count as u128).saturating_mul(500));
+        .saturating_add((early_unstake_count as u128).saturating_mul(500))
+        .saturating_add(projection_penalty);
     let score = 2_500u128
         .saturating_add(activity_score)
         .saturating_add(breadth_score)
         .saturating_add(repayment_score)
+        .saturating_add(projection_score)
+        .saturating_add(network_participation_score)
         .saturating_sub(penalty)
         .min(10_000);
     let evidence_count = (active_days.len() as u128 * 2)
         .saturating_add(successful_repayments as u128 * 5)
         .saturating_add(defaults as u128 * 5)
         .saturating_add(early_unstake_count as u128 * 2)
+        .saturating_add(successful_projection_count as u128 * 4)
+        .saturating_add(failed_projection_count as u128 * 4)
+        .saturating_add(network_participation_days.len() as u128 * 3)
         .saturating_add(external_counterparties.len() as u128 * 2);
     let confidence = evidence_count.saturating_mul(250).min(10_000);
 
@@ -283,6 +330,9 @@ pub fn compute_auth_ratio_profile(
         successful_repayment_count: successful_repayments,
         default_count: defaults,
         early_unstake_count,
+        successful_projection_count,
+        failed_projection_count,
+        network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize) as u32,
         incoming_flow_90d: incoming,
         outgoing_flow_90d: outgoing,
         calculated_at_ms: timestamp_ms,
