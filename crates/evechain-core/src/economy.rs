@@ -33,6 +33,7 @@ fn economic_state_hash(state: &NetworkLedgerState) -> EResult<String> {
         &state.stakes,
         &state.projections,
         &state.insurance_pools,
+        &state.insurance_coverages,
         &state.loan_obligations,
     ))?))
 }
@@ -960,10 +961,14 @@ pub(crate) fn apply_vector_economy_action_inner(
                     coverage_bps: *coverage_bps,
                     premium_bps: *premium_bps,
                     total_contributions: 0,
+                    total_premiums: 0,
                     total_claims: 0,
+                    total_provider_rewards_paid: 0,
                     claims: BTreeMap::new(),
                     claimed_references: std::collections::BTreeSet::new(),
+                    insured_references: std::collections::BTreeSet::new(),
                     provider_contributions: BTreeMap::new(),
+                    provider_rewards_accrued: BTreeMap::new(),
                     created_at_ms: timestamp_ms,
                     version: 1,
                 },
@@ -998,13 +1003,331 @@ pub(crate) fn apply_vector_economy_action_inner(
             pool.version = balance_version_next(pool.version)?;
             state.insurance_pools.insert(pool_id.clone(), pool);
         }
+        VectorEconomyAction::PurchaseInsuranceCoverage {
+            pool_id,
+            coverage_id,
+            insured_wallet_id,
+            reference_kind,
+            reference_id,
+            coverage_amount,
+        } => {
+            let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
+            })?;
+            if state.insurance_coverages.contains_key(coverage_id) {
+                return Err(EvechainError::AlreadyExists(format!(
+                    "insurance coverage {coverage_id} already exists"
+                )));
+            }
+            let reference_key = format!("{reference_kind:?}::{reference_id}");
+            if pool.insured_references.contains(&reference_key) {
+                return Err(EvechainError::AlreadyExists(
+                    "this risk reference is already insured by this pool".to_string(),
+                ));
+            }
+            let exposure = match reference_kind {
+                InsuranceReferenceKind::LoanDefault => {
+                    let loan = state.loans.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("loan {reference_id} not found"))
+                    })?;
+                    if loan.status != LoanStatus::Active || loan.defaulted {
+                        return Err(EvechainError::Validation(
+                            "only an active, non-defaulted loan can be insured".to_string(),
+                        ));
+                    }
+                    if pool.asset != EconomicAsset::Token(loan.token_id.clone())
+                        || insured_wallet_id != &loan.lender_wallet_id
+                    {
+                        return Err(EvechainError::Validation(
+                            "loan coverage must insure the lender in the loan's token".to_string(),
+                        ));
+                    }
+                    loan.disbursed_amount
+                        .saturating_sub(loan.repaid_amount)
+                        .saturating_sub(loan.obligations_recovered)
+                        .saturating_add(loan.accrued_interest)
+                }
+                InsuranceReferenceKind::ProjectionLoss => {
+                    let projection = state.projections.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("projection {reference_id} not found"))
+                    })?;
+                    if projection.status != ProjectionStatus::Active
+                        || pool.asset != projection.asset
+                        || insured_wallet_id != &projection.wallet_id
+                    {
+                        return Err(EvechainError::Validation(
+                            "projection coverage must insure the active projection owner in the same asset".to_string(),
+                        ));
+                    }
+                    projection.principal
+                }
+            };
+            if exposure == 0 {
+                return Err(EvechainError::Validation(
+                    "insurance reference has no remaining exposure".to_string(),
+                ));
+            }
+            let maximum_coverage = exposure
+                .checked_mul(pool.coverage_bps as u128)
+                .ok_or_else(|| EvechainError::Validation("insurance coverage limit overflow".to_string()))?
+                / 10_000;
+            if *coverage_amount > maximum_coverage {
+                return Err(EvechainError::Validation(format!(
+                    "coverage amount exceeds pool coverage limit {maximum_coverage}"
+                )));
+            }
+            if pool.total_contributions == 0 {
+                return Err(EvechainError::Validation(
+                    "insurance pool must have provider capital before selling coverage".to_string(),
+                ));
+            }
+
+            let escrow = insurance_escrow_wallet_id(pool_id);
+            let escrow_balance = asset_balance(state, &pool.asset, &escrow);
+            let reward_liability = pool.provider_rewards_accrued.values().try_fold(0u128, |sum, value| {
+                sum.checked_add(*value).ok_or_else(|| {
+                    EvechainError::Validation("insurance reward liability overflow".to_string())
+                })
+            })?;
+            let reserved_coverage = state.insurance_coverages.values()
+                .filter(|coverage| coverage.pool_id == *pool_id && coverage.active)
+                .try_fold(0u128, |sum, coverage| {
+                    sum.checked_add(coverage.coverage_amount.saturating_sub(coverage.claims_paid))
+                        .ok_or_else(|| EvechainError::Validation("insurance coverage commitment overflow".to_string()))
+                })?;
+            let unencumbered = escrow_balance.saturating_sub(reward_liability);
+            if *coverage_amount > unencumbered.saturating_sub(reserved_coverage) {
+                return Err(EvechainError::Validation(
+                    "insurance pool lacks unencumbered capital for this coverage commitment".to_string(),
+                ));
+            }
+
+            let premium_product = coverage_amount
+                .checked_mul(pool.premium_bps as u128)
+                .ok_or_else(|| EvechainError::Validation("insurance premium overflow".to_string()))?;
+            let premium_floor = premium_product / 10_000;
+            let premium = if premium_product % 10_000 == 0 {
+                premium_floor
+            } else {
+                premium_floor.checked_add(1).ok_or_else(|| {
+                    EvechainError::Validation("insurance premium rounding overflow".to_string())
+                })?
+            };
+            if premium > 0 {
+                verify_asset_permission(
+                    state,
+                    &pool.asset,
+                    insured_wallet_id,
+                    actor_pubkey,
+                    WalletPermission::Send,
+                    Some(premium),
+                    timestamp_ms,
+                )?;
+                move_asset(state, &pool.asset, insured_wallet_id, &escrow, premium, timestamp_ms)?;
+
+                // Half of every premium is allocated pro-rata to capital providers;
+                // the other half remains in the pool as additional loss-absorbing reserve.
+                let provider_reward_pool = premium / 2;
+                if provider_reward_pool > 0 {
+                    let providers: Vec<(String, u128)> = pool.provider_contributions.iter()
+                        .map(|(wallet, amount)| (wallet.clone(), *amount))
+                        .collect();
+                    let total_provider_weight = providers.iter().try_fold(0u128, |sum, (_, amount)| {
+                        sum.checked_add(*amount).ok_or_else(|| {
+                            EvechainError::Validation("insurance provider weight overflow".to_string())
+                        })
+                    })?;
+                    if total_provider_weight == 0 {
+                        return Err(EvechainError::Validation(
+                            "insurance premium cannot be distributed without providers".to_string(),
+                        ));
+                    }
+                    let mut allocated = 0u128;
+                    for (index, (provider_wallet_id, weight)) in providers.iter().enumerate() {
+                        let share = if index + 1 == providers.len() {
+                            provider_reward_pool.checked_sub(allocated).ok_or_else(|| {
+                                EvechainError::Validation("insurance reward remainder underflow".to_string())
+                            })?
+                        } else {
+                            provider_reward_pool
+                                .checked_mul(*weight)
+                                .ok_or_else(|| EvechainError::Validation("insurance reward share overflow".to_string()))?
+                                / total_provider_weight
+                        };
+                        allocated = allocated.checked_add(share).ok_or_else(|| {
+                            EvechainError::Validation("insurance reward allocation overflow".to_string())
+                        })?;
+                        let accrued = pool.provider_rewards_accrued.entry(provider_wallet_id.clone()).or_default();
+                        *accrued = accrued.checked_add(share).ok_or_else(|| {
+                            EvechainError::Validation("insurance provider reward overflow".to_string())
+                        })?;
+                    }
+                }
+            }
+            pool.total_premiums = pool.total_premiums.checked_add(premium).ok_or_else(|| {
+                EvechainError::Validation("insurance premium total overflow".to_string())
+            })?;
+            pool.insured_references.insert(reference_key);
+            pool.version = balance_version_next(pool.version)?;
+            state.insurance_coverages.insert(
+                coverage_id.clone(),
+                InsuranceCoverage {
+                    coverage_id: coverage_id.clone(),
+                    pool_id: pool_id.clone(),
+                    insured_wallet_id: insured_wallet_id.clone(),
+                    reference_kind: *reference_kind,
+                    reference_id: reference_id.clone(),
+                    coverage_amount: *coverage_amount,
+                    premium_paid: premium,
+                    claims_paid: 0,
+                    active: true,
+                    created_at_ms: timestamp_ms,
+                    version: 1,
+                },
+            );
+            state.insurance_pools.insert(pool_id.clone(), pool);
+        }
+        VectorEconomyAction::ClaimInsuranceProviderRewards {
+            pool_id,
+            provider_wallet_id,
+            amount,
+        } => {
+            let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
+            })?;
+            let accrued = pool.provider_rewards_accrued.get(provider_wallet_id).copied().unwrap_or(0);
+            if *amount > accrued || *amount == 0 {
+                return Err(EvechainError::Validation(
+                    "insurance provider reward claim exceeds accrued rewards".to_string(),
+                ));
+            }
+            verify_asset_permission(
+                state,
+                &pool.asset,
+                provider_wallet_id,
+                actor_pubkey,
+                WalletPermission::Receive,
+                None,
+                timestamp_ms,
+            )?;
+            let escrow = insurance_escrow_wallet_id(pool_id);
+            move_asset(state, &pool.asset, &escrow, provider_wallet_id, *amount, timestamp_ms)?;
+            let remaining = accrued.checked_sub(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance provider reward underflow".to_string())
+            })?;
+            if remaining == 0 {
+                pool.provider_rewards_accrued.remove(provider_wallet_id);
+            } else {
+                pool.provider_rewards_accrued.insert(provider_wallet_id.clone(), remaining);
+            }
+            pool.total_provider_rewards_paid = pool.total_provider_rewards_paid.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance provider rewards paid overflow".to_string())
+            })?;
+            pool.version = balance_version_next(pool.version)?;
+            state.insurance_pools.insert(pool_id.clone(), pool);
+        }
         VectorEconomyAction::ClaimInsurance {
             pool_id,
+            coverage_id,
             claim_id,
             reference_kind,
             reference_id,
             amount,
         } => {
+            let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
+            })?;
+            if pool.claims.contains_key(claim_id) {
+                return Err(EvechainError::AlreadyExists(format!(
+                    "insurance claim {claim_id} already exists"
+                )));
+            }
+            let mut coverage = state.insurance_coverages.get(coverage_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("insurance coverage {coverage_id} not found"))
+            })?;
+            if coverage.pool_id != *pool_id
+                || coverage.reference_kind != *reference_kind
+                || coverage.reference_id != *reference_id
+                || !coverage.active
+            {
+                return Err(EvechainError::Validation(
+                    "insurance claim does not match active coverage".to_string(),
+                ));
+            }
+            let (beneficiary, exposure) = match reference_kind {
+                InsuranceReferenceKind::LoanDefault => {
+                    let loan = state.loans.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("loan {reference_id} not found"))
+                    })?;
+                    if pool.asset != EconomicAsset::Token(loan.token_id.clone())
+                        || !loan.defaulted
+                        || coverage.insured_wallet_id != loan.lender_wallet_id
+                    {
+                        return Err(EvechainError::Validation(
+                            "loan insurance claim requires matching asset, lender coverage and default".to_string(),
+                        ));
+                    }
+                    let principal = if loan.disbursed_amount > 0 {
+                        loan.disbursed_amount
+                    } else {
+                        loan.principal
+                    };
+                    let owed = principal
+                        .checked_add(loan.accrued_interest)
+                        .ok_or_else(|| EvechainError::Validation("loan debt overflow".to_string()))?;
+                    (
+                        loan.lender_wallet_id.clone(),
+                        owed
+                            .saturating_sub(loan.repaid_amount)
+                            .saturating_sub(loan.obligations_recovered),
+                    )
+                }
+                InsuranceReferenceKind::ProjectionLoss => {
+                    let projection = state.projections.get(reference_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("projection {reference_id} not found"))
+                    })?;
+                    if pool.asset != projection.asset
+                        || coverage.insured_wallet_id != projection.wallet_id
+                        || projection.status != ProjectionStatus::Settled
+                        || projection.loss_amount == 0
+                    {
+                        return Err(EvechainError::Validation(
+                            "projection insurance claim requires matching settled-loss coverage".to_string(),
+                        ));
+                    }
+                    (projection.wallet_id.clone(), projection.loss_amount)
+                }
+            };
+            let remaining_coverage = coverage.coverage_amount.saturating_sub(coverage.claims_paid);
+            if *amount > remaining_coverage || *amount > exposure {
+                return Err(EvechainError::Validation(format!(
+                    "claim exceeds remaining coverage or verified exposure (coverage={remaining_coverage}, exposure={exposure})"
+                )));
+            }
+            let escrow = insurance_escrow_wallet_id(pool_id);
+            let available = asset_balance(state, &pool.asset, &escrow);
+            if *amount > available {
+                return Err(EvechainError::Validation(format!(
+                    "claim exceeds available insurance pool balance (available={available})"
+                )));
+            }
+            move_asset(state, &pool.asset, &escrow, &beneficiary, *amount, timestamp_ms)?;
+            coverage.claims_paid = coverage.claims_paid.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance coverage claims total overflow".to_string())
+            })?;
+            if coverage.claims_paid >= coverage.coverage_amount {
+                coverage.active = false;
+            }
+            coverage.version = balance_version_next(coverage.version)?;
+            state.insurance_coverages.insert(coverage_id.clone(), coverage);
+            pool.claims.insert(claim_id.clone(), *amount);
+            pool.total_claims = pool.total_claims.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("insurance claim total overflow".to_string())
+            })?;
+            pool.version = balance_version_next(pool.version)?;
+            state.insurance_pools.insert(pool_id.clone(), pool);
+        }
+
             let mut pool = state.insurance_pools.get(pool_id).cloned().ok_or_else(|| {
                 EvechainError::NotFound(format!("insurance pool {pool_id} not found"))
             })?;
