@@ -57,7 +57,10 @@ impl StorageCommitment {
             || self.chunk_size as usize != STORAGE_AUDIT_CHUNK_SIZE
             || self.chunk_count == 0
             || self.merkle_root.len() != 64
-            || !self.merkle_root.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !self
+                .merkle_root
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(VNetworkError::Validation(
                 "invalid storage commitment metadata".to_string(),
@@ -148,7 +151,9 @@ impl StorageMerkleProof {
         })?;
         let start = (self.index as u64)
             .checked_mul(commitment.chunk_size as u64)
-            .ok_or_else(|| VNetworkError::Validation("storage chunk offset overflow".to_string()))?;
+            .ok_or_else(|| {
+                VNetworkError::Validation("storage chunk offset overflow".to_string())
+            })?;
         let expected_len = commitment
             .content_size
             .saturating_sub(start)
@@ -169,9 +174,7 @@ impl StorageMerkleProof {
             ));
         }
         for sibling_hex in &self.siblings {
-            if sibling_hex.len() != 64
-                || !sibling_hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
+            if sibling_hex.len() != 64 || !sibling_hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err(VNetworkError::Validation(
                     "storage proof contains a malformed sibling hash".to_string(),
                 ));
@@ -225,7 +228,10 @@ impl StorageAgreement {
             "owner_pubkey_hex": self.owner_pubkey_hex.to_ascii_lowercase(),
             "provider_pubkey_hex": self.provider_pubkey_hex.to_ascii_lowercase(),
         });
-        Ok(format!("storage_{}", &blake3_hex(&canonical_json_bytes(&payload)?)[..32]))
+        Ok(format!(
+            "storage_{}",
+            &blake3_hex(&canonical_json_bytes(&payload)?)[..32]
+        ))
     }
 
     pub fn validate(&self) -> VResult<()> {
@@ -275,7 +281,10 @@ impl StorageChallenge {
             "sample_count": self.sample_count,
             "signer_epoch": self.signer_epoch,
         });
-        Ok(format!("audit_{}", &blake3_hex(&canonical_json_bytes(&payload)?)[..32]))
+        Ok(format!(
+            "audit_{}",
+            &blake3_hex(&canonical_json_bytes(&payload)?)[..32]
+        ))
     }
 
     pub fn validate(&self) -> VResult<()> {
@@ -490,7 +499,9 @@ mod tests {
         let commitment = StorageCommitment::from_content(cid(), &content)?;
         assert_eq!(commitment.chunk_count, 3);
         for index in 0..commitment.chunk_count {
-            commitment.build_proof(&content, index)?.verify(&commitment)?;
+            commitment
+                .build_proof(&content, index)?
+                .verify(&commitment)?;
         }
         let mut tampered = commitment.build_proof(&content, 1)?;
         tampered.chunk_hex.replace_range(0..2, "ff");

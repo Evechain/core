@@ -1626,15 +1626,20 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         "PROTOCOL_UPGRADE_CANCELLED" => {
             let schedule: ProtocolUpgradeSchedule =
                 serde_json::from_value(ev.payload.get("schedule").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing cancelled protocol upgrade schedule".to_string())
+                    EvechainError::Serialization(
+                        "missing cancelled protocol upgrade schedule".to_string(),
+                    )
                 })?)
                 .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let cancellation_height = ev.payload
+            let cancellation_height = ev
+                .payload
                 .get("cancellation_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing protocol upgrade cancellation height".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing protocol upgrade cancellation height".to_string(),
+                    )
+                })?;
             if state.pending_protocol_upgrade.as_ref() != Some(&schedule)
                 || cancellation_height >= schedule.activation_height
                 || ev.entity_kind != "protocol_upgrade"
@@ -1650,21 +1655,29 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         "PROTOCOL_UPGRADE_ACTIVATED" => {
             let schedule: ProtocolUpgradeSchedule =
                 serde_json::from_value(ev.payload.get("schedule").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing activated protocol upgrade schedule".to_string())
+                    EvechainError::Serialization(
+                        "missing activated protocol upgrade schedule".to_string(),
+                    )
                 })?)
                 .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let activation_height = ev.payload
+            let activation_height = ev
+                .payload
                 .get("activation_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing protocol upgrade activation height".to_string()
-                ))?;
-            let release_manifest_hash = ev.payload
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing protocol upgrade activation height".to_string(),
+                    )
+                })?;
+            let release_manifest_hash = ev
+                .payload
                 .get("release_manifest_hash")
                 .and_then(|value| value.as_str())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing protocol upgrade release manifest hash".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing protocol upgrade release manifest hash".to_string(),
+                    )
+                })?;
             schedule.validate_for_replay(&state.protocol_version, &state.network_id)?;
             if state.pending_protocol_upgrade.as_ref() != Some(&schedule)
                 || activation_height != schedule.activation_height

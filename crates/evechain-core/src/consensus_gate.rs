@@ -37,7 +37,9 @@ pub fn verify_quorum_certificate_strict(
     let expected_vset_hash = validate_signer_set(signers)?;
 
     // 2. Mandatory QC metadata, domain fields & canonical certificate_id derivation
-    if qc.protocol_version != ctx.protocol_version || !is_protocol_version_supported(&qc.protocol_version) {
+    if qc.protocol_version != ctx.protocol_version
+        || !is_protocol_version_supported(&qc.protocol_version)
+    {
         return Err(EvechainError::ProfileMismatch(format!(
             "QC protocol_version `{}` != expected `{}`",
             qc.protocol_version, ctx.protocol_version
@@ -299,12 +301,15 @@ pub fn verify_membership_chain_from_genesis(
                     )));
                 }
                 required_acceptances.insert(signer.signer_id.clone());
-                let signature = tr.new_signer_acceptances.get(&signer.signer_id).ok_or_else(|| {
-                    EvechainError::Authorization(format!(
-                        "new signer {} is missing proof of possession",
-                        signer.signer_id
-                    ))
-                })?;
+                let signature = tr
+                    .new_signer_acceptances
+                    .get(&signer.signer_id)
+                    .ok_or_else(|| {
+                        EvechainError::Authorization(format!(
+                            "new signer {} is missing proof of possession",
+                            signer.signer_id
+                        ))
+                    })?;
                 let bytes = canonical_json_bytes(&serde_json::json!({
                     "domain": "evechain/signer-acceptance/v1",
                     "epoch": tr.epoch,
@@ -514,10 +519,12 @@ pub fn commit_verified_proposal(
             .signer_membership_history
             .iter_mut()
             .find(|transition| transition.epoch == transition_epoch)
-            .ok_or_else(|| EvechainError::Consensus(
-                "committed signer transition event is missing from replayed membership history"
-                    .to_string(),
-            ))?;
+            .ok_or_else(|| {
+                EvechainError::Consensus(
+                    "committed signer transition event is missing from replayed membership history"
+                        .to_string(),
+                )
+            })?;
         if transition.transition_event_id != event.event_id
             || transition.transition_event_hash != event.event_hash
             || transition.transition_certificate.is_some()

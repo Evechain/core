@@ -54,10 +54,12 @@ fn verify_new_signer_acceptances(
             let signature = transition
                 .new_signer_acceptances
                 .get(&signer.signer_id)
-                .ok_or_else(|| EvechainError::Authorization(format!(
-                    "new or rotated signer {} must prove possession of its Ed25519 key",
-                    signer.signer_id
-                )))?;
+                .ok_or_else(|| {
+                    EvechainError::Authorization(format!(
+                        "new or rotated signer {} must prove possession of its Ed25519 key",
+                        signer.signer_id
+                    ))
+                })?;
             verify_ed25519(
                 &signer.signer_pubkey_hex,
                 &signer_acceptance_signing_bytes(
@@ -76,11 +78,7 @@ fn verify_new_signer_acceptances(
             )));
         }
     }
-    let supplied: BTreeSet<String> = transition
-        .new_signer_acceptances
-        .keys()
-        .cloned()
-        .collect();
+    let supplied: BTreeSet<String> = transition.new_signer_acceptances.keys().cloned().collect();
     if supplied != required {
         return Err(EvechainError::Authorization(
             "signer acceptance signatures must exist only for new or key-rotated signers"
@@ -178,9 +176,7 @@ pub fn verify_and_apply_signer_epoch_transition(
 
     state.signer_epoch = transition.epoch;
     state.signers = transition.new_signers.clone();
-    state
-        .signer_membership_history
-        .push(transition.clone());
+    state.signer_membership_history.push(transition.clone());
     Ok(())
 }
 
@@ -202,7 +198,9 @@ pub fn verify_signer_transition_certificate(
     if transition.transition_certificate.as_ref() != Some(certificate)
         || expected_event_id.trim().is_empty()
         || expected_event_hash.len() != 64
-        || !expected_event_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !expected_event_hash
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
         || certificate.height != transition.height
         || certificate.epoch != transition.prev_epoch
         || certificate.signer_set_hash != transition.prev_signer_set_hash
@@ -268,11 +266,7 @@ pub fn apply_protocol_upgrade_schedule(
                 .to_string(),
         ));
     }
-    schedule.validate(
-        state.height,
-        &state.protocol_version,
-        &state.network_id,
-    )?;
+    schedule.validate(state.height, &state.protocol_version, &state.network_id)?;
     let before = state.compute_state_root()?;
     state.pending_protocol_upgrade = Some(schedule.clone());
     let after = state.compute_state_root()?;
@@ -315,9 +309,7 @@ pub fn apply_protocol_upgrade_cancellation(
         .height
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
-    if schedule.upgrade_id != upgrade_id
-        || cancellation_height >= schedule.activation_height
-    {
+    if schedule.upgrade_id != upgrade_id || cancellation_height >= schedule.activation_height {
         return Err(EvechainError::Consensus(
             "protocol upgrade can only be cancelled by its exact id before activation height"
                 .to_string(),
@@ -421,9 +413,7 @@ pub fn apply_protocol_upgrade_activation(
     Ok(event)
 }
 
-pub fn verify_governance_event_certificate_anchors(
-    state: &NetworkLedgerState,
-) -> EResult<()> {
+pub fn verify_governance_event_certificate_anchors(state: &NetworkLedgerState) -> EResult<()> {
     for event in state.events.iter().filter(|event| {
         matches!(
             event.operation.as_str(),
@@ -434,67 +424,71 @@ pub fn verify_governance_event_certificate_anchors(
     }) {
         let expected_height = match event.operation.as_str() {
             "PROTOCOL_UPGRADE_SCHEDULED" => {
-                let schedule: ProtocolUpgradeSchedule = serde_json::from_value(
-                    event.payload.get("schedule").cloned().ok_or_else(|| {
-                        EvechainError::Serialization("missing scheduled upgrade".to_string())
-                    })?,
-                )
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                let schedule: ProtocolUpgradeSchedule =
+                    serde_json::from_value(event.payload.get("schedule").cloned().ok_or_else(
+                        || EvechainError::Serialization("missing scheduled upgrade".to_string()),
+                    )?)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                 if event.entity_id != schedule.upgrade_id {
                     return Err(EvechainError::Consensus(
-                        "protocol upgrade schedule event id does not match its schedule".to_string(),
+                        "protocol upgrade schedule event id does not match its schedule"
+                            .to_string(),
                     ));
                 }
                 schedule.scheduled_height
             }
             "PROTOCOL_UPGRADE_CANCELLED" => {
-                let schedule: ProtocolUpgradeSchedule = serde_json::from_value(
-                    event.payload.get("schedule").cloned().ok_or_else(|| {
-                        EvechainError::Serialization("missing cancelled upgrade".to_string())
-                    })?,
-                )
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                let schedule: ProtocolUpgradeSchedule =
+                    serde_json::from_value(event.payload.get("schedule").cloned().ok_or_else(
+                        || EvechainError::Serialization("missing cancelled upgrade".to_string()),
+                    )?)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                 if event.entity_id != schedule.upgrade_id {
                     return Err(EvechainError::Consensus(
                         "protocol upgrade cancellation event id does not match its schedule"
                             .to_string(),
                     ));
                 }
-                event.payload.get("cancellation_height")
+                event
+                    .payload
+                    .get("cancellation_height")
                     .and_then(|value| value.as_u64())
                     .filter(|height| *height < schedule.activation_height)
-                    .ok_or_else(|| EvechainError::Consensus(
-                        "protocol upgrade cancellation occurred at or after activation height"
-                            .to_string(),
-                    ))?
+                    .ok_or_else(|| {
+                        EvechainError::Consensus(
+                            "protocol upgrade cancellation occurred at or after activation height"
+                                .to_string(),
+                        )
+                    })?
             }
             "PROTOCOL_UPGRADE_ACTIVATED" => {
-                let schedule: ProtocolUpgradeSchedule = serde_json::from_value(
-                    event.payload.get("schedule").cloned().ok_or_else(|| {
-                        EvechainError::Serialization("missing activated upgrade".to_string())
-                    })?,
-                )
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                let schedule: ProtocolUpgradeSchedule =
+                    serde_json::from_value(event.payload.get("schedule").cloned().ok_or_else(
+                        || EvechainError::Serialization("missing activated upgrade".to_string()),
+                    )?)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                 if event.entity_id != schedule.upgrade_id {
                     return Err(EvechainError::Consensus(
                         "protocol upgrade activation event id does not match its schedule"
                             .to_string(),
                     ));
                 }
-                event.payload.get("activation_height")
+                event
+                    .payload
+                    .get("activation_height")
                     .and_then(|value| value.as_u64())
                     .filter(|height| *height == schedule.activation_height)
-                    .ok_or_else(|| EvechainError::Consensus(
-                        "protocol upgrade activation occurred outside its scheduled height"
-                            .to_string(),
-                    ))?
+                    .ok_or_else(|| {
+                        EvechainError::Consensus(
+                            "protocol upgrade activation occurred outside its scheduled height"
+                                .to_string(),
+                        )
+                    })?
             }
             _ => unreachable!("governance event filter is exhaustive"),
         };
         let anchored = state.certificates.values().any(|certificate| {
-            if certificate.height != expected_height
-                || certificate.network_id != state.network_id
-            {
+            if certificate.height != expected_height || certificate.network_id != state.network_id {
                 return false;
             }
             let Some(position) = certificate
@@ -534,22 +528,12 @@ mod tests {
             active: true,
             joined_epoch: 2,
         };
-        let bytes = signer_acceptance_signing_bytes(
-            "evechain-test",
-            &"a".repeat(64),
-            &signer,
-            2,
-            10,
-        )?;
+        let bytes =
+            signer_acceptance_signing_bytes("evechain-test", &"a".repeat(64), &signer, 2, 10)?;
         let signature = key.sign(&bytes)?;
         verify_ed25519(&signer.signer_pubkey_hex, &bytes, &signature)?;
-        let wrong = signer_acceptance_signing_bytes(
-            "other-network",
-            &"a".repeat(64),
-            &signer,
-            2,
-            10,
-        )?;
+        let wrong =
+            signer_acceptance_signing_bytes("other-network", &"a".repeat(64), &signer, 2, 10)?;
         assert!(verify_ed25519(&signer.signer_pubkey_hex, &wrong, &signature).is_err());
         Ok(())
     }
@@ -638,7 +622,9 @@ mod tests {
         schedule.upgrade_id = schedule.compute_id()?;
         schedule.validate(10, "vector-network/2.1.0", "evechain-test")?;
         schedule.activation_height = 12;
-        assert!(schedule.validate(10, "vector-network/2.1.0", "evechain-test").is_err());
+        assert!(schedule
+            .validate(10, "vector-network/2.1.0", "evechain-test")
+            .is_err());
         Ok(())
     }
 }

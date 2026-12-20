@@ -91,7 +91,9 @@ pub struct ProtocolCompatibility {
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
 
 pub fn is_protocol_version_supported(value: &str) -> bool {
-    SUPPORTED_PROTOCOL_VERSIONS.iter().any(|version| *version == value)
+    SUPPORTED_PROTOCOL_VERSIONS
+        .iter()
+        .any(|version| *version == value)
 }
 
 pub fn is_protocol_version_identifier_valid(value: &str) -> bool {
@@ -99,9 +101,15 @@ pub fn is_protocol_version_identifier_valid(value: &str) -> bool {
         return false;
     };
     let mut parts = version.split('.');
-    let Some(major) = parts.next() else { return false };
-    let Some(minor) = parts.next() else { return false };
-    let Some(patch) = parts.next() else { return false };
+    let Some(major) = parts.next() else {
+        return false;
+    };
+    let Some(minor) = parts.next() else {
+        return false;
+    };
+    let Some(patch) = parts.next() else {
+        return false;
+    };
     parts.next().is_none()
         && [major, minor, patch].iter().all(|part| {
             !part.is_empty()
@@ -119,7 +127,9 @@ pub fn compare_protocol_versions(left: &str, right: &str) -> Option<std::cmp::Or
             parts.next()?.parse().ok()?,
             parts.next()?.parse().ok()?,
         ];
-        if parts.next().is_some() { return None; }
+        if parts.next().is_some() {
+            return None;
+        }
         Some(parsed)
     }
     Some(parse(left)?.cmp(&parse(right)?))
@@ -140,19 +150,18 @@ pub fn compiled_release_manifest_hash() -> String {
 /// declares the exact migration digest. New releases must list reviewed,
 /// deterministic migration implementations here; an empty list fails closed.
 pub fn compiled_migration_digest_supported(digest: &str) -> bool {
-    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(
-        PROTOCOL_RELEASE_MANIFEST_BYTES,
-    ) else {
+    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(PROTOCOL_RELEASE_MANIFEST_BYTES)
+    else {
         return false;
     };
-    manifest.get("protocol_version").and_then(|value| value.as_str())
+    manifest
+        .get("protocol_version")
+        .and_then(|value| value.as_str())
         == Some(PROTOCOL_VERSION)
         && manifest
             .get("supported_migration_digests")
             .and_then(|value| value.as_array())
-            .is_some_and(|items| {
-                items.iter().any(|item| item.as_str() == Some(digest))
-            })
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(digest)))
 }
 
 #[cfg(test)]
@@ -164,7 +173,9 @@ mod release_manifest_tests {
         let manifest: serde_json::Value =
             serde_json::from_slice(PROTOCOL_RELEASE_MANIFEST_BYTES).expect("valid manifest JSON");
         assert_eq!(
-            manifest.get("protocol_version").and_then(|value| value.as_str()),
+            manifest
+                .get("protocol_version")
+                .and_then(|value| value.as_str()),
             Some(PROTOCOL_VERSION)
         );
         let digest = compiled_release_manifest_hash();

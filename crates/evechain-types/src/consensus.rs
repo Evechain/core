@@ -3,9 +3,10 @@ use crate::error::{VNetworkError, VResult};
 use crate::event::LedgerEvent;
 use crate::identity::{canonical_ed25519_pubkey_bytes, pubkey_fingerprint, verify_ed25519};
 use crate::protocol_version::{
-    COMPILER_VERSION, DOM_CONSENSUS_PARAMS_V1, DOM_PROPOSAL_DIGEST_V1, DOM_PROPOSAL_SIGN_V1,
-    DOM_QC_V1, DOM_SUPPORT_SIGN_V1, LANGUAGE_VERSION, PROPOSAL_VERSION, PROTOCOL_VERSION,
-    is_protocol_version_supported, is_protocol_version_identifier_valid, compare_protocol_versions,
+    compare_protocol_versions, is_protocol_version_identifier_valid,
+    is_protocol_version_supported, COMPILER_VERSION, DOM_CONSENSUS_PARAMS_V1,
+    DOM_PROPOSAL_DIGEST_V1, DOM_PROPOSAL_SIGN_V1, DOM_QC_V1, DOM_SUPPORT_SIGN_V1,
+    LANGUAGE_VERSION, PROPOSAL_VERSION, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -233,7 +234,6 @@ impl ConsensusSigner {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtocolUpgradeSchedule {
     pub upgrade_id: String,
@@ -258,11 +258,20 @@ impl ProtocolUpgradeSchedule {
             "scheduled_height": self.scheduled_height,
             "to_protocol_version": self.to_protocol_version,
         });
-        Ok(format!("upgrade_{}", &blake3_hex(&canonical_json_bytes(&payload)?)[..32]))
+        Ok(format!(
+            "upgrade_{}",
+            &blake3_hex(&canonical_json_bytes(&payload)?)[..32]
+        ))
     }
 
-    pub fn validate(&self, current_height: u64, current_protocol_version: &str, network_id: &str) -> VResult<()> {
-        let valid_hash = |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    pub fn validate(
+        &self,
+        current_height: u64,
+        current_protocol_version: &str,
+        network_id: &str,
+    ) -> VResult<()> {
+        let valid_hash =
+            |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
         let minimum_activation = current_height.checked_add(3).ok_or_else(|| {
             VNetworkError::Validation("protocol upgrade activation height overflow".to_string())
         })?;
@@ -281,10 +290,13 @@ impl ProtocolUpgradeSchedule {
 
     /// Validates an already-recorded schedule without assuming the replay
     /// cursor's state.height was advanced by a proposal boundary.
-    pub fn validate_for_replay(&self, current_protocol_version: &str, network_id: &str) -> VResult<()> {
-        let valid_hash = |value: &str| {
-            value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-        };
+    pub fn validate_for_replay(
+        &self,
+        current_protocol_version: &str,
+        network_id: &str,
+    ) -> VResult<()> {
+        let valid_hash =
+            |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
         let minimum_activation = self.scheduled_height.checked_add(2).ok_or_else(|| {
             VNetworkError::Validation("protocol upgrade activation height overflow".to_string())
         })?;

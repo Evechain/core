@@ -322,41 +322,6 @@ pub fn apply_expire_storage_challenge(
 }
 
 
-pub fn apply_expire_storage_challenge(
-    state: &mut NetworkLedgerState,
-    challenge_id: &str,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
-) -> EResult<LedgerEvent> {
-    let challenge = state
-        .storage_challenges
-        .get(challenge_id)
-        .cloned()
-        .ok_or_else(|| EvechainError::NotFound("pending storage challenge not found".to_string()))?;
-    let expired_height = next_height(state)?;
-    if expired_height <= challenge.deadline_height {
-        return Err(EvechainError::Consensus(
-            "storage challenge cannot expire before its committed deadline".to_string(),
-        ));
-    }
-    let before = state.compute_state_root()?;
-    state.storage_challenges.remove(challenge_id);
-    let after = state.compute_state_root()?;
-    build_event(
-        state,
-        actor_pubkey,
-        timestamp_ms,
-        "storage_challenge",
-        challenge_id,
-        "STORAGE_CHALLENGE_EXPIRED",
-        serde_json::json!({
-            "challenge": challenge,
-            "expired_height": expired_height,
-        }),
-        before,
-        after,
-    )
-}
 
 pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent) -> EResult<()> {
     match event.operation.as_str() {

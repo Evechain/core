@@ -509,16 +509,31 @@ impl NetworkLedgerState {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
                 EvechainError::Serialization("state root must be a JSON object".to_string())
             })?;
-            root_map.insert("pending_protocol_upgrade".to_string(), serde_json::to_value(&self.pending_protocol_upgrade)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
-            root_map.insert("protocol_upgrade_history".to_string(), serde_json::to_value(&self.protocol_upgrade_history)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
-            root_map.insert("storage_agreements".to_string(), serde_json::to_value(&self.storage_agreements)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
-            root_map.insert("storage_challenges".to_string(), serde_json::to_value(&self.storage_challenges)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
-            root_map.insert("storage_proof_receipts".to_string(), serde_json::to_value(&self.storage_proof_receipts)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?);
+            root_map.insert(
+                "pending_protocol_upgrade".to_string(),
+                serde_json::to_value(&self.pending_protocol_upgrade)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "protocol_upgrade_history".to_string(),
+                serde_json::to_value(&self.protocol_upgrade_history)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "storage_agreements".to_string(),
+                serde_json::to_value(&self.storage_agreements)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "storage_challenges".to_string(),
+                serde_json::to_value(&self.storage_challenges)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "storage_proof_receipts".to_string(),
+                serde_json::to_value(&self.storage_proof_receipts)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
         }
         if !self.deeco_economies.is_empty() {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {

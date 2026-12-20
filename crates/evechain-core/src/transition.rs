@@ -3,10 +3,6 @@ use crate::governance::{
     apply_protocol_upgrade_activation, apply_protocol_upgrade_cancellation,
     apply_protocol_upgrade_schedule, apply_signer_epoch_transition_event,
 };
-use crate::storage::{
-    apply_expire_storage_challenge, apply_issue_storage_challenge,
-    apply_register_storage_agreement, apply_submit_storage_proof,
-};
 use crate::deeco::{
     apply_create_deeco_economy, apply_deeco_market_shock, apply_deeco_open_market,
     apply_deeco_trade, apply_record_deeco_price_observation, apply_record_deeco_production,
@@ -995,12 +991,13 @@ fn apply_network_operation_inner(
             new_signer_acceptances,
         } => {
             let prev_epoch = state.signer_epoch;
-            let epoch = prev_epoch.checked_add(1).ok_or_else(|| {
-                EvechainError::Consensus("signer epoch overflow".to_string())
-            })?;
-            let height = state.height.checked_add(1).ok_or_else(|| {
-                EvechainError::Consensus("ledger height overflow".to_string())
-            })?;
+            let epoch = prev_epoch
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Consensus("signer epoch overflow".to_string()))?;
+            let height = state
+                .height
+                .checked_add(1)
+                .ok_or_else(|| EvechainError::Consensus("ledger height overflow".to_string()))?;
             if *new_epoch != epoch {
                 return Err(EvechainError::Consensus(
                     "proposed signer epoch must advance exactly once".to_string(),
@@ -1022,17 +1019,25 @@ fn apply_network_operation_inner(
             };
             transition.finalize_payload_digest()?;
             let event = apply_signer_epoch_transition_event(
-                state, &transition, actor_pubkey, timestamp_ms,
+                state,
+                &transition,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!(
                 "signer membership advanced to epoch {} with {} active signers",
                 transition.epoch,
-                transition.new_signers.iter().filter(|signer| signer.active).count()
+                transition
+                    .new_signers
+                    .iter()
+                    .filter(|signer| signer.active)
+                    .count()
             ));
             events.push(event);
         }
         NetworkOperation::ScheduleProtocolUpgrade { schedule } => {
-            let event = apply_protocol_upgrade_schedule(state, schedule, actor_pubkey, timestamp_ms)?;
+            let event =
+                apply_protocol_upgrade_schedule(state, schedule, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "protocol upgrade {} scheduled for activation height {}",
                 schedule.upgrade_id, schedule.activation_height
@@ -1040,9 +1045,8 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::CancelProtocolUpgrade { upgrade_id } => {
-            let event = apply_protocol_upgrade_cancellation(
-                state, upgrade_id, actor_pubkey, timestamp_ms,
-            )?;
+            let event =
+                apply_protocol_upgrade_cancellation(state, upgrade_id, actor_pubkey, timestamp_ms)?;
             outputs.push(format!("protocol upgrade {} cancelled", upgrade_id));
             events.push(event);
         }
@@ -1051,15 +1055,18 @@ fn apply_network_operation_inner(
             release_manifest_hash,
         } => {
             let event = apply_protocol_upgrade_activation(
-                state, upgrade_id, release_manifest_hash, actor_pubkey, timestamp_ms,
+                state,
+                upgrade_id,
+                release_manifest_hash,
+                actor_pubkey,
+                timestamp_ms,
             )?;
             outputs.push(format!("protocol upgrade {} activated", upgrade_id));
             events.push(event);
         }
         NetworkOperation::RegisterStorageAgreement { agreement } => {
-            let event = apply_register_storage_agreement(
-                state, agreement, actor_pubkey, timestamp_ms,
-            )?;
+            let event =
+                apply_register_storage_agreement(state, agreement, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "storage agreement {} registered for CID {}",
                 agreement.agreement_id, agreement.commitment.cid
@@ -1067,9 +1074,8 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::IssueStorageChallenge { challenge } => {
-            let event = apply_issue_storage_challenge(
-                state, challenge, actor_pubkey, timestamp_ms,
-            )?;
+            let event =
+                apply_issue_storage_challenge(state, challenge, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "storage challenge {} issued against agreement {}",
                 challenge.challenge_id, challenge.agreement_id
@@ -1077,16 +1083,14 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::ExpireStorageChallenge { challenge_id } => {
-            let event = apply_expire_storage_challenge(
-                state, challenge_id, actor_pubkey, timestamp_ms,
-            )?;
+            let event =
+                apply_expire_storage_challenge(state, challenge_id, actor_pubkey, timestamp_ms)?;
             outputs.push(format!("storage audit challenge {} expired", challenge_id));
             events.push(event);
         }
         NetworkOperation::SubmitStorageProof { response } => {
-            let event = apply_submit_storage_proof(
-                state, response, actor_pubkey, timestamp_ms,
-            )?;
+            let event =
+                apply_submit_storage_proof(state, response, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "storage audit response accepted for challenge {}",
                 response.challenge_id
