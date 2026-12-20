@@ -889,6 +889,10 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::VectorEconomy { action } => {
+            action.validate()?;
+            Ok(())
+        }
         NetworkOperation::NodeHeartbeat {
             node_id,
             node_signature,
