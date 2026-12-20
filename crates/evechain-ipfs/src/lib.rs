@@ -547,8 +547,7 @@ fn sanitize_filename(raw: &str) -> String {
         .enumerate()
         .map(|(index, ch)| {
             let part_of_dot_segment = *ch == '.'
-                && ((index > 0 && chars[index - 1] == '.')
-                    || chars.get(index + 1) == Some(&'.'));
+                && ((index > 0 && chars[index - 1] == '.') || chars.get(index + 1) == Some(&'.'));
             if part_of_dot_segment {
                 '_'
             } else if ch.is_ascii_alphanumeric() || matches!(*ch, '.' | '-' | '_') {
