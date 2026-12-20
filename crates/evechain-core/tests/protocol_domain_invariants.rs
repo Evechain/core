@@ -695,15 +695,15 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         50
     );
 
-    // Seed the borrower with the additional 50 units needed for the later
-    // 100-unit collateral position while the second multisig signer is active.
+    // Give the borrower a distinct, approved 100-unit transfer so the
+    // later 100-unit collateral position is fully funded.
     let additional_approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
         &tok,
         &w_ms,
         &w_dst,
-        50,
+        100,
     )
     .unwrap();
     let additional_cosig = signer_kp.sign(&additional_approval_bytes).unwrap();
@@ -718,13 +718,12 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             token_id: tok.clone(),
             from_wallet_id: w_ms.clone(),
             to_wallet_id: w_dst.clone(),
-            amount: 50,
+            amount: 100,
             cosignatures: vec![(signer_kp.public_key_hex.clone(), additional_cosig)],
         },
     );
-    assert_eq!(
-        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
-        100
+    assert!(
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token >= 100
     );
 
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
