@@ -1141,6 +1141,7 @@ pub fn compute_deeco_macro_report(
         let debt = loan
             .disbursed_amount
             .saturating_sub(loan.repaid_amount)
+            .saturating_sub(loan.obligations_recovered)
             .saturating_add(loan.accrued_interest);
         outstanding_credit = checked_add(outstanding_credit, debt, "outstanding credit")?;
         if loan.defaulted {
