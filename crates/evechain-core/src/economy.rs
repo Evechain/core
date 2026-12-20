@@ -1477,6 +1477,7 @@ pub(crate) fn apply_vector_economy_action_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::GenesisConfig;
 
     #[test]
     fn resource_vector_uses_integer_components_and_checked_arithmetic() {

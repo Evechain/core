@@ -165,7 +165,7 @@ fn ratio_bps(value: u128, total: u128) -> u128 {
         let middle = (low + high) / 2;
         let whole = quotient * middle;
         let fractional_product = remainder * middle;
-        let fractional_ceil = (fractional_product + 9_999) / 10_000;
+        let fractional_ceil = fractional_product.div_ceil(10_000);
         let threshold = whole + fractional_ceil;
         if threshold <= value {
             low = middle;
