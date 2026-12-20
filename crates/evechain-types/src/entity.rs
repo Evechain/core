@@ -369,6 +369,12 @@ pub struct AuthRatioProfile {
     pub default_count: u32,
     #[serde(default)]
     pub early_unstake_count: u32,
+    #[serde(default)]
+    pub successful_projection_count: u32,
+    #[serde(default)]
+    pub failed_projection_count: u32,
+    #[serde(default)]
+    pub network_participation_days_90d: u32,
     pub incoming_flow_90d: u128,
     pub outgoing_flow_90d: u128,
     pub calculated_at_ms: u64,
