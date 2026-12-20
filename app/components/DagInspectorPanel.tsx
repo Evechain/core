@@ -383,7 +383,7 @@ export function DagInspectorPanel({
               ))}
               {dagLayout.nodes.map(({ ev, x, y }) => {
                 const label = extractOperationLabel(ev.operation);
-                const isGhost = ev.operation.startsWith("GHOST_");
+                const isGhost = ev.operation.type.startsWith("GHOST_");
                 return (
                   <g
                     key={ev.event_hash}
