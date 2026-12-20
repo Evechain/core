@@ -1392,7 +1392,28 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         2_071
     )
     .is_err());
-    // Repay based on actual disbursement (400 + 10% = 440) settles & releases collateral
+    // A new incoming transfer captures 10% of its net amount for the active loan.
+    // The same-region drain is 10 bps, so 1,000 sent yields 999 and captures 99.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_a.clone(),
+            to_wallet_id: w_b.clone(),
+            amount: 1_000,
+            cosignatures: vec![],
+        },
+    );
+    let captured = engine.state.loans.get(&no_mat_loan).unwrap();
+    assert_eq!(captured.repaid_amount, 99);
+    assert_eq!(captured.repayment_history.len(), 1);
+
+    // The manual repayment settles the remaining 341 and releases collateral.
     commit_operation(
         &mut engine,
         &val_kp,
@@ -1403,13 +1424,13 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteLoan {
             loan_id: no_mat_loan.clone(),
             action: "repay".to_string(),
-            amount: 440,
+            amount: 341,
         },
     );
     let settled = engine.state.loans.get(&no_mat_loan).unwrap();
     assert_eq!(settled.status, LoanStatus::Repaid);
     assert_eq!(settled.collateral_locked, 0);
-    assert_eq!(settled.repayment_history.len(), 1);
+    assert_eq!(settled.repayment_history.len(), 2);
     assert!(engine.verify_replay().unwrap().valid);
 
     // Proof report includes hierarchical commitments & ghost inspection
