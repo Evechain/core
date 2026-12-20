@@ -3,10 +3,9 @@ use crate::error::{VNetworkError, VResult};
 use crate::event::LedgerEvent;
 use crate::identity::{canonical_ed25519_pubkey_bytes, pubkey_fingerprint, verify_ed25519};
 use crate::protocol_version::{
-    compare_protocol_versions, is_protocol_version_identifier_valid,
-    is_protocol_version_supported, COMPILER_VERSION, DOM_CONSENSUS_PARAMS_V1,
-    DOM_PROPOSAL_DIGEST_V1, DOM_PROPOSAL_SIGN_V1, DOM_QC_V1, DOM_SUPPORT_SIGN_V1,
-    LANGUAGE_VERSION, PROPOSAL_VERSION, PROTOCOL_VERSION,
+    compare_protocol_versions, is_protocol_version_identifier_valid, is_protocol_version_supported,
+    COMPILER_VERSION, DOM_CONSENSUS_PARAMS_V1, DOM_PROPOSAL_DIGEST_V1, DOM_PROPOSAL_SIGN_V1,
+    DOM_QC_V1, DOM_SUPPORT_SIGN_V1, LANGUAGE_VERSION, PROPOSAL_VERSION, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

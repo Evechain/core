@@ -174,7 +174,8 @@ impl StorageMerkleProof {
             ));
         }
         for sibling_hex in &self.siblings {
-            if sibling_hex.len() != 64 || !sibling_hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            if sibling_hex.len() != 64 || !sibling_hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
                 return Err(VNetworkError::Validation(
                     "storage proof contains a malformed sibling hash".to_string(),
                 ));

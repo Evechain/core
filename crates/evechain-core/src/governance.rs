@@ -295,7 +295,6 @@ pub fn apply_protocol_upgrade_schedule(
     Ok(event)
 }
 
-
 pub fn apply_protocol_upgrade_cancellation(
     state: &mut NetworkLedgerState,
     upgrade_id: &str,

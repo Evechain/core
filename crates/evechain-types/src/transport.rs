@@ -24,11 +24,20 @@ impl TokenTransportIntent {
     pub fn validate(&self, now_ms: u64) -> VResult<()> {
         for (field, value) in [
             ("source_network_id", self.source_network_id.as_str()),
-            ("source_genesis_commitment", self.source_genesis_commitment.as_str()),
+            (
+                "source_genesis_commitment",
+                self.source_genesis_commitment.as_str(),
+            ),
             ("source_token_id", self.source_token_id.as_str()),
             ("source_wallet_id", self.source_wallet_id.as_str()),
-            ("destination_network_id", self.destination_network_id.as_str()),
-            ("destination_genesis_commitment", self.destination_genesis_commitment.as_str()),
+            (
+                "destination_network_id",
+                self.destination_network_id.as_str(),
+            ),
+            (
+                "destination_genesis_commitment",
+                self.destination_genesis_commitment.as_str(),
+            ),
             ("destination_token_id", self.destination_token_id.as_str()),
             ("destination_wallet_id", self.destination_wallet_id.as_str()),
             ("nonce", self.nonce.as_str()),
@@ -56,8 +65,15 @@ impl TokenTransportIntent {
         }
         if self.source_genesis_commitment.len() != 64
             || self.destination_genesis_commitment.len() != 64
-            || !self.source_genesis_commitment.chars().all(|c| c.is_ascii_hexdigit())
-            || !self.destination_genesis_commitment.chars().all(|c| c.is_ascii_hexdigit()) {
+            || !self
+                .source_genesis_commitment
+                .chars()
+                .all(|c| c.is_ascii_hexdigit())
+            || !self
+                .destination_genesis_commitment
+                .chars()
+                .all(|c| c.is_ascii_hexdigit())
+        {
             return Err(VNetworkError::Validation(
                 "transport genesis commitments must be 64-character hashes".to_string(),
             ));
@@ -130,7 +146,8 @@ impl TokenTransportCertificate {
         }
         if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
             || self.created_at_ms > now_ms
-            || self.created_at_ms >= self.intent.expires_at_ms {
+            || self.created_at_ms >= self.intent.expires_at_ms
+        {
             return Err(VNetworkError::Consensus(
                 "transport certificate timestamp is outside the intent validity window"
                     .to_string(),
@@ -192,7 +209,10 @@ mod tests {
         let first = intent();
         let second = intent();
         assert_eq!(first.digest().unwrap(), second.digest().unwrap());
-        assert_eq!(first.transport_id().unwrap(), second.transport_id().unwrap());
+        assert_eq!(
+            first.transport_id().unwrap(),
+            second.transport_id().unwrap()
+        );
     }
 
     #[test]

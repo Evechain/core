@@ -1104,8 +1104,7 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::SubmitStorageProof { response } => {
-            let event =
-                apply_submit_storage_proof(state, response, actor_pubkey, timestamp_ms)?;
+            let event = apply_submit_storage_proof(state, response, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "storage audit response accepted for challenge {}",
                 response.challenge_id

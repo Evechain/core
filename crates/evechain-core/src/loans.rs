@@ -137,7 +137,9 @@ pub fn compute_auth_ratio_profile(
                         .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey);
                     if independent_sender {
                         incoming = incoming.checked_add(net).ok_or_else(|| {
-                            EvechainError::Validation("AuthRatio incoming flow overflow".to_string())
+                            EvechainError::Validation(
+                                "AuthRatio incoming flow overflow".to_string(),
+                            )
                         })?;
                         external_counterparties.insert(sender_id);
                     }
@@ -151,7 +153,9 @@ pub fn compute_auth_ratio_profile(
                         .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey);
                     if independent_recipient {
                         outgoing = outgoing.checked_add(amount).ok_or_else(|| {
-                            EvechainError::Validation("AuthRatio outgoing flow overflow".to_string())
+                            EvechainError::Validation(
+                                "AuthRatio outgoing flow overflow".to_string(),
+                            )
                         })?;
                         external_counterparties.insert(recipient_id);
                     }

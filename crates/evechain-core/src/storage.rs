@@ -143,7 +143,9 @@ pub fn apply_issue_storage_challenge(
         || challenge.signer_epoch != state.signer_epoch
         || challenge.deadline_height >= agreement.expires_height
         || challenge.sample_count as u32 > agreement.commitment.chunk_count
-        || state.storage_challenges.contains_key(&challenge.challenge_id)
+        || state
+            .storage_challenges
+            .contains_key(&challenge.challenge_id)
         || state
             .storage_challenges
             .values()
@@ -215,13 +217,12 @@ fn verify_storage_response(
                 .to_string(),
         ));
     }
-    let ctx = state.consensus_context()?.for_epoch(challenge.signer_epoch)?;
+    let ctx = state
+        .consensus_context()?
+        .for_epoch(challenge.signer_epoch)?;
     verify_quorum_certificate_strict(randomness_qc, &state.signers, &ctx)?;
     if require_committed_randomness
-        && state
-            .certificates
-            .get(&randomness_qc.certificate_id)
-            != Some(randomness_qc)
+        && state.certificates.get(&randomness_qc.certificate_id) != Some(randomness_qc)
     {
         return Err(EvechainError::Consensus(
             "storage challenge randomness certificate is not present in the committed ledger history"
@@ -286,7 +287,6 @@ pub fn apply_submit_storage_proof(
     )
 }
 
-
 pub fn apply_expire_storage_challenge(
     state: &mut NetworkLedgerState,
     challenge_id: &str,
@@ -297,7 +297,9 @@ pub fn apply_expire_storage_challenge(
         .storage_challenges
         .get(challenge_id)
         .cloned()
-        .ok_or_else(|| EvechainError::NotFound("pending storage challenge not found".to_string()))?;
+        .ok_or_else(|| {
+            EvechainError::NotFound("pending storage challenge not found".to_string())
+        })?;
     let expired_height = next_height(state)?;
     if expired_height <= challenge.deadline_height {
         return Err(EvechainError::Consensus(
@@ -330,7 +332,9 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
         "STORAGE_AGREEMENT_REGISTERED" => {
             let agreement: StorageAgreement = serde_json::from_value(
                 event.payload.get("agreement").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing storage agreement event payload".to_string())
+                    EvechainError::Serialization(
+                        "missing storage agreement event payload".to_string(),
+                    )
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
@@ -338,7 +342,9 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
             if agreement.network_id != state.network_id
                 || agreement.owner_pubkey_hex != event.actor_pubkey
                 || agreement.agreement_id != event.entity_id
-                || state.storage_agreements.contains_key(&agreement.agreement_id)
+                || state
+                    .storage_agreements
+                    .contains_key(&agreement.agreement_id)
             {
                 return Err(EvechainError::Validation(
                     "storage agreement event is not bound to the registered provider or network"
@@ -358,7 +364,9 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
         "STORAGE_CHALLENGE_ISSUED" => {
             let challenge: StorageChallenge = serde_json::from_value(
                 event.payload.get("challenge").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing storage challenge event payload".to_string())
+                    EvechainError::Serialization(
+                        "missing storage challenge event payload".to_string(),
+                    )
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
@@ -366,22 +374,29 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
             let agreement = state
                 .storage_agreements
                 .get(&challenge.agreement_id)
-                .ok_or_else(|| EvechainError::NotFound("storage agreement missing during replay".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::NotFound("storage agreement missing during replay".to_string())
+                })?;
             if challenge.challenge_id != event.entity_id
                 || challenge.signer_epoch != state.signer_epoch
                 || challenge.deadline_height >= agreement.expires_height
                 || challenge.sample_count as u32 > agreement.commitment.chunk_count
                 || challenge.issued_height <= agreement.created_height
-                || state.storage_challenges.contains_key(&challenge.challenge_id)
-                || state.storage_challenges.values().any(|pending| {
-                    pending.agreement_id == challenge.agreement_id
-                })
+                || state
+                    .storage_challenges
+                    .contains_key(&challenge.challenge_id)
+                || state
+                    .storage_challenges
+                    .values()
+                    .any(|pending| pending.agreement_id == challenge.agreement_id)
             {
                 return Err(EvechainError::Validation(
                     "storage challenge event conflicts with agreement or signer epoch".to_string(),
                 ));
             }
-            state.storage_challenges.insert(challenge.challenge_id.clone(), challenge);
+            state
+                .storage_challenges
+                .insert(challenge.challenge_id.clone(), challenge);
         }
         "STORAGE_CHALLENGE_EXPIRED" => {
             let challenge: StorageChallenge = serde_json::from_value(
@@ -390,12 +405,15 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let expired_height = event.payload
+            let expired_height = event
+                .payload
                 .get("expired_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing storage challenge expired height".to_string()
-                ))?;
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing storage challenge expired height".to_string(),
+                    )
+                })?;
             if state.storage_challenges.get(&challenge.challenge_id) != Some(&challenge)
                 || event.entity_id != challenge.challenge_id
                 || expired_height <= challenge.deadline_height
@@ -434,17 +452,19 @@ pub fn replay_storage_event(state: &mut NetworkLedgerState, event: &LedgerEvent)
         "STORAGE_PROOF_SUBMITTED" => {
             let response: StorageProofResponse = serde_json::from_value(
                 event.payload.get("response").cloned().ok_or_else(|| {
-                    EvechainError::Serialization("missing storage proof response event payload".to_string())
+                    EvechainError::Serialization(
+                        "missing storage proof response event payload".to_string(),
+                    )
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let (receipt, _) = verify_storage_response(state, &response, false, false, event.timestamp_ms)?;
-            let recorded: StorageProofReceipt = serde_json::from_value(
-                event.payload.get("receipt").cloned().ok_or_else(|| {
+            let (receipt, _) =
+                verify_storage_response(state, &response, false, false, event.timestamp_ms)?;
+            let recorded: StorageProofReceipt =
+                serde_json::from_value(event.payload.get("receipt").cloned().ok_or_else(|| {
                     EvechainError::Serialization("missing storage proof receipt".to_string())
-                })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             if receipt != recorded
                 || event.entity_id != receipt.proof_id
                 || event.actor_pubkey
@@ -531,15 +551,15 @@ pub fn verify_storage_proof_certificate_anchors(state: &NetworkLedgerState) -> E
                 .payload
                 .get("expired_height")
                 .and_then(|value| value.as_u64())
-                .ok_or_else(|| EvechainError::Serialization(
-                    "missing storage challenge expired height".to_string(),
-                ))?,
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing storage challenge expired height".to_string(),
+                    )
+                })?,
             _ => unreachable!("storage event filter is exhaustive"),
         };
         let committed = state.certificates.values().any(|certificate| {
-            if certificate.height != expected_height
-                || certificate.network_id != state.network_id
-            {
+            if certificate.height != expected_height || certificate.network_id != state.network_id {
                 return false;
             }
             let Some(position) = certificate
