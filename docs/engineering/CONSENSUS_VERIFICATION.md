@@ -44,3 +44,26 @@ Verified directly via `node --test tests/explorer/integrity_and_crypto.test.mjs`
 - Invalid signatures in `certificate_verifications` or mismatched `network_id` mark node status `INVALID`.
 - Insufficient quorum is rejected even when non-empty support arrays are present.
 - `app/src/app/api/consensus/route.ts` and `app/lib/server/snapshot-mapper.ts` surface real QC state without optimistic fallbacks.
+
+---
+
+## 4. Cross-network transport certificate verification (v0.2.1)
+
+PR #23 adds a transport verifier in `crates/evechain-consensus/src/transport.rs`. This is a strict certificate-verification component; it is not a complete cross-network settlement protocol.
+
+The verifier checks a `TokenTransportCertificate` against two independent verification contexts:
+
+- the origin context must match the source network ID and genesis commitment in the canonical intent;
+- the destination context must match the destination network ID and genesis commitment;
+- the origin certificate must be a commit-phase certificate for the intent digest and `TOKEN_TRANSPORT_LOCK` scope;
+- the destination certificate must be a commit-phase certificate for the acceptance digest and `TOKEN_TRANSPORT_ACCEPT` scope;
+- the acceptance digest includes the origin certificate ID;
+- each quorum certificate is verified against its own network's signer set and consensus context; and
+- the source and destination certificates must belong to distinct network trust domains.
+
+The structural `TokenTransportCertificate::validate_bindings` method checks identifiers, digest/scope bindings, phases, timestamps and other certificate relationships. It does not replace strict cryptographic verification of support signatures and signer weights. Value acceptance must use `verify_token_transport_certificate` with the actual signer sets and contexts for both networks.
+
+The node transport layer currently defines gossip message variants for `TokenTransportIntent` and `TokenTransportCertificate`. A peer message is only an envelope. The branch does not yet contain source escrow operations, destination mint/accept operations, a trusted remote-network registry, durable cross-network replay reducers, supply-conservation proofs or an end-to-end transport workflow. No transport API or accepted `NetworkOperation` is exposed yet.
+
+See [Token transport](../economy/TOKEN_TRANSPORT.md) for the data model and the remaining protocol work.
+
