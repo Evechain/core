@@ -1014,7 +1014,12 @@ fn apply_vector_economy_action_inner(
                     let owed = principal
                         .checked_add(loan.accrued_interest)
                         .ok_or_else(|| EvechainError::Validation("loan debt overflow".to_string()))?;
-                    (loan.lender_wallet_id.clone(), owed.saturating_sub(loan.repaid_amount))
+                    (
+                        loan.lender_wallet_id.clone(),
+                        owed
+                            .saturating_sub(loan.repaid_amount)
+                            .saturating_sub(loan.obligations_recovered),
+                    )
                 }
                 InsuranceReferenceKind::ProjectionLoss => {
                     let projection = state.projections.get(reference_id).ok_or_else(|| {
