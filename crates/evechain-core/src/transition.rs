@@ -420,6 +420,17 @@ fn apply_network_operation_inner(
                 to_bal.vector.token
             ));
             events.push(ev);
+            if from_bal.wallet_id != to_bal.wallet_id {
+                let net_received = amount.saturating_sub(fee);
+                let mut repayment_events = crate::loans::apply_flow_capture_for_incoming(
+                    state,
+                    token_id,
+                    &to_bal.wallet_id,
+                    net_received,
+                    timestamp_ms,
+                )?;
+                events.append(&mut repayment_events);
+            }
         }
         NetworkOperation::UpdateWalletReceivePolicy {
             wallet_id,

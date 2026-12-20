@@ -111,7 +111,9 @@ pub fn compute_auth_ratio_profile(
                 amount
             };
             if to == Some(wallet.wallet_id.as_str()) {
-                if let Some(sender_id) = from.filter(|sender_id| *sender_id != wallet.wallet_id.as_str()) {
+                if let Some(sender_id) = from.filter(|sender_id| {
+                    *sender_id != wallet.wallet_id.as_str()
+                }) {
                     let independent_sender = state.wallets.get(sender_id)
                         .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey);
                     if independent_sender {
@@ -123,7 +125,9 @@ pub fn compute_auth_ratio_profile(
                 }
             }
             if from == Some(wallet.wallet_id.as_str()) {
-                if let Some(recipient_id) = to.filter(|recipient_id| *recipient_id != wallet.wallet_id.as_str()) {
+                if let Some(recipient_id) = to.filter(|recipient_id| {
+                    *recipient_id != wallet.wallet_id.as_str()
+                }) {
                     let independent_recipient = state.wallets.get(recipient_id)
                         .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey);
                     if independent_recipient {
@@ -266,6 +270,85 @@ fn compute_borrowing_power_with_reserved_balance(
         available_unsecured_capacity: maximum.saturating_sub(exposure),
         calculated_at_ms: timestamp_ms,
     })
+}
+
+/// Captures 10% of a newly received token flow for the borrower's oldest
+/// active loans. Repayment uses the borrower's own wallet authorization and the
+/// same deterministic loan settlement path as an explicit repayment.
+pub fn apply_flow_capture_for_incoming(
+    state: &mut NetworkLedgerState,
+    token_id: &str,
+    wallet_id: &str,
+    incoming_amount: u128,
+    timestamp_ms: u64,
+) -> EResult<Vec<LedgerEvent>> {
+    if incoming_amount == 0 {
+        return Ok(Vec::new());
+    }
+    let mut remaining_capture = incoming_amount / 10;
+    if remaining_capture == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut eligible: Vec<(u64, u64, String)> = state
+        .loans
+        .values()
+        .filter(|loan| {
+            loan.borrower_wallet_id == wallet_id
+                && loan.token_id == token_id
+                && loan.status == LoanStatus::Active
+        })
+        .map(|loan| {
+            (
+                loan.maturity_at_ms.unwrap_or(u64::MAX),
+                loan.created_at_ms,
+                loan.loan_id.clone(),
+            )
+        })
+        .collect();
+    eligible.sort();
+
+    let mut events = Vec::new();
+    for (_, _, loan_id) in eligible {
+        if remaining_capture == 0 {
+            break;
+        }
+        let loan = state.loans.get(&loan_id).cloned().ok_or_else(|| {
+            EvechainError::NotFound(format!("loan {loan_id} disappeared during flow capture"))
+        })?;
+        let base_principal = if loan.disbursed_amount > 0 {
+            loan.disbursed_amount
+        } else {
+            loan.principal
+        };
+        let total_owed = base_principal
+            .checked_add(loan.accrued_interest)
+            .ok_or_else(|| EvechainError::Validation("loan total owed overflow".to_string()))?;
+        let outstanding = total_owed.saturating_sub(loan.repaid_amount);
+        let repay_amount = remaining_capture.min(outstanding);
+        if repay_amount == 0 {
+            continue;
+        }
+        let actor_pubkey = {
+            let borrower = verify_wallet_exists(state, wallet_id)?;
+            if loan.borrower_pubkey.trim().is_empty() {
+                borrower.owner_pubkey.clone()
+            } else {
+                loan.borrower_pubkey.clone()
+            }
+        };
+        let (_, mut repayment_events) = apply_execute_loan(
+            state,
+            &loan_id,
+            "repay",
+            repay_amount,
+            &actor_pubkey,
+            timestamp_ms,
+        )?;
+        events.append(&mut repayment_events);
+        remaining_capture = remaining_capture.saturating_sub(repay_amount);
+    }
+    Ok(events)
 }
 
 pub fn apply_create_loan(
