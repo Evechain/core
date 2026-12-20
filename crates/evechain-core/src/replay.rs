@@ -1544,6 +1544,30 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     )?;
                 }
             }
+            if ev.payload.get("action").and_then(|value| value.as_str())
+                == Some("vector_economy")
+            {
+                let args = ev.payload.get("args").ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "vector economy contract execution is missing args".to_string(),
+                    )
+                })?;
+                let action_payload = args.get("economic_action").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "vector economy contract execution is missing economic_action".to_string(),
+                    )
+                })?;
+                let economic_action: VectorEconomyAction =
+                    serde_json::from_value(action_payload)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                economic_action.validate()?;
+                crate::economy::apply_vector_economy_action_inner(
+                    state,
+                    &economic_action,
+                    &ev.actor_pubkey,
+                    ev.timestamp_ms,
+                )?;
+            }
             if let Some(c_val) = ev.payload.get("contract") {
                 let contract: VContractEntity = serde_json::from_value(c_val.clone())
                     .map_err(|e| EvechainError::Serialization(e.to_string()))?;
