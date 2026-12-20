@@ -93,7 +93,9 @@ pub fn apply_register_storage_agreement(
     if agreement.network_id != state.network_id
         || agreement.created_height != next_height(state)?
         || agreement.owner_pubkey_hex != actor_pubkey
-        || state.storage_agreements.contains_key(&agreement.agreement_id)
+        || state
+            .storage_agreements
+            .contains_key(&agreement.agreement_id)
     {
         return Err(EvechainError::Validation(
             "storage agreement is duplicate or not bound to this network, actor, and height"

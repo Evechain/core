@@ -1,13 +1,13 @@
 use crate::contracts::{apply_create_contract, apply_execute_contract};
-use crate::governance::{
-    apply_protocol_upgrade_activation, apply_protocol_upgrade_cancellation,
-    apply_protocol_upgrade_schedule, apply_signer_epoch_transition_event,
-};
 use crate::deeco::{
     apply_create_deeco_economy, apply_deeco_market_shock, apply_deeco_open_market,
     apply_deeco_trade, apply_record_deeco_price_observation, apply_record_deeco_production,
     apply_update_deeco_policy, CreateDeEcoEconomyParams, DeEcoTradeParams,
     RecordDeEcoPriceObservationParams, RecordDeEcoProductionParams,
+};
+use crate::governance::{
+    apply_protocol_upgrade_activation, apply_protocol_upgrade_cancellation,
+    apply_protocol_upgrade_schedule, apply_signer_epoch_transition_event,
 };
 use crate::identity::{
     apply_grant_participant_scope, apply_node_heartbeat, apply_reinstate_participant,
@@ -17,6 +17,10 @@ use crate::loans::{apply_create_loan, apply_execute_loan};
 use crate::region::apply_create_region;
 use crate::space::apply_create_space;
 use crate::state::{GenesisConfig, NetworkLedgerState, SignerEpochTransition};
+use crate::storage::{
+    apply_expire_storage_challenge, apply_issue_storage_challenge,
+    apply_register_storage_agreement, apply_submit_storage_proof,
+};
 use crate::token::{
     apply_adjust_non_transferable_dimensions, apply_create_token, apply_drain_token,
     apply_transfer_token,
