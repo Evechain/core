@@ -56,10 +56,25 @@ pub async fn get_wallet_vector(
         .get(&wallet_id)
         .map(|record| record.vector.dimensions.iter().map(|(id, amount)| (id.clone(), amount.to_string())).collect::<BTreeMap<_, _>>())
         .unwrap_or_default();
+    let resource_vector = state
+        .resource_balances
+        .get(&wallet_id)
+        .map(|record| record.vector.clone())
+        .unwrap_or_default();
+    let magnitude = resource_vector
+        .magnitude_base_units(&state.resource_dimensions)
+        .ok()
+        .map(|value| value.to_string());
+    let direction = resource_vector
+        .direction_bps(&state.resource_dimensions)
+        .ok()
+        .unwrap_or_default();
     Json(json!({
         "wallet_id": wallet_id,
         "currency": currency,
         "resources": resources,
+        "resource_magnitude_base_units": magnitude,
+        "resource_direction_bps": direction,
         "token_components": token_components,
         "updated_at_ms": state.resource_balances.get(&wallet_id).map(|b| b.updated_at_ms)
     }))
