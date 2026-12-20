@@ -342,7 +342,7 @@ pub fn replay_vector_economy_event(
     Ok(())
 }
 
-fn apply_vector_economy_action_inner(
+pub(crate) fn apply_vector_economy_action_inner(
     state: &mut NetworkLedgerState,
     action: &VectorEconomyAction,
     actor_pubkey: &str,
