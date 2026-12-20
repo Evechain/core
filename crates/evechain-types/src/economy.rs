@@ -71,7 +71,9 @@ impl ResourceVector {
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<u128> {
-        self.dimensions.iter().try_fold(0u128, |total, (dimension_id, amount)| {
+        self.dimensions
+            .iter()
+            .try_fold(0u128, |total, (dimension_id, amount)| {
             let dimension = registry.get(dimension_id).ok_or_else(|| {
                 VNetworkError::Validation(format!(
                     "resource vector references unknown dimension {dimension_id}"
@@ -82,9 +84,13 @@ impl ResourceVector {
                     "resource dimension {dimension_id} has no canonical valuation"
                 )));
             }
-            let value = amount.checked_mul(dimension.unit_value_base).ok_or_else(|| {
-                VNetworkError::Validation("resource vector magnitude multiplication overflow".to_string())
-            })?;
+            let value = amount
+                .checked_mul(dimension.unit_value_base)
+                .ok_or_else(|| {
+                    VNetworkError::Validation(
+                        "resource vector magnitude multiplication overflow".to_string(),
+                    )
+                })?;
             total.checked_add(value).ok_or_else(|| {
                 VNetworkError::Validation("resource vector magnitude overflow".to_string())
             })
@@ -109,16 +115,20 @@ impl ResourceVector {
                     "resource vector references unknown dimension {dimension_id}"
                 ))
             })?;
-            let value = amount.checked_mul(dimension.unit_value_base).ok_or_else(|| {
-                VNetworkError::Validation("resource vector direction overflow".to_string())
-            })?;
+            let value = amount
+                .checked_mul(dimension.unit_value_base)
+                .ok_or_else(|| {
+                    VNetworkError::Validation("resource vector direction overflow".to_string())
+                })?;
             entries.push((dimension_id.clone(), value));
         }
         let mut result = BTreeMap::new();
         for (index, (dimension_id, value)) in entries.iter().enumerate() {
             let share = if index + 1 == entries.len() {
                 10_000u128.checked_sub(allocated).ok_or_else(|| {
-                    VNetworkError::Validation("resource vector direction rounding underflow".to_string())
+                    VNetworkError::Validation(
+                        "resource vector direction rounding underflow".to_string(),
+                    )
                 })?
             } else {
                 ratio_bps(*value, magnitude)
@@ -126,9 +136,14 @@ impl ResourceVector {
             allocated = allocated.checked_add(share).ok_or_else(|| {
                 VNetworkError::Validation("resource vector direction sum overflow".to_string())
             })?;
-            result.insert(dimension_id.clone(), u16::try_from(share).map_err(|_| {
-                VNetworkError::Validation("resource vector direction exceeds basis-point range".to_string())
-            })?);
+            result.insert(
+                dimension_id.clone(),
+                u16::try_from(share).map_err(|_| {
+                    VNetworkError::Validation(
+                        "resource vector direction exceeds basis-point range".to_string(),
+                    )
+                })?,
+            );
         }
         Ok(result)
     }
@@ -355,7 +370,11 @@ pub struct LoanObligationTransfer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", content = "payload", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(
+    tag = "action",
+    content = "payload",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
 pub enum VectorEconomyAction {
     RegisterDimension {
         dimension_id: String,
@@ -661,7 +680,9 @@ impl VectorEconomyAction {
             | Self::CompleteUnstake { stake_id }
             | Self::ClaimStakeRewards { stake_id }
             | Self::SlashStake { stake_id, .. } => stake_id,
-            Self::FundStakeRewards { funding_wallet_id, .. } => funding_wallet_id,
+            Self::FundStakeRewards {
+                funding_wallet_id, ..
+            } => funding_wallet_id,
             Self::CreateProjection { projection_id, .. }
             | Self::SettleProjection { projection_id, .. } => projection_id,
             Self::CreateInsurancePool { pool_id, .. }
