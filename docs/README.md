@@ -21,6 +21,7 @@ This is the documentation entry point for Evechain Core. The guides describe the
 - [SDKs](sdk/README.md) — published packages and language-specific clients.
 - [Language](language/README.md) — Evebook compiler, .vx programs and .vdx modules.
 - [Web4](web4/WEB4_PROTOCOL_FOUNDATION.md) — Person, Entity, Agent and capability semantics.
+- [Economy](economy/README.md) — token vectors, AuthRatio, lending, DeEco accounting and cross-network transport maturity.
 - [Operations](operations/README.md) — network provisioning, configuration, monitoring and recovery.
 - [Reference](reference/README.md) — API, CLI, typed operations and node configuration.
 - [Engineering](engineering/README.md) — consensus/storage invariants and verification strategy.
