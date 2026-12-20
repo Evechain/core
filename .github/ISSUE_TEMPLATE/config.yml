@@ -1,8 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Questions and integration help
-    url: https://github.com/Evechain/core/discussions
-    about: Ask usage questions, discuss integration design, or request community help.
-  - name: Report a security vulnerability privately
-    url: https://github.com/Evechain/core/security/advisories/new
-    about: Do not disclose exploitable vulnerabilities in public issues or discussions.
