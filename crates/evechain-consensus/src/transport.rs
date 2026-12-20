@@ -24,7 +24,8 @@ pub fn verify_token_transport_certificate(
         || destination_context.genesis_commitment != intent.destination_genesis_commitment
     {
         return Err(EvechainError::ProfileMismatch(
-            "transport verification contexts do not match both intent network identities".to_string(),
+            "transport verification contexts do not match both intent network identities"
+                .to_string(),
         ));
     }
 
@@ -45,7 +46,8 @@ pub fn verify_token_transport_certificate(
         || destination.support_phase != SupportPhase::Commit
     {
         return Err(EvechainError::Consensus(
-            "destination certificate does not commit destination-side transport acceptance".to_string(),
+            "destination certificate does not commit destination-side transport acceptance"
+                .to_string(),
         ));
     }
     verify_quorum_certificate_strict(destination, destination_signers, destination_context)?;
@@ -54,7 +56,8 @@ pub fn verify_token_transport_certificate(
         || origin.genesis_commitment == destination.genesis_commitment
     {
         return Err(EvechainError::Consensus(
-            "origin and destination certificates must belong to distinct network trust domains".to_string(),
+            "origin and destination certificates must belong to distinct network trust domains"
+                .to_string(),
         ));
     }
     Ok(())

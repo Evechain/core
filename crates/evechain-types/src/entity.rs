@@ -364,6 +364,7 @@ pub struct AuthRatioProfile {
     pub confidence_bps: u16,
     pub active_days_90d: u32,
     pub distinct_operations_90d: u32,
+    pub external_counterparties_90d: u32,
     pub successful_repayment_count: u32,
     pub default_count: u32,
     pub incoming_flow_90d: u128,

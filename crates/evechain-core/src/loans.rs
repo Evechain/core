@@ -81,6 +81,7 @@ pub fn compute_auth_ratio_profile(
     let cutoff = timestamp_ms.saturating_sub(AUTH_RATIO_WINDOW_MS);
     let mut active_days = std::collections::BTreeSet::new();
     let mut operations = std::collections::BTreeSet::new();
+    let mut external_counterparties = std::collections::BTreeSet::new();
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
 
@@ -110,14 +111,28 @@ pub fn compute_auth_ratio_profile(
                 amount
             };
             if to == Some(wallet.wallet_id.as_str()) {
-                incoming = incoming.checked_add(net).ok_or_else(|| {
-                    EvechainError::Validation("AuthRatio incoming flow overflow".to_string())
-                })?;
+                if let Some(sender_id) = from.filter(|sender_id| *sender_id != wallet.wallet_id.as_str()) {
+                    let independent_sender = state.wallets.get(sender_id)
+                        .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey);
+                    if independent_sender {
+                        incoming = incoming.checked_add(net).ok_or_else(|| {
+                            EvechainError::Validation("AuthRatio incoming flow overflow".to_string())
+                        })?;
+                        external_counterparties.insert(sender_id);
+                    }
+                }
             }
             if from == Some(wallet.wallet_id.as_str()) {
-                outgoing = outgoing.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("AuthRatio outgoing flow overflow".to_string())
-                })?;
+                if let Some(recipient_id) = to.filter(|recipient_id| *recipient_id != wallet.wallet_id.as_str()) {
+                    let independent_recipient = state.wallets.get(recipient_id)
+                        .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey);
+                    if independent_recipient {
+                        outgoing = outgoing.checked_add(amount).ok_or_else(|| {
+                            EvechainError::Validation("AuthRatio outgoing flow overflow".to_string())
+                        })?;
+                        external_counterparties.insert(recipient_id);
+                    }
+                }
             }
         }
     }
@@ -146,7 +161,9 @@ pub fn compute_auth_ratio_profile(
     }
 
     let activity_score = (active_days.len() as u128 * 50).min(3_000);
-    let breadth_score = (operations.len() as u128 * 500).min(1_500);
+    let breadth_score = ((operations.len() as u128 * 300)
+        .saturating_add(external_counterparties.len() as u128 * 200))
+        .min(1_500);
     let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
@@ -161,7 +178,8 @@ pub fn compute_auth_ratio_profile(
         .saturating_add(repayment_score).saturating_sub(penalty).min(10_000);
     let evidence_count = (active_days.len() as u128 * 2)
         .saturating_add(successful_repayments as u128 * 5)
-        .saturating_add(defaults as u128 * 5);
+        .saturating_add(defaults as u128 * 5)
+        .saturating_add(external_counterparties.len() as u128 * 2);
     let confidence = (evidence_count * 250).min(10_000);
 
     Ok(AuthRatioProfile {
@@ -171,6 +189,7 @@ pub fn compute_auth_ratio_profile(
         confidence_bps: confidence as u16,
         active_days_90d: active_days.len().min(u32::MAX as usize) as u32,
         distinct_operations_90d: operations.len().min(u32::MAX as usize) as u32,
+        external_counterparties_90d: external_counterparties.len().min(u32::MAX as usize) as u32,
         successful_repayment_count: successful_repayments,
         default_count: defaults,
         incoming_flow_90d: incoming,
