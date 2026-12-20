@@ -1,0 +1,482 @@
+use crate::error::{VNetworkError, VResult};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ResourceDimensionKind {
+    Currency,
+    Compute,
+    Energy,
+    Reputation,
+    Access,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceDimension {
+    pub dimension_id: String,
+    pub kind: ResourceDimensionKind,
+    pub issuer_wallet_id: String,
+    pub max_supply: u128,
+    pub total_supply: u128,
+    pub transferable: bool,
+    pub created_at_ms: u64,
+    pub created_by: String,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ResourceVector {
+    /// Resource dimension ID -> integer amount. Values are never floating point.
+    #[serde(default)]
+    pub dimensions: BTreeMap<String, u128>,
+}
+
+impl ResourceVector {
+    pub fn get(&self, dimension_id: &str) -> u128 {
+        self.dimensions.get(dimension_id).copied().unwrap_or(0)
+    }
+
+    pub fn checked_add(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
+        let next = self
+            .get(dimension_id)
+            .checked_add(amount)
+            .ok_or_else(|| VNetworkError::Validation("resource vector overflow".to_string()))?;
+        self.dimensions.insert(dimension_id.to_string(), next);
+        Ok(())
+    }
+
+    pub fn checked_sub(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
+        let next = self.get(dimension_id).checked_sub(amount).ok_or_else(|| {
+            VNetworkError::InsufficientBalance(format!(
+                "resource dimension {dimension_id} has {}, requested {amount}",
+                self.get(dimension_id)
+            ))
+        })?;
+        if next == 0 {
+            self.dimensions.remove(dimension_id);
+        } else {
+            self.dimensions.insert(dimension_id.to_string(), next);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceVectorBalance {
+    pub wallet_id: String,
+    pub vector: ResourceVector,
+    pub updated_at_ms: u64,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EconomicAsset {
+    Token(String),
+    Resource(String),
+}
+
+impl EconomicAsset {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Token(id) | Self::Resource(id) => id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StakeRiskClass {
+    Safe,
+    Lending,
+    Projection,
+    Validator,
+    Insurance,
+}
+
+impl StakeRiskClass {
+    pub fn early_exit_penalty_bps(self) -> u16 {
+        match self {
+            Self::Safe => 100,
+            Self::Lending => 200,
+            Self::Projection => 500,
+            Self::Validator => 1_000,
+            Self::Insurance => 250,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StakeStatus {
+    Active,
+    Unstaking,
+    Unstaked,
+    Slashed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StakePosition {
+    pub stake_id: String,
+    pub wallet_id: String,
+    pub asset: EconomicAsset,
+    pub amount: u128,
+    pub risk_class: StakeRiskClass,
+    pub created_at_ms: u64,
+    pub lock_duration_ms: u64,
+    pub unlock_at_ms: u64,
+    pub status: StakeStatus,
+    pub unstake_requested_at_ms: Option<u64>,
+    pub withdrawable_at_ms: Option<u64>,
+    pub pending_penalty: u128,
+    pub rewards_accrued: u128,
+    pub rewards_claimed: u128,
+    pub slashed_total: u128,
+    pub early_exit_count: u32,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StakeRewardSource {
+    LendingInterest,
+    DrainFees,
+    ProjectionProfit,
+    InflationAllocation,
+    Governance,
+    AuthRatioIncentive,
+    InsurancePremium,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ProjectionStatus {
+    Active,
+    Settled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectionPosition {
+    pub projection_id: String,
+    pub wallet_id: String,
+    pub asset: EconomicAsset,
+    pub principal: u128,
+    pub payout_wallet_id: String,
+    pub created_at_ms: u64,
+    pub settlement_after_ms: u64,
+    pub max_loss_bps: u16,
+    pub status: ProjectionStatus,
+    pub loss_amount: u128,
+    pub gain_amount: u128,
+    pub outcome_tag: Option<String>,
+    pub outcome_hash: Option<String>,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InsurancePool {
+    pub pool_id: String,
+    pub owner_wallet_id: String,
+    pub asset: EconomicAsset,
+    pub coverage_bps: u16,
+    pub premium_bps: u16,
+    pub total_contributions: u128,
+    pub total_claims: u128,
+    pub claims: BTreeMap<String, u128>,
+    pub provider_contributions: BTreeMap<String, u128>,
+    pub created_at_ms: u64,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InsuranceReferenceKind {
+    LoanDefault,
+    ProjectionLoss,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LoanObligationStatus {
+    Active,
+    Repaid,
+    Recovered,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoanObligationTag {
+    pub loan_id: String,
+    pub token_id: String,
+    pub borrower_wallet_id: String,
+    pub outstanding_amount: u128,
+    /// Current holders of units carrying this obligation.
+    #[serde(default)]
+    pub holdings: BTreeMap<String, u128>,
+    pub due_at_ms: Option<u64>,
+    pub status: LoanObligationStatus,
+    pub created_at_ms: u64,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", content = "payload", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum VectorEconomyAction {
+    RegisterDimension {
+        dimension_id: String,
+        kind: ResourceDimensionKind,
+        issuer_wallet_id: String,
+        max_supply: u128,
+        transferable: bool,
+    },
+    IssueResource {
+        dimension_id: String,
+        to_wallet_id: String,
+        amount: u128,
+    },
+    TransferResource {
+        dimension_id: String,
+        from_wallet_id: String,
+        to_wallet_id: String,
+        amount: u128,
+    },
+    CreateStake {
+        stake_id: String,
+        wallet_id: String,
+        asset: EconomicAsset,
+        amount: u128,
+        risk_class: StakeRiskClass,
+        lock_duration_ms: u64,
+    },
+    RequestUnstake {
+        stake_id: String,
+    },
+    CompleteUnstake {
+        stake_id: String,
+    },
+    FundStakeRewards {
+        funding_wallet_id: String,
+        asset: EconomicAsset,
+        risk_class: StakeRiskClass,
+        amount: u128,
+        source: StakeRewardSource,
+    },
+    ClaimStakeRewards {
+        stake_id: String,
+    },
+    SlashStake {
+        stake_id: String,
+        amount: u128,
+        reason: String,
+    },
+    CreateProjection {
+        projection_id: String,
+        wallet_id: String,
+        asset: EconomicAsset,
+        amount: u128,
+        payout_wallet_id: String,
+        settlement_after_ms: u64,
+        max_loss_bps: u16,
+    },
+    SettleProjection {
+        projection_id: String,
+        gain: u128,
+        loss: u128,
+        outcome_tag: String,
+    },
+    CreateInsurancePool {
+        pool_id: String,
+        owner_wallet_id: String,
+        asset: EconomicAsset,
+        coverage_bps: u16,
+        premium_bps: u16,
+    },
+    ContributeInsurance {
+        pool_id: String,
+        provider_wallet_id: String,
+        amount: u128,
+    },
+    ClaimInsurance {
+        pool_id: String,
+        claim_id: String,
+        reference_kind: InsuranceReferenceKind,
+        reference_id: String,
+        amount: u128,
+    },
+}
+
+impl VectorEconomyAction {
+    pub fn validate(&self) -> VResult<()> {
+        let bad = |message: &str| VNetworkError::Validation(message.to_string());
+        match self {
+            Self::RegisterDimension {
+                dimension_id,
+                issuer_wallet_id,
+                max_supply,
+                ..
+            } if dimension_id.trim().is_empty()
+                || issuer_wallet_id.trim().is_empty()
+                || *max_supply == 0 =>
+            {
+                Err(bad("resource dimension requires an ID, issuer wallet and positive cap"))
+            }
+            Self::IssueResource {
+                dimension_id,
+                to_wallet_id,
+                amount,
+            }
+            | Self::TransferResource {
+                dimension_id,
+                to_wallet_id,
+                amount,
+                ..
+            } if dimension_id.trim().is_empty()
+                || to_wallet_id.trim().is_empty()
+                || *amount == 0 =>
+            {
+                Err(bad("resource movement requires a dimension, wallet and positive amount"))
+            }
+            Self::TransferResource { from_wallet_id, .. }
+                if from_wallet_id.trim().is_empty() =>
+            {
+                Err(bad("resource transfer requires a source wallet"))
+            }
+            Self::CreateStake {
+                stake_id,
+                wallet_id,
+                amount,
+                lock_duration_ms,
+                ..
+            } if stake_id.trim().is_empty()
+                || wallet_id.trim().is_empty()
+                || *amount == 0
+                || *lock_duration_ms == 0 =>
+            {
+                Err(bad("stake requires an ID, wallet, positive amount and lock duration"))
+            }
+            Self::RequestUnstake { stake_id }
+            | Self::CompleteUnstake { stake_id }
+            | Self::ClaimStakeRewards { stake_id }
+                if stake_id.trim().is_empty() =>
+            {
+                Err(bad("stake ID is required"))
+            }
+            Self::FundStakeRewards {
+                funding_wallet_id,
+                amount,
+                ..
+            } if funding_wallet_id.trim().is_empty() || *amount == 0 => {
+                Err(bad("stake reward funding requires a wallet and positive amount"))
+            }
+            Self::SlashStake {
+                stake_id,
+                amount,
+                reason,
+            } if stake_id.trim().is_empty() || *amount == 0 || reason.trim().is_empty() => {
+                Err(bad("stake slashing requires an ID, positive amount and reason"))
+            }
+            Self::CreateProjection {
+                projection_id,
+                wallet_id,
+                amount,
+                payout_wallet_id,
+                settlement_after_ms,
+                max_loss_bps,
+                ..
+            } if projection_id.trim().is_empty()
+                || wallet_id.trim().is_empty()
+                || payout_wallet_id.trim().is_empty()
+                || wallet_id == payout_wallet_id
+                || *amount == 0
+                || *settlement_after_ms == 0
+                || *max_loss_bps > 10_000 =>
+            {
+                Err(bad("invalid projection parameters"))
+            }
+            Self::SettleProjection {
+                projection_id,
+                outcome_tag,
+                ..
+            } if projection_id.trim().is_empty() || outcome_tag.trim().is_empty() => {
+                Err(bad("projection settlement requires an ID and outcome tag"))
+            }
+            Self::CreateInsurancePool {
+                pool_id,
+                owner_wallet_id,
+                coverage_bps,
+                premium_bps,
+                ..
+            } if pool_id.trim().is_empty()
+                || owner_wallet_id.trim().is_empty()
+                || *coverage_bps > 10_000
+                || *premium_bps > 10_000 =>
+            {
+                Err(bad("invalid insurance pool parameters"))
+            }
+            Self::ContributeInsurance {
+                pool_id,
+                provider_wallet_id,
+                amount,
+            } if pool_id.trim().is_empty()
+                || provider_wallet_id.trim().is_empty()
+                || *amount == 0 =>
+            {
+                Err(bad("insurance contribution requires a pool, provider and positive amount"))
+            }
+            Self::ClaimInsurance {
+                pool_id,
+                claim_id,
+                reference_id,
+                amount,
+                ..
+            } if pool_id.trim().is_empty()
+                || claim_id.trim().is_empty()
+                || reference_id.trim().is_empty()
+                || *amount == 0 =>
+            {
+                Err(bad("insurance claim requires a pool, claim, reference and positive amount"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn operation_name(&self) -> &'static str {
+        match self {
+            Self::RegisterDimension { .. } => "VEC_ECONOMY_DIMENSION_REGISTER",
+            Self::IssueResource { .. } => "VEC_ECONOMY_RESOURCE_ISSUE",
+            Self::TransferResource { .. } => "VEC_ECONOMY_RESOURCE_TRANSFER",
+            Self::CreateStake { .. } => "VEC_ECONOMY_STAKE_CREATE",
+            Self::RequestUnstake { .. } => "VEC_ECONOMY_STAKE_REQUEST_UNSTAKE",
+            Self::CompleteUnstake { .. } => "VEC_ECONOMY_STAKE_COMPLETE_UNSTAKE",
+            Self::FundStakeRewards { .. } => "VEC_ECONOMY_STAKE_FUND_REWARDS",
+            Self::ClaimStakeRewards { .. } => "VEC_ECONOMY_STAKE_CLAIM_REWARDS",
+            Self::SlashStake { .. } => "VEC_ECONOMY_STAKE_SLASH",
+            Self::CreateProjection { .. } => "VEC_ECONOMY_PROJECTION_CREATE",
+            Self::SettleProjection { .. } => "VEC_ECONOMY_PROJECTION_SETTLE",
+            Self::CreateInsurancePool { .. } => "VEC_ECONOMY_INSURANCE_CREATE",
+            Self::ContributeInsurance { .. } => "VEC_ECONOMY_INSURANCE_CONTRIBUTE",
+            Self::ClaimInsurance { .. } => "VEC_ECONOMY_INSURANCE_CLAIM",
+        }
+    }
+
+    pub fn entity_id(&self) -> &str {
+        match self {
+            Self::RegisterDimension { dimension_id, .. }
+            | Self::IssueResource { dimension_id, .. }
+            | Self::TransferResource { dimension_id, .. } => dimension_id,
+            Self::CreateStake { stake_id, .. }
+            | Self::RequestUnstake { stake_id }
+            | Self::CompleteUnstake { stake_id }
+            | Self::ClaimStakeRewards { stake_id }
+            | Self::SlashStake { stake_id, .. } => stake_id,
+            Self::FundStakeRewards { funding_wallet_id, .. } => funding_wallet_id,
+            Self::CreateProjection { projection_id, .. }
+            | Self::SettleProjection { projection_id, .. } => projection_id,
+            Self::CreateInsurancePool { pool_id, .. }
+            | Self::ContributeInsurance { pool_id, .. }
+            | Self::ClaimInsurance { pool_id, .. } => pool_id,
+        }
+    }
+}
