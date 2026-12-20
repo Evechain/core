@@ -367,6 +367,8 @@ pub struct AuthRatioProfile {
     pub external_counterparties_90d: u32,
     pub successful_repayment_count: u32,
     pub default_count: u32,
+    #[serde(default)]
+    pub early_unstake_count: u32,
     pub incoming_flow_90d: u128,
     pub outgoing_flow_90d: u128,
     pub calculated_at_ms: u64,
@@ -403,6 +405,8 @@ pub struct VLoanEntity {
     pub principal: u128,
     #[serde(default)]
     pub disbursed_amount: u128,
+    #[serde(default)]
+    pub obligations_recovered: u128,
     pub collateral_locked: u128,
     pub repaid_amount: u128,
     #[serde(default)]
