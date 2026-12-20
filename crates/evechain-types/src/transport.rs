@@ -109,7 +109,7 @@ impl TokenTransportCertificate {
     /// substitute for signer/quorum cryptographic verification; use the
     /// evechain-consensus transport verifier before accepting or minting value.
     pub fn validate_bindings(&self, now_ms: u64) -> VResult<()> {
-        self.intent.validate(now_ms)?;
+        self.intent.validate(self.created_at_ms)?;
         let digest = self.intent.digest()?;
         let id = self.intent.transport_id()?;
         if self.intent_digest != digest || self.transport_id != id {
