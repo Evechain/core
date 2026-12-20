@@ -1024,6 +1024,11 @@ pub(crate) fn apply_vector_economy_action_inner(
                     let loan = state.loans.get(reference_id).ok_or_else(|| {
                         EvechainError::NotFound(format!("loan {reference_id} not found"))
                     })?;
+                    if pool.asset != EconomicAsset::Token(loan.token_id.clone()) {
+                        return Err(EvechainError::Validation(
+                            "insurance pool asset must match the defaulted loan token".to_string(),
+                        ));
+                    }
                     if !loan.defaulted {
                         return Err(EvechainError::Validation(
                             "loan insurance claim requires a defaulted loan".to_string(),
@@ -1048,6 +1053,11 @@ pub(crate) fn apply_vector_economy_action_inner(
                     let projection = state.projections.get(reference_id).ok_or_else(|| {
                         EvechainError::NotFound(format!("projection {reference_id} not found"))
                     })?;
+                    if pool.asset != projection.asset {
+                        return Err(EvechainError::Validation(
+                            "insurance pool asset must match the settled projection asset".to_string(),
+                        ));
+                    }
                     if projection.status != ProjectionStatus::Settled || projection.loss_amount == 0 {
                         return Err(EvechainError::Validation(
                             "projection insurance claim requires a settled loss".to_string(),
