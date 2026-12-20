@@ -1544,9 +1544,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     )?;
                 }
             }
-            if ev.payload.get("action").and_then(|value| value.as_str())
-                == Some("vector_economy")
-            {
+            if ev.payload.get("action").and_then(|value| value.as_str()) == Some("vector_economy") {
                 let args = ev.payload.get("args").ok_or_else(|| {
                     EvechainError::Serialization(
                         "vector economy contract execution is missing args".to_string(),
@@ -1596,7 +1594,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "LOAN_LIQUIDATE" | "LOAN_CANCEL" | "LOAN_RECOVER" => {
             let loan: VLoanEntity = serde_json::from_value(ev.payload.clone())
                 .map_err(|e| EvechainError::Serialization(e.to_string()))?;
-            let previous_loan = state.loans.get(&loan.loan_id).cloned().unwrap_or_else(|| loan.clone());
+            let previous_loan = state
+                .loans
+                .get(&loan.loan_id)
+                .cloned()
+                .unwrap_or_else(|| loan.clone());
             let c_token = if loan.collateral_token_id.is_empty() {
                 loan.token_id.as_str()
             } else {
@@ -1610,7 +1612,8 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .unwrap_or(0);
 
             if ev.operation == "LOAN_RECOVER" {
-                let recover_delta = loan.obligations_recovered
+                let recover_delta = loan
+                    .obligations_recovered
                     .saturating_sub(previous_loan.obligations_recovered);
                 let recovered = crate::loans::recover_tagged_loan_vectors(
                     state,
