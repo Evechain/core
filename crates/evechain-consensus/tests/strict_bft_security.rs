@@ -225,7 +225,7 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
     assert!(validate_proposal_against_state(&state, &genesis, &membership, &tampered).is_err());
 
     // Valid transition from epoch 5 -> epoch 6 (tests non-1 genesis_epoch support)
-    let (epoch5_keys, epoch5_vals) = make_signers(4, 5);
+    let (epoch5_keys, epoch5_vals) = make_signers(4, 6);
     let genesis_e5 = {
         let mut g = GenesisConfig::for_profile(
             NetworkProfile::Beta,
@@ -255,7 +255,8 @@ fn test_proposal_digest_tampering_and_genesis_membership_chain() {
             "signer_id": signer.signer_id,
             "signer_pubkey_hex": signer.signer_pubkey_hex.to_ascii_lowercase(),
             "weight": signer.weight,
-        })).unwrap();
+        }))
+        .unwrap();
         new_signer_acceptances.insert(
             signer.signer_id.clone(),
             key.sign(&acceptance_bytes).unwrap(),
