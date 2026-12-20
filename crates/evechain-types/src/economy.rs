@@ -20,6 +20,9 @@ pub struct ResourceDimension {
     pub issuer_wallet_id: String,
     pub max_supply: u128,
     pub total_supply: u128,
+    /// Integer value of one unit in the network's canonical base-value unit.
+    #[serde(default)]
+    pub unit_value_base: u128,
     pub transferable: bool,
     pub created_at_ms: u64,
     pub created_by: String,
@@ -241,7 +244,12 @@ pub enum VectorEconomyAction {
         kind: ResourceDimensionKind,
         issuer_wallet_id: String,
         max_supply: u128,
+        unit_value_base: u128,
         transferable: bool,
+    },
+    UpdateDimensionValuation {
+        dimension_id: String,
+        unit_value_base: u128,
     },
     IssueResource {
         dimension_id: String,
@@ -333,6 +341,11 @@ impl VectorEconomyAction {
                 || *max_supply == 0 =>
             {
                 Err(bad("resource dimension requires an ID, issuer wallet and positive cap"))
+            }
+            Self::UpdateDimensionValuation { dimension_id, unit_value_base }
+                if dimension_id.trim().is_empty() || *unit_value_base == 0 =>
+            {
+                Err(bad("dimension valuation requires an ID and positive base-unit price"))
             }
             Self::IssueResource {
                 dimension_id,
@@ -457,6 +470,7 @@ impl VectorEconomyAction {
     pub fn operation_name(&self) -> &'static str {
         match self {
             Self::RegisterDimension { .. } => "VEC_ECONOMY_DIMENSION_REGISTER",
+            Self::UpdateDimensionValuation { .. } => "VEC_ECONOMY_DIMENSION_VALUATION_UPDATE",
             Self::IssueResource { .. } => "VEC_ECONOMY_RESOURCE_ISSUE",
             Self::TransferResource { .. } => "VEC_ECONOMY_RESOURCE_TRANSFER",
             Self::CreateStake { .. } => "VEC_ECONOMY_STAKE_CREATE",
@@ -476,6 +490,7 @@ impl VectorEconomyAction {
     pub fn entity_id(&self) -> &str {
         match self {
             Self::RegisterDimension { dimension_id, .. }
+            | Self::UpdateDimensionValuation { dimension_id, .. }
             | Self::IssueResource { dimension_id, .. }
             | Self::TransferResource { dimension_id, .. } => dimension_id,
             Self::CreateStake { stake_id, .. }
