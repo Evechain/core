@@ -344,7 +344,7 @@ fn execute_transfer_internal(
     is_protocol_settlement: bool,
     extra_dimensions: Option<(u128, u128)>,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
-    if amount == 0 && extra_dimensions.is_none_or(|(auth_ratio, energy)| auth_ratio == 0 && energy == 0) {
+    if amount == 0 && extra_dimensions.map_or(true, |(auth_ratio, energy)| auth_ratio == 0 && energy == 0) {
         return Err(EvechainError::Validation(
             "transfer must move at least one vector component".to_string(),
         ));
