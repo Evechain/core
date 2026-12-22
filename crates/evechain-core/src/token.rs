@@ -916,13 +916,34 @@ pub fn apply_adjust_non_transferable_dimensions(
             updated_at_ms: timestamp_ms,
             version: 0,
         });
-    let before_hash = blake3_hex(&canonical_json_bytes(&before)?);
+    let before_hash = blake3_hex(&canonical_json_bytes(&(&before, &token))?);
 
     let mut after = before.clone();
+    let mut updated_token = token.clone();
     if let Some(au) = new_auth_ratio_au {
+        let previous = before.vector.auth_ratio_au;
+        updated_token.initial_vector.auth_ratio_au = if au >= previous {
+            updated_token.initial_vector.auth_ratio_au
+                .checked_add(au - previous)
+                .ok_or_else(|| EvechainError::Validation("AuthRatio supply overflow".to_string()))?
+        } else {
+            updated_token.initial_vector.auth_ratio_au
+                .checked_sub(previous - au)
+                .ok_or_else(|| EvechainError::Validation("AuthRatio supply underflow".to_string()))?
+        };
         after.vector.auth_ratio_au = au;
     }
     if let Some(en) = new_energy {
+        let previous = before.vector.energy;
+        updated_token.initial_vector.energy = if en >= previous {
+            updated_token.initial_vector.energy
+                .checked_add(en - previous)
+                .ok_or_else(|| EvechainError::Validation("Energy supply overflow".to_string()))?
+        } else {
+            updated_token.initial_vector.energy
+                .checked_sub(previous - en)
+                .ok_or_else(|| EvechainError::Validation("Energy supply underflow".to_string()))?
+        };
         after.vector.energy = en;
     }
     after.updated_at_ms = timestamp_ms;
@@ -930,7 +951,11 @@ pub fn apply_adjust_non_transferable_dimensions(
         .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
+    updated_token.version = updated_token.version
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
     state.balances.insert(key, after.clone());
+    state.tokens.insert(token.token_id.clone(), updated_token.clone());
 
     state.logical_clock = state
         .logical_clock
@@ -940,7 +965,7 @@ pub fn apply_adjust_non_transferable_dimensions(
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
-    let after_hash = blake3_hex(&canonical_json_bytes(&after)?);
+    let after_hash = blake3_hex(&canonical_json_bytes(&(&after, &updated_token))?);
     let event = LedgerEvent::build(
         sequence,
         parents,
@@ -958,6 +983,7 @@ pub fn apply_adjust_non_transferable_dimensions(
             "before_vector": before.vector.as_array(),
             "after_vector": after.vector.as_array(),
             "balance": after,
+            "token": updated_token,
         }),
         before_hash,
         after_hash,
