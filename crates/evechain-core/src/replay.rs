@@ -1132,6 +1132,22 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| EvechainError::Serialization("missing amount".to_string()))?;
+            let auth_ratio_amount: u128 = ev
+                .payload
+                .get("auth_ratio_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| EvechainError::Serialization("invalid AuthRatio transfer amount".to_string()))?
+                .unwrap_or(0);
+            let energy_amount: u128 = ev
+                .payload
+                .get("energy_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| EvechainError::Serialization("invalid Energy transfer amount".to_string()))?
+                .unwrap_or(0);
             let drain_fee: u128 = match ev.payload.get("drain_fee") {
                 None | Some(serde_json::Value::Null) => 0,
                 Some(v) => v
@@ -1156,6 +1172,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             })?;
 
             if from_wallet_id == to_wallet_id {
+                if auth_ratio_amount > 0 || energy_amount > 0 {
+                    return Err(EvechainError::Validation(
+                        "AuthRatio and Energy vector transfer cannot target the source wallet during replay".to_string(),
+                    ));
+                }
                 from_bal.vector = from_bal
                     .vector
                     .checked_sub_token(amount)?
@@ -1178,18 +1199,28 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             updated_at_ms: ev.timestamp_ms,
                             version: 0,
                         });
+                let before_from_vector = from_bal.vector;
+                let before_to_vector = to_bal.vector;
 
-                from_bal.vector = from_bal.vector.checked_sub_token(amount)?;
+                let transfer_vector = TokenVector::new(amount, auth_ratio_amount, energy_amount);
+                let received_vector = TokenVector::new(net_received, auth_ratio_amount, energy_amount);
+                from_bal.vector = from_bal.vector.checked_sub_vector(transfer_vector)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("balance version overflow".to_string())
                 })?;
 
-                to_bal.vector = to_bal.vector.checked_add_token(net_received)?;
+                to_bal.vector = to_bal.vector.checked_add_vector(received_vector)?;
                 to_bal.updated_at_ms = ev.timestamp_ms;
                 to_bal.version = to_bal.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("balance version overflow".to_string())
                 })?;
+                TokenVector::verify_transfer_invariant(
+                    &before_from_vector,
+                    &from_bal.vector,
+                    &before_to_vector,
+                    &to_bal.vector,
+                )?;
 
                 state.balances.insert(from_key, from_bal);
                 state.balances.insert(to_key, to_bal);
@@ -1289,7 +1320,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .get("protocol_settlement")
                     .and_then(|value| value.as_bool())
                     .unwrap_or(false);
-                let (expected_bps, base_fee) = if protocol_settlement {
+                let (expected_bps, base_fee) = if protocol_settlement || amount == 0 {
                     (0u16, 0u128)
                 } else {
                     let (_, bps, fee, _) = crate::drain::compute_scope_drain(
@@ -1325,7 +1356,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     None => 0,
                 };
                 let expected_discount_bps =
-                    if protocol_settlement || ev.payload.get("auth_ratio_discount_bps").is_none() {
+                    if protocol_settlement || amount == 0 || ev.payload.get("auth_ratio_discount_bps").is_none() {
                         0
                     } else {
                         crate::loans::compute_auth_ratio_fee_discount_bps(
@@ -1407,7 +1438,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .get("protocol_settlement")
                 .and_then(|value| value.as_bool())
                 .unwrap_or(false);
-            if !protocol_settlement && from_wallet_id != to_wallet_id {
+            if !protocol_settlement && amount > 0 && from_wallet_id != to_wallet_id {
                 let expected_transfers = crate::loans::propagate_loan_obligations_for_transfer(
                     state,
                     token_id,
