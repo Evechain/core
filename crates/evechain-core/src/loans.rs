@@ -114,6 +114,61 @@ fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
 
 /// Computes a deterministic, evidence-based AuthRatio. AI may recommend risk
 /// parameters off-chain, but cannot override this consensus-visible score.
+/// Produces one wallet-wide AuthRatio issuance profile from all token contexts.
+/// Per-token profiles are confidence-weighted and then averaged, so adding more
+/// token IDs cannot multiply a wallet's daily AuthRatio emission allowance.
+pub fn compute_wallet_auth_ratio_score_confidence(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    timestamp_ms: u64,
+) -> EResult<(u16, u16)> {
+    let wallet = verify_wallet_exists(state, wallet_ref)?;
+    let mut weighted_score_sum = 0u128;
+    let mut confidence_sum = 0u128;
+    let mut contributing_profiles = 0u128;
+
+    for token in state.tokens.values() {
+        let profile = compute_auth_ratio_profile(
+            state,
+            &wallet.wallet_id,
+            &token.token_id,
+            timestamp_ms,
+        )?;
+        if profile.confidence_bps == 0 {
+            continue;
+        }
+        weighted_score_sum = weighted_score_sum
+            .checked_add(
+                (profile.score_bps as u128)
+                    .checked_mul(profile.confidence_bps as u128)
+                    .ok_or_else(|| EvechainError::Validation(
+                        "global AuthRatio score weighting overflow".to_string()
+                    ))?,
+            )
+            .ok_or_else(|| EvechainError::Validation(
+                "global AuthRatio score aggregation overflow".to_string()
+            ))?;
+        confidence_sum = confidence_sum
+            .checked_add(profile.confidence_bps as u128)
+            .ok_or_else(|| EvechainError::Validation(
+                "global AuthRatio confidence aggregation overflow".to_string()
+            ))?;
+        contributing_profiles = contributing_profiles.checked_add(1).ok_or_else(|| {
+            EvechainError::Validation("global AuthRatio profile count overflow".to_string())
+        })?;
+    }
+
+    if contributing_profiles == 0 || confidence_sum == 0 {
+        return Ok((0, 0));
+    }
+    let score = weighted_score_sum / confidence_sum;
+    let confidence = confidence_sum / contributing_profiles;
+    Ok((
+        score.min(10_000) as u16,
+        confidence.min(10_000) as u16,
+    ))
+}
+
 pub fn compute_auth_ratio_profile(
     state: &NetworkLedgerState,
     wallet_ref: &str,
