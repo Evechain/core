@@ -1109,7 +1109,16 @@ pub(crate) fn apply_vector_economy_action_inner(
             let scope = crate::drain::derive_transfer_scope(&from, &to);
             let (_, fee, net) = state.drain_policy.compute_drain(scope, *amount)?;
             let energy_cost = transport_energy_cost(*amount, scope)?;
-            if state.resource_dimensions.contains_key("energy") && energy_cost > 0 {
+            let energy_dimension_registered = state
+                .resource_dimensions
+                .get("energy")
+                .is_some_and(|energy| energy.kind == ResourceDimensionKind::Energy);
+            if !energy_dimension_registered && energy_cost > 0 {
+                return Err(EvechainError::Validation(
+                    "Energy must be registered before resource-vector transport is enabled".to_string(),
+                ));
+            }
+            if energy_dimension_registered && energy_cost > 0 {
                 consume_resource_from_wallet(
                     state,
                     "energy",
