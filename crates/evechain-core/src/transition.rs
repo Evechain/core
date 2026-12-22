@@ -23,7 +23,7 @@ use crate::storage::{
 };
 use crate::token::{
     apply_adjust_non_transferable_dimensions, apply_create_token, apply_drain_token,
-    apply_transfer_token,
+    apply_transfer_token, apply_transfer_token_vector,
 };
 use crate::validation::validate_operation_preconditions_with_policy;
 use crate::wallet::{
@@ -422,6 +422,50 @@ fn apply_network_operation_inner(
             events.push(ev);
             if from_bal.wallet_id != to_bal.wallet_id {
                 let net_received = amount.saturating_sub(fee);
+                let mut repayment_events = crate::loans::apply_flow_capture_for_incoming(
+                    state,
+                    token_id,
+                    &to_bal.wallet_id,
+                    net_received,
+                    timestamp_ms,
+                )?;
+                events.append(&mut repayment_events);
+            }
+        }
+        NetworkOperation::TransferTokenVector {
+            token_id,
+            from_wallet_id,
+            to_wallet_id,
+            amount,
+            cosignatures,
+        } => {
+            let (from_bal, to_bal, fee, ev) = apply_transfer_token_vector(
+                state,
+                token_id,
+                from_wallet_id,
+                to_wallet_id,
+                *amount,
+                cosignatures,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "vector transfer: {} -> {} vector=[{}, {}, {}] token_fee={} recipient=[{}, {}, {}]",
+                from_bal.wallet_id,
+                to_bal.wallet_id,
+                amount.token,
+                amount.auth_ratio_au,
+                amount.energy,
+                fee,
+                to_bal.vector.token,
+                to_bal.vector.auth_ratio_au,
+                to_bal.vector.energy,
+            ));
+            events.push(ev);
+            let net_received = amount.token.checked_sub(fee).ok_or_else(|| {
+                EvechainError::Validation("vector transfer fee exceeds token component".to_string())
+            })?;
+            if from_bal.wallet_id != to_bal.wallet_id && net_received > 0 {
                 let mut repayment_events = crate::loans::apply_flow_capture_for_incoming(
                     state,
                     token_id,
