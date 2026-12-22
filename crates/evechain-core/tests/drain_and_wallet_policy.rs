@@ -337,6 +337,7 @@ fn test_wallet_receive_policy_blocks_frozen_and_unlisted_senders() {
             initial_supply: 20_000,
             max_supply: 20_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 100,
             energy: 10,
             drain_bps: 0,
