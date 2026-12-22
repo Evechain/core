@@ -86,6 +86,8 @@ pub enum NetworkOperation {
         max_supply: u128,
         #[serde(default)]
         unlimited_supply: bool,
+        #[serde(default)]
+        initial_compute: u128,
         auth_ratio_au: u128,
         energy: u128,
         drain_bps: u16,
