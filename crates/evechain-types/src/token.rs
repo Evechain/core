@@ -1,5 +1,7 @@
 use crate::error::{VNetworkError, VResult};
-use serde::{Deserialize, Serialize};
+use serde::de::Error as DeError;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 
 pub const TOKEN_VECTOR_DIMENSIONS: usize = 4;
 pub const TOKEN_SCHEMA_VERSION: u16 = 4;
@@ -9,13 +11,69 @@ pub const TOKEN_SCHEMA_VERSION: u16 = 4;
 /// - Dimension 1: `compute` — transferable execution capacity.
 /// - Dimension 2: `energy` — transferable network-transport capacity.
 /// - Dimension 3: `auth_ratio_au` — transferable trust-credit units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct TokenVector {
     pub token: u128,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_u128")]
     pub compute: u128,
     pub energy: u128,
     pub auth_ratio_au: u128,
+}
+
+fn is_zero_u128(value: &u128) -> bool {
+    *value == 0
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TokenVectorWire {
+    Structured {
+        token: u128,
+        #[serde(default)]
+        compute: u128,
+        #[serde(default)]
+        energy: u128,
+        #[serde(default, alias = "authratio")]
+        auth_ratio_au: u128,
+    },
+    /// Legacy extensible ResourceVector JSON. Only the four canonical
+    /// coordinates survive the fixed-schema migration.
+    LegacyResourceMap {
+        dimensions: BTreeMap<String, u128>,
+    },
+}
+
+impl<'de> Deserialize<'de> for TokenVector {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        match TokenVectorWire::deserialize(deserializer)? {
+            TokenVectorWire::Structured {
+                token,
+                compute,
+                energy,
+                auth_ratio_au,
+            } => Ok(Self::new_four(token, compute, energy, auth_ratio_au)),
+            TokenVectorWire::LegacyResourceMap { dimensions } => {
+                let mut vector = Self::zero();
+                for (dimension, amount) in dimensions {
+                    match dimension.as_str() {
+                        "token" | "currency" => vector.token = amount,
+                        "compute" => vector.compute = amount,
+                        "energy" => vector.energy = amount,
+                        "authratio" | "auth_ratio_au" => vector.auth_ratio_au = amount,
+                        unsupported => {
+                            return Err(D::Error::custom(format!(
+                                "legacy resource dimension {unsupported} is unsupported; migrate to TOKEN, COMPUTE, ENERGY or AUTH_RATIO"
+                            )));
+                        }
+                    }
+                }
+                Ok(vector)
+            }
+        }
+    }
 }
 
 impl TokenVector {
