@@ -1132,6 +1132,16 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| EvechainError::Serialization("missing amount".to_string()))?;
+            let compute_amount: u128 = ev
+                .payload
+                .get("compute_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| {
+                    EvechainError::Serialization("invalid Compute transfer amount".to_string())
+                })?
+                .unwrap_or(0);
             let auth_ratio_amount: u128 = ev
                 .payload
                 .get("auth_ratio_amount")
@@ -1176,9 +1186,9 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             })?;
 
             if from_wallet_id == to_wallet_id {
-                if auth_ratio_amount > 0 || energy_amount > 0 {
+                if compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0 {
                     return Err(EvechainError::Validation(
-                        "AuthRatio and Energy vector transfer cannot target the source wallet during replay".to_string(),
+                        "Compute, AuthRatio and Energy vector transfer cannot target the source wallet during replay".to_string(),
                     ));
                 }
                 from_bal.vector = from_bal
@@ -1206,9 +1216,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 let before_from_vector = from_bal.vector;
                 let before_to_vector = to_bal.vector;
 
-                let transfer_vector = TokenVector::new(amount, auth_ratio_amount, energy_amount);
+                let transfer_vector =
+                    TokenVector::new_four(amount, compute_amount, energy_amount, auth_ratio_amount);
                 let received_vector =
-                    TokenVector::new(net_received, auth_ratio_amount, energy_amount);
+                    TokenVector::new_four(net_received, compute_amount, energy_amount, auth_ratio_amount);
                 from_bal.vector = from_bal.vector.checked_sub_vector(transfer_vector)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
@@ -1482,6 +1493,74 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     EvechainError::Validation("token version overflow".to_string())
                 })?;
             }
+            // Reconstruct the Energy transport toll from the signed event.
+            // Missing fields identify legacy transfers and remain replayable.
+            if let Some(recorded_value) = ev.payload.get("transport_energy_cost") {
+                let recorded_cost = recorded_value
+                    .as_str()
+                    .and_then(|value| value.parse::<u128>().ok())
+                    .ok_or_else(|| EvechainError::Serialization(
+                        "invalid transport_energy_cost in TOKEN_TRANSFER".to_string()
+                    ))?;
+                let energy_registered = state.resource_dimensions.contains_key("energy");
+                if energy_registered {
+                    if ev.payload.get("transport_energy_dimension").and_then(|v| v.as_str())
+                        != Some("energy")
+                    {
+                        return Err(EvechainError::Validation(
+                            "transfer Energy dimension does not match the registered resource".to_string()
+                        ));
+                    }
+                    let from_wallet = state.wallets.get(from_wallet_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("source wallet {from_wallet_id} missing during Energy replay"))
+                    })?;
+                    let to_wallet = state.wallets.get(to_wallet_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!("destination wallet {to_wallet_id} missing during Energy replay"))
+                    })?;
+                    let scope = crate::drain::derive_transfer_scope(from_wallet, to_wallet);
+                    let transport_amount = if amount == 0
+                        && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0)
+                    {
+                        1
+                    } else {
+                        amount
+                    };
+                    let expected_cost = crate::economy::transport_energy_cost(transport_amount, scope)?;
+                    if recorded_cost != expected_cost {
+                        return Err(EvechainError::Validation(
+                            "recorded transport Energy cost does not match deterministic network scope".to_string()
+                        ));
+                    }
+                    if expected_cost > 0 {
+                        let payer = ev.payload.get("transport_energy_payer")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| EvechainError::Serialization(
+                                "missing transport Energy payer".to_string()
+                            ))?;
+                        if payer != from_wallet_id {
+                            return Err(EvechainError::Validation(
+                                "transport Energy payer must be the transfer source wallet".to_string()
+                            ));
+                        }
+                        crate::economy::consume_resource_from_wallet(
+                            state,
+                            "energy",
+                            payer,
+                            expected_cost,
+                            &ev.actor_pubkey,
+                            "token_transport",
+                            ev.timestamp_ms,
+                        )?;
+                    }
+                } else if recorded_cost != 0
+                    || ev.payload.get("transport_energy_dimension").and_then(|v| v.as_str()).is_some()
+                {
+                    return Err(EvechainError::Validation(
+                        "transfer event consumes Energy but no Energy resource is registered".to_string()
+                    ));
+                }
+            }
+
         }
         "TOKEN_DRAIN" => {
             let token_id = ev
