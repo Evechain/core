@@ -742,6 +742,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     issuer_wallet_id: issuer.wallet_id.clone(),
                     max_supply: *max_supply,
                     total_supply: 0,
+                    total_consumed: 0,
                     unit_value_base: *unit_value_base,
                     market_price_base: None,
                     market_price_updated_at_ms: None,
@@ -872,6 +873,47 @@ pub(crate) fn apply_vector_economy_action_inner(
                     timestamp_ms,
                 )?;
             }
+            verify_resource_supply_conservation(state, dimension_id)?;
+        }
+        VectorEconomyAction::ConsumeResource {
+            dimension_id,
+            wallet_id,
+            amount,
+            reason: _,
+        } => {
+            let dimension = state.resource_dimensions.get(dimension_id).cloned().ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
+            if !matches!(dimension.kind, ResourceDimensionKind::Energy | ResourceDimensionKind::Compute) {
+                return Err(EvechainError::Validation(
+                    "only Energy and Compute dimensions can be consumed".to_string(),
+                ));
+            }
+            let wallet = verify_wallet_exists(state, wallet_id)?.clone();
+            wallet.verify_permission(
+                actor_pubkey,
+                WalletPermission::Send,
+                None,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            debit_asset(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                wallet_id,
+                *amount,
+                timestamp_ms,
+            )?;
+            let entry = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
+            entry.total_supply = entry.total_supply.checked_sub(*amount).ok_or_else(|| {
+                EvechainError::Validation("resource consumption exceeds outstanding supply".to_string())
+            })?;
+            entry.total_consumed = entry.total_consumed.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("resource cumulative consumption overflow".to_string())
+            })?;
+            entry.version = balance_version_next(entry.version)?;
             verify_resource_supply_conservation(state, dimension_id)?;
         }
         VectorEconomyAction::PlaceResourceOrder {
