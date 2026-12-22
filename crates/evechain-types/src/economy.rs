@@ -425,7 +425,6 @@ fn ratio_bps(value: u128, total: u128) -> u128 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthRatioAccrualState {
     pub wallet_id: String,
-    pub token_id: String,
     pub last_accrued_at_ms: u64,
     /// Fixed-point numerator remainder carried between accrual calls.
     pub fractional_remainder: u128,
@@ -715,7 +714,6 @@ pub enum VectorEconomyAction {
     },
     AccrueAuthRatio {
         wallet_id: String,
-        token_id: String,
     },
     PlaceResourceOrder {
         order_id: String,
@@ -874,10 +872,10 @@ impl VectorEconomyAction {
             {
                 Err(bad("resource consumption requires a dimension, wallet, positive amount and reason"))
             }
-            Self::AccrueAuthRatio { wallet_id, token_id }
-                if wallet_id.trim().is_empty() || token_id.trim().is_empty() =>
+            Self::AccrueAuthRatio { wallet_id }
+                if wallet_id.trim().is_empty() =>
             {
-                Err(bad("AuthRatio accrual requires wallet and token IDs"))
+                Err(bad("AuthRatio accrual requires a wallet ID"))
             }
             Self::PlaceResourceOrder {
                 order_id,
