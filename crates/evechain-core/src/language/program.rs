@@ -453,19 +453,19 @@ fn execute_single_compiled_op(
             // The ledger normalizes token symbols to uppercase. Register that
             // canonical symbol separately from the declaration identifier.
             let token_symbol_alias = symbol.trim().to_ascii_uppercase();
-            let dims = field_u128(&fields, "dimensions").unwrap_or(3) as usize;
-            if dims != 3 {
+            let dims = field_u128(&fields, "dimensions").unwrap_or(4) as usize;
+            if dims != 4 {
                 return Err(EvechainError::DimensionInvariant(format!(
-                    "token dimensions must be 3, got {dims}"
+                    "token dimensions must be 4, got {dims}"
                 )));
             }
 
-            let (initial_supply, auth_ratio_au, energy) = if let Some(arr) =
+            let (initial_supply, initial_compute, energy, auth_ratio_au) = if let Some(arr) =
                 fields.get("vector").and_then(|v| v.as_array())
             {
-                if arr.len() != 3 {
+                if arr.len() != 4 {
                     return Err(EvechainError::DimensionInvariant(
-                        "token vector must have 3 elements [token, authratio(au), energy]"
+                        "token vector must have 4 elements [token, compute, energy, authratio]"
                             .to_string(),
                     ));
                 }
@@ -483,21 +483,23 @@ fn execute_single_compiled_op(
                     parse_elem(&arr[0], 0)?,
                     parse_elem(&arr[1], 1)?,
                     parse_elem(&arr[2], 2)?,
+                    parse_elem(&arr[3], 3)?,
                 )
             } else {
-                let s = field_u128(&fields, "supply")
-                        .or_else(|| field_u128(&fields, "initial_supply"))
-                        .ok_or_else(|| {
-                            EvechainError::Validation(
-                                "token create requires explicit `vector = [token, authratio, energy]` or `initial_supply`"
-                                    .to_string(),
-                            )
-                        })?;
+                let token = field_u128(&fields, "supply")
+                    .or_else(|| field_u128(&fields, "initial_supply"))
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "token create requires explicit `vector = [token, compute, energy, authratio]` or `initial_supply`"
+                                .to_string(),
+                        )
+                    })?;
+                let compute = field_u128(&fields, "compute").unwrap_or(0);
+                let en = field_u128(&fields, "energy").unwrap_or(0);
                 let au = field_u128(&fields, "authratio")
                     .or_else(|| field_u128(&fields, "auth_ratio_au"))
                     .unwrap_or(0);
-                let en = field_u128(&fields, "energy").unwrap_or(0);
-                (s, au, en)
+                (token, compute, en, au)
             };
 
             let unlimited_supply = fields
@@ -523,6 +525,7 @@ fn execute_single_compiled_op(
                 initial_supply,
                 max_supply,
                 unlimited_supply,
+                initial_compute,
                 auth_ratio_au,
                 energy,
                 drain_bps,
