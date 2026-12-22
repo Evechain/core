@@ -222,7 +222,24 @@ pub fn apply_execute_entity_action(
             "ACT capability does not permit {action} on entity {entity_id}"
         )));
     }
+    let input_bytes = canonical_json_bytes(args)?.len() as u128;
+    let compute_base = match action {
+        "increment_counter" => 2u128,
+        "set_metadata" | "remove_metadata" => 1u128,
+        _ => 1u128,
+    };
+    let compute_units = compute_base
+        .checked_add(input_bytes.div_ceil(64))
+        .ok_or_else(|| EvechainError::Validation("entity Compute cost overflow".to_string()))?;
     let before_hash = state.compute_state_root()?;
+    let compute_payer_wallet = crate::economy::consume_resource_from_actor(
+        state,
+        "compute",
+        compute_units,
+        actor_pubkey,
+        "entity_action_execution",
+        timestamp_ms,
+    )?;
     let updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
     updated.validate()?;
     state
@@ -238,6 +255,8 @@ pub fn apply_execute_entity_action(
             payload: serde_json::json!({
                 "action": action,
                 "args": args,
+                "compute_consumed": if compute_payer_wallet.is_some() { compute_units.to_string() } else { "0".to_string() },
+                "compute_payer_wallet": compute_payer_wallet,
                 "entity": updated,
             }),
             before_hash,
