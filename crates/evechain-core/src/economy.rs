@@ -1206,7 +1206,6 @@ pub(crate) fn apply_vector_economy_action_inner(
                     // historical accrual before the owner elected to participate.
                     return Ok(());
                 }
-                }
             };
 
             if timestamp_ms <= checkpoint.last_accrued_at_ms {
@@ -1251,13 +1250,9 @@ pub(crate) fn apply_vector_economy_action_inner(
             }
 
             checkpoint.last_accrued_at_ms = timestamp_ms;
-            checkpoint.fractional_remainder = if accrued_units < calculated_units {
-                // The cap has been reached; discard unissuable whole units while
-                // preserving only the fractional residue.
-                next_remainder
-            } else {
-                next_remainder
-            };
+            // Any whole units above the hard supply cap are discarded; only
+            // the sub-unit fractional remainder is retained.
+            checkpoint.fractional_remainder = next_remainder;
             checkpoint.total_accrued = checkpoint.total_accrued
                 .checked_add(accrued_units)
                 .ok_or_else(|| EvechainError::Validation("AuthRatio accrued total overflow".to_string()))?;
