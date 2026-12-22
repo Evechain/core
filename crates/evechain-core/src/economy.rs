@@ -3331,6 +3331,147 @@ mod resource_market_tests {
     }
 
     #[test]
+    fn market_price_requires_independent_depth_and_uses_rolling_vwap() {
+        let mut state = empty_state();
+        for (wallet, owner) in [
+            ("seller-a", "seller-owner-a"),
+            ("seller-b", "seller-owner-b"),
+            ("buyer-a", "buyer-owner-a"),
+            ("buyer-b", "buyer-owner-b"),
+        ] {
+            add_wallet(&mut state, wallet, owner);
+        }
+
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: "seller-a".to_string(),
+                max_supply: 10_000,
+                unit_value_base: 2,
+                transferable: true,
+            },
+            "seller-owner-a",
+            1,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "token".to_string(),
+                kind: ResourceDimensionKind::Token,
+                issuer_wallet_id: "buyer-a".to_string(),
+                max_supply: 10_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "buyer-owner-a",
+            2,
+        );
+        for (wallet, owner) in [
+            ("seller-a", "seller-owner-a"),
+            ("seller-b", "seller-owner-b"),
+        ] {
+            execute(
+                &mut state,
+                VectorEconomyAction::IssueResource {
+                    dimension_id: "compute".to_string(),
+                    to_wallet_id: wallet.to_string(),
+                    amount: 100,
+                },
+                owner,
+                3,
+            );
+        }
+        for (wallet, owner) in [
+            ("buyer-a", "buyer-owner-a"),
+            ("buyer-b", "buyer-owner-b"),
+        ] {
+            execute(
+                &mut state,
+                VectorEconomyAction::IssueResource {
+                    dimension_id: "token".to_string(),
+                    to_wallet_id: wallet.to_string(),
+                    amount: 1_000,
+                },
+                owner,
+                4,
+            );
+        }
+
+        for (order_id, wallet, owner) in [
+            ("sell-a-1", "seller-a", "seller-owner-a"),
+            ("sell-b-1", "seller-b", "seller-owner-b"),
+            ("sell-a-2", "seller-a", "seller-owner-a"),
+        ] {
+            execute(
+                &mut state,
+                VectorEconomyAction::PlaceResourceOrder {
+                    order_id: order_id.to_string(),
+                    dimension_id: "compute".to_string(),
+                    quote_dimension_id: "token".to_string(),
+                    wallet_id: wallet.to_string(),
+                    side: ResourceMarketSide::Sell,
+                    amount: 10,
+                    limit_price_base: 2,
+                    expires_at_ms: 10_000,
+                },
+                owner,
+                10,
+            );
+        }
+        execute(
+            &mut state,
+            VectorEconomyAction::PlaceResourceOrder {
+                order_id: "buy-a".to_string(),
+                dimension_id: "compute".to_string(),
+                quote_dimension_id: "token".to_string(),
+                wallet_id: "buyer-a".to_string(),
+                side: ResourceMarketSide::Buy,
+                amount: 20,
+                limit_price_base: 4,
+                expires_at_ms: 10_000,
+            },
+            "buyer-owner-a",
+            11,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::PlaceResourceOrder {
+                order_id: "buy-b".to_string(),
+                dimension_id: "compute".to_string(),
+                quote_dimension_id: "token".to_string(),
+                wallet_id: "buyer-b".to_string(),
+                side: ResourceMarketSide::Buy,
+                amount: 10,
+                limit_price_base: 4,
+                expires_at_ms: 10_000,
+            },
+            "buyer-owner-b",
+            12,
+        );
+
+        execute(
+            &mut state,
+            VectorEconomyAction::ClearResourceMarket {
+                dimension_id: "compute".to_string(),
+                quote_dimension_id: "token".to_string(),
+            },
+            "buyer-owner-a",
+            20,
+        );
+
+        assert_eq!(state.resource_market_trades.len(), 3);
+        assert!(state.resource_market_trades.values().all(|trade| trade.price_base == 3));
+        assert_eq!(
+            state.resource_dimensions.get("compute").unwrap().market_price_base,
+            Some(3)
+        );
+        assert!(verify_resource_supply_conservation(&state, "compute").unwrap());
+        assert!(verify_resource_supply_conservation(&state, "token").unwrap());
+    }
+
+    #[test]
     fn market_cancel_returns_escrow_without_changing_supply() {
         let mut state = empty_state();
         add_wallet(&mut state, "seller", "seller-owner");
