@@ -332,6 +332,7 @@ export type NetworkOperation =
         initial_supply: number;
         max_supply: number;
         unlimited_supply?: boolean;
+        initial_compute?: number;
         auth_ratio_au: number;
         energy: number;
         drain_bps: number;
