@@ -61,6 +61,41 @@ pub fn move_loan_escrow_balance(
 #[allow(clippy::too_many_arguments)]
 const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
 
+/// Full weight at creation, then linear fixed-point decay to zero across 90 days.
+fn auth_ratio_decay_weight_bps(now_ms: u64, evidence_ms: u64) -> u128 {
+    if evidence_ms > now_ms {
+        return 0;
+    }
+    let age_ms = now_ms - evidence_ms;
+    if age_ms >= AUTH_RATIO_WINDOW_MS {
+        return 0;
+    }
+    ((AUTH_RATIO_WINDOW_MS - age_ms) as u128 * 10_000) / AUTH_RATIO_WINDOW_MS as u128
+}
+
+/// Converts summed evidence weights into bounded score points.
+fn auth_ratio_weighted_points(weight_sum_bps: u128, points: u128, cap: u128) -> u128 {
+    weight_sum_bps
+        .saturating_mul(points)
+        .checked_div(10_000)
+        .unwrap_or(u128::MAX)
+        .min(cap)
+}
+
+/// Weights an amount without multiplying the full amount by the basis-point scale.
+fn auth_ratio_weighted_amount(amount: u128, weight_bps: u128) -> EResult<u128> {
+    let whole = amount / 10_000;
+    let remainder = amount % 10_000;
+    whole
+        .checked_mul(weight_bps)
+        .and_then(|value| {
+            remainder
+                .checked_mul(weight_bps)
+                .and_then(|fraction| value.checked_add(fraction / 10_000))
+        })
+        .ok_or_else(|| EvechainError::Validation("AuthRatio weighted amount overflow".to_string()))
+}
+
 fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
     event
         .payload
@@ -92,11 +127,14 @@ pub fn compute_auth_ratio_profile(
     // Only evidence inside the scoring window contributes. Older history remains
     // in the immutable record but cannot permanently inflate a current profile.
     let mut active_days = std::collections::BTreeSet::new();
+    let mut active_day_weights = BTreeMap::<u64, u128>::new();
     let mut operations = std::collections::BTreeSet::new();
+    let mut operation_weights = BTreeMap::<&str, u128>::new();
     // Counterparty identity is keyed by owner key, not wallet ID, so splitting
     // activity across several wallets controlled by the same key adds no breadth.
     let mut external_counterparties = std::collections::BTreeSet::new();
-    let early_unstake_count = state
+    let mut counterparty_weights = BTreeMap::<String, u128>::new();
+    let (early_unstake_count, early_unstake_weight_bps) = state
         .events
         .iter()
         .filter(|event| {
@@ -109,11 +147,17 @@ pub fn compute_auth_ratio_profile(
                 stake.wallet_id == wallet.wallet_id && event.timestamp_ms < stake.unlock_at_ms
             })
         })
-        .fold(0u32, |total, _| total.saturating_add(1));
+        .fold((0u32, 0u128), |(count, weight_sum), event| {
+            (
+                count.saturating_add(1),
+                weight_sum.saturating_add(auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms)),
+            )
+        });
 
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
     let mut network_participation_days = std::collections::BTreeSet::new();
+    let mut network_day_weights = BTreeMap::<u64, u128>::new();
 
     for event in state.events.iter().filter(|event| {
         event.operation == "NODE_HEARTBEAT"
@@ -130,7 +174,13 @@ pub fn compute_auth_ratio_profile(
         if participant_key == Some(wallet.owner_pubkey.as_str())
             && participant_status == Some("ACTIVE")
         {
-            network_participation_days.insert(event.timestamp_ms / 86_400_000);
+            let day = event.timestamp_ms / 86_400_000;
+            network_participation_days.insert(day);
+            let weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
+            network_day_weights
+                .entry(day)
+                .and_modify(|current| *current = (*current).max(weight))
+                .or_insert(weight);
         }
     }
 
@@ -138,6 +188,8 @@ pub fn compute_auth_ratio_profile(
     // outcome is recent evidence for this profile.
     let mut successful_projection_count = 0u32;
     let mut failed_projection_count = 0u32;
+    let mut successful_projection_weight_bps = 0u128;
+    let mut failed_projection_weight_bps = 0u128;
     for event in state.events.iter().filter(|event| {
         event.operation == "VEC_ECONOMY_PROJECTION_SETTLE"
             && event.timestamp_ms >= cutoff
@@ -147,10 +199,15 @@ pub fn compute_auth_ratio_profile(
             if projection.wallet_id == wallet.wallet_id
                 && projection.status == ProjectionStatus::Settled
             {
+                let weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
                 if projection.gain_amount > projection.loss_amount {
                     successful_projection_count = successful_projection_count.saturating_add(1);
+                    successful_projection_weight_bps =
+                        successful_projection_weight_bps.saturating_add(weight);
                 } else if projection.loss_amount > projection.gain_amount {
                     failed_projection_count = failed_projection_count.saturating_add(1);
+                    failed_projection_weight_bps =
+                        failed_projection_weight_bps.saturating_add(weight);
                 }
             }
         }
@@ -158,24 +215,22 @@ pub fn compute_auth_ratio_profile(
 
     // Recent defaults are derived from default/liquidation events rather than
     // the loan's permanent status flag, which otherwise penalizes forever.
-    let recent_default_ids: std::collections::BTreeSet<String> = state
-        .events
-        .iter()
-        .filter(|event| {
-            (event.operation == "LOAN_DEFAULT" || event.operation == "LOAN_LIQUIDATE")
-                && event.timestamp_ms >= cutoff
-                && event.timestamp_ms <= timestamp_ms
-        })
-        .filter_map(|event| {
-            state
-                .loans
-                .get(&event.entity_id)
-                .filter(|loan| {
-                    loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
-                })
-                .map(|loan| loan.loan_id.clone())
-        })
-        .collect();
+    let mut recent_default_weights = BTreeMap::<String, u128>::new();
+    for event in state.events.iter().filter(|event| {
+        (event.operation == "LOAN_DEFAULT" || event.operation == "LOAN_LIQUIDATE")
+            && event.timestamp_ms >= cutoff
+            && event.timestamp_ms <= timestamp_ms
+    }) {
+        if let Some(loan) = state.loans.get(&event.entity_id).filter(|loan| {
+            loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
+        }) {
+            let weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
+            recent_default_weights
+                .entry(loan.loan_id.clone())
+                .and_modify(|current| *current = (*current).max(weight))
+                .or_insert(weight);
+        }
+    }
 
     for event in state
         .events
@@ -249,8 +304,18 @@ pub fn compute_auth_ratio_profile(
             continue;
         }
 
-        active_days.insert(event.timestamp_ms / 86_400_000);
+        let evidence_weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
+        let day = event.timestamp_ms / 86_400_000;
+        active_days.insert(day);
+        active_day_weights
+            .entry(day)
+            .and_modify(|current| *current = (*current).max(evidence_weight))
+            .or_insert(evidence_weight);
         operations.insert(event.operation.as_str());
+        operation_weights
+            .entry(event.operation.as_str())
+            .and_modify(|current| *current = (*current).max(evidence_weight))
+            .or_insert(evidence_weight);
 
         if resource_transfer {
             let counterparty_id = if from == Some(wallet.wallet_id.as_str()) {
@@ -261,6 +326,10 @@ pub fn compute_auth_ratio_profile(
             if let Some(counterparty) = counterparty_id.and_then(|id| state.wallets.get(id)) {
                 if counterparty.owner_pubkey != wallet.owner_pubkey {
                     external_counterparties.insert(counterparty.owner_pubkey.clone());
+                    counterparty_weights
+                        .entry(counterparty.owner_pubkey.clone())
+                        .and_modify(|current| *current = (*current).max(evidence_weight))
+                        .or_insert(evidence_weight);
                 }
             }
         }
@@ -283,6 +352,10 @@ pub fn compute_auth_ratio_profile(
                                 )
                             })?;
                             external_counterparties.insert(sender.owner_pubkey.clone());
+                            counterparty_weights
+                                .entry(sender.owner_pubkey.clone())
+                                .and_modify(|current| *current = (*current).max(evidence_weight))
+                                .or_insert(evidence_weight);
                         }
                     }
                 }
@@ -297,6 +370,10 @@ pub fn compute_auth_ratio_profile(
                                 )
                             })?;
                             external_counterparties.insert(recipient.owner_pubkey.clone());
+                            counterparty_weights
+                                .entry(recipient.owner_pubkey.clone())
+                                .and_modify(|current| *current = (*current).max(evidence_weight))
+                                .or_insert(evidence_weight);
                         }
                     }
                 }
@@ -321,9 +398,23 @@ pub fn compute_auth_ratio_profile(
         };
         if let Some(counterparty) = counterparty_id.and_then(|id| state.wallets.get(id)) {
             if counterparty.owner_pubkey != wallet.owner_pubkey {
-                active_days.insert(trade.settled_at_ms / 86_400_000);
+                let day = trade.settled_at_ms / 86_400_000;
+                let weight = auth_ratio_decay_weight_bps(timestamp_ms, trade.settled_at_ms);
+                active_days.insert(day);
+                active_day_weights
+                    .entry(day)
+                    .and_modify(|current| *current = (*current).max(weight))
+                    .or_insert(weight);
                 operations.insert("RESOURCE_MARKET_TRADE");
+                operation_weights
+                    .entry("RESOURCE_MARKET_TRADE")
+                    .and_modify(|current| *current = (*current).max(weight))
+                    .or_insert(weight);
                 external_counterparties.insert(counterparty.owner_pubkey.clone());
+                counterparty_weights
+                    .entry(counterparty.owner_pubkey.clone())
+                    .and_modify(|current| *current = (*current).max(weight))
+                    .or_insert(weight);
             }
         }
     }
@@ -331,6 +422,8 @@ pub fn compute_auth_ratio_profile(
     let mut successful_repayments = 0u32;
     let mut defaults = 0u32;
     let mut repaid_value = 0u128;
+    let mut repayment_weight_bps = 0u128;
+    let mut successful_repayment_weight_bps = 0u128;
     let mut total_disbursed_value = 0u128;
 
     for loan in state.loans.values().filter(|loan| {
@@ -346,14 +439,18 @@ pub fn compute_auth_ratio_profile(
             .iter()
             .filter(|record| record.timestamp_ms >= cutoff && record.timestamp_ms <= timestamp_ms)
             .collect();
-        let recent_repaid_value = recent_repayments.iter().try_fold(0u128, |sum, record| {
-            sum.checked_add(record.amount).ok_or_else(|| {
-                EvechainError::Validation("AuthRatio recent repayment total overflow".to_string())
-            })
-        })?;
+        let (recent_repaid_value, loan_repayment_weight_bps) =
+            recent_repayments.iter().try_fold((0u128, 0u128), |(sum, max_weight), record| {
+                let weight = auth_ratio_decay_weight_bps(timestamp_ms, record.timestamp_ms);
+                let weighted = auth_ratio_weighted_amount(record.amount, weight)?;
+                let next_sum = sum.checked_add(weighted).ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio weighted repayment total overflow".to_string())
+                })?;
+                Ok::<(u128, u128), EvechainError>((next_sum, max_weight.max(weight)))
+            })?;
         let is_recent = (loan.created_at_ms >= cutoff && loan.created_at_ms <= timestamp_ms)
             || !recent_repayments.is_empty()
-            || recent_default_ids.contains(&loan.loan_id);
+            || recent_default_weights.contains_key(&loan.loan_id);
         if !is_recent {
             continue;
         }
@@ -361,9 +458,12 @@ pub fn compute_auth_ratio_profile(
         // One loan contributes at most one confidence unit per scoring
         // window. Splitting one repayment into many tiny installments cannot
         // manufacture extra reputation evidence.
-        if recent_repaid_value > 0 {
+        if loan_repayment_weight_bps > 0 {
             successful_repayments = successful_repayments.saturating_add(1);
+            successful_repayment_weight_bps =
+                successful_repayment_weight_bps.saturating_add(loan_repayment_weight_bps);
         }
+        repayment_weight_bps = repayment_weight_bps.saturating_add(loan_repayment_weight_bps);
         repaid_value = repaid_value
             .checked_add(recent_repaid_value)
             .ok_or_else(|| {
@@ -374,7 +474,7 @@ pub fn compute_auth_ratio_profile(
             .ok_or_else(|| {
                 EvechainError::Validation("AuthRatio disbursed total overflow".to_string())
             })?;
-        if recent_default_ids.contains(&loan.loan_id) {
+        if recent_default_weights.contains_key(&loan.loan_id) {
             defaults = defaults.saturating_add(1);
         }
     }
@@ -382,13 +482,19 @@ pub fn compute_auth_ratio_profile(
     // The score is a 90-day rolling reliability index, not a permanent account
     // balance. No-history wallets start unproven; confidence is calculated
     // separately and gates all economic advantages.
-    let activity_score = (active_days.len() as u128 * 35).min(3_150);
-    let breadth_score = (operations.len() as u128 * 100)
-        .min(600)
-        .saturating_add((external_counterparties.len() as u128 * 120).min(1_200));
-    let projection_score = (successful_projection_count as u128 * 150).min(750);
-    let projection_penalty = (failed_projection_count as u128 * 300).min(1_500);
-    let network_participation_score = (network_participation_days.len() as u128 * 20).min(1_800);
+    let activity_weight_bps = active_day_weights.values().copied().fold(0u128, u128::saturating_add);
+    let operation_weight_bps = operation_weights.values().copied().fold(0u128, u128::saturating_add);
+    let counterparty_weight_bps = counterparty_weights.values().copied().fold(0u128, u128::saturating_add);
+    let network_weight_bps = network_day_weights.values().copied().fold(0u128, u128::saturating_add);
+    let default_weight_bps = recent_default_weights.values().copied().fold(0u128, u128::saturating_add);
+
+    let activity_score = auth_ratio_weighted_points(activity_weight_bps, 35, 3_150);
+    let operation_score = auth_ratio_weighted_points(operation_weight_bps, 100, 600);
+    let counterparty_score = auth_ratio_weighted_points(counterparty_weight_bps, 120, 1_200);
+    let breadth_score = operation_score.saturating_add(counterparty_score);
+    let projection_score = auth_ratio_weighted_points(successful_projection_weight_bps, 150, 750);
+    let projection_penalty = auth_ratio_weighted_points(failed_projection_weight_bps, 300, 1_500);
+    let network_participation_score = auth_ratio_weighted_points(network_weight_bps, 20, 1_800);
     let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
@@ -404,9 +510,10 @@ pub fn compute_auth_ratio_profile(
             .min(3_500)
     };
 
-    let penalty = (defaults as u128)
-        .saturating_mul(3_000)
-        .saturating_add((early_unstake_count as u128).saturating_mul(500))
+    let default_penalty = auth_ratio_weighted_points(default_weight_bps, 3_000, 10_000);
+    let early_unstake_penalty = auth_ratio_weighted_points(early_unstake_weight_bps, 500, 10_000);
+    let penalty = default_penalty
+        .saturating_add(early_unstake_penalty)
         .saturating_add(projection_penalty);
     let score = activity_score
         .saturating_add(breadth_score)
@@ -418,21 +525,21 @@ pub fn compute_auth_ratio_profile(
 
     // Confidence rewards evidence diversity, not merely raw transaction count.
     // The components are capped independently to limit wash-volume effects.
-    let evidence_confidence = (active_days.len() as u128 * 35)
-        .min(3_150)
-        .saturating_add((external_counterparties.len() as u128 * 150).min(1_500))
-        .saturating_add((successful_repayments as u128 * 250).min(2_500))
-        .saturating_add(
-            (successful_projection_count.saturating_add(failed_projection_count) as u128 * 100)
-                .min(1_000),
-        )
-        .saturating_add((network_participation_days.len() as u128 * 20).min(1_800))
-        .saturating_add((operations.len() as u128 * 50).min(300));
+    let projection_evidence_weight = successful_projection_weight_bps
+        .saturating_add(failed_projection_weight_bps);
+    let evidence_confidence = auth_ratio_weighted_points(activity_weight_bps, 35, 3_150)
+        .saturating_add(auth_ratio_weighted_points(counterparty_weight_bps, 150, 1_500))
+        .saturating_add(auth_ratio_weighted_points(successful_repayment_weight_bps, 250, 2_500))
+        .saturating_add(auth_ratio_weighted_points(projection_evidence_weight, 100, 1_000))
+        .saturating_add(auth_ratio_weighted_points(network_weight_bps, 20, 1_800))
+        .saturating_add(auth_ratio_weighted_points(operation_weight_bps, 50, 300));
     let confidence = evidence_confidence.min(10_000);
 
     let score_breakdown = BTreeMap::from([
         ("activity".to_string(), activity_score.min(10_000) as u16),
         ("breadth".to_string(), breadth_score.min(10_000) as u16),
+        ("operations".to_string(), operation_score.min(10_000) as u16),
+        ("counterparties".to_string(), counterparty_score.min(10_000) as u16),
         ("repayment".to_string(), repayment_score.min(10_000) as u16),
         (
             "projection".to_string(),
@@ -442,7 +549,9 @@ pub fn compute_auth_ratio_profile(
             "network_participation".to_string(),
             network_participation_score.min(10_000) as u16,
         ),
-        ("penalty".to_string(), penalty.min(10_000) as u16),
+        ("default_penalty".to_string(), default_penalty.min(10_000) as u16),
+        ("early_unstake_penalty".to_string(), early_unstake_penalty.min(10_000) as u16),
+        ("projection_penalty".to_string(), projection_penalty.min(10_000) as u16),
     ]);
 
     Ok(AuthRatioProfile {
