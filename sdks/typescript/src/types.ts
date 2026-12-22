@@ -358,8 +358,9 @@ export type NetworkOperation =
         to_wallet_id: string;
         amount: {
           token: number;
-          auth_ratio_au: number;
+          compute: number;
           energy: number;
+          auth_ratio_au: number;
         };
         cosignatures?: Array<[string, string]>;
       };
