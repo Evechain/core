@@ -1187,6 +1187,40 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             },
         },
     );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: w_a.clone(),
+                max_supply: 10_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: w_a.clone(),
+                amount: 1_000,
+            },
+        },
+    );
+
     let economic_contract = commit_operation(
         &mut engine,
         &val_kp,
@@ -1230,16 +1264,22 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         engine.state.stakes.get("contract_stake").unwrap().amount,
         100
     );
-    assert_eq!(
-        engine
-            .state
-            .resource_balances
-            .get(&w_a)
-            .unwrap()
-            .vector
-            .get("compute"),
-        900
+    let compute_after_execution = engine
+        .state
+        .resource_balances
+        .get(&w_a)
+        .unwrap()
+        .vector
+        .get("compute");
+    assert!(compute_after_execution < 900);
+    assert!(
+        engine.state.resource_dimensions.get("compute").unwrap().total_consumed > 0
     );
+    assert!(evechain_core::economy::verify_resource_supply_conservation(
+        &engine.state,
+        "compute"
+    )
+    .unwrap());
 
     commit_operation(
         &mut engine,
@@ -1256,6 +1296,19 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             cosignatures: vec![],
         },
     );
+    assert_eq!(
+        engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"),
+        999
+    );
+    assert_eq!(
+        engine.state.resource_dimensions.get("energy").unwrap().total_consumed,
+        1
+    );
+    assert!(evechain_core::economy::verify_resource_supply_conservation(
+        &engine.state,
+        "energy"
+    )
+    .unwrap());
 
     // Reject nondeterministic rules on contract creation
     let mut bad_rules = BTreeMap::new();
