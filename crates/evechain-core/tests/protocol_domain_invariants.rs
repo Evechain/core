@@ -1587,3 +1587,85 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     let mut cloned_state = engine.state.clone();
     assert!(apply_event_to_state(&mut cloned_state, &bad_ev).is_err());
 }
+
+
+#[test]
+fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
+    let (mut engine, val_kp, owner_kp) = setup_test_engine();
+    let mut nonce = 1u64;
+    let mut ts = 1_000u64;
+
+    let space = commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::CreateSpace {
+            name: "VectorTransferSpace".to_string(),
+            visibility: "public".to_string(),
+            ghost: false,
+        },
+    );
+    let region = commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::CreateRegion {
+            space_id: space,
+            name: "VectorTransferRegion".to_string(),
+            prefix: Some("VTR".to_string()),
+            title: None,
+            visibility: "public".to_string(),
+            section: 1,
+            ghost: false,
+        },
+    );
+    let from_wallet = commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::CreateWallet {
+            region_id: region.clone(),
+            name: "VectorSender".to_string(),
+            ghost: false,
+            approval_threshold: None,
+        },
+    );
+    let to_wallet = commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::CreateWallet {
+            region_id: region,
+            name: "VectorReceiver".to_string(),
+            ghost: false,
+            approval_threshold: None,
+        },
+    );
+    let token_id = commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::CreateToken {
+            wallet_id: from_wallet.clone(),
+            name: "Transferable Vector Token".to_string(),
+            symbol: "TVEC".to_string(),
+            initial_supply: 1_000,
+            max_supply: 1_000,
+            unlimited_supply: false,
+            auth_ratio_au: 200,
+            energy: 10,
+            drain_bps: 0,
+            purpose: "full-vector-transfer-test".to_string(),
+            external_monetary_value: "None".to_string(),
+            ghost: false,
+        },
+    );
+
+    commit_operation(
+        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        NetworkOperation::TransferTokenVector {
+            token_id: token_id.clone(),
+            from_wallet_id: from_wallet.clone(),
+            to_wallet_id: to_wallet.clone(),
+            amount: TokenVector::new(0, 40, 3),
+            cosignatures: vec![],
+        },
+    );
+
+    let sender = engine.state.get_balance(&token_id, &from_wallet).unwrap();
+    let receiver = engine.state.get_balance(&token_id, &to_wallet).unwrap();
+    assert_eq!(sender.vector, TokenVector::new(1_000, 160, 7));
+    assert_eq!(receiver.vector, TokenVector::new(0, 40, 3));
+    assert!(verify_token_supply_conservation(&engine.state, &token_id).unwrap());
+    assert!(engine.verify_replay().unwrap().valid);
+}
