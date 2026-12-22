@@ -229,6 +229,19 @@ fn ratio_bps(value: u128, total: u128) -> u128 {
     low
 }
 
+/// Per-wallet AuthRatio accrual checkpoint. Evidence remains in the identity
+/// profile; this record only prevents repeated accrual of the same elapsed time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthRatioAccrualState {
+    pub wallet_id: String,
+    pub token_id: String,
+    pub last_accrued_at_ms: u64,
+    /// Fixed-point numerator remainder carried between accrual calls.
+    pub fractional_remainder: u128,
+    pub total_accrued: u128,
+    pub version: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceVectorBalance {
     pub wallet_id: String,
@@ -509,6 +522,10 @@ pub enum VectorEconomyAction {
         amount: u128,
         reason: String,
     },
+    AccrueAuthRatio {
+        wallet_id: String,
+        token_id: String,
+    },
     PlaceResourceOrder {
         order_id: String,
         dimension_id: String,
@@ -658,6 +675,11 @@ impl VectorEconomyAction {
                     || reason.trim().is_empty() =>
             {
                 Err(bad("resource consumption requires a dimension, wallet, positive amount and reason"))
+            }
+            Self::AccrueAuthRatio { wallet_id, token_id }
+                if wallet_id.trim().is_empty() || token_id.trim().is_empty() =>
+            {
+                Err(bad("AuthRatio accrual requires wallet and token IDs"))
             }
             Self::PlaceResourceOrder {
                 order_id,
@@ -822,6 +844,7 @@ impl VectorEconomyAction {
             Self::IssueResource { .. } => "VEC_ECONOMY_RESOURCE_ISSUE",
             Self::TransferResource { .. } => "VEC_ECONOMY_RESOURCE_TRANSFER",
             Self::ConsumeResource { .. } => "VEC_ECONOMY_RESOURCE_CONSUME",
+            Self::AccrueAuthRatio { .. } => "VEC_ECONOMY_AUTH_RATIO_ACCRUE",
             Self::PlaceResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_PLACE",
             Self::CancelResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_CANCEL",
             Self::ClearResourceMarket { .. } => "VEC_ECONOMY_MARKET_CLEAR",
@@ -849,6 +872,7 @@ impl VectorEconomyAction {
             | Self::TransferResource { dimension_id, .. }
             | Self::ConsumeResource { dimension_id, .. }
             | Self::ClearResourceMarket { dimension_id, .. } => dimension_id,
+            Self::AccrueAuthRatio { wallet_id, .. } => wallet_id,
             Self::PlaceResourceOrder { order_id, .. } | Self::CancelResourceOrder { order_id } => {
                 order_id
             }
