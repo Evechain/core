@@ -281,8 +281,8 @@ pub enum ResourceMarketOrderStatus {
     Expired,
 }
 
-/// Fully collateralized limit order for one resource dimension quoted in a
-/// canonical Currency dimension. Orders are matched deterministically on-chain.
+/// Fully collateralized limit order for one resource dimension quoted in
+/// the canonical Token dimension. Orders are matched deterministically on-chain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceMarketOrder {
     pub order_id: String,
