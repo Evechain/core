@@ -493,7 +493,20 @@ fn execute_transfer_internal_inner(
     // burn deterministically from the same scope and amount.
     let transport_amount = if amount == 0 && extra_dimensions.is_some() { 1 } else { amount };
     let transport_energy_cost = crate::economy::transport_energy_cost(transport_amount, scope)?;
-    let energy_dimension_registered = state.resource_dimensions.contains_key("energy");
+    let energy_dimension_registered = state
+        .resource_dimensions
+        .get("energy")
+        .is_some_and(|dimension| dimension.kind == ResourceDimensionKind::Energy);
+    let resource_economy_active = !state.resource_dimensions.is_empty();
+    if resource_economy_active
+        && scope != TransferScope::SameWallet
+        && transport_energy_cost > 0
+        && !energy_dimension_registered
+    {
+        return Err(EvechainError::Validation(
+            "Energy must be registered before token transport is enabled for the four-resource economy".to_string(),
+        ));
+    }
     let energy_before = state.resource_balances.get(&from_wallet.wallet_id).cloned();
     let energy_dimension_before = state.resource_dimensions.get("energy").cloned();
     if energy_dimension_registered && transport_energy_cost > 0 {
