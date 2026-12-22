@@ -957,6 +957,11 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .ok_or_else(|| {
                     EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
                 })?;
+            if dimension.kind == ResourceDimensionKind::Token && *unit_value_base != 1 {
+                return Err(EvechainError::Validation(
+                    "Token is the fixed market numeraire and must remain one base unit".to_string(),
+                ));
+            }
             let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
             issuer.verify_permission(
                 actor_pubkey,
