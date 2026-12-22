@@ -398,7 +398,7 @@ fn execute_transfer_internal_inner(
     let energy_amount = extra_dimensions.map(|vector| vector.energy).unwrap_or(0);
     if same_wallet && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0) {
         return Err(EvechainError::Validation(
-            "AuthRatio and Energy vector transfers require distinct wallets".to_string(),
+            "Compute, Energy and AuthRatio vector transfers require distinct wallets".to_string(),
         ));
     }
 
@@ -913,7 +913,7 @@ pub fn apply_adjust_non_transferable_dimensions(
 
     if actor_pubkey != token.authority_pubkey {
         return Err(EvechainError::Authorization(
-            "only token authority may adjust non-transferable dimensions".to_string(),
+            "only token authority may adjust token-scoped vector dimensions".to_string(),
         ));
     }
 
