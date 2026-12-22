@@ -1588,7 +1588,6 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert!(apply_event_to_state(&mut cloned_state, &bad_ev).is_err());
 }
 
-
 #[test]
 fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
@@ -1596,7 +1595,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     let mut ts = 1_000u64;
 
     let space = commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::CreateSpace {
             name: "VectorTransferSpace".to_string(),
             visibility: "public".to_string(),
@@ -1604,7 +1608,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
         },
     );
     let region = commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::CreateRegion {
             space_id: space,
             name: "VectorTransferRegion".to_string(),
@@ -1616,7 +1625,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
         },
     );
     let from_wallet = commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::CreateWallet {
             region_id: region.clone(),
             name: "VectorSender".to_string(),
@@ -1625,7 +1639,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
         },
     );
     let to_wallet = commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::CreateWallet {
             region_id: region,
             name: "VectorReceiver".to_string(),
@@ -1634,7 +1653,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
         },
     );
     let token_id = commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::CreateToken {
             wallet_id: from_wallet.clone(),
             name: "Transferable Vector Token".to_string(),
@@ -1652,7 +1676,12 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     );
 
     commit_operation(
-        &mut engine, &val_kp, &owner_kp, &mut nonce, &mut ts, "vector_xfer",
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
         NetworkOperation::TransferTokenVector {
             token_id: token_id.clone(),
             from_wallet_id: from_wallet.clone(),
