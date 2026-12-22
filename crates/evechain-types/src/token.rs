@@ -1,53 +1,69 @@
 use crate::error::{VNetworkError, VResult};
 use serde::{Deserialize, Serialize};
 
-pub const TOKEN_VECTOR_DIMENSIONS: usize = 3;
-pub const TOKEN_SCHEMA_VERSION: u16 = 3;
+pub const TOKEN_VECTOR_DIMENSIONS: usize = 4;
+pub const TOKEN_SCHEMA_VERSION: u16 = 4;
 
-/// Canonical 3-dimensional Token vector:
-/// - Dimension 0: `token` (transferable value unit)
-/// - Dimension 1: `auth_ratio_au` (non-transferable certification / authority ratio in AU)
-/// - Dimension 2: `energy` (non-transferable protocol energy capacity)
+/// Canonical four-dimensional Token vector:
+/// - Dimension 0: `token` — primary transferable currency.
+/// - Dimension 1: `compute` — transferable execution capacity.
+/// - Dimension 2: `energy` — transferable network-transport capacity.
+/// - Dimension 3: `auth_ratio_au` — transferable trust-credit units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenVector {
     pub token: u128,
-    pub auth_ratio_au: u128,
+    #[serde(default)]
+    pub compute: u128,
     pub energy: u128,
+    pub auth_ratio_au: u128,
 }
 
 impl TokenVector {
     pub fn zero() -> Self {
         Self {
             token: 0,
-            auth_ratio_au: 0,
+            compute: 0,
             energy: 0,
+            auth_ratio_au: 0,
         }
     }
 
+    /// Backwards-compatible three-argument constructor for legacy callers.
+    /// New code should prefer `new_four` and supply all dimensions explicitly.
     pub fn new(token: u128, auth_ratio_au: u128, energy: u128) -> Self {
         Self {
             token,
-            auth_ratio_au,
+            compute: 0,
             energy,
+            auth_ratio_au,
+        }
+    }
+
+    pub fn new_four(token: u128, compute: u128, energy: u128, auth_ratio_au: u128) -> Self {
+        Self {
+            token,
+            compute,
+            energy,
+            auth_ratio_au,
         }
     }
 
     pub fn from_slice(components: &[u128]) -> VResult<Self> {
         if components.len() != TOKEN_VECTOR_DIMENSIONS {
             return Err(VNetworkError::DimensionInvariant(format!(
-                "token vector must have exactly 3 dimensions [token, authratio(au), energy], got {}",
+                "token vector must have exactly 4 dimensions [token, compute, energy, authratio], got {}",
                 components.len()
             )));
         }
-        Ok(Self {
-            token: components[0],
-            auth_ratio_au: components[1],
-            energy: components[2],
-        })
+        Ok(Self::new_four(
+            components[0],
+            components[1],
+            components[2],
+            components[3],
+        ))
     }
 
-    /// Explicit migration helper for legacy 2D `[token, energy]` records into 3D v3 vectors.
-    /// Never invoked silently during regular execution or parsing.
+    /// Explicit migration helper for legacy 2D [token, energy] records.
     pub fn migrate_legacy_2d(components: &[u128], initial_auth_ratio_au: u128) -> VResult<Self> {
         if components.len() != 2 {
             return Err(VNetworkError::DimensionInvariant(format!(
@@ -55,15 +71,32 @@ impl TokenVector {
                 components.len()
             )));
         }
-        Ok(Self {
-            token: components[0],
-            auth_ratio_au: initial_auth_ratio_au,
-            energy: components[1],
-        })
+        Ok(Self::new_four(
+            components[0],
+            0,
+            components[1],
+            initial_auth_ratio_au,
+        ))
     }
 
-    pub fn as_array(&self) -> [u128; 3] {
-        [self.token, self.auth_ratio_au, self.energy]
+    /// Explicit migration from schema v3 ordering [token, auth_ratio, energy].
+    pub fn migrate_legacy_3d(components: &[u128]) -> VResult<Self> {
+        if components.len() != 3 {
+            return Err(VNetworkError::DimensionInvariant(format!(
+                "legacy 3D migration requires exactly 3 dimensions, got {}",
+                components.len()
+            )));
+        }
+        Ok(Self::new_four(
+            components[0],
+            0,
+            components[2],
+            components[1],
+        ))
+    }
+
+    pub fn as_array(&self) -> [u128; 4] {
+        [self.token, self.compute, self.energy, self.auth_ratio_au]
     }
 
     pub fn checked_add_token(self, amount: u128) -> VResult<Self> {
@@ -87,7 +120,13 @@ impl TokenVector {
     pub fn checked_add_vector(self, amount: TokenVector) -> VResult<Self> {
         Ok(Self {
             token: self.token.checked_add(amount.token).ok_or_else(|| {
-                VNetworkError::Validation("token vector token overflow".to_string())
+                VNetworkError::Validation("token vector Token overflow".to_string())
+            })?,
+            compute: self.compute.checked_add(amount.compute).ok_or_else(|| {
+                VNetworkError::Validation("token vector Compute overflow".to_string())
+            })?,
+            energy: self.energy.checked_add(amount.energy).ok_or_else(|| {
+                VNetworkError::Validation("token vector Energy overflow".to_string())
             })?,
             auth_ratio_au: self
                 .auth_ratio_au
@@ -95,16 +134,19 @@ impl TokenVector {
                 .ok_or_else(|| {
                     VNetworkError::Validation("token vector AuthRatio overflow".to_string())
                 })?,
-            energy: self.energy.checked_add(amount.energy).ok_or_else(|| {
-                VNetworkError::Validation("token vector Energy overflow".to_string())
-            })?,
         })
     }
 
     pub fn checked_sub_vector(self, amount: TokenVector) -> VResult<Self> {
         Ok(Self {
             token: self.token.checked_sub(amount.token).ok_or_else(|| {
-                VNetworkError::InsufficientBalance("insufficient token component".to_string())
+                VNetworkError::InsufficientBalance("insufficient Token component".to_string())
+            })?,
+            compute: self.compute.checked_sub(amount.compute).ok_or_else(|| {
+                VNetworkError::InsufficientBalance("insufficient Compute component".to_string())
+            })?,
+            energy: self.energy.checked_sub(amount.energy).ok_or_else(|| {
+                VNetworkError::InsufficientBalance("insufficient Energy component".to_string())
             })?,
             auth_ratio_au: self
                 .auth_ratio_au
@@ -114,54 +156,52 @@ impl TokenVector {
                         "insufficient AuthRatio component".to_string(),
                     )
                 })?,
-            energy: self.energy.checked_sub(amount.energy).ok_or_else(|| {
-                VNetworkError::InsufficientBalance("insufficient Energy component".to_string())
-            })?,
         })
     }
 
-    /// The token component may incur a protocol transfer drain, but AuthRatio
-    /// and Energy must be conserved across the source and destination balances.
+    /// The Token component may incur a protocol drain. Compute, Energy and
+    /// AuthRatio units are conserved across a vector transfer.
     pub fn verify_transfer_invariant(
         before_from: &TokenVector,
         after_from: &TokenVector,
         before_to: &TokenVector,
         after_to: &TokenVector,
     ) -> VResult<()> {
-        let auth_before = before_from
-            .auth_ratio_au
-            .checked_add(before_to.auth_ratio_au)
-            .ok_or_else(|| {
-                VNetworkError::Validation("AuthRatio conservation check overflow".to_string())
+        let conserve = |before_a: u128, before_b: u128, after_a: u128, after_b: u128, name: &str| {
+            let before = before_a.checked_add(before_b).ok_or_else(|| {
+                VNetworkError::Validation(format!("{name} conservation check overflow"))
             })?;
-        let auth_after = after_from
-            .auth_ratio_au
-            .checked_add(after_to.auth_ratio_au)
-            .ok_or_else(|| {
-                VNetworkError::Validation("AuthRatio conservation check overflow".to_string())
+            let after = after_a.checked_add(after_b).ok_or_else(|| {
+                VNetworkError::Validation(format!("{name} conservation check overflow"))
             })?;
-        if auth_before != auth_after {
-            return Err(VNetworkError::DimensionInvariant(
-                "AuthRatio must be conserved across a vector transfer".to_string(),
-            ));
-        }
-        let energy_before = before_from
-            .energy
-            .checked_add(before_to.energy)
-            .ok_or_else(|| {
-                VNetworkError::Validation("Energy conservation check overflow".to_string())
-            })?;
-        let energy_after = after_from
-            .energy
-            .checked_add(after_to.energy)
-            .ok_or_else(|| {
-                VNetworkError::Validation("Energy conservation check overflow".to_string())
-            })?;
-        if energy_before != energy_after {
-            return Err(VNetworkError::DimensionInvariant(
-                "Energy must be conserved across a vector transfer".to_string(),
-            ));
-        }
+            if before != after {
+                return Err(VNetworkError::DimensionInvariant(format!(
+                    "{name} must be conserved across a vector transfer"
+                )));
+            }
+            Ok(())
+        };
+        conserve(
+            before_from.compute,
+            before_to.compute,
+            after_from.compute,
+            after_to.compute,
+            "Compute",
+        )?;
+        conserve(
+            before_from.energy,
+            before_to.energy,
+            after_from.energy,
+            after_to.energy,
+            "Energy",
+        )?;
+        conserve(
+            before_from.auth_ratio_au,
+            before_to.auth_ratio_au,
+            after_from.auth_ratio_au,
+            after_to.auth_ratio_au,
+            "AuthRatio",
+        )?;
         Ok(())
     }
 }
