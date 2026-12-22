@@ -2238,7 +2238,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod resource_market_tests {
     use super::*;
