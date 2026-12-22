@@ -738,9 +738,17 @@ fn compute_borrowing_power_with_reserved_balance(
     // Transferable AuthRatio adds market-valued credit capacity, but its value
     // is still haircut by the borrower's identity-bound reliability score and
     // evidence confidence below. Buying units cannot buy a better trust record.
-    let flow_basis = available_balance
+    let non_auth_flow_basis = available_balance
         .checked_add(eligible_inflow / 4)
-        .and_then(|value| value.checked_add(auth_ratio_market_value_base))
+        .ok_or_else(|| EvechainError::Validation("borrowing flow basis overflow".to_string()))?;
+    // ARU is transferable and market-priced, but it is a volatile credit input.
+    // Apply a 50% valuation haircut and cap its added borrowing base at 25% of
+    // the borrower's existing balance/verified-flow base to limit reflexive
+    // price-to-credit feedback and thin-market manipulation.
+    let auth_ratio_credit_value = (auth_ratio_market_value_base / 2)
+        .min(non_auth_flow_basis / 4);
+    let flow_basis = non_auth_flow_basis
+        .checked_add(auth_ratio_credit_value)
         .ok_or_else(|| EvechainError::Validation("borrowing flow basis overflow".to_string()))?;
     let trust_adjusted = flow_basis
         .checked_mul(profile.score_bps as u128)
