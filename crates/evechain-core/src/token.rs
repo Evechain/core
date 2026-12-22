@@ -350,7 +350,7 @@ fn execute_transfer_internal(
     extra_dimensions: Option<TokenVector>,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     if amount == 0
-        && extra_dimensions.is_none_or(|vector| {
+        && extra_dimensions.map_or(true, |vector| {
             vector.compute == 0 && vector.auth_ratio_au == 0 && vector.energy == 0
         })
     {
