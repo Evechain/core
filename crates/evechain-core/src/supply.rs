@@ -22,6 +22,18 @@ pub struct SupplyConservationBreakdown {
     pub burned_or_drained_total: u128,
     pub max_supply: u128,
     pub unlimited_supply: bool,
+    #[serde(default)]
+    pub compute_balances_total: u128,
+    #[serde(default)]
+    pub energy_balances_total: u128,
+    #[serde(default)]
+    pub auth_ratio_balances_total: u128,
+    #[serde(default)]
+    pub recorded_compute_supply: u128,
+    #[serde(default)]
+    pub recorded_energy_supply: u128,
+    #[serde(default)]
+    pub recorded_auth_ratio_supply: u128,
     pub verification_status: VerificationStatus,
     pub verification_reason: Option<String>,
     pub conserved: bool,
@@ -42,11 +54,23 @@ pub fn compute_token_supply_breakdown(
     let mut reserve_balances_total: u128 = 0;
     let mut ghost_custody_balances_total: u128 = 0;
     let mut unknown_account_balances_total: u128 = 0;
+    let mut compute_balances_total: u128 = 0;
+    let mut energy_balances_total: u128 = 0;
+    let mut auth_ratio_balances_total: u128 = 0;
 
     for bal in state.balances.values() {
         if bal.token_id != token_id {
             continue;
         }
+        compute_balances_total = compute_balances_total
+            .checked_add(bal.vector.compute)
+            .ok_or_else(|| EvechainError::Validation("Compute supply sum overflow".to_string()))?;
+        energy_balances_total = energy_balances_total
+            .checked_add(bal.vector.energy)
+            .ok_or_else(|| EvechainError::Validation("Energy supply sum overflow".to_string()))?;
+        auth_ratio_balances_total = auth_ratio_balances_total
+            .checked_add(bal.vector.auth_ratio_au)
+            .ok_or_else(|| EvechainError::Validation("AuthRatio supply sum overflow".to_string()))?;
         if bal.wallet_id.starts_with("escrow::loan_") {
             locked_collateral_total = locked_collateral_total
                 .checked_add(bal.vector.token)
@@ -256,6 +280,19 @@ pub fn compute_token_supply_breakdown(
                 token.initial_vector.token
             )),
         )
+    } else if compute_balances_total != token.initial_vector.compute
+        || energy_balances_total != token.initial_vector.energy
+        || auth_ratio_balances_total != token.initial_vector.auth_ratio_au
+    {
+        (
+            VerificationStatus::Invalid,
+            Some(format!(
+                "transferable vector supply mismatch: Compute {compute_balances_total}/{}; Energy {energy_balances_total}/{}; AuthRatio {auth_ratio_balances_total}/{}",
+                token.initial_vector.compute,
+                token.initial_vector.energy,
+                token.initial_vector.auth_ratio_au
+            )),
+        )
     } else if unknown_account_balances_total > 0 {
         (
             VerificationStatus::Unverified,
@@ -286,6 +323,12 @@ pub fn compute_token_supply_breakdown(
         burned_or_drained_total,
         max_supply: token.max_supply,
         unlimited_supply: token.unlimited_supply,
+        compute_balances_total,
+        energy_balances_total,
+        auth_ratio_balances_total,
+        recorded_compute_supply: token.initial_vector.compute,
+        recorded_energy_supply: token.initial_vector.energy,
+        recorded_auth_ratio_supply: token.initial_vector.auth_ratio_au,
         verification_status,
         verification_reason,
         conserved,
