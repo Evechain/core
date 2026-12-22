@@ -21,6 +21,9 @@ pub struct ResourceDimension {
     pub issuer_wallet_id: String,
     pub max_supply: u128,
     pub total_supply: u128,
+    /// Cumulative units permanently consumed/burned from this dimension.
+    #[serde(default)]
+    pub total_consumed: u128,
     /// Integer value of one unit in the network's canonical base-value unit.
     #[serde(default)]
     pub unit_value_base: u128,
@@ -464,6 +467,12 @@ pub enum VectorEconomyAction {
         to_wallet_id: String,
         amount: u128,
     },
+    ConsumeResource {
+        dimension_id: String,
+        wallet_id: String,
+        amount: u128,
+        reason: String,
+    },
     PlaceResourceOrder {
         order_id: String,
         dimension_id: String,
@@ -604,6 +613,14 @@ impl VectorEconomyAction {
                 if from_wallet_id.trim().is_empty() =>
             {
                 Err(bad("resource transfer requires a source wallet"))
+            }
+            Self::ConsumeResource { dimension_id, wallet_id, amount, reason }
+                if dimension_id.trim().is_empty()
+                    || wallet_id.trim().is_empty()
+                    || *amount == 0
+                    || reason.trim().is_empty() =>
+            {
+                Err(bad("resource consumption requires a dimension, wallet, positive amount and reason"))
             }
             Self::PlaceResourceOrder {
                 order_id,
@@ -767,6 +784,7 @@ impl VectorEconomyAction {
             Self::UpdateDimensionValuation { .. } => "VEC_ECONOMY_DIMENSION_VALUATION_UPDATE",
             Self::IssueResource { .. } => "VEC_ECONOMY_RESOURCE_ISSUE",
             Self::TransferResource { .. } => "VEC_ECONOMY_RESOURCE_TRANSFER",
+            Self::ConsumeResource { .. } => "VEC_ECONOMY_RESOURCE_CONSUME",
             Self::PlaceResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_PLACE",
             Self::CancelResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_CANCEL",
             Self::ClearResourceMarket { .. } => "VEC_ECONOMY_MARKET_CLEAR",
@@ -792,6 +810,7 @@ impl VectorEconomyAction {
             | Self::UpdateDimensionValuation { dimension_id, .. }
             | Self::IssueResource { dimension_id, .. }
             | Self::TransferResource { dimension_id, .. }
+            | Self::ConsumeResource { dimension_id, .. }
             | Self::ClearResourceMarket { dimension_id, .. } => dimension_id,
             Self::PlaceResourceOrder { order_id, .. }
             | Self::CancelResourceOrder { order_id } => order_id,
