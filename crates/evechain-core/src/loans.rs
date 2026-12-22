@@ -1855,4 +1855,22 @@ mod loan_obligation_tests {
         assert_eq!(tag.holdings.get("wallet_recipient"), Some(&150));
         assert_eq!(tag.status, LoanObligationStatus::Active);
     }
+    #[test]
+    fn auth_ratio_decay_is_smooth_and_reaches_zero_at_window_end() {
+        let now = 1_000_000_000u64;
+        let halfway = AUTH_RATIO_WINDOW_MS / 2;
+        assert_eq!(auth_ratio_decay_weight_bps(now, now), 10_000);
+        assert_eq!(auth_ratio_decay_weight_bps(now, now - halfway), 5_000);
+        assert_eq!(auth_ratio_decay_weight_bps(now, now - AUTH_RATIO_WINDOW_MS), 0);
+        assert_eq!(auth_ratio_decay_weight_bps(now, now + 1), 0);
+    }
+
+    #[test]
+    fn auth_ratio_weighted_amount_preserves_units_and_rounds_down() {
+        assert_eq!(auth_ratio_weighted_amount(100_000, 10_000).unwrap(), 100_000);
+        assert_eq!(auth_ratio_weighted_amount(100_000, 5_000).unwrap(), 50_000);
+        assert_eq!(auth_ratio_weighted_amount(99, 5_000).unwrap(), 49);
+        assert_eq!(auth_ratio_weighted_points(20_000, 35, 3_150), 70);
+    }
+
 }
