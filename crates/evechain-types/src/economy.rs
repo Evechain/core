@@ -9,13 +9,37 @@ fn is_zero_u128(value: &u128) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ResourceDimensionKind {
-    Currency,
+    #[serde(alias = "CURRENCY")]
+    Token,
     Compute,
     Energy,
     AuthRatio,
-    Reputation,
-    Access,
-    Custom,
+}
+
+impl ResourceDimensionKind {
+    pub const ALL: [Self; 4] = [
+        Self::Token,
+        Self::Compute,
+        Self::Energy,
+        Self::AuthRatio,
+    ];
+
+    pub const fn canonical_id(self) -> &'static str {
+        match self {
+            Self::Token => "token",
+            Self::Compute => "compute",
+            Self::Energy => "energy",
+            Self::AuthRatio => "authratio",
+        }
+    }
+
+    pub fn from_canonical_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.canonical_id() == id)
+    }
+
+    pub const fn is_consumable(self) -> bool {
+        matches!(self, Self::Compute | Self::Energy)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +86,11 @@ impl ResourceVector {
     }
 
     pub fn checked_add(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
+        if ResourceDimensionKind::from_canonical_id(dimension_id).is_none() {
+            return Err(VNetworkError::Validation(format!(
+                "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
+            )));
+        }
         let next = self
             .get(dimension_id)
             .checked_add(amount)
@@ -71,6 +100,11 @@ impl ResourceVector {
     }
 
     pub fn checked_sub(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
+        if ResourceDimensionKind::from_canonical_id(dimension_id).is_none() {
+            return Err(VNetworkError::Validation(format!(
+                "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
+            )));
+        }
         let next = self.get(dimension_id).checked_sub(amount).ok_or_else(|| {
             VNetworkError::InsufficientBalance(format!(
                 "resource dimension {dimension_id} has {}, requested {amount}",
@@ -577,18 +611,19 @@ impl VectorEconomyAction {
         match self {
             Self::RegisterDimension {
                 dimension_id,
+                kind,
                 issuer_wallet_id,
                 max_supply,
                 unit_value_base,
                 transferable,
-                ..
-            } if dimension_id.trim().is_empty()
+            } if dimension_id != kind.canonical_id()
                 || issuer_wallet_id.trim().is_empty()
                 || *max_supply == 0
                 || *unit_value_base == 0
-                || !*transferable =>
+                || !*transferable
+                || (*kind == ResourceDimensionKind::Token && *unit_value_base != 1) =>
             {
-                Err(bad("resource dimensions require an ID, issuer, positive cap and transferability"))
+                Err(bad("resource dimensions are fixed to token, compute, energy and authratio; each must use its canonical ID, a positive cap, a positive valuation, and transferability (Token is fixed at one base unit)"))
             }
             Self::UpdateDimensionValuation { dimension_id, unit_value_base }
                 if dimension_id.trim().is_empty() || *unit_value_base == 0 =>
