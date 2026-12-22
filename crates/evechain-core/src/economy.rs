@@ -263,7 +263,6 @@ pub fn verify_resource_supply_conservation(
     Ok(true)
 }
 
-
 fn market_escrow_wallet_id(order_id: &str) -> String {
     format!("resource_market_escrow::{order_id}")
 }
@@ -283,12 +282,22 @@ fn release_resource_market_order(
         ),
         ResourceMarketSide::Buy => (
             EconomicAsset::Resource(order.quote_dimension_id.clone()),
-            order.remaining_amount
+            order
+                .remaining_amount
                 .checked_mul(order.limit_price_base)
-                .ok_or_else(|| EvechainError::Validation("market order reserve overflow".to_string()))?,
+                .ok_or_else(|| {
+                    EvechainError::Validation("market order reserve overflow".to_string())
+                })?,
         ),
     };
-    move_asset(state, &asset, &order.escrow_wallet_id, &order.wallet_id, amount, timestamp_ms)
+    move_asset(
+        state,
+        &asset,
+        &order.escrow_wallet_id,
+        &order.wallet_id,
+        amount,
+        timestamp_ms,
+    )
 }
 
 fn apply_place_resource_order(
@@ -305,20 +314,28 @@ fn apply_place_resource_order(
     timestamp_ms: u64,
 ) -> EResult<()> {
     if state.resource_market_orders.contains_key(order_id) {
-        return Err(EvechainError::AlreadyExists(format!("market order {order_id} already exists")));
+        return Err(EvechainError::AlreadyExists(format!(
+            "market order {order_id} already exists"
+        )));
     }
     if expires_at_ms <= timestamp_ms {
-        return Err(EvechainError::Validation("market order expiry must be in the future".to_string()));
+        return Err(EvechainError::Validation(
+            "market order expiry must be in the future".to_string(),
+        ));
     }
     let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
         EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
     })?;
-    let quote = state.resource_dimensions.get(quote_dimension_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
-    })?;
+    let quote = state
+        .resource_dimensions
+        .get(quote_dimension_id)
+        .ok_or_else(|| {
+            EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
+        })?;
     if dimension.kind == ResourceDimensionKind::Currency {
         return Err(EvechainError::Validation(
-            "Currency is the market numeraire and cannot be listed as the traded resource".to_string(),
+            "Currency is the market numeraire and cannot be listed as the traded resource"
+                .to_string(),
         ));
     }
     // Currency is the numeraire: its canonical unit value is fixed at one.
@@ -331,10 +348,7 @@ fn apply_place_resource_order(
     let wallet = verify_wallet_exists(state, wallet_id)?.clone();
     let escrow_wallet_id = market_escrow_wallet_id(order_id);
     let (asset, reserve_amount) = match side {
-        ResourceMarketSide::Sell => (
-            EconomicAsset::Resource(dimension_id.to_string()),
-            amount,
-        ),
+        ResourceMarketSide::Sell => (EconomicAsset::Resource(dimension_id.to_string()), amount),
         ResourceMarketSide::Buy => (
             EconomicAsset::Resource(quote_dimension_id.to_string()),
             amount.checked_mul(limit_price_base).ok_or_else(|| {
@@ -349,7 +363,14 @@ fn apply_place_resource_order(
         Some(reserve_amount),
         timestamp_ms,
     )?;
-    move_asset(state, &asset, wallet_id, &escrow_wallet_id, reserve_amount, timestamp_ms)?;
+    move_asset(
+        state,
+        &asset,
+        wallet_id,
+        &escrow_wallet_id,
+        reserve_amount,
+        timestamp_ms,
+    )?;
     state.resource_market_orders.insert(
         order_id.to_string(),
         ResourceMarketOrder {
@@ -377,19 +398,31 @@ fn apply_cancel_resource_order(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let mut order = state.resource_market_orders.get(order_id).cloned().ok_or_else(|| {
-        EvechainError::NotFound(format!("market order {order_id} not found"))
-    })?;
+    let mut order = state
+        .resource_market_orders
+        .get(order_id)
+        .cloned()
+        .ok_or_else(|| EvechainError::NotFound(format!("market order {order_id} not found")))?;
     if order.status != ResourceMarketOrderStatus::Open {
-        return Err(EvechainError::Validation("only open market orders can be cancelled".to_string()));
+        return Err(EvechainError::Validation(
+            "only open market orders can be cancelled".to_string(),
+        ));
     }
     let wallet = verify_wallet_exists(state, &order.wallet_id)?.clone();
-    wallet.verify_permission(actor_pubkey, WalletPermission::Send, None, None, timestamp_ms)?;
+    wallet.verify_permission(
+        actor_pubkey,
+        WalletPermission::Send,
+        None,
+        None,
+        timestamp_ms,
+    )?;
     release_resource_market_order(state, &order, timestamp_ms)?;
     order.remaining_amount = 0;
     order.status = ResourceMarketOrderStatus::Cancelled;
     order.version = balance_version_next(order.version)?;
-    state.resource_market_orders.insert(order_id.to_string(), order);
+    state
+        .resource_market_orders
+        .insert(order_id.to_string(), order);
     Ok(())
 }
 
@@ -403,12 +436,16 @@ fn apply_clear_resource_market(
     let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
         EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
     })?;
-    let quote = state.resource_dimensions.get(quote_dimension_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
-    })?;
+    let quote = state
+        .resource_dimensions
+        .get(quote_dimension_id)
+        .ok_or_else(|| {
+            EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
+        })?;
     if dimension.kind == ResourceDimensionKind::Currency {
         return Err(EvechainError::Validation(
-            "Currency is the market numeraire and cannot be listed as the traded resource".to_string(),
+            "Currency is the market numeraire and cannot be listed as the traded resource"
+                .to_string(),
         ));
     }
     if quote.kind != ResourceDimensionKind::Currency || quote.unit_value_base != 1 {
@@ -417,20 +454,30 @@ fn apply_clear_resource_market(
         ));
     }
     if dimension_id == quote_dimension_id {
-        return Err(EvechainError::Validation("a resource cannot be quoted against itself".to_string()));
+        return Err(EvechainError::Validation(
+            "a resource cannot be quoted against itself".to_string(),
+        ));
     }
 
-    let expired_ids: Vec<String> = state.resource_market_orders.values()
-        .filter(|order| order.dimension_id == dimension_id
-            && order.quote_dimension_id == quote_dimension_id
-            && order.status == ResourceMarketOrderStatus::Open
-            && order.expires_at_ms <= timestamp_ms)
+    let expired_ids: Vec<String> = state
+        .resource_market_orders
+        .values()
+        .filter(|order| {
+            order.dimension_id == dimension_id
+                && order.quote_dimension_id == quote_dimension_id
+                && order.status == ResourceMarketOrderStatus::Open
+                && order.expires_at_ms <= timestamp_ms
+        })
         .map(|order| order.order_id.clone())
         .collect();
     for id in expired_ids {
-        let mut order = state.resource_market_orders.get(&id).cloned().ok_or_else(|| {
-            EvechainError::NotFound(format!("market order {id} disappeared during expiry"))
-        })?;
+        let mut order = state
+            .resource_market_orders
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| {
+                EvechainError::NotFound(format!("market order {id} disappeared during expiry"))
+            })?;
         release_resource_market_order(state, &order, timestamp_ms)?;
         order.remaining_amount = 0;
         order.status = ResourceMarketOrderStatus::Expired;
@@ -438,34 +485,44 @@ fn apply_clear_resource_market(
         state.resource_market_orders.insert(id, order);
     }
 
-    let mut buy_ids: Vec<String> = state.resource_market_orders.values()
-        .filter(|order| order.dimension_id == dimension_id
-            && order.quote_dimension_id == quote_dimension_id
-            && order.side == ResourceMarketSide::Buy
-            && order.status == ResourceMarketOrderStatus::Open
-            && order.remaining_amount > 0)
+    let mut buy_ids: Vec<String> = state
+        .resource_market_orders
+        .values()
+        .filter(|order| {
+            order.dimension_id == dimension_id
+                && order.quote_dimension_id == quote_dimension_id
+                && order.side == ResourceMarketSide::Buy
+                && order.status == ResourceMarketOrderStatus::Open
+                && order.remaining_amount > 0
+        })
         .map(|order| order.order_id.clone())
         .collect();
-    let mut sell_ids: Vec<String> = state.resource_market_orders.values()
-        .filter(|order| order.dimension_id == dimension_id
-            && order.quote_dimension_id == quote_dimension_id
-            && order.side == ResourceMarketSide::Sell
-            && order.status == ResourceMarketOrderStatus::Open
-            && order.remaining_amount > 0)
+    let mut sell_ids: Vec<String> = state
+        .resource_market_orders
+        .values()
+        .filter(|order| {
+            order.dimension_id == dimension_id
+                && order.quote_dimension_id == quote_dimension_id
+                && order.side == ResourceMarketSide::Sell
+                && order.status == ResourceMarketOrderStatus::Open
+                && order.remaining_amount > 0
+        })
         .map(|order| order.order_id.clone())
         .collect();
 
     buy_ids.sort_by(|left, right| {
         let a = &state.resource_market_orders[left];
         let b = &state.resource_market_orders[right];
-        b.limit_price_base.cmp(&a.limit_price_base)
+        b.limit_price_base
+            .cmp(&a.limit_price_base)
             .then(a.created_at_ms.cmp(&b.created_at_ms))
             .then(left.cmp(right))
     });
     sell_ids.sort_by(|left, right| {
         let a = &state.resource_market_orders[left];
         let b = &state.resource_market_orders[right];
-        a.limit_price_base.cmp(&b.limit_price_base)
+        a.limit_price_base
+            .cmp(&b.limit_price_base)
             .then(a.created_at_ms.cmp(&b.created_at_ms))
             .then(left.cmp(right))
     });
@@ -491,8 +548,12 @@ fn apply_clear_resource_market(
                 let seller = state.wallets.get(&sell.wallet_id)?;
                 if buyer.owner_pubkey == seller.owner_pubkey
                     || buyer.wallet_id == seller.wallet_id
-                    || buyer.verify_receive_allowed(&seller.wallet_id, &seller.owner_pubkey, &[]).is_err()
-                    || seller.verify_receive_allowed(&buyer.wallet_id, &buyer.owner_pubkey, &[]).is_err()
+                    || buyer
+                        .verify_receive_allowed(&seller.wallet_id, &seller.owner_pubkey, &[])
+                        .is_err()
+                    || seller
+                        .verify_receive_allowed(&buyer.wallet_id, &buyer.owner_pubkey, &[])
+                        .is_err()
                 {
                     return None;
                 }
@@ -501,18 +562,25 @@ fn apply_clear_resource_market(
         });
         let Some((buy_id, sell_id)) = pair else { break };
 
-        let buy = state.resource_market_orders.get(&buy_id).cloned().ok_or_else(|| {
-            EvechainError::NotFound(format!("buy order {buy_id} not found"))
-        })?;
-        let sell = state.resource_market_orders.get(&sell_id).cloned().ok_or_else(|| {
-            EvechainError::NotFound(format!("sell order {sell_id} not found"))
-        })?;
+        let buy = state
+            .resource_market_orders
+            .get(&buy_id)
+            .cloned()
+            .ok_or_else(|| EvechainError::NotFound(format!("buy order {buy_id} not found")))?;
+        let sell = state
+            .resource_market_orders
+            .get(&sell_id)
+            .cloned()
+            .ok_or_else(|| EvechainError::NotFound(format!("sell order {sell_id} not found")))?;
         let buyer = verify_wallet_exists(state, &buy.wallet_id)?.clone();
         let seller = verify_wallet_exists(state, &sell.wallet_id)?.clone();
         let amount = buy.remaining_amount.min(sell.remaining_amount);
-        let price = sell.limit_price_base
+        let price = sell
+            .limit_price_base
             .checked_add((buy.limit_price_base - sell.limit_price_base) / 2)
-            .ok_or_else(|| EvechainError::Validation("market clearing price overflow".to_string()))?;
+            .ok_or_else(|| {
+                EvechainError::Validation("market clearing price overflow".to_string())
+            })?;
         let quote_amount = amount.checked_mul(price).ok_or_else(|| {
             EvechainError::Validation("market trade quote amount overflow".to_string())
         })?;
@@ -553,59 +621,75 @@ fn apply_clear_resource_market(
         }
 
         let mut updated_buy = buy.clone();
-        updated_buy.remaining_amount = updated_buy.remaining_amount.checked_sub(amount).ok_or_else(|| {
-            EvechainError::Validation("market buy remaining amount underflow".to_string())
-        })?;
+        updated_buy.remaining_amount = updated_buy
+            .remaining_amount
+            .checked_sub(amount)
+            .ok_or_else(|| {
+                EvechainError::Validation("market buy remaining amount underflow".to_string())
+            })?;
         updated_buy.status = if updated_buy.remaining_amount == 0 {
             ResourceMarketOrderStatus::Filled
         } else {
             ResourceMarketOrderStatus::Open
         };
         updated_buy.version = balance_version_next(updated_buy.version)?;
-        state.resource_market_orders.insert(buy_id.clone(), updated_buy);
+        state
+            .resource_market_orders
+            .insert(buy_id.clone(), updated_buy);
 
         let mut updated_sell = sell.clone();
-        updated_sell.remaining_amount = updated_sell.remaining_amount.checked_sub(amount).ok_or_else(|| {
-            EvechainError::Validation("market sell remaining amount underflow".to_string())
-        })?;
+        updated_sell.remaining_amount = updated_sell
+            .remaining_amount
+            .checked_sub(amount)
+            .ok_or_else(|| {
+                EvechainError::Validation("market sell remaining amount underflow".to_string())
+            })?;
         updated_sell.status = if updated_sell.remaining_amount == 0 {
             ResourceMarketOrderStatus::Filled
         } else {
             ResourceMarketOrderStatus::Open
         };
         updated_sell.version = balance_version_next(updated_sell.version)?;
-        state.resource_market_orders.insert(sell_id.clone(), updated_sell);
+        state
+            .resource_market_orders
+            .insert(sell_id.clone(), updated_sell);
 
-        trade_index = trade_index.checked_add(1).ok_or_else(|| {
-            EvechainError::Validation("market trade index overflow".to_string())
-        })?;
+        trade_index = trade_index
+            .checked_add(1)
+            .ok_or_else(|| EvechainError::Validation("market trade index overflow".to_string()))?;
         let trade_id = format!("{dimension_id}:{}:{trade_index}", state.events.len() + 1);
-        state.resource_market_trades.insert(trade_id.clone(), ResourceMarketTrade {
-            trade_id,
-            dimension_id: dimension_id.to_string(),
-            quote_dimension_id: quote_dimension_id.to_string(),
-            buy_order_id: buy_id,
-            sell_order_id: sell_id,
-            buyer_wallet_id: buyer.wallet_id,
-            seller_wallet_id: seller.wallet_id,
-            amount,
-            price_base: price,
-            quote_amount,
-            settled_at_ms: timestamp_ms,
-        });
+        state.resource_market_trades.insert(
+            trade_id.clone(),
+            ResourceMarketTrade {
+                trade_id,
+                dimension_id: dimension_id.to_string(),
+                quote_dimension_id: quote_dimension_id.to_string(),
+                buy_order_id: buy_id,
+                sell_order_id: sell_id,
+                buyer_wallet_id: buyer.wallet_id,
+                seller_wallet_id: seller.wallet_id,
+                amount,
+                price_base: price,
+                quote_amount,
+                settled_at_ms: timestamp_ms,
+            },
+        );
         total_traded = total_traded.checked_add(amount).ok_or_else(|| {
             EvechainError::Validation("market traded amount overflow".to_string())
         })?;
-        total_quote = total_quote.checked_add(quote_amount).ok_or_else(|| {
-            EvechainError::Validation("market quote total overflow".to_string())
-        })?;
+        total_quote = total_quote
+            .checked_add(quote_amount)
+            .ok_or_else(|| EvechainError::Validation("market quote total overflow".to_string()))?;
     }
 
     if total_traded > 0 {
         let vwap = total_quote / total_traded;
-        let updated = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
-            EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-        })?;
+        let updated = state
+            .resource_dimensions
+            .get_mut(dimension_id)
+            .ok_or_else(|| {
+                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+            })?;
         updated.market_price_base = Some(vwap);
         updated.market_price_updated_at_ms = Some(timestamp_ms);
         updated.version = balance_version_next(updated.version)?;
@@ -881,10 +965,17 @@ pub(crate) fn apply_vector_economy_action_inner(
             amount,
             reason: _,
         } => {
-            let dimension = state.resource_dimensions.get(dimension_id).cloned().ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
-            if !matches!(dimension.kind, ResourceDimensionKind::Energy | ResourceDimensionKind::Compute) {
+            let dimension = state
+                .resource_dimensions
+                .get(dimension_id)
+                .cloned()
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
+            if !matches!(
+                dimension.kind,
+                ResourceDimensionKind::Energy | ResourceDimensionKind::Compute
+            ) {
                 return Err(EvechainError::Validation(
                     "only Energy and Compute dimensions can be consumed".to_string(),
                 ));
@@ -904,11 +995,16 @@ pub(crate) fn apply_vector_economy_action_inner(
                 *amount,
                 timestamp_ms,
             )?;
-            let entry = state.resource_dimensions.get_mut(dimension_id).ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
+            let entry = state
+                .resource_dimensions
+                .get_mut(dimension_id)
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
             entry.total_supply = entry.total_supply.checked_sub(*amount).ok_or_else(|| {
-                EvechainError::Validation("resource consumption exceeds outstanding supply".to_string())
+                EvechainError::Validation(
+                    "resource consumption exceeds outstanding supply".to_string(),
+                )
             })?;
             entry.total_consumed = entry.total_consumed.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("resource cumulative consumption overflow".to_string())
@@ -927,15 +1023,33 @@ pub(crate) fn apply_vector_economy_action_inner(
             expires_at_ms,
         } => {
             apply_place_resource_order(
-                state, order_id, dimension_id, quote_dimension_id, wallet_id,
-                *side, *amount, *limit_price_base, *expires_at_ms, actor_pubkey, timestamp_ms,
+                state,
+                order_id,
+                dimension_id,
+                quote_dimension_id,
+                wallet_id,
+                *side,
+                *amount,
+                *limit_price_base,
+                *expires_at_ms,
+                actor_pubkey,
+                timestamp_ms,
             )?;
         }
         VectorEconomyAction::CancelResourceOrder { order_id } => {
             apply_cancel_resource_order(state, order_id, actor_pubkey, timestamp_ms)?;
         }
-        VectorEconomyAction::ClearResourceMarket { dimension_id, quote_dimension_id } => {
-            apply_clear_resource_market(state, dimension_id, quote_dimension_id, actor_pubkey, timestamp_ms)?;
+        VectorEconomyAction::ClearResourceMarket {
+            dimension_id,
+            quote_dimension_id,
+        } => {
+            apply_clear_resource_market(
+                state,
+                dimension_id,
+                quote_dimension_id,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
         }
         VectorEconomyAction::CreateStake {
             stake_id,
@@ -2384,11 +2498,21 @@ mod resource_market_tests {
                 12,
             );
             assert_eq!(
-                state.resource_balances.get("wallet-a").unwrap().vector.get(id),
+                state
+                    .resource_balances
+                    .get("wallet-a")
+                    .unwrap()
+                    .vector
+                    .get(id),
                 750
             );
             assert_eq!(
-                state.resource_balances.get("wallet-b").unwrap().vector.get(id),
+                state
+                    .resource_balances
+                    .get("wallet-b")
+                    .unwrap()
+                    .vector
+                    .get(id),
                 250
             );
             assert!(verify_resource_supply_conservation(&state, id).unwrap());
@@ -2481,15 +2605,21 @@ mod resource_market_tests {
 
         // Both orders are fully escrowed before the permissionless clear.
         assert_eq!(
-            state.resource_balances
+            state
+                .resource_balances
                 .get(&market_escrow_wallet_id("sell-energy-1"))
-                .unwrap().vector.get("energy"),
+                .unwrap()
+                .vector
+                .get("energy"),
             10
         );
         assert_eq!(
-            state.resource_balances
+            state
+                .resource_balances
                 .get(&market_escrow_wallet_id("buy-energy-1"))
-                .unwrap().vector.get("currency"),
+                .unwrap()
+                .vector
+                .get("currency"),
             60
         );
 
@@ -2504,28 +2634,55 @@ mod resource_market_tests {
         );
 
         assert_eq!(
-            state.resource_balances.get("buyer").unwrap().vector.get("energy"),
+            state
+                .resource_balances
+                .get("buyer")
+                .unwrap()
+                .vector
+                .get("energy"),
             10
         );
         assert_eq!(
-            state.resource_balances.get("seller").unwrap().vector.get("currency"),
+            state
+                .resource_balances
+                .get("seller")
+                .unwrap()
+                .vector
+                .get("currency"),
             50
         );
         // Buyer pays the midpoint (5) and receives the unused bid reserve (10).
         assert_eq!(
-            state.resource_balances.get("buyer").unwrap().vector.get("currency"),
+            state
+                .resource_balances
+                .get("buyer")
+                .unwrap()
+                .vector
+                .get("currency"),
             950
         );
         assert_eq!(
-            state.resource_dimensions.get("energy").unwrap().market_price_base,
+            state
+                .resource_dimensions
+                .get("energy")
+                .unwrap()
+                .market_price_base,
             Some(5)
         );
         assert_eq!(
-            state.resource_market_orders.get("buy-energy-1").unwrap().status,
+            state
+                .resource_market_orders
+                .get("buy-energy-1")
+                .unwrap()
+                .status,
             ResourceMarketOrderStatus::Filled
         );
         assert_eq!(
-            state.resource_market_orders.get("sell-energy-1").unwrap().status,
+            state
+                .resource_market_orders
+                .get("sell-energy-1")
+                .unwrap()
+                .status,
             ResourceMarketOrderStatus::Filled
         );
         assert_eq!(state.resource_market_trades.len(), 1);
@@ -2598,9 +2755,21 @@ mod resource_market_tests {
             "buyer-owner",
             5,
         );
-        assert_eq!(state.resource_balances.get("buyer").unwrap().vector.get("currency"), 50);
         assert_eq!(
-            state.resource_market_orders.get("buy-cancel").unwrap().status,
+            state
+                .resource_balances
+                .get("buyer")
+                .unwrap()
+                .vector
+                .get("currency"),
+            50
+        );
+        assert_eq!(
+            state
+                .resource_market_orders
+                .get("buy-cancel")
+                .unwrap()
+                .status,
             ResourceMarketOrderStatus::Cancelled
         );
         assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
@@ -2698,7 +2867,11 @@ mod resource_market_tests {
         );
         assert!(state.resource_market_trades.is_empty());
         assert_eq!(
-            state.resource_market_orders.get("self-sell").unwrap().status,
+            state
+                .resource_market_orders
+                .get("self-sell")
+                .unwrap()
+                .status,
             ResourceMarketOrderStatus::Open
         );
         assert_eq!(
@@ -2775,13 +2948,24 @@ mod resource_market_tests {
             6,
         );
         assert_eq!(
-            state.resource_market_orders.get("expired-sell").unwrap().status,
+            state
+                .resource_market_orders
+                .get("expired-sell")
+                .unwrap()
+                .status,
             ResourceMarketOrderStatus::Expired
         );
-        assert_eq!(state.resource_balances.get("seller").unwrap().vector.get("energy"), 10);
+        assert_eq!(
+            state
+                .resource_balances
+                .get("seller")
+                .unwrap()
+                .vector
+                .get("energy"),
+            10
+        );
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
     }
-
 
     #[test]
     fn energy_consumption_retires_supply_and_is_auditable() {
@@ -2824,7 +3008,15 @@ mod resource_market_tests {
         let dimension = state.resource_dimensions.get("energy").unwrap();
         assert_eq!(dimension.total_supply, 70);
         assert_eq!(dimension.total_consumed, 30);
-        assert_eq!(state.resource_balances.get("worker").unwrap().vector.get("energy"), 70);
+        assert_eq!(
+            state
+                .resource_balances
+                .get("worker")
+                .unwrap()
+                .vector
+                .get("energy"),
+            70
+        );
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
         assert_eq!(
             state.events.last().unwrap().operation,
@@ -2880,5 +3072,4 @@ mod resource_market_tests {
         assert_eq!(state.resource_balances, before.resource_balances);
         assert_eq!(state.events, before.events);
     }
-
 }
