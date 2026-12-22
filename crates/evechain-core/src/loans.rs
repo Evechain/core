@@ -422,7 +422,6 @@ pub fn compute_auth_ratio_profile(
     let mut successful_repayments = 0u32;
     let mut defaults = 0u32;
     let mut repaid_value = 0u128;
-    let mut repayment_weight_bps = 0u128;
     let mut successful_repayment_weight_bps = 0u128;
     let mut total_disbursed_value = 0u128;
 
@@ -463,7 +462,6 @@ pub fn compute_auth_ratio_profile(
             successful_repayment_weight_bps =
                 successful_repayment_weight_bps.saturating_add(loan_repayment_weight_bps);
         }
-        repayment_weight_bps = repayment_weight_bps.saturating_add(loan_repayment_weight_bps);
         repaid_value = repaid_value
             .checked_add(recent_repaid_value)
             .ok_or_else(|| {
