@@ -47,39 +47,39 @@ pub async fn get_wallet_vector(
     Path(wallet_id): Path<String>,
 ) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let mut currency = BTreeMap::new();
-    let mut token_components = BTreeMap::new();
-    for token in state.tokens.values() {
-        if let Some(balance) = state.get_balance(&token.token_id, &wallet_id) {
-            currency.insert(token.token_id.clone(), balance.vector.token.to_string());
-            token_components.insert(
-                token.token_id.clone(),
-                json!({
-                    "symbol": token.symbol,
-                    "token": balance.vector.token.to_string(),
-                    "auth_ratio_au": balance.vector.auth_ratio_au.to_string(),
-                    "energy": balance.vector.energy.to_string()
-                }),
-            );
-        }
-    }
-    let resources = state
-        .resource_balances
-        .get(&wallet_id)
-        .map(|record| {
-            record
-                .vector
-                .dimensions
-                .iter()
-                .map(|(id, amount)| (id.clone(), amount.to_string()))
-                .collect::<BTreeMap<_, _>>()
-        })
-        .unwrap_or_default();
     let resource_vector = state
         .resource_balances
         .get(&wallet_id)
         .map(|record| record.vector.clone())
         .unwrap_or_default();
+
+    // The public vector has exactly four canonical coordinates. Legacy
+    // token-entity balances are exposed separately for compatibility.
+    let vector = json!({
+        "token": resource_vector.get("token").to_string(),
+        "compute": resource_vector.get("compute").to_string(),
+        "energy": resource_vector.get("energy").to_string(),
+        "authratio": resource_vector.get("authratio").to_string(),
+    });
+
+    let mut token_assets = BTreeMap::new();
+    let mut token_components = BTreeMap::new();
+    for token in state.tokens.values() {
+        if let Some(balance) = state.get_balance(&token.token_id, &wallet_id) {
+            token_assets.insert(token.token_id.clone(), balance.vector.token.to_string());
+            token_components.insert(
+                token.token_id.clone(),
+                json!({
+                    "symbol": token.symbol,
+                    "token": balance.vector.token.to_string(),
+                    "compute": balance.vector.compute.to_string(),
+                    "energy": balance.vector.energy.to_string(),
+                    "authratio": balance.vector.auth_ratio_au.to_string()
+                }),
+            );
+        }
+    }
+
     let magnitude = resource_vector
         .magnitude_base_units(&state.resource_dimensions)
         .ok()
@@ -88,14 +88,26 @@ pub async fn get_wallet_vector(
         .direction_bps(&state.resource_dimensions)
         .ok()
         .unwrap_or_default();
+    let market_prices = state
+        .resource_dimensions
+        .iter()
+        .map(|(id, dimension)| {
+            (
+                id.clone(),
+                dimension.effective_unit_value_base().to_string(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+
     Json(json!({
         "wallet_id": wallet_id,
-        "currency": currency,
-        "resources": resources,
+        "vector": vector,
+        "token_assets": token_assets,
+        "token_components": token_components,
         "resource_magnitude_base_units": magnitude,
         "resource_direction_bps": direction,
-        "token_components": token_components,
-        "updated_at_ms": state.resource_balances.get(&wallet_id).map(|b| b.updated_at_ms)
+        "market_prices_token_base": market_prices,
+        "updated_at_ms": state.resource_balances.get(&wallet_id).map(|balance| balance.updated_at_ms)
     }))
 }
 
