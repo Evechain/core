@@ -8,6 +8,7 @@ pub enum ResourceDimensionKind {
     Currency,
     Compute,
     Energy,
+    AuthRatio,
     Reputation,
     Access,
     Custom,
@@ -23,10 +24,22 @@ pub struct ResourceDimension {
     /// Integer value of one unit in the network's canonical base-value unit.
     #[serde(default)]
     pub unit_value_base: u128,
+    /// Last price discovered by a cleared market, expressed in canonical base units.
+    #[serde(default)]
+    pub market_price_base: Option<u128>,
+    #[serde(default)]
+    pub market_price_updated_at_ms: Option<u64>,
+    /// Kept in the wire model for compatibility; new dimensions must be transferable.
     pub transferable: bool,
     pub created_at_ms: u64,
     pub created_by: String,
     pub version: u64,
+}
+
+impl ResourceDimension {
+    pub fn effective_unit_value_base(&self) -> u128 {
+        self.market_price_base.unwrap_or(self.unit_value_base)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -79,13 +92,14 @@ impl ResourceVector {
                         "resource vector references unknown dimension {dimension_id}"
                     ))
                 })?;
-                if dimension.unit_value_base == 0 {
+                let unit_value = dimension.effective_unit_value_base();
+                if unit_value == 0 {
                     return Err(VNetworkError::Validation(format!(
                         "resource dimension {dimension_id} has no canonical valuation"
                     )));
                 }
                 let value = amount
-                    .checked_mul(dimension.unit_value_base)
+                    .checked_mul(unit_value)
                     .ok_or_else(|| {
                         VNetworkError::Validation(
                             "resource vector magnitude multiplication overflow".to_string(),
@@ -116,7 +130,7 @@ impl ResourceVector {
                 ))
             })?;
             let value = amount
-                .checked_mul(dimension.unit_value_base)
+                .checked_mul(dimension.effective_unit_value_base())
                 .ok_or_else(|| {
                     VNetworkError::Validation("resource vector direction overflow".to_string())
                 })?;
@@ -197,6 +211,57 @@ impl EconomicAsset {
             Self::Token(id) | Self::Resource(id) => id,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ResourceMarketSide {
+    Buy,
+    Sell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ResourceMarketOrderStatus {
+    Open,
+    Filled,
+    Cancelled,
+    Expired,
+}
+
+/// Fully collateralized limit order for one resource dimension quoted in a
+/// canonical Currency dimension. Orders are matched deterministically on-chain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceMarketOrder {
+    pub order_id: String,
+    pub dimension_id: String,
+    pub quote_dimension_id: String,
+    pub wallet_id: String,
+    pub side: ResourceMarketSide,
+    pub original_amount: u128,
+    pub remaining_amount: u128,
+    pub limit_price_base: u128,
+    pub escrow_wallet_id: String,
+    pub created_at_ms: u64,
+    pub expires_at_ms: u64,
+    pub status: ResourceMarketOrderStatus,
+    pub version: u64,
+}
+
+/// Immutable settlement record produced by a deterministic batch clearing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceMarketTrade {
+    pub trade_id: String,
+    pub dimension_id: String,
+    pub quote_dimension_id: String,
+    pub buy_order_id: String,
+    pub sell_order_id: String,
+    pub buyer_wallet_id: String,
+    pub seller_wallet_id: String,
+    pub amount: u128,
+    pub price_base: u128,
+    pub quote_amount: u128,
+    pub settled_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -399,6 +464,23 @@ pub enum VectorEconomyAction {
         to_wallet_id: String,
         amount: u128,
     },
+    PlaceResourceOrder {
+        order_id: String,
+        dimension_id: String,
+        quote_dimension_id: String,
+        wallet_id: String,
+        side: ResourceMarketSide,
+        amount: u128,
+        limit_price_base: u128,
+        expires_at_ms: u64,
+    },
+    CancelResourceOrder {
+        order_id: String,
+    },
+    ClearResourceMarket {
+        dimension_id: String,
+        quote_dimension_id: String,
+    },
     CreateStake {
         stake_id: String,
         wallet_id: String,
@@ -487,13 +569,15 @@ impl VectorEconomyAction {
                 issuer_wallet_id,
                 max_supply,
                 unit_value_base,
+                transferable,
                 ..
             } if dimension_id.trim().is_empty()
                 || issuer_wallet_id.trim().is_empty()
                 || *max_supply == 0
-                || *unit_value_base == 0 =>
+                || *unit_value_base == 0
+                || !*transferable =>
             {
-                Err(bad("resource dimension requires an ID, issuer wallet and positive cap"))
+                Err(bad("resource dimensions require an ID, issuer, positive cap and transferability"))
             }
             Self::UpdateDimensionValuation { dimension_id, unit_value_base }
                 if dimension_id.trim().is_empty() || *unit_value_base == 0 =>
@@ -520,6 +604,36 @@ impl VectorEconomyAction {
                 if from_wallet_id.trim().is_empty() =>
             {
                 Err(bad("resource transfer requires a source wallet"))
+            }
+            Self::PlaceResourceOrder {
+                order_id,
+                dimension_id,
+                quote_dimension_id,
+                wallet_id,
+                amount,
+                limit_price_base,
+                expires_at_ms,
+                ..
+            } if order_id.trim().is_empty()
+                || dimension_id.trim().is_empty()
+                || quote_dimension_id.trim().is_empty()
+                || wallet_id.trim().is_empty()
+                || dimension_id == quote_dimension_id
+                || *amount == 0
+                || *limit_price_base == 0
+                || *expires_at_ms == 0 =>
+            {
+                Err(bad("resource market order requires distinct dimensions, an ID, wallet, positive size and price, and expiry"))
+            }
+            Self::CancelResourceOrder { order_id } if order_id.trim().is_empty() => {
+                Err(bad("resource market order ID is required"))
+            }
+            Self::ClearResourceMarket { dimension_id, quote_dimension_id }
+                if dimension_id.trim().is_empty()
+                    || quote_dimension_id.trim().is_empty()
+                    || dimension_id == quote_dimension_id =>
+            {
+                Err(bad("market clearing requires distinct resource and quote dimensions"))
             }
             Self::CreateStake {
                 stake_id,
@@ -653,6 +767,9 @@ impl VectorEconomyAction {
             Self::UpdateDimensionValuation { .. } => "VEC_ECONOMY_DIMENSION_VALUATION_UPDATE",
             Self::IssueResource { .. } => "VEC_ECONOMY_RESOURCE_ISSUE",
             Self::TransferResource { .. } => "VEC_ECONOMY_RESOURCE_TRANSFER",
+            Self::PlaceResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_PLACE",
+            Self::CancelResourceOrder { .. } => "VEC_ECONOMY_MARKET_ORDER_CANCEL",
+            Self::ClearResourceMarket { .. } => "VEC_ECONOMY_MARKET_CLEAR",
             Self::CreateStake { .. } => "VEC_ECONOMY_STAKE_CREATE",
             Self::RequestUnstake { .. } => "VEC_ECONOMY_STAKE_REQUEST_UNSTAKE",
             Self::CompleteUnstake { .. } => "VEC_ECONOMY_STAKE_COMPLETE_UNSTAKE",
@@ -674,7 +791,10 @@ impl VectorEconomyAction {
             Self::RegisterDimension { dimension_id, .. }
             | Self::UpdateDimensionValuation { dimension_id, .. }
             | Self::IssueResource { dimension_id, .. }
-            | Self::TransferResource { dimension_id, .. } => dimension_id,
+            | Self::TransferResource { dimension_id, .. }
+            | Self::ClearResourceMarket { dimension_id, .. } => dimension_id,
+            Self::PlaceResourceOrder { order_id, .. }
+            | Self::CancelResourceOrder { order_id } => order_id,
             Self::CreateStake { stake_id, .. }
             | Self::RequestUnstake { stake_id }
             | Self::CompleteUnstake { stake_id }
