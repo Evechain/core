@@ -1531,6 +1531,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let key = NetworkLedgerState::balance_key(&bal.token_id, &bal.wallet_id);
             state.balances.insert(key, bal);
+            // New adjustment events also commit the updated vector-supply
+            // declaration. Older events omit this field and remain replayable.
+            if let Some(token_value) = ev.payload.get("token") {
+                let token: TokenEntity = serde_json::from_value(token_value.clone())
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                state.tokens.insert(token.token_id.clone(), token);
+            }
         }
         "CONTRACT_CREATE" => {
             let contract: VContractEntity = serde_json::from_value(ev.payload.clone())
