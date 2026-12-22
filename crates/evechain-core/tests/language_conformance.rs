@@ -689,6 +689,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         initial_supply: 50_000,
         max_supply: 50_000,
         unlimited_supply: false,
+        initial_compute: 0,
         auth_ratio_au: 1000,
         energy: 5,
         drain_bps: 0,
