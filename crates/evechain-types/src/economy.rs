@@ -105,13 +105,11 @@ impl ResourceVector {
                         "resource dimension {dimension_id} has no canonical valuation"
                     )));
                 }
-                let value = amount
-                    .checked_mul(unit_value)
-                    .ok_or_else(|| {
-                        VNetworkError::Validation(
-                            "resource vector magnitude multiplication overflow".to_string(),
-                        )
-                    })?;
+                let value = amount.checked_mul(unit_value).ok_or_else(|| {
+                    VNetworkError::Validation(
+                        "resource vector magnitude multiplication overflow".to_string(),
+                    )
+                })?;
                 total.checked_add(value).ok_or_else(|| {
                     VNetworkError::Validation("resource vector magnitude overflow".to_string())
                 })
@@ -816,8 +814,9 @@ impl VectorEconomyAction {
             | Self::TransferResource { dimension_id, .. }
             | Self::ConsumeResource { dimension_id, .. }
             | Self::ClearResourceMarket { dimension_id, .. } => dimension_id,
-            Self::PlaceResourceOrder { order_id, .. }
-            | Self::CancelResourceOrder { order_id } => order_id,
+            Self::PlaceResourceOrder { order_id, .. } | Self::CancelResourceOrder { order_id } => {
+                order_id
+            }
             Self::CreateStake { stake_id, .. }
             | Self::RequestUnstake { stake_id }
             | Self::CompleteUnstake { stake_id }
