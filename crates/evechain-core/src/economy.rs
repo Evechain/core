@@ -683,16 +683,53 @@ fn apply_clear_resource_market(
     }
 
     if total_traded > 0 {
-        let vwap = total_quote / total_traded;
-        let updated = state
-            .resource_dimensions
-            .get_mut(dimension_id)
-            .ok_or_else(|| {
-                EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-            })?;
-        updated.market_price_base = Some(vwap);
-        updated.market_price_updated_at_ms = Some(timestamp_ms);
-        updated.version = balance_version_next(updated.version)?;
+        // Price discovery uses a rolling 24-hour, volume-weighted window capped
+        // to the latest 20 fills. A single low-liquidity trade therefore cannot
+        // immediately reset the valuation used by vector magnitude and credit.
+        let window_start = timestamp_ms.saturating_sub(24 * 60 * 60 * 1_000);
+        let mut recent_trades: Vec<&ResourceMarketTrade> = state
+            .resource_market_trades
+            .values()
+            .filter(|trade| {
+                trade.dimension_id == dimension_id
+                    && trade.quote_dimension_id == quote_dimension_id
+                    && trade.settled_at_ms >= window_start
+                    && trade.settled_at_ms <= timestamp_ms
+            })
+            .collect();
+        recent_trades.sort_by(|left, right| {
+            left.settled_at_ms.cmp(&right.settled_at_ms)
+                .then(left.trade_id.cmp(&right.trade_id))
+        });
+        if recent_trades.len() > 20 {
+            let remove_count = recent_trades.len() - 20;
+            recent_trades.drain(..remove_count);
+        }
+        let (window_volume, window_quote) = recent_trades.iter().try_fold(
+            (0u128, 0u128),
+            |(volume, quote), trade| {
+                Ok::<(u128, u128), EvechainError>((
+                    volume.checked_add(trade.amount).ok_or_else(|| {
+                        EvechainError::Validation("market VWAP volume overflow".to_string())
+                    })?,
+                    quote.checked_add(trade.quote_amount).ok_or_else(|| {
+                        EvechainError::Validation("market VWAP quote overflow".to_string())
+                    })?,
+                ))
+            },
+        )?;
+        if window_volume > 0 {
+            let rolling_vwap = window_quote / window_volume;
+            let updated = state
+                .resource_dimensions
+                .get_mut(dimension_id)
+                .ok_or_else(|| {
+                    EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
+                })?;
+            updated.market_price_base = Some(rolling_vwap);
+            updated.market_price_updated_at_ms = Some(timestamp_ms);
+            updated.version = balance_version_next(updated.version)?;
+        }
     }
     verify_resource_supply_conservation(state, dimension_id)?;
     verify_resource_supply_conservation(state, quote_dimension_id)?;
