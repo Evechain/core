@@ -373,6 +373,9 @@ pub struct AuthRatioProfile {
     pub successful_projection_count: u32,
     #[serde(default)]
     pub failed_projection_count: u32,
+    /// Auditable positive components and penalties, in basis points.
+    #[serde(default)]
+    pub score_breakdown: BTreeMap<String, u16>,
     #[serde(default)]
     pub network_participation_days_90d: u32,
     pub incoming_flow_90d: u128,
