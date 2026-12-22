@@ -157,6 +157,14 @@ fn build_router_with_profile(
             "/v1/economy/dimensions",
             get(routes::economy::list_dimensions),
         )
+        .route(
+            "/v1/economy/market/orders",
+            get(routes::economy::list_market_orders),
+        )
+        .route(
+            "/v1/economy/market/trades",
+            get(routes::economy::list_market_trades),
+        )
         .route("/v1/economy/stakes", get(routes::economy::list_stakes))
         .route(
             "/v1/economy/projections",
