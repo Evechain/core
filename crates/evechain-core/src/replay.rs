@@ -351,20 +351,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                     "entity Compute charge differs from deterministic action cost".to_string()
                                 ));
                             }
-                            let payer = ev.payload.get("compute_payer_wallet")
+                            let recorded_payer = ev.payload.get("compute_payer_wallet")
                                 .and_then(|value| value.as_str())
                                 .ok_or_else(|| EvechainError::Serialization(
                                     "entity action is missing Compute payer".to_string()
                                 ))?;
-                            crate::economy::consume_resource_from_wallet(
+                            let replay_payer = crate::economy::consume_resource_from_actor(
                                 state,
                                 "compute",
-                                payer,
                                 expected_compute,
                                 &ev.actor_pubkey,
                                 "entity_action_execution",
                                 ev.timestamp_ms,
                             )?;
+                            if replay_payer.as_deref() != Some(recorded_payer) {
+                                return Err(EvechainError::Validation(
+                                    "entity Compute payer differs from deterministic wallet selection".to_string()
+                                ));
+                            }
                         } else if recorded_compute != 0 {
                             return Err(EvechainError::Validation(
                                 "entity action records Compute use without a registered Compute dimension".to_string()
@@ -1726,20 +1730,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             "contract Compute charge differs from deterministic execution cost".to_string()
                         ));
                     }
-                    let payer = ev.payload.get("compute_payer_wallet")
+                    let recorded_payer = ev.payload.get("compute_payer_wallet")
                         .and_then(|value| value.as_str())
                         .ok_or_else(|| EvechainError::Serialization(
                             "contract execution is missing Compute payer".to_string()
                         ))?;
-                    crate::economy::consume_resource_from_wallet(
+                    let replay_payer = crate::economy::consume_resource_from_actor(
                         state,
                         "compute",
-                        payer,
                         expected_compute,
                         &ev.actor_pubkey,
                         "contract_execution",
                         ev.timestamp_ms,
                     )?;
+                    if replay_payer.as_deref() != Some(recorded_payer) {
+                        return Err(EvechainError::Validation(
+                            "contract Compute payer differs from deterministic wallet selection".to_string()
+                        ));
+                    }
                 } else if recorded_compute != 0 {
                     return Err(EvechainError::Validation(
                         "contract execution records Compute use without a registered Compute dimension".to_string()
