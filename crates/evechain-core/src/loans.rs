@@ -167,18 +167,21 @@ pub fn compute_auth_ratio_profile(
                 && event.timestamp_ms <= timestamp_ms
         })
         .filter_map(|event| {
-            state.loans.get(&event.entity_id)
+            state
+                .loans
+                .get(&event.entity_id)
                 .filter(|loan| {
-                    loan.borrower_wallet_id == wallet.wallet_id
-                        && loan.token_id == token.token_id
+                    loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
                 })
                 .map(|loan| loan.loan_id.clone())
         })
         .collect();
 
-    for event in state.events.iter().filter(|event| {
-        event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms
-    }) {
+    for event in state
+        .events
+        .iter()
+        .filter(|event| event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms)
+    {
         // Vector-economy actions wrap their discriminated action payload;
         // legacy token and loan events keep their fields at the event root.
         let payload = event
@@ -186,15 +189,25 @@ pub fn compute_auth_ratio_profile(
             .get("action")
             .and_then(|action| action.get("payload"))
             .unwrap_or(&event.payload);
-        let from = payload.get("from_wallet_id").and_then(|value| value.as_str());
+        let from = payload
+            .get("from_wallet_id")
+            .and_then(|value| value.as_str());
         let to = payload.get("to_wallet_id").and_then(|value| value.as_str());
         let wallet_field = payload.get("wallet_id").and_then(|value| value.as_str());
-        let borrower = payload.get("borrower_wallet_id").and_then(|value| value.as_str());
-        let lender = payload.get("lender_wallet_id").and_then(|value| value.as_str());
+        let borrower = payload
+            .get("borrower_wallet_id")
+            .and_then(|value| value.as_str());
+        let lender = payload
+            .get("lender_wallet_id")
+            .and_then(|value| value.as_str());
         let event_token = payload
             .get("token_id")
             .and_then(|value| value.as_str())
-            .or_else(|| payload.get("collateral_token_id").and_then(|value| value.as_str()));
+            .or_else(|| {
+                payload
+                    .get("collateral_token_id")
+                    .and_then(|value| value.as_str())
+            });
 
         let involves_wallet = [from, to, wallet_field, borrower, lender]
             .into_iter()
@@ -204,18 +217,24 @@ pub fn compute_auth_ratio_profile(
             || event.operation == "VEC_ECONOMY_RESOURCE_TRANSFER"
         {
             let independent_sender = from.is_some_and(|sender_id| {
-                state.wallets.get(sender_id)
+                state
+                    .wallets
+                    .get(sender_id)
                     .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey)
             });
             let independent_recipient = to.is_some_and(|recipient_id| {
-                state.wallets.get(recipient_id)
+                state
+                    .wallets
+                    .get(recipient_id)
                     .is_some_and(|recipient| recipient.owner_pubkey != wallet.owner_pubkey)
             });
             (to == Some(wallet.wallet_id.as_str()) && independent_sender)
                 || (from == Some(wallet.wallet_id.as_str()) && independent_recipient)
         } else if event.operation.starts_with("LOAN_") {
             lender.is_some_and(|lender_id| {
-                state.wallets.get(lender_id)
+                state
+                    .wallets
+                    .get(lender_id)
                     .is_some_and(|record| record.owner_pubkey != wallet.owner_pubkey)
             })
         } else {
@@ -259,7 +278,9 @@ pub fn compute_auth_ratio_profile(
                     if let Some(sender) = state.wallets.get(sender_id) {
                         if sender.owner_pubkey != wallet.owner_pubkey {
                             incoming = incoming.checked_add(net).ok_or_else(|| {
-                                EvechainError::Validation("AuthRatio incoming flow overflow".to_string())
+                                EvechainError::Validation(
+                                    "AuthRatio incoming flow overflow".to_string(),
+                                )
                             })?;
                             external_counterparties.insert(sender.owner_pubkey.clone());
                         }
@@ -271,7 +292,9 @@ pub fn compute_auth_ratio_profile(
                     if let Some(recipient) = state.wallets.get(recipient_id) {
                         if recipient.owner_pubkey != wallet.owner_pubkey {
                             outgoing = outgoing.checked_add(amount).ok_or_else(|| {
-                                EvechainError::Validation("AuthRatio outgoing flow overflow".to_string())
+                                EvechainError::Validation(
+                                    "AuthRatio outgoing flow overflow".to_string(),
+                                )
                             })?;
                             external_counterparties.insert(recipient.owner_pubkey.clone());
                         }
@@ -284,9 +307,11 @@ pub fn compute_auth_ratio_profile(
     // Settled resource-market executions are independent economic work.
     // Count counterparties and active days, but do not mix unlike resource units
     // into token-denominated incoming/outgoing credit-flow totals.
-    for trade in state.resource_market_trades.values().filter(|trade| {
-        trade.settled_at_ms >= cutoff && trade.settled_at_ms <= timestamp_ms
-    }) {
+    for trade in state
+        .resource_market_trades
+        .values()
+        .filter(|trade| trade.settled_at_ms >= cutoff && trade.settled_at_ms <= timestamp_ms)
+    {
         let counterparty_id = if trade.buyer_wallet_id == wallet.wallet_id {
             Some(trade.seller_wallet_id.as_str())
         } else if trade.seller_wallet_id == wallet.wallet_id {
@@ -311,7 +336,9 @@ pub fn compute_auth_ratio_profile(
     for loan in state.loans.values().filter(|loan| {
         loan.borrower_wallet_id == wallet.wallet_id
             && loan.token_id == token.token_id
-            && state.wallets.get(&loan.lender_wallet_id)
+            && state
+                .wallets
+                .get(&loan.lender_wallet_id)
                 .is_some_and(|lender| lender.owner_pubkey != wallet.owner_pubkey)
     }) {
         let recent_repayments: Vec<&LoanRepaymentRecord> = loan
@@ -337,9 +364,11 @@ pub fn compute_auth_ratio_profile(
         if recent_repaid_value > 0 {
             successful_repayments = successful_repayments.saturating_add(1);
         }
-        repaid_value = repaid_value.checked_add(recent_repaid_value).ok_or_else(|| {
-            EvechainError::Validation("AuthRatio repayment total overflow".to_string())
-        })?;
+        repaid_value = repaid_value
+            .checked_add(recent_repaid_value)
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment total overflow".to_string())
+            })?;
         total_disbursed_value = total_disbursed_value
             .checked_add(loan.disbursed_amount)
             .ok_or_else(|| {
@@ -359,16 +388,19 @@ pub fn compute_auth_ratio_profile(
         .saturating_add((external_counterparties.len() as u128 * 120).min(1_200));
     let projection_score = (successful_projection_count as u128 * 150).min(750);
     let projection_penalty = (failed_projection_count as u128 * 300).min(1_500);
-    let network_participation_score =
-        (network_participation_days.len() as u128 * 20).min(1_800);
+    let network_participation_score = (network_participation_days.len() as u128 * 20).min(1_800);
     let repayment_score = if total_disbursed_value == 0 {
         0
     } else {
         repaid_value
             .checked_mul(3_500)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment score overflow".to_string()))?
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment score overflow".to_string())
+            })?
             .checked_div(total_disbursed_value)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio repayment division by zero".to_string()))?
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio repayment division by zero".to_string())
+            })?
             .min(3_500)
     };
 
@@ -386,11 +418,13 @@ pub fn compute_auth_ratio_profile(
 
     // Confidence rewards evidence diversity, not merely raw transaction count.
     // The components are capped independently to limit wash-volume effects.
-    let evidence_confidence = (active_days.len() as u128 * 35).min(3_150)
+    let evidence_confidence = (active_days.len() as u128 * 35)
+        .min(3_150)
         .saturating_add((external_counterparties.len() as u128 * 150).min(1_500))
         .saturating_add((successful_repayments as u128 * 250).min(2_500))
         .saturating_add(
-            (successful_projection_count.saturating_add(failed_projection_count) as u128 * 100).min(1_000),
+            (successful_projection_count.saturating_add(failed_projection_count) as u128 * 100)
+                .min(1_000),
         )
         .saturating_add((network_participation_days.len() as u128 * 20).min(1_800))
         .saturating_add((operations.len() as u128 * 50).min(300));
@@ -400,8 +434,14 @@ pub fn compute_auth_ratio_profile(
         ("activity".to_string(), activity_score.min(10_000) as u16),
         ("breadth".to_string(), breadth_score.min(10_000) as u16),
         ("repayment".to_string(), repayment_score.min(10_000) as u16),
-        ("projection".to_string(), projection_score.min(10_000) as u16),
-        ("network_participation".to_string(), network_participation_score.min(10_000) as u16),
+        (
+            "projection".to_string(),
+            projection_score.min(10_000) as u16,
+        ),
+        (
+            "network_participation".to_string(),
+            network_participation_score.min(10_000) as u16,
+        ),
         ("penalty".to_string(), penalty.min(10_000) as u16),
     ]);
 
@@ -419,13 +459,13 @@ pub fn compute_auth_ratio_profile(
         successful_projection_count,
         failed_projection_count,
         score_breakdown,
-        network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize) as u32,
+        network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize)
+            as u32,
         incoming_flow_90d: incoming,
         outgoing_flow_90d: outgoing,
         calculated_at_ms: timestamp_ms,
     })
 }
-
 
 /// Converts AuthRatio and evidence confidence into a bounded drain-fee discount.
 /// The maximum discount is 50%; low-confidence profiles receive proportionally less.
@@ -473,7 +513,9 @@ fn compute_borrowing_power_with_reserved_balance(
     // Incoming throughput is useful evidence but can be wash-traded. It can
     // add at most 50% to currently held balance, so repeated round trips do
     // not manufacture unsecured capacity.
-    let eligible_inflow = profile.incoming_flow_90d.min(available_balance.saturating_mul(2));
+    let eligible_inflow = profile
+        .incoming_flow_90d
+        .min(available_balance.saturating_mul(2));
     let flow_basis = available_balance
         .checked_add(eligible_inflow / 4)
         .ok_or_else(|| EvechainError::Validation("borrowing flow basis overflow".to_string()))?;
