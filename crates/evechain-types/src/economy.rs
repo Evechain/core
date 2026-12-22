@@ -73,85 +73,98 @@ impl ResourceDimension {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct ResourceVector {
-    /// Resource dimension ID -> integer amount. Values are never floating point.
-    #[serde(default)]
-    pub dimensions: BTreeMap<String, u128>,
-}
+/// ResourceVector and TokenVector are the same fixed four-coordinate
+/// value. ResourceDimension supplies the market valuation and issuance policy;
+/// the vector itself cannot acquire arbitrary or custom coordinates.
+pub type ResourceVector = crate::token::TokenVector;
 
-impl ResourceVector {
+impl crate::token::TokenVector {
     pub fn get(&self, dimension_id: &str) -> u128 {
-        self.dimensions.get(dimension_id).copied().unwrap_or(0)
+        match dimension_id {
+            "token" => self.token,
+            "compute" => self.compute,
+            "energy" => self.energy,
+            "authratio" => self.auth_ratio_au,
+            _ => 0,
+        }
     }
 
     pub fn checked_add(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
-        if ResourceDimensionKind::from_canonical_id(dimension_id).is_none() {
-            return Err(VNetworkError::Validation(format!(
-                "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
-            )));
-        }
-        let next = self
-            .get(dimension_id)
-            .checked_add(amount)
-            .ok_or_else(|| VNetworkError::Validation("resource vector overflow".to_string()))?;
-        self.dimensions.insert(dimension_id.to_string(), next);
+        let target = match dimension_id {
+            "token" => &mut self.token,
+            "compute" => &mut self.compute,
+            "energy" => &mut self.energy,
+            "authratio" => &mut self.auth_ratio_au,
+            _ => {
+                return Err(VNetworkError::Validation(format!(
+                    "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
+                )));
+            }
+        };
+        *target = target.checked_add(amount).ok_or_else(|| {
+            VNetworkError::Validation(format!("{dimension_id} vector component overflow"))
+        })?;
         Ok(())
     }
 
     pub fn checked_sub(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
-        if ResourceDimensionKind::from_canonical_id(dimension_id).is_none() {
-            return Err(VNetworkError::Validation(format!(
-                "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
-            )));
-        }
-        let next = self.get(dimension_id).checked_sub(amount).ok_or_else(|| {
+        let target = match dimension_id {
+            "token" => &mut self.token,
+            "compute" => &mut self.compute,
+            "energy" => &mut self.energy,
+            "authratio" => &mut self.auth_ratio_au,
+            _ => {
+                return Err(VNetworkError::Validation(format!(
+                    "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
+                )));
+            }
+        };
+        *target = target.checked_sub(amount).ok_or_else(|| {
             VNetworkError::InsufficientBalance(format!(
-                "resource dimension {dimension_id} has {}, requested {amount}",
-                self.get(dimension_id)
+                "resource dimension {dimension_id} has insufficient units for debit {amount}"
             ))
         })?;
-        if next == 0 {
-            self.dimensions.remove(dimension_id);
-        } else {
-            self.dimensions.insert(dimension_id.to_string(), next);
-        }
         Ok(())
     }
 
-    /// Computes vector magnitude in canonical base-value units. A dimension
-    /// without an explicit committed valuation makes the magnitude unavailable.
+    /// Computes the value of the four-coordinate vector using the current
+    /// market price, falling back to its committed initial valuation until a
+    /// market price has been discovered.
     pub fn magnitude_base_units(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<u128> {
-        self.dimensions
-            .iter()
-            .try_fold(0u128, |total, (dimension_id, amount)| {
-                let dimension = registry.get(dimension_id).ok_or_else(|| {
-                    VNetworkError::Validation(format!(
-                        "resource vector references unknown dimension {dimension_id}"
-                    ))
-                })?;
-                let unit_value = dimension.effective_unit_value_base();
-                if unit_value == 0 {
-                    return Err(VNetworkError::Validation(format!(
-                        "resource dimension {dimension_id} has no canonical valuation"
-                    )));
-                }
-                let value = amount.checked_mul(unit_value).ok_or_else(|| {
-                    VNetworkError::Validation(
-                        "resource vector magnitude multiplication overflow".to_string(),
-                    )
-                })?;
-                total.checked_add(value).ok_or_else(|| {
-                    VNetworkError::Validation("resource vector magnitude overflow".to_string())
-                })
+        ResourceDimensionKind::ALL.into_iter().try_fold(0u128, |total, kind| {
+            let dimension_id = kind.canonical_id();
+            let amount = self.get(dimension_id);
+            if amount == 0 {
+                return Ok(total);
+            }
+            let dimension = registry.get(dimension_id).ok_or_else(|| {
+                VNetworkError::Validation(format!(
+                    "resource vector references unregistered dimension {dimension_id}"
+                ))
+            })?;
+            let unit_value = dimension.effective_unit_value_base();
+            if unit_value == 0 {
+                return Err(VNetworkError::Validation(format!(
+                    "resource dimension {dimension_id} has no canonical valuation"
+                )));
+            }
+            let value = amount.checked_mul(unit_value).ok_or_else(|| {
+                VNetworkError::Validation(
+                    "resource vector magnitude multiplication overflow".to_string()
+                )
+            })?;
+            total.checked_add(value).ok_or_else(|| {
+                VNetworkError::Validation("resource vector magnitude overflow".to_string())
             })
+        })
     }
 
     /// Returns integer basis-point shares of canonical value by dimension.
-    /// The final lexical dimension receives rounding dust so shares sum to 10000.
+    /// The final canonical dimension with a balance receives rounding dust so
+    /// shares always sum to exactly 10,000.
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
@@ -161,11 +174,15 @@ impl ResourceVector {
             return Ok(BTreeMap::new());
         }
         let mut entries = Vec::new();
-        let mut allocated = 0u128;
-        for (dimension_id, amount) in &self.dimensions {
+        for kind in ResourceDimensionKind::ALL {
+            let dimension_id = kind.canonical_id();
+            let amount = self.get(dimension_id);
+            if amount == 0 {
+                continue;
+            }
             let dimension = registry.get(dimension_id).ok_or_else(|| {
                 VNetworkError::Validation(format!(
-                    "resource vector references unknown dimension {dimension_id}"
+                    "resource vector references unregistered dimension {dimension_id}"
                 ))
             })?;
             let value = amount
@@ -173,14 +190,16 @@ impl ResourceVector {
                 .ok_or_else(|| {
                     VNetworkError::Validation("resource vector direction overflow".to_string())
                 })?;
-            entries.push((dimension_id.clone(), value));
+            entries.push((dimension_id.to_string(), value));
         }
+
         let mut result = BTreeMap::new();
+        let mut allocated = 0u128;
         for (index, (dimension_id, value)) in entries.iter().enumerate() {
             let share = if index + 1 == entries.len() {
                 10_000u128.checked_sub(allocated).ok_or_else(|| {
                     VNetworkError::Validation(
-                        "resource vector direction rounding underflow".to_string(),
+                        "resource vector direction rounding underflow".to_string()
                     )
                 })?
             } else {
@@ -193,7 +212,7 @@ impl ResourceVector {
                 dimension_id.clone(),
                 u16::try_from(share).map_err(|_| {
                     VNetworkError::Validation(
-                        "resource vector direction exceeds basis-point range".to_string(),
+                        "resource vector direction exceeds basis-point range".to_string()
                     )
                 })?,
             );
