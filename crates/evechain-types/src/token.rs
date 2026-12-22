@@ -409,3 +409,34 @@ impl DrainPolicy {
         Ok((bps, fee, net))
     }
 }
+
+#[cfg(test)]
+mod token_vector_schema_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_resource_map_deserializes_into_the_fixed_four_coordinate_vector() {
+        let vector: TokenVector = serde_json::from_str(
+            r#"{"dimensions":{"token":10,"compute":20,"energy":30,"authratio":40}}"#,
+        )
+        .unwrap();
+        assert_eq!(vector, TokenVector::new_four(10, 20, 30, 40));
+    }
+
+    #[test]
+    fn legacy_three_coordinate_token_vectors_default_compute_to_zero() {
+        let vector: TokenVector = serde_json::from_str(
+            r#"{"token":10,"auth_ratio_au":30,"energy":20}"#,
+        )
+        .unwrap();
+        assert_eq!(vector, TokenVector::new_four(10, 0, 20, 30));
+    }
+
+    #[test]
+    fn legacy_resource_dimensions_outside_the_four_category_model_are_rejected() {
+        let result = serde_json::from_str::<TokenVector>(
+            r#"{"dimensions":{"token":10,"reputation":20}}"#,
+        );
+        assert!(result.is_err());
+    }
+}
