@@ -351,6 +351,20 @@ export type NetworkOperation =
       };
     }
   | {
+      op: "TransferTokenVector";
+      payload: {
+        token_id: string;
+        from_wallet_id: string;
+        to_wallet_id: string;
+        amount: {
+          token: number;
+          auth_ratio_au: number;
+          energy: number;
+        };
+        cosignatures?: Array<[string, string]>;
+      };
+    }
+  | {
       op: "NodeHeartbeat";
       payload: {
         node_id: string;
