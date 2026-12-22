@@ -37,6 +37,7 @@ fn economic_state_hash(state: &NetworkLedgerState) -> EResult<String> {
         &state.loan_obligations,
         &state.resource_market_orders,
         &state.resource_market_trades,
+        &state.auth_ratio_accruals,
     ))?))
 }
 
@@ -1171,6 +1172,98 @@ pub(crate) fn apply_vector_economy_action_inner(
             })?;
             entry.version = balance_version_next(entry.version)?;
             verify_resource_supply_conservation(state, dimension_id)?;
+        }
+        VectorEconomyAction::AccrueAuthRatio { wallet_id, token_id } => {
+            const MAX_ACCRUAL_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
+            const ACCRUAL_DENOMINATOR: u128 = 100_000_000u128 * MAX_ACCRUAL_WINDOW_MS as u128;
+            verify_wallet_exists(state, wallet_id)?;
+            verify_token_exists(state, token_id)?;
+            let dimension = state.resource_dimensions.get("authratio").cloned().ok_or_else(|| {
+                EvechainError::NotFound("AuthRatio resource dimension is not registered".to_string())
+            })?;
+            if dimension.kind != ResourceDimensionKind::AuthRatio {
+                return Err(EvechainError::Validation(
+                    "authratio resource ID is not registered with AuthRatio kind".to_string()
+                ));
+            }
+
+            let accrual_key = format!("{wallet_id}::{token_id}");
+            let mut checkpoint = match state.auth_ratio_accruals.get(&accrual_key).cloned() {
+                Some(existing) => existing,
+                None => {
+                    state.auth_ratio_accruals.insert(
+                        accrual_key.clone(),
+                        AuthRatioAccrualState {
+                            wallet_id: wallet_id.clone(),
+                            token_id: token_id.clone(),
+                            last_accrued_at_ms: timestamp_ms,
+                            fractional_remainder: 0,
+                            total_accrued: 0,
+                            version: 1,
+                        },
+                    );
+                    // A first call establishes the checkpoint. It cannot claim
+                    // historical accrual before the owner elected to participate.
+                    return Ok(());
+                }
+                }
+            };
+
+            if timestamp_ms <= checkpoint.last_accrued_at_ms {
+                return Err(EvechainError::Validation(
+                    "AuthRatio accrual timestamp must advance beyond its checkpoint".to_string()
+                ));
+            }
+            let elapsed_ms = timestamp_ms
+                .saturating_sub(checkpoint.last_accrued_at_ms)
+                .min(MAX_ACCRUAL_WINDOW_MS);
+            let profile = crate::loans::compute_auth_ratio_profile(
+                state,
+                wallet_id,
+                token_id,
+                timestamp_ms,
+            )?;
+            let numerator = (elapsed_ms as u128)
+                .checked_mul(profile.score_bps as u128)
+                .and_then(|value| value.checked_mul(profile.confidence_bps as u128))
+                .and_then(|value| value.checked_add(checkpoint.fractional_remainder))
+                .ok_or_else(|| EvechainError::Validation("AuthRatio accrual numerator overflow".to_string()))?;
+            let calculated_units = numerator / ACCRUAL_DENOMINATOR;
+            let next_remainder = numerator % ACCRUAL_DENOMINATOR;
+            let remaining_supply = dimension.max_supply.saturating_sub(dimension.total_supply);
+            let accrued_units = calculated_units.min(remaining_supply);
+
+            if accrued_units > 0 {
+                credit_asset(
+                    state,
+                    &EconomicAsset::Resource("authratio".to_string()),
+                    wallet_id,
+                    accrued_units,
+                    timestamp_ms,
+                )?;
+                let updated = state.resource_dimensions.get_mut("authratio").ok_or_else(|| {
+                    EvechainError::NotFound("AuthRatio resource dimension disappeared".to_string())
+                })?;
+                updated.total_supply = updated.total_supply
+                    .checked_add(accrued_units)
+                    .ok_or_else(|| EvechainError::Validation("AuthRatio supply overflow".to_string()))?;
+                updated.version = balance_version_next(updated.version)?;
+            }
+
+            checkpoint.last_accrued_at_ms = timestamp_ms;
+            checkpoint.fractional_remainder = if accrued_units < calculated_units {
+                // The cap has been reached; discard unissuable whole units while
+                // preserving only the fractional residue.
+                next_remainder
+            } else {
+                next_remainder
+            };
+            checkpoint.total_accrued = checkpoint.total_accrued
+                .checked_add(accrued_units)
+                .ok_or_else(|| EvechainError::Validation("AuthRatio accrued total overflow".to_string()))?;
+            checkpoint.version = balance_version_next(checkpoint.version)?;
+            state.auth_ratio_accruals.insert(accrual_key, checkpoint);
+            verify_resource_supply_conservation(state, "authratio")?;
         }
         VectorEconomyAction::PlaceResourceOrder {
             order_id,
