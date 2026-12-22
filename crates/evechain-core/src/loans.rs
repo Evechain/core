@@ -669,8 +669,23 @@ fn compute_borrowing_power_with_reserved_balance(
     let eligible_inflow = profile
         .incoming_flow_90d
         .min(available_balance.saturating_mul(2));
+    let auth_ratio_units = state.resource_balances
+        .get(&wallet.wallet_id)
+        .map(|balance| balance.vector.get("authratio"))
+        .unwrap_or(0);
+    let auth_ratio_unit_price = state.resource_dimensions
+        .get("authratio")
+        .map(ResourceDimension::effective_unit_value_base)
+        .unwrap_or(0);
+    let auth_ratio_market_value_base = auth_ratio_units
+        .checked_mul(auth_ratio_unit_price)
+        .ok_or_else(|| EvechainError::Validation("AuthRatio market value overflow".to_string()))?;
+    // Transferable AuthRatio adds market-valued credit capacity, but its value
+    // is still haircut by the borrower's identity-bound reliability score and
+    // evidence confidence below. Buying units cannot buy a better trust record.
     let flow_basis = available_balance
         .checked_add(eligible_inflow / 4)
+        .and_then(|value| value.checked_add(auth_ratio_market_value_base))
         .ok_or_else(|| EvechainError::Validation("borrowing flow basis overflow".to_string()))?;
     let trust_adjusted = flow_basis
         .checked_mul(profile.score_bps as u128)
@@ -714,6 +729,8 @@ fn compute_borrowing_power_with_reserved_balance(
         outgoing_flow_90d: profile.outgoing_flow_90d,
         auth_ratio_bps: profile.score_bps,
         auth_confidence_bps: profile.confidence_bps,
+        auth_ratio_units,
+        auth_ratio_market_value_base,
         maximum_unsecured_principal: maximum,
         existing_unsecured_exposure: exposure,
         available_unsecured_capacity: maximum.saturating_sub(exposure),
