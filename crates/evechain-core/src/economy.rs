@@ -316,10 +316,14 @@ fn apply_place_resource_order(
     let quote = state.resource_dimensions.get(quote_dimension_id).ok_or_else(|| {
         EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
     })?;
-    if !dimension.transferable || !quote.transferable {
-        return Err(EvechainError::Validation("all market-listed resource dimensions must be transferable".to_string()));
+    if dimension.kind == ResourceDimensionKind::Currency {
+        return Err(EvechainError::Validation(
+            "Currency is the market numeraire and cannot be listed as the traded resource".to_string(),
+        ));
     }
-    if quote.kind != ResourceDimensionKind::Currency || quote.effective_unit_value_base() != 1 {
+    // Currency is the numeraire: its canonical unit value is fixed at one.
+    // Market prices apply to traded resources, not to the quote unit itself.
+    if quote.kind != ResourceDimensionKind::Currency || quote.unit_value_base != 1 {
         return Err(EvechainError::Validation(
             "resource markets must settle against a Currency dimension valued at one canonical base unit".to_string(),
         ));
@@ -402,9 +406,14 @@ fn apply_clear_resource_market(
     let quote = state.resource_dimensions.get(quote_dimension_id).ok_or_else(|| {
         EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
     })?;
-    if quote.kind != ResourceDimensionKind::Currency || quote.effective_unit_value_base() != 1 {
+    if dimension.kind == ResourceDimensionKind::Currency {
         return Err(EvechainError::Validation(
-            "market clearing requires a Currency quote dimension valued at one canonical base unit".to_string(),
+            "Currency is the market numeraire and cannot be listed as the traded resource".to_string(),
+        ));
+    }
+    if quote.kind != ResourceDimensionKind::Currency || quote.unit_value_base != 1 {
+        return Err(EvechainError::Validation(
+            "market clearing requires a Currency quote dimension with a fixed one-unit base valuation".to_string(),
         ));
     }
     if dimension_id == quote_dimension_id {
