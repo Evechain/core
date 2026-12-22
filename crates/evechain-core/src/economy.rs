@@ -2626,6 +2626,87 @@ mod resource_market_tests {
     }
 
     #[test]
+    fn compute_is_consumed_by_authorized_execution_and_recorded_as_supply_burn() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "agent-treasury", "agent-key");
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: "agent-treasury".to_string(),
+                max_supply: 1_000,
+                unit_value_base: 3,
+                transferable: true,
+            },
+            "agent-key",
+            1,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "compute".to_string(),
+                to_wallet_id: "agent-treasury".to_string(),
+                amount: 500,
+            },
+            "agent-key",
+            2,
+        );
+
+        let payer = consume_resource_from_actor(
+            &mut state,
+            "compute",
+            25,
+            "agent-key",
+            "agent_task_execution",
+            3,
+        )
+        .unwrap();
+
+        assert_eq!(payer.as_deref(), Some("agent-treasury"));
+        assert_eq!(
+            state.resource_balances.get("agent-treasury").unwrap().vector.get("compute"),
+            475
+        );
+        let dimension = state.resource_dimensions.get("compute").unwrap();
+        assert_eq!(dimension.total_supply, 475);
+        assert_eq!(dimension.total_consumed, 25);
+        assert!(verify_resource_supply_conservation(&state, "compute").unwrap());
+    }
+
+    #[test]
+    fn only_four_canonical_resource_dimensions_can_be_registered() {
+        assert_eq!(ResourceDimensionKind::ALL.len(), 4);
+        assert_eq!(
+            ResourceDimensionKind::ALL.map(ResourceDimensionKind::canonical_id),
+            ["token", "compute", "energy", "authratio"]
+        );
+        assert!(ResourceDimensionKind::from_canonical_id("reputation").is_none());
+        assert!(ResourceDimensionKind::from_canonical_id("access").is_none());
+        assert!(ResourceDimensionKind::from_canonical_id("custom").is_none());
+
+        let mut vector = ResourceVector::default();
+        assert!(vector.checked_add("reputation", 1).is_err());
+    }
+
+    #[test]
+    fn transport_energy_cost_scales_by_scope_and_transfer_size() {
+        assert_eq!(
+            transport_energy_cost(1, TransferScope::DifferentWalletsSameRegion).unwrap(),
+            1
+        );
+        assert_eq!(
+            transport_energy_cost(10_001, TransferScope::DifferentRegionsSameSpace).unwrap(),
+            4
+        );
+        assert_eq!(
+            transport_energy_cost(10_001, TransferScope::DifferentSpaces).unwrap(),
+            8
+        );
+        assert_eq!(transport_energy_cost(1_000, TransferScope::SameWallet).unwrap(), 0);
+    }
+
+    #[test]
     fn escrowed_double_auction_clears_energy_and_refunds_spread() {
         let mut state = empty_state();
         add_wallet(&mut state, "seller", "seller-owner");
