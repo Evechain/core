@@ -282,12 +282,18 @@ pub fn apply_transfer_token_vector(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
-    if amount.token == 0 && amount.auth_ratio_au == 0 && amount.energy == 0 {
+    if amount.token == 0
+        && amount.compute == 0
+        && amount.energy == 0
+        && amount.auth_ratio_au == 0
+    {
         return Err(EvechainError::Validation(
             "token vector transfer must move at least one dimension".to_string(),
         ));
     }
-    if from_wallet_ref == to_wallet_ref && (amount.auth_ratio_au > 0 || amount.energy > 0) {
+    if from_wallet_ref == to_wallet_ref
+        && (amount.compute > 0 || amount.auth_ratio_au > 0 || amount.energy > 0)
+    {
         return Err(EvechainError::Validation(
             "full-vector transfers require distinct source and destination wallets".to_string(),
         ));
@@ -302,7 +308,7 @@ pub fn apply_transfer_token_vector(
         actor_pubkey,
         timestamp_ms,
         false,
-        Some((amount.auth_ratio_au, amount.energy)),
+        Some(amount),
     )
 }
 
@@ -341,10 +347,12 @@ fn execute_transfer_internal(
     actor_pubkey: &str,
     timestamp_ms: u64,
     is_protocol_settlement: bool,
-    extra_dimensions: Option<(u128, u128)>,
+    extra_dimensions: Option<TokenVector>,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     if amount == 0
-        && extra_dimensions.map_or(true, |(auth_ratio, energy)| auth_ratio == 0 && energy == 0)
+        && extra_dimensions.is_none_or(|vector| {
+            vector.compute == 0 && vector.auth_ratio_au == 0 && vector.energy == 0
+        })
     {
         return Err(EvechainError::Validation(
             "transfer must move at least one vector component".to_string(),
@@ -356,8 +364,10 @@ fn execute_transfer_internal(
     let to_wallet = verify_wallet_exists(state, to_wallet_ref)?.clone();
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
-    let (auth_ratio_amount, energy_amount) = extra_dimensions.unwrap_or((0, 0));
-    if same_wallet && (auth_ratio_amount > 0 || energy_amount > 0) {
+    let compute_amount = extra_dimensions.map(|vector| vector.compute).unwrap_or(0);
+    let auth_ratio_amount = extra_dimensions.map(|vector| vector.auth_ratio_au).unwrap_or(0);
+    let energy_amount = extra_dimensions.map(|vector| vector.energy).unwrap_or(0);
+    if same_wallet && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0) {
         return Err(EvechainError::Validation(
             "AuthRatio and Energy vector transfers require distinct wallets".to_string(),
         ));
@@ -394,14 +404,14 @@ fn execute_transfer_internal(
     // 2. Multisig verification when required on source wallet
     let mut verified_cosigner_pks: Vec<String> = Vec::new();
     if from_wallet.approval_threshold > 1 && !is_protocol_settlement {
-        let approval_bytes = if let Some((auth_ratio_amount, energy_amount)) = extra_dimensions {
+        let approval_bytes = if let Some(vector) = extra_dimensions {
             canonical_transfer_vector_approval_bytes(
                 &state.network_id,
                 &state.protocol_version,
                 &token.token_id,
                 &from_wallet.wallet_id,
                 &to_wallet.wallet_id,
-                TokenVector::new(amount, auth_ratio_amount, energy_amount),
+                vector,
             )?
         } else {
             canonical_transfer_approval_bytes(
@@ -531,10 +541,11 @@ fn execute_transfer_internal(
                 });
             let mut after_from = before_from.clone();
             after_from.vector = if extra_dimensions.is_some() {
-                before_from.vector.checked_sub_vector(TokenVector::new(
+                before_from.vector.checked_sub_vector(TokenVector::new_four(
                     amount,
-                    auth_ratio_amount,
+                    compute_amount,
                     energy_amount,
+                    auth_ratio_amount,
                 ))?
             } else {
                 before_from.vector.checked_sub_token(amount)?
@@ -547,10 +558,11 @@ fn execute_transfer_internal(
 
             let mut after_to = before_to.clone();
             after_to.vector = if extra_dimensions.is_some() {
-                before_to.vector.checked_add_vector(TokenVector::new(
+                before_to.vector.checked_add_vector(TokenVector::new_four(
                     net_received,
-                    auth_ratio_amount,
+                    compute_amount,
                     energy_amount,
+                    auth_ratio_amount,
                 ))?
             } else {
                 before_to.vector.checked_add_token(net_received)?
@@ -644,8 +656,9 @@ fn execute_transfer_internal(
             "auth_ratio_discount_bps": auth_ratio_discount_bps,
             "protocol_settlement": is_protocol_settlement,
             "amount": amount.to_string(),
-            "auth_ratio_amount": auth_ratio_amount.to_string(),
+            "compute_amount": compute_amount.to_string(),
             "energy_amount": energy_amount.to_string(),
+            "auth_ratio_amount": auth_ratio_amount.to_string(),
             "drain_fee": drain_fee.to_string(),
             "burned_fee": "0",
             "rewarded_fee": drain_fee.to_string(),
