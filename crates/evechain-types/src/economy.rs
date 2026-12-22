@@ -859,6 +859,13 @@ impl VectorEconomyAction {
             {
                 Err(bad("resource transfer requires a source wallet"))
             }
+            Self::TransferResource {
+                from_wallet_id,
+                to_wallet_id,
+                ..
+            } if from_wallet_id == to_wallet_id => {
+                Err(bad("resource transfer requires distinct source and destination wallets"))
+            }
             Self::ConsumeResource { dimension_id, wallet_id, amount, reason }
                 if dimension_id.trim().is_empty()
                     || wallet_id.trim().is_empty()
