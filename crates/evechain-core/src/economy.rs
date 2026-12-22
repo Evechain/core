@@ -1113,7 +1113,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             to_wallet_id,
             amount,
         } => {
-            let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
+            state.resource_dimensions.get(dimension_id).ok_or_else(|| {
                 EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
             })?;
             let from = verify_wallet_exists(state, from_wallet_id)?.clone();
