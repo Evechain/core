@@ -15,6 +15,128 @@ export type ProgramLifecycleStatus =
 
 export type VerificationStatus = "VERIFIED" | "UNVERIFIED" | "INVALID" | "UNAVAILABLE";
 
+export type ResourceDimensionKind = "TOKEN" | "COMPUTE" | "ENERGY" | "AUTH_RATIO";
+export type ResourceMarketSide = "BUY" | "SELL";
+
+export type VectorEconomyAction =
+  | {
+      action: "REGISTER_DIMENSION";
+      payload: {
+        dimension_id: "token" | "compute" | "energy" | "authratio";
+        kind: ResourceDimensionKind;
+        issuer_wallet_id: string;
+        max_supply: number;
+        unit_value_base: number;
+        transferable: true;
+      };
+    }
+  | { action: "UPDATE_DIMENSION_VALUATION"; payload: { dimension_id: string; unit_value_base: number } }
+  | { action: "ISSUE_RESOURCE"; payload: { dimension_id: string; to_wallet_id: string; amount: number } }
+  | {
+      action: "TRANSFER_RESOURCE";
+      payload: { dimension_id: string; from_wallet_id: string; to_wallet_id: string; amount: number };
+    }
+  | {
+      action: "CONSUME_RESOURCE";
+      payload: { dimension_id: "compute" | "energy"; wallet_id: string; amount: number; reason: string };
+    }
+  | { action: "ACCRUE_AUTH_RATIO"; payload: { wallet_id: string } }
+  | {
+      action: "PLACE_RESOURCE_ORDER";
+      payload: {
+        order_id: string;
+        dimension_id: "compute" | "energy" | "authratio";
+        quote_dimension_id: "token";
+        wallet_id: string;
+        side: ResourceMarketSide;
+        amount: number;
+        limit_price_base: number;
+        expires_at_ms: number;
+      };
+    }
+  | { action: "CANCEL_RESOURCE_ORDER"; payload: { order_id: string } }
+  | { action: "CLEAR_RESOURCE_MARKET"; payload: { dimension_id: string; quote_dimension_id: "token" } }
+  | {
+      action: "CREATE_STAKE";
+      payload: {
+        stake_id: string;
+        wallet_id: string;
+        asset: { kind: "TOKEN" | "RESOURCE"; id: string };
+        amount: number;
+        risk_class: "SAFE" | "LENDING" | "PROJECTION" | "VALIDATOR" | "INSURANCE";
+        lock_duration_ms: number;
+      };
+    }
+  | { action: "REQUEST_UNSTAKE"; payload: { stake_id: string } }
+  | { action: "COMPLETE_UNSTAKE"; payload: { stake_id: string } }
+  | {
+      action: "FUND_STAKE_REWARDS";
+      payload: {
+        funding_wallet_id: string;
+        asset: { kind: "TOKEN" | "RESOURCE"; id: string };
+        risk_class: "SAFE" | "LENDING" | "PROJECTION" | "VALIDATOR" | "INSURANCE";
+        amount: number;
+        source:
+          | "LENDING_INTEREST"
+          | "DRAIN_FEES"
+          | "PROJECTION_PROFIT"
+          | "INFLATION_ALLOCATION"
+          | "GOVERNANCE"
+          | "AUTH_RATIO_INCENTIVE"
+          | "INSURANCE_PREMIUM"
+          | "OTHER";
+      };
+    }
+  | { action: "CLAIM_STAKE_REWARDS"; payload: { stake_id: string } }
+  | { action: "SLASH_STAKE"; payload: { stake_id: string; amount: number; reason: string } }
+  | {
+      action: "CREATE_PROJECTION";
+      payload: {
+        projection_id: string;
+        wallet_id: string;
+        asset: { kind: "TOKEN" | "RESOURCE"; id: string };
+        amount: number;
+        payout_wallet_id: string;
+        settlement_after_ms: number;
+        max_loss_bps: number;
+      };
+    }
+  | { action: "SETTLE_PROJECTION"; payload: { projection_id: string; gain: number; loss: number; outcome_tag: string } }
+  | {
+      action: "CREATE_INSURANCE_POOL";
+      payload: {
+        pool_id: string;
+        owner_wallet_id: string;
+        asset: { kind: "TOKEN" | "RESOURCE"; id: string };
+        coverage_bps: number;
+        premium_bps: number;
+      };
+    }
+  | { action: "CONTRIBUTE_INSURANCE"; payload: { pool_id: string; provider_wallet_id: string; amount: number } }
+  | {
+      action: "PURCHASE_INSURANCE_COVERAGE";
+      payload: {
+        pool_id: string;
+        coverage_id: string;
+        insured_wallet_id: string;
+        reference_kind: "LOAN_DEFAULT" | "PROJECTION_LOSS";
+        reference_id: string;
+        coverage_amount: number;
+      };
+    }
+  | {
+      action: "CLAIM_INSURANCE";
+      payload: {
+        pool_id: string;
+        coverage_id: string;
+        claim_id: string;
+        reference_kind: "LOAN_DEFAULT" | "PROJECTION_LOSS";
+        reference_id: string;
+        amount: number;
+      };
+    }
+  | { action: "CLAIM_INSURANCE_PROVIDER_REWARDS"; payload: { pool_id: string; provider_wallet_id: string; amount: number } };
+
 export interface IpfsUploadReceipt {
   cid: string;
   uri: string;
@@ -366,6 +488,7 @@ export type NetworkOperation =
         cosignatures?: Array<[string, string]>;
       };
     }
+  | { op: "VectorEconomy"; payload: { action: VectorEconomyAction } }
   | {
       op: "NodeHeartbeat";
       payload: {
