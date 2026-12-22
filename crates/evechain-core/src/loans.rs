@@ -97,14 +97,19 @@ pub fn compute_auth_ratio_profile(
     // activity across several wallets controlled by the same key adds no breadth.
     let mut external_counterparties = std::collections::BTreeSet::new();
     let early_unstake_count = state
-        .stakes
-        .values()
-        .filter(|stake| {
-            stake.wallet_id == wallet.wallet_id
-                && stake.created_at_ms >= cutoff
-                && stake.created_at_ms <= timestamp_ms
+        .events
+        .iter()
+        .filter(|event| {
+            event.operation == "VEC_ECONOMY_STAKE_REQUEST_UNSTAKE"
+                && event.timestamp_ms >= cutoff
+                && event.timestamp_ms <= timestamp_ms
         })
-        .fold(0u32, |total, stake| total.saturating_add(stake.early_exit_count));
+        .filter(|event| {
+            state.stakes.get(&event.entity_id).is_some_and(|stake| {
+                stake.wallet_id == wallet.wallet_id && event.timestamp_ms < stake.unlock_at_ms
+            })
+        })
+        .fold(0u32, |total, _| total.saturating_add(1));
 
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
@@ -174,7 +179,13 @@ pub fn compute_auth_ratio_profile(
     for event in state.events.iter().filter(|event| {
         event.timestamp_ms >= cutoff && event.timestamp_ms <= timestamp_ms
     }) {
-        let payload = &event.payload;
+        // Vector-economy actions wrap their discriminated action payload;
+        // legacy token and loan events keep their fields at the event root.
+        let payload = event
+            .payload
+            .get("action")
+            .and_then(|action| action.get("payload"))
+            .unwrap_or(&event.payload);
         let from = payload.get("from_wallet_id").and_then(|value| value.as_str());
         let to = payload.get("to_wallet_id").and_then(|value| value.as_str());
         let wallet_field = payload.get("wallet_id").and_then(|value| value.as_str());
@@ -189,7 +200,9 @@ pub fn compute_auth_ratio_profile(
             .into_iter()
             .flatten()
             .any(|candidate| candidate == wallet.wallet_id.as_str());
-        let independent_flow = if event.operation == "TOKEN_TRANSFER" {
+        let independent_flow = if event.operation == "TOKEN_TRANSFER"
+            || event.operation == "VEC_ECONOMY_RESOURCE_TRANSFER"
+        {
             let independent_sender = from.is_some_and(|sender_id| {
                 state.wallets.get(sender_id)
                     .is_some_and(|sender| sender.owner_pubkey != wallet.owner_pubkey)
@@ -209,8 +222,9 @@ pub fn compute_auth_ratio_profile(
             true
         };
 
+        let resource_transfer = event.operation == "VEC_ECONOMY_RESOURCE_TRANSFER";
         if !involves_wallet
-            || event_token != Some(token.token_id.as_str())
+            || (event_token != Some(token.token_id.as_str()) && !resource_transfer)
             || !independent_flow
         {
             continue;
@@ -218,6 +232,19 @@ pub fn compute_auth_ratio_profile(
 
         active_days.insert(event.timestamp_ms / 86_400_000);
         operations.insert(event.operation.as_str());
+
+        if resource_transfer {
+            let counterparty_id = if from == Some(wallet.wallet_id.as_str()) {
+                to
+            } else {
+                from
+            };
+            if let Some(counterparty) = counterparty_id.and_then(|id| state.wallets.get(id)) {
+                if counterparty.owner_pubkey != wallet.owner_pubkey {
+                    external_counterparties.insert(counterparty.owner_pubkey.clone());
+                }
+            }
+        }
 
         if event.operation == "TOKEN_TRANSFER" {
             let amount = parse_event_amount(event, "amount");
@@ -250,6 +277,28 @@ pub fn compute_auth_ratio_profile(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Settled resource-market executions are independent economic work.
+    // Count counterparties and active days, but do not mix unlike resource units
+    // into token-denominated incoming/outgoing credit-flow totals.
+    for trade in state.resource_market_trades.values().filter(|trade| {
+        trade.settled_at_ms >= cutoff && trade.settled_at_ms <= timestamp_ms
+    }) {
+        let counterparty_id = if trade.buyer_wallet_id == wallet.wallet_id {
+            Some(trade.seller_wallet_id.as_str())
+        } else if trade.seller_wallet_id == wallet.wallet_id {
+            Some(trade.buyer_wallet_id.as_str())
+        } else {
+            None
+        };
+        if let Some(counterparty) = counterparty_id.and_then(|id| state.wallets.get(id)) {
+            if counterparty.owner_pubkey != wallet.owner_pubkey {
+                active_days.insert(trade.settled_at_ms / 86_400_000);
+                operations.insert("RESOURCE_MARKET_TRADE");
+                external_counterparties.insert(counterparty.owner_pubkey.clone());
             }
         }
     }
