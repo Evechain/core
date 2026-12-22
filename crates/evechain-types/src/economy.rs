@@ -913,3 +913,61 @@ impl VectorEconomyAction {
         }
     }
 }
+
+#[cfg(test)]
+mod unified_resource_vector_tests {
+    use super::*;
+
+    fn dimension(id: &str, kind: ResourceDimensionKind, unit_value: u128) -> ResourceDimension {
+        ResourceDimension {
+            dimension_id: id.to_string(),
+            kind,
+            issuer_wallet_id: "issuer".to_string(),
+            max_supply: u128::MAX,
+            total_supply: 0,
+            total_consumed: 0,
+            unit_value_base: unit_value,
+            market_price_base: None,
+            market_price_updated_at_ms: None,
+            transferable: true,
+            created_at_ms: 1,
+            created_by: "issuer".to_string(),
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn resource_and_token_vectors_share_the_same_four_coordinates() {
+        let vector = ResourceVector::new_four(10, 20, 30, 40);
+        assert_eq!(vector, crate::TokenVector::new_four(10, 20, 30, 40));
+        assert_eq!(vector.get("token"), 10);
+        assert_eq!(vector.get("compute"), 20);
+        assert_eq!(vector.get("energy"), 30);
+        assert_eq!(vector.get("authratio"), 40);
+    }
+
+    #[test]
+    fn unified_vector_magnitude_and_direction_use_market_prices() {
+        let registry = BTreeMap::from([
+            ("token".to_string(), dimension("token", ResourceDimensionKind::Token, 1)),
+            ("compute".to_string(), dimension("compute", ResourceDimensionKind::Compute, 2)),
+            ("energy".to_string(), dimension("energy", ResourceDimensionKind::Energy, 3)),
+            ("authratio".to_string(), dimension("authratio", ResourceDimensionKind::AuthRatio, 4)),
+        ]);
+        let vector = ResourceVector::new_four(10, 20, 30, 40);
+        assert_eq!(vector.magnitude_base_units(&registry).unwrap(), 300);
+        let direction = vector.direction_bps(&registry).unwrap();
+        assert_eq!(direction.values().copied().map(u32::from).sum::<u32>(), 10_000);
+        assert_eq!(direction.get("token"), Some(&333));
+        assert_eq!(direction.get("compute"), Some(&1_333));
+        assert_eq!(direction.get("energy"), Some(&3_000));
+        assert_eq!(direction.get("authratio"), Some(&5_334));
+
+        let mut market_registry = registry;
+        market_registry.get_mut("energy").unwrap().market_price_base = Some(5);
+        assert_eq!(
+            vector.magnitude_base_units(&market_registry).unwrap(),
+            360
+        );
+    }
+}
