@@ -99,9 +99,15 @@ pub async fn get_wallet_vector(
         })
         .collect::<BTreeMap<_, _>>();
 
+    let authratio_accruals = state.auth_ratio_accruals
+        .values()
+        .filter(|checkpoint| checkpoint.wallet_id == wallet_id)
+        .collect::<Vec<_>>();
+
     Json(json!({
         "wallet_id": wallet_id,
         "vector": vector,
+        "authratio_accruals": authratio_accruals,
         "token_assets": token_assets,
         "token_components": token_components,
         "resource_magnitude_base_units": magnitude,
