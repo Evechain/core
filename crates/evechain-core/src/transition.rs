@@ -350,6 +350,7 @@ fn apply_network_operation_inner(
             initial_supply,
             max_supply,
             unlimited_supply,
+            initial_compute,
             auth_ratio_au,
             energy,
             drain_bps,
@@ -360,14 +361,15 @@ fn apply_network_operation_inner(
             if *ghost {
                 crate::ghost::validate_ghost_permissions(state, actor_pubkey, timestamp_ms)?;
             }
-            let vec3 = TokenVector::new(*initial_supply, *auth_ratio_au, *energy);
+            let initial_vector =
+                TokenVector::new_four(*initial_supply, *initial_compute, *energy, *auth_ratio_au);
             let (token, ev) = apply_create_token(
                 state,
                 wallet_id,
                 name,
                 symbol,
                 TOKEN_VECTOR_DIMENSIONS,
-                vec3,
+                initial_vector,
                 *max_supply,
                 *unlimited_supply,
                 *drain_bps,
