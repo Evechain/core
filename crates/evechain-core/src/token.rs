@@ -349,6 +349,35 @@ fn execute_transfer_internal(
     is_protocol_settlement: bool,
     extra_dimensions: Option<TokenVector>,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = execute_transfer_internal_inner(
+        &mut staged,
+        token_ref,
+        from_wallet_ref,
+        to_wallet_ref,
+        amount,
+        cosignatures,
+        actor_pubkey,
+        timestamp_ms,
+        is_protocol_settlement,
+        extra_dimensions,
+    )?;
+    *state = staged;
+    Ok(result)
+}
+
+fn execute_transfer_internal_inner(
+    state: &mut NetworkLedgerState,
+    token_ref: &str,
+    from_wallet_ref: &str,
+    to_wallet_ref: &str,
+    amount: u128,
+    cosignatures: &[(String, String)],
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+    is_protocol_settlement: bool,
+    extra_dimensions: Option<TokenVector>,
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     if amount == 0
         && extra_dimensions.map_or(true, |vector| {
             vector.compute == 0 && vector.auth_ratio_au == 0 && vector.energy == 0
@@ -458,6 +487,26 @@ fn execute_transfer_internal(
     } else {
         compute_scope_drain(&state.drain_policy, &from_wallet, &to_wallet, amount)?
     };
+    // Energy is the transport resource. Charge only when the canonical
+    // Energy market has been registered, preserving old networks until their
+    // explicit resource activation. The enclosing transfer event replays this
+    // burn deterministically from the same scope and amount.
+    let transport_amount = if amount == 0 && extra_dimensions.is_some() { 1 } else { amount };
+    let transport_energy_cost = crate::economy::transport_energy_cost(transport_amount, scope)?;
+    let energy_dimension_registered = state.resource_dimensions.contains_key("energy");
+    let energy_before = state.resource_balances.get(&from_wallet.wallet_id).cloned();
+    let energy_dimension_before = state.resource_dimensions.get("energy").cloned();
+    if energy_dimension_registered && transport_energy_cost > 0 {
+        crate::economy::consume_resource_from_wallet(
+            state,
+            "energy",
+            &from_wallet.wallet_id,
+            transport_energy_cost,
+            actor_pubkey,
+            "token_transport",
+            timestamp_ms,
+        )?;
+    }
     let auth_ratio_discount_bps = if is_protocol_settlement || amount == 0 {
         0
     } else {
@@ -515,7 +564,12 @@ fn execute_transfer_internal(
                 &before_to.vector,
                 &after_single.vector,
             )?;
-            let b_hash = blake3_hex(&canonical_json_bytes(&(&before_from, &before_to))?);
+            let b_hash = blake3_hex(&canonical_json_bytes(&(
+                &before_from,
+                &before_to,
+                &energy_before,
+                &energy_dimension_before,
+            ))?);
             state
                 .balances
                 .insert(from_key.clone(), after_single.clone());
@@ -621,10 +675,14 @@ fn execute_transfer_internal(
             "destination balance disappeared during reward settlement".to_string(),
         )
     })?;
+    let energy_after = state.resource_balances.get(&from_wallet.wallet_id).cloned();
+    let energy_dimension_after = state.resource_dimensions.get("energy").cloned();
     let after_hash = blake3_hex(&canonical_json_bytes(&(
         &after_from,
         &after_to,
         &reward_allocations,
+        &energy_after,
+        &energy_dimension_after,
     ))?);
 
     state.logical_clock = state
@@ -656,6 +714,9 @@ fn execute_transfer_internal(
             "auth_ratio_discount_bps": auth_ratio_discount_bps,
             "protocol_settlement": is_protocol_settlement,
             "amount": amount.to_string(),
+            "transport_energy_dimension": if energy_dimension_registered { Some("energy") } else { None },
+            "transport_energy_cost": if energy_dimension_registered { transport_energy_cost.to_string() } else { "0".to_string() },
+            "transport_energy_payer": if energy_dimension_registered && transport_energy_cost > 0 { Some(from_wallet.wallet_id.clone()) } else { None },
             "compute_amount": compute_amount.to_string(),
             "energy_amount": energy_amount.to_string(),
             "auth_ratio_amount": auth_ratio_amount.to_string(),
