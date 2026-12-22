@@ -1048,6 +1048,18 @@ pub(crate) fn apply_vector_economy_action_inner(
             to.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])?;
             let scope = crate::drain::derive_transfer_scope(&from, &to);
             let (_, fee, net) = state.drain_policy.compute_drain(scope, *amount)?;
+            let energy_cost = transport_energy_cost(*amount, scope)?;
+            if state.resource_dimensions.contains_key("energy") && energy_cost > 0 {
+                consume_resource_from_wallet(
+                    state,
+                    "energy",
+                    from_wallet_id,
+                    energy_cost,
+                    actor_pubkey,
+                    "resource_transport",
+                    timestamp_ms,
+                )?;
+            }
             debit_asset(
                 state,
                 &EconomicAsset::Resource(dimension_id.clone()),
