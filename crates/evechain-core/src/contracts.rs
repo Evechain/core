@@ -376,7 +376,22 @@ pub fn apply_execute_contract(
 
     // Work on cloned snapshot of balances to preserve strict atomicity on any failure
     let execution_state_backup = state.clone();
+    let mut compute_units = 0u128;
+    let mut compute_payer_wallet: Option<String> = None;
     let exec_result: EResult<()> = (|| {
+        let input_bytes = canonical_json_bytes(&args)?.len() as u128;
+        compute_units = 3u128
+            .checked_add(input_bytes.div_ceil(32))
+            .ok_or_else(|| EvechainError::Validation("contract Compute cost overflow".to_string()))?;
+        compute_payer_wallet = crate::economy::consume_resource_from_actor(
+            state,
+            "compute",
+            compute_units,
+            actor_pubkey,
+            "contract_execution",
+            timestamp_ms,
+        )?;
+
         let is_deposit = matches!(
             norm_action.as_str(),
             "deposit" | "fund" | "lock" | "escrow_deposit"
@@ -739,6 +754,8 @@ pub fn apply_execute_contract(
             "action": action,
             "args": args,
             "escrow_moves": escrow_moves,
+            "compute_consumed": if compute_payer_wallet.is_some() { compute_units.to_string() } else { "0".to_string() },
+            "compute_payer_wallet": compute_payer_wallet,
             "execution_count": contract.execution_count,
             "contract": contract,
         }),
