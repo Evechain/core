@@ -2392,9 +2392,7 @@ mod tests {
                 "wallet_a".to_string(),
                 ResourceVectorBalance {
                     wallet_id: "wallet_a".to_string(),
-                    vector: ResourceVector {
-                        dimensions: BTreeMap::from([("compute".to_string(), 1_000)]),
-                    },
+                    vector: ResourceVector::new_four(0, 1_000, 0, 0),
                     updated_at_ms: 2,
                     version: 1,
                 },
