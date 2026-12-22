@@ -101,6 +101,16 @@ pub enum NetworkOperation {
         #[serde(default)]
         cosignatures: Vec<(String, String)>,
     },
+    /// Transfer selected amounts of every canonical token-vector dimension.
+    /// Fees apply only to the token component; AuthRatio and Energy are conserved.
+    TransferTokenVector {
+        token_id: String,
+        from_wallet_id: String,
+        to_wallet_id: String,
+        amount: crate::token::TokenVector,
+        #[serde(default)]
+        cosignatures: Vec<(String, String)>,
+    },
     /// Signed liveness proof for an enrolled node. The operation envelope is
     /// participant-signed; node_signature is signed by the registered node key.
     NodeHeartbeat {
