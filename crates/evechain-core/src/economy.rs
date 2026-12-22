@@ -1224,14 +1224,13 @@ pub(crate) fn apply_vector_economy_action_inner(
             entry.version = balance_version_next(entry.version)?;
             verify_resource_supply_conservation(state, dimension_id)?;
         }
-        VectorEconomyAction::AccrueAuthRatio { wallet_id, token_id } => {
+        VectorEconomyAction::AccrueAuthRatio { wallet_id } => {
             const MAX_ACCRUAL_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
             // A top-scoring, fully evidenced wallet can accrue at most
             // 1,000 AuthRatio base units per full 24-hour accrual window.
             const AUTH_RATIO_DAILY_EMISSION: u128 = 1_000;
             const ACCRUAL_DENOMINATOR: u128 = 100_000_000u128 * MAX_ACCRUAL_WINDOW_MS as u128;
             verify_wallet_exists(state, wallet_id)?;
-            verify_token_exists(state, token_id)?;
             let dimension = state.resource_dimensions.get("authratio").cloned().ok_or_else(|| {
                 EvechainError::NotFound("AuthRatio resource dimension is not registered".to_string())
             })?;
@@ -1241,7 +1240,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                 ));
             }
 
-            let accrual_key = format!("{wallet_id}::{token_id}");
+            // A single checkpoint per wallet prevents token-by-token emission
+            // farming. Token-specific evidence profiles are aggregated into one
+            // wallet-level score below.
+            let accrual_key = wallet_id.clone();
             let mut checkpoint = match state.auth_ratio_accruals.get(&accrual_key).cloned() {
                 Some(existing) => existing,
                 None => {
@@ -1249,7 +1251,6 @@ pub(crate) fn apply_vector_economy_action_inner(
                         accrual_key.clone(),
                         AuthRatioAccrualState {
                             wallet_id: wallet_id.clone(),
-                            token_id: token_id.clone(),
                             last_accrued_at_ms: timestamp_ms,
                             fractional_remainder: 0,
                             total_accrued: 0,
@@ -1270,15 +1271,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             let elapsed_ms = timestamp_ms
                 .saturating_sub(checkpoint.last_accrued_at_ms)
                 .min(MAX_ACCRUAL_WINDOW_MS);
-            let profile = crate::loans::compute_auth_ratio_profile(
-                state,
-                wallet_id,
-                token_id,
-                timestamp_ms,
-            )?;
+            let (score_bps, confidence_bps) =
+                crate::loans::compute_wallet_auth_ratio_score_confidence(
+                    state,
+                    wallet_id,
+                    timestamp_ms,
+                )?;
             let numerator = (elapsed_ms as u128)
-                .checked_mul(profile.score_bps as u128)
-                .and_then(|value| value.checked_mul(profile.confidence_bps as u128))
+                .checked_mul(score_bps as u128)
+                .and_then(|value| value.checked_mul(confidence_bps as u128))
                 .and_then(|value| value.checked_mul(AUTH_RATIO_DAILY_EMISSION))
                 .and_then(|value| value.checked_add(checkpoint.fractional_remainder))
                 .ok_or_else(|| EvechainError::Validation("AuthRatio accrual numerator overflow".to_string()))?;
