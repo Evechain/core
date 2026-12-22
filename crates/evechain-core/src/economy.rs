@@ -736,7 +736,27 @@ fn apply_clear_resource_market(
                 ))
             },
         )?;
-        if window_volume > 0 {
+        let mut independent_buyers = std::collections::BTreeSet::new();
+        let mut independent_sellers = std::collections::BTreeSet::new();
+        for trade in &recent_trades {
+            if let Some(wallet) = state.wallets.get(&trade.buyer_wallet_id) {
+                independent_buyers.insert(wallet.owner_pubkey.clone());
+            }
+            if let Some(wallet) = state.wallets.get(&trade.seller_wallet_id) {
+                independent_sellers.insert(wallet.owner_pubkey.clone());
+            }
+        }
+        let distinct_market_participants: std::collections::BTreeSet<String> =
+            independent_buyers.union(&independent_sellers).cloned().collect();
+        // Thin or concentrated markets keep the committed initial valuation.
+        // A rolling market price is published only after at least three fills,
+        // two independent buyers, two independent sellers, and four distinct
+        // market participants are observed.
+        let price_discovery_ready = recent_trades.len() >= 3
+            && independent_buyers.len() >= 2
+            && independent_sellers.len() >= 2
+            && distinct_market_participants.len() >= 4;
+        if window_volume > 0 && price_discovery_ready {
             let rolling_vwap = window_quote / window_volume;
             let updated = state
                 .resource_dimensions
@@ -3252,13 +3272,19 @@ mod resource_market_tests {
                 .get("token"),
             950
         );
+        // One fill is insufficient to publish a market price: the initial
+        // committed valuation remains active until the book has independent depth.
         assert_eq!(
             state
                 .resource_dimensions
                 .get("energy")
                 .unwrap()
                 .market_price_base,
-            Some(5)
+            None
+        );
+        assert_eq!(
+            state.resource_dimensions.get("energy").unwrap().effective_unit_value_base(),
+            4
         );
         assert_eq!(
             state
