@@ -89,9 +89,12 @@ impl TokenVector {
             token: self.token.checked_add(amount.token).ok_or_else(|| {
                 VNetworkError::Validation("token vector token overflow".to_string())
             })?,
-            auth_ratio_au: self.auth_ratio_au.checked_add(amount.auth_ratio_au).ok_or_else(|| {
-                VNetworkError::Validation("token vector AuthRatio overflow".to_string())
-            })?,
+            auth_ratio_au: self
+                .auth_ratio_au
+                .checked_add(amount.auth_ratio_au)
+                .ok_or_else(|| {
+                    VNetworkError::Validation("token vector AuthRatio overflow".to_string())
+                })?,
             energy: self.energy.checked_add(amount.energy).ok_or_else(|| {
                 VNetworkError::Validation("token vector Energy overflow".to_string())
             })?,
@@ -103,9 +106,14 @@ impl TokenVector {
             token: self.token.checked_sub(amount.token).ok_or_else(|| {
                 VNetworkError::InsufficientBalance("insufficient token component".to_string())
             })?,
-            auth_ratio_au: self.auth_ratio_au.checked_sub(amount.auth_ratio_au).ok_or_else(|| {
-                VNetworkError::InsufficientBalance("insufficient AuthRatio component".to_string())
-            })?,
+            auth_ratio_au: self
+                .auth_ratio_au
+                .checked_sub(amount.auth_ratio_au)
+                .ok_or_else(|| {
+                    VNetworkError::InsufficientBalance(
+                        "insufficient AuthRatio component".to_string(),
+                    )
+                })?,
             energy: self.energy.checked_sub(amount.energy).ok_or_else(|| {
                 VNetworkError::InsufficientBalance("insufficient Energy component".to_string())
             })?,
@@ -120,19 +128,35 @@ impl TokenVector {
         before_to: &TokenVector,
         after_to: &TokenVector,
     ) -> VResult<()> {
-        let auth_before = before_from.auth_ratio_au.checked_add(before_to.auth_ratio_au)
-            .ok_or_else(|| VNetworkError::Validation("AuthRatio conservation check overflow".to_string()))?;
-        let auth_after = after_from.auth_ratio_au.checked_add(after_to.auth_ratio_au)
-            .ok_or_else(|| VNetworkError::Validation("AuthRatio conservation check overflow".to_string()))?;
+        let auth_before = before_from
+            .auth_ratio_au
+            .checked_add(before_to.auth_ratio_au)
+            .ok_or_else(|| {
+                VNetworkError::Validation("AuthRatio conservation check overflow".to_string())
+            })?;
+        let auth_after = after_from
+            .auth_ratio_au
+            .checked_add(after_to.auth_ratio_au)
+            .ok_or_else(|| {
+                VNetworkError::Validation("AuthRatio conservation check overflow".to_string())
+            })?;
         if auth_before != auth_after {
             return Err(VNetworkError::DimensionInvariant(
                 "AuthRatio must be conserved across a vector transfer".to_string(),
             ));
         }
-        let energy_before = before_from.energy.checked_add(before_to.energy)
-            .ok_or_else(|| VNetworkError::Validation("Energy conservation check overflow".to_string()))?;
-        let energy_after = after_from.energy.checked_add(after_to.energy)
-            .ok_or_else(|| VNetworkError::Validation("Energy conservation check overflow".to_string()))?;
+        let energy_before = before_from
+            .energy
+            .checked_add(before_to.energy)
+            .ok_or_else(|| {
+                VNetworkError::Validation("Energy conservation check overflow".to_string())
+            })?;
+        let energy_after = after_from
+            .energy
+            .checked_add(after_to.energy)
+            .ok_or_else(|| {
+                VNetworkError::Validation("Energy conservation check overflow".to_string())
+            })?;
         if energy_before != energy_after {
             return Err(VNetworkError::DimensionInvariant(
                 "Energy must be conserved across a vector transfer".to_string(),
