@@ -345,7 +345,12 @@ impl Serialize for ResourceVector {
     {
         let mut dimensions = BTreeMap::new();
         for id in &self.present {
-            dimensions.insert((*id).to_string(), self.inner.get(id));
+            let amount = if *id == "currency" {
+                self.inner.token
+            } else {
+                self.inner.get(id)
+            };
+            dimensions.insert((*id).to_string(), amount);
         }
         let mut structure = serializer.serialize_struct("ResourceVector", 1)?;
         structure.serialize_field("dimensions", &dimensions)?;
@@ -1106,7 +1111,7 @@ mod unified_resource_vector_tests {
     #[test]
     fn resource_and_token_vectors_share_the_same_four_coordinates() {
         let vector = ResourceVector::new_four(10, 20, 30, 40);
-        assert_eq!(vector, crate::TokenVector::new_four(10, 20, 30, 40));
+        assert_eq!(vector.as_token_vector(), crate::TokenVector::new_four(10, 20, 30, 40));
         assert_eq!(vector.get("token"), 10);
         assert_eq!(vector.get("compute"), 20);
         assert_eq!(vector.get("energy"), 30);
