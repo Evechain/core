@@ -2782,4 +2782,103 @@ mod resource_market_tests {
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
     }
 
+
+    #[test]
+    fn energy_consumption_retires_supply_and_is_auditable() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "worker", "worker-owner");
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "worker".to_string(),
+                max_supply: 1_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "worker-owner",
+            1,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "worker".to_string(),
+                amount: 100,
+            },
+            "worker-owner",
+            2,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::ConsumeResource {
+                dimension_id: "energy".to_string(),
+                wallet_id: "worker".to_string(),
+                amount: 30,
+                reason: "verified_compute_execution".to_string(),
+            },
+            "worker-owner",
+            3,
+        );
+        let dimension = state.resource_dimensions.get("energy").unwrap();
+        assert_eq!(dimension.total_supply, 70);
+        assert_eq!(dimension.total_consumed, 30);
+        assert_eq!(state.resource_balances.get("worker").unwrap().vector.get("energy"), 70);
+        assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
+        assert_eq!(
+            state.events.last().unwrap().operation,
+            "VEC_ECONOMY_RESOURCE_CONSUME"
+        );
+        assert_eq!(
+            state.events.last().unwrap().payload["action"]["payload"]["reason"],
+            "verified_compute_execution"
+        );
+    }
+
+    #[test]
+    fn resource_consumption_rejects_non_consumable_dimensions_atomically() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "owner", "owner-key");
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "currency".to_string(),
+                kind: ResourceDimensionKind::Currency,
+                issuer_wallet_id: "owner".to_string(),
+                max_supply: 100,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "owner-key",
+            1,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "currency".to_string(),
+                to_wallet_id: "owner".to_string(),
+                amount: 50,
+            },
+            "owner-key",
+            2,
+        );
+        let before = state.clone();
+        let result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ConsumeResource {
+                dimension_id: "currency".to_string(),
+                wallet_id: "owner".to_string(),
+                amount: 10,
+                reason: "invalid_currency_burn".to_string(),
+            },
+            "owner-key",
+            3,
+        );
+        assert!(result.is_err());
+        assert_eq!(state.resource_dimensions, before.resource_dimensions);
+        assert_eq!(state.resource_balances, before.resource_balances);
+        assert_eq!(state.events, before.events);
+    }
+
 }
