@@ -1,6 +1,8 @@
 use crate::error::{VNetworkError, VResult};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use serde::de::Error as DeError;
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn is_zero_u128(value: &u128) -> bool {
     *value == 0
@@ -73,149 +75,177 @@ impl ResourceDimension {
     }
 }
 
-/// ResourceVector and TokenVector are the same fixed four-coordinate
-/// value. ResourceDimension supplies the market valuation and issuance policy;
-/// the vector itself cannot acquire arbitrary or custom coordinates.
-pub type ResourceVector = crate::token::TokenVector;
+/// ResourceVector stores the same fixed four-coordinate value as TokenVector.
+/// It retains the legacy `dimensions` wire envelope so existing persisted
+/// resource balances and historical state commitments remain readable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ResourceVector {
+    inner: crate::token::TokenVector,
+    /// Preserves sparse-map keys (including explicit zeroes) for stable
+    /// serialization of historical ResourceVectorBalance records.
+    present: BTreeSet<&'static str>,
+}
 
-impl crate::token::TokenVector {
+impl ResourceVector {
+    pub fn zero() -> Self {
+        Self::default()
+    }
+
+    pub fn new_four(token: u128, compute: u128, energy: u128, auth_ratio_au: u128) -> Self {
+        let mut value = Self {
+            inner: crate::token::TokenVector::new_four(token, compute, energy, auth_ratio_au),
+            present: BTreeSet::new(),
+        };
+        for id in ["token", "compute", "energy", "authratio"] {
+            if value.inner.get(id) > 0 {
+                value.present.insert(match id {
+                    "token" => "token",
+                    "compute" => "compute",
+                    "energy" => "energy",
+                    _ => "authratio",
+                });
+            }
+        }
+        value
+    }
+
+    pub fn as_token_vector(&self) -> crate::token::TokenVector {
+        self.inner
+    }
+
     pub fn get(&self, dimension_id: &str) -> u128 {
         match dimension_id {
-            "token" => self.token,
-            "compute" => self.compute,
-            "energy" => self.energy,
-            "authratio" => self.auth_ratio_au,
-            _ => 0,
+            // Read-only migration alias; new actions must use "token".
+            "currency" => self.inner.token,
+            _ => self.inner.get(dimension_id),
         }
     }
 
     pub fn checked_add(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
-        let target = match dimension_id {
-            "token" => &mut self.token,
-            "compute" => &mut self.compute,
-            "energy" => &mut self.energy,
-            "authratio" => &mut self.auth_ratio_au,
+        self.inner.checked_add(dimension_id, amount)?;
+        let canonical = match dimension_id {
+            "token" => "token",
+            "compute" => "compute",
+            "energy" => "energy",
+            "authratio" => "authratio",
             _ => {
                 return Err(VNetworkError::Validation(format!(
                     "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
                 )));
             }
         };
-        *target = target.checked_add(amount).ok_or_else(|| {
-            VNetworkError::Validation(format!("{dimension_id} vector component overflow"))
-        })?;
+        self.present.insert(canonical);
         Ok(())
     }
 
     pub fn checked_sub(&mut self, dimension_id: &str, amount: u128) -> VResult<()> {
-        let target = match dimension_id {
-            "token" => &mut self.token,
-            "compute" => &mut self.compute,
-            "energy" => &mut self.energy,
-            "authratio" => &mut self.auth_ratio_au,
+        self.inner.checked_sub(dimension_id, amount)?;
+        let canonical = match dimension_id {
+            "token" => "token",
+            "compute" => "compute",
+            "energy" => "energy",
+            "authratio" => "authratio",
             _ => {
                 return Err(VNetworkError::Validation(format!(
                     "unsupported resource dimension {dimension_id}; only TOKEN, COMPUTE, ENERGY and AUTH_RATIO are valid"
                 )));
             }
         };
-        *target = target.checked_sub(amount).ok_or_else(|| {
-            VNetworkError::InsufficientBalance(format!(
-                "resource dimension {dimension_id} has insufficient units for debit {amount}"
-            ))
-        })?;
+        if self.inner.get(canonical) == 0 {
+            self.present.remove(canonical);
+        } else {
+            self.present.insert(canonical);
+        }
         Ok(())
     }
 
-    /// Computes the value of the four-coordinate vector using the current
-    /// market price, falling back to its committed initial valuation until a
-    /// market price has been discovered.
     pub fn magnitude_base_units(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<u128> {
-        ResourceDimensionKind::ALL.into_iter().try_fold(0u128, |total, kind| {
-            let dimension_id = kind.canonical_id();
-            let amount = self.get(dimension_id);
-            if amount == 0 {
-                return Ok(total);
+        let mut canonical_registry = registry.clone();
+        if !canonical_registry.contains_key("token") {
+            if let Some(legacy_token) = canonical_registry.get("currency").cloned() {
+                let mut migrated = legacy_token;
+                migrated.dimension_id = "token".to_string();
+                canonical_registry.insert("token".to_string(), migrated);
             }
-            let dimension = registry.get(dimension_id).ok_or_else(|| {
-                VNetworkError::Validation(format!(
-                    "resource vector references unregistered dimension {dimension_id}"
-                ))
-            })?;
-            let unit_value = dimension.effective_unit_value_base();
-            if unit_value == 0 {
-                return Err(VNetworkError::Validation(format!(
-                    "resource dimension {dimension_id} has no canonical valuation"
-                )));
-            }
-            let value = amount.checked_mul(unit_value).ok_or_else(|| {
-                VNetworkError::Validation(
-                    "resource vector magnitude multiplication overflow".to_string()
-                )
-            })?;
-            total.checked_add(value).ok_or_else(|| {
-                VNetworkError::Validation("resource vector magnitude overflow".to_string())
-            })
-        })
+        }
+        self.inner.magnitude_base_units(&canonical_registry)
     }
 
-    /// Returns integer basis-point shares of canonical value by dimension.
-    /// The final canonical dimension with a balance receives rounding dust so
-    /// shares always sum to exactly 10,000.
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<BTreeMap<String, u16>> {
-        let magnitude = self.magnitude_base_units(registry)?;
-        if magnitude == 0 {
-            return Ok(BTreeMap::new());
-        }
-        let mut entries = Vec::new();
-        for kind in ResourceDimensionKind::ALL {
-            let dimension_id = kind.canonical_id();
-            let amount = self.get(dimension_id);
-            if amount == 0 {
-                continue;
+        let mut canonical_registry = registry.clone();
+        if !canonical_registry.contains_key("token") {
+            if let Some(legacy_token) = canonical_registry.get("currency").cloned() {
+                let mut migrated = legacy_token;
+                migrated.dimension_id = "token".to_string();
+                canonical_registry.insert("token".to_string(), migrated);
             }
-            let dimension = registry.get(dimension_id).ok_or_else(|| {
-                VNetworkError::Validation(format!(
-                    "resource vector references unregistered dimension {dimension_id}"
-                ))
-            })?;
-            let value = amount
-                .checked_mul(dimension.effective_unit_value_base())
-                .ok_or_else(|| {
-                    VNetworkError::Validation("resource vector direction overflow".to_string())
-                })?;
-            entries.push((dimension_id.to_string(), value));
         }
+        self.inner.direction_bps(&canonical_registry)
+    }
+}
 
-        let mut result = BTreeMap::new();
-        let mut allocated = 0u128;
-        for (index, (dimension_id, value)) in entries.iter().enumerate() {
-            let share = if index + 1 == entries.len() {
-                10_000u128.checked_sub(allocated).ok_or_else(|| {
-                    VNetworkError::Validation(
-                        "resource vector direction rounding underflow".to_string()
-                    )
-                })?
-            } else {
-                ratio_bps(*value, magnitude)
-            };
-            allocated = allocated.checked_add(share).ok_or_else(|| {
-                VNetworkError::Validation("resource vector direction sum overflow".to_string())
-            })?;
-            result.insert(
-                dimension_id.clone(),
-                u16::try_from(share).map_err(|_| {
-                    VNetworkError::Validation(
-                        "resource vector direction exceeds basis-point range".to_string()
-                    )
-                })?,
-            );
+impl From<crate::token::TokenVector> for ResourceVector {
+    fn from(vector: crate::token::TokenVector) -> Self {
+        Self::new_four(
+            vector.token,
+            vector.compute,
+            vector.energy,
+            vector.auth_ratio_au,
+        )
+    }
+}
+
+impl Serialize for ResourceVector {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut dimensions = BTreeMap::new();
+        for id in &self.present {
+            dimensions.insert((*id).to_string(), self.inner.get(id));
+        }
+        let mut structure = serializer.serialize_struct("ResourceVector", 1)?;
+        structure.serialize_field("dimensions", &dimensions)?;
+        structure.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for ResourceVector {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct Wire {
+            #[serde(default)]
+            dimensions: BTreeMap<String, u128>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        let mut result = Self::default();
+        for (id, amount) in wire.dimensions {
+            match id.as_str() {
+                "token" => result.checked_add("token", amount).map_err(D::Error::custom)?,
+                "currency" => {
+                    result.inner.checked_add("token", amount).map_err(D::Error::custom)?;
+                    result.present.insert("currency");
+                }
+                "compute" => result.checked_add("compute", amount).map_err(D::Error::custom)?,
+                "energy" => result.checked_add("energy", amount).map_err(D::Error::custom)?,
+                "authratio" | "auth_ratio_au" => {
+                    result.checked_add("authratio", amount).map_err(D::Error::custom)?
+                }
+                unsupported => {
+                    return Err(D::Error::custom(format!(
+                        "legacy resource dimension {unsupported} is unsupported; migrate to TOKEN, COMPUTE, ENERGY or AUTH_RATIO"
+                    )));
+                }
+            }
         }
         Ok(result)
     }
