@@ -150,7 +150,10 @@ pub fn compute_auth_ratio_profile(
         .fold((0u32, 0u128), |(count, weight_sum), event| {
             (
                 count.saturating_add(1),
-                weight_sum.saturating_add(auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms)),
+                weight_sum.saturating_add(auth_ratio_decay_weight_bps(
+                    timestamp_ms,
+                    event.timestamp_ms,
+                )),
             )
         });
 
@@ -439,14 +442,18 @@ pub fn compute_auth_ratio_profile(
             .filter(|record| record.timestamp_ms >= cutoff && record.timestamp_ms <= timestamp_ms)
             .collect();
         let (recent_repaid_value, loan_repayment_weight_bps) =
-            recent_repayments.iter().try_fold((0u128, 0u128), |(sum, max_weight), record| {
-                let weight = auth_ratio_decay_weight_bps(timestamp_ms, record.timestamp_ms);
-                let weighted = auth_ratio_weighted_amount(record.amount, weight)?;
-                let next_sum = sum.checked_add(weighted).ok_or_else(|| {
-                    EvechainError::Validation("AuthRatio weighted repayment total overflow".to_string())
+            recent_repayments
+                .iter()
+                .try_fold((0u128, 0u128), |(sum, max_weight), record| {
+                    let weight = auth_ratio_decay_weight_bps(timestamp_ms, record.timestamp_ms);
+                    let weighted = auth_ratio_weighted_amount(record.amount, weight)?;
+                    let next_sum = sum.checked_add(weighted).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "AuthRatio weighted repayment total overflow".to_string(),
+                        )
+                    })?;
+                    Ok::<(u128, u128), EvechainError>((next_sum, max_weight.max(weight)))
                 })?;
-                Ok::<(u128, u128), EvechainError>((next_sum, max_weight.max(weight)))
-            })?;
         let is_recent = (loan.created_at_ms >= cutoff && loan.created_at_ms <= timestamp_ms)
             || !recent_repayments.is_empty()
             || recent_default_weights.contains_key(&loan.loan_id);
@@ -480,11 +487,26 @@ pub fn compute_auth_ratio_profile(
     // The score is a 90-day rolling reliability index, not a permanent account
     // balance. No-history wallets start unproven; confidence is calculated
     // separately and gates all economic advantages.
-    let activity_weight_bps = active_day_weights.values().copied().fold(0u128, u128::saturating_add);
-    let operation_weight_bps = operation_weights.values().copied().fold(0u128, u128::saturating_add);
-    let counterparty_weight_bps = counterparty_weights.values().copied().fold(0u128, u128::saturating_add);
-    let network_weight_bps = network_day_weights.values().copied().fold(0u128, u128::saturating_add);
-    let default_weight_bps = recent_default_weights.values().copied().fold(0u128, u128::saturating_add);
+    let activity_weight_bps = active_day_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add);
+    let operation_weight_bps = operation_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add);
+    let counterparty_weight_bps = counterparty_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add);
+    let network_weight_bps = network_day_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add);
+    let default_weight_bps = recent_default_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add);
 
     let activity_score = auth_ratio_weighted_points(activity_weight_bps, 35, 3_150);
     let operation_score = auth_ratio_weighted_points(operation_weight_bps, 100, 600);
@@ -523,12 +545,24 @@ pub fn compute_auth_ratio_profile(
 
     // Confidence rewards evidence diversity, not merely raw transaction count.
     // The components are capped independently to limit wash-volume effects.
-    let projection_evidence_weight = successful_projection_weight_bps
-        .saturating_add(failed_projection_weight_bps);
+    let projection_evidence_weight =
+        successful_projection_weight_bps.saturating_add(failed_projection_weight_bps);
     let evidence_confidence = auth_ratio_weighted_points(activity_weight_bps, 35, 3_150)
-        .saturating_add(auth_ratio_weighted_points(counterparty_weight_bps, 150, 1_500))
-        .saturating_add(auth_ratio_weighted_points(successful_repayment_weight_bps, 250, 2_500))
-        .saturating_add(auth_ratio_weighted_points(projection_evidence_weight, 100, 1_000))
+        .saturating_add(auth_ratio_weighted_points(
+            counterparty_weight_bps,
+            150,
+            1_500,
+        ))
+        .saturating_add(auth_ratio_weighted_points(
+            successful_repayment_weight_bps,
+            250,
+            2_500,
+        ))
+        .saturating_add(auth_ratio_weighted_points(
+            projection_evidence_weight,
+            100,
+            1_000,
+        ))
         .saturating_add(auth_ratio_weighted_points(network_weight_bps, 20, 1_800))
         .saturating_add(auth_ratio_weighted_points(operation_weight_bps, 50, 300));
     let confidence = evidence_confidence.min(10_000);
@@ -537,7 +571,10 @@ pub fn compute_auth_ratio_profile(
         ("activity".to_string(), activity_score.min(10_000) as u16),
         ("breadth".to_string(), breadth_score.min(10_000) as u16),
         ("operations".to_string(), operation_score.min(10_000) as u16),
-        ("counterparties".to_string(), counterparty_score.min(10_000) as u16),
+        (
+            "counterparties".to_string(),
+            counterparty_score.min(10_000) as u16,
+        ),
         ("repayment".to_string(), repayment_score.min(10_000) as u16),
         (
             "projection".to_string(),
@@ -547,9 +584,18 @@ pub fn compute_auth_ratio_profile(
             "network_participation".to_string(),
             network_participation_score.min(10_000) as u16,
         ),
-        ("default_penalty".to_string(), default_penalty.min(10_000) as u16),
-        ("early_unstake_penalty".to_string(), early_unstake_penalty.min(10_000) as u16),
-        ("projection_penalty".to_string(), projection_penalty.min(10_000) as u16),
+        (
+            "default_penalty".to_string(),
+            default_penalty.min(10_000) as u16,
+        ),
+        (
+            "early_unstake_penalty".to_string(),
+            early_unstake_penalty.min(10_000) as u16,
+        ),
+        (
+            "projection_penalty".to_string(),
+            projection_penalty.min(10_000) as u16,
+        ),
     ]);
 
     Ok(AuthRatioProfile {
