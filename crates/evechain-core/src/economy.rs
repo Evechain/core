@@ -3368,10 +3368,7 @@ mod resource_market_tests {
             "buyer-owner-a",
             2,
         );
-        for (wallet, owner) in [
-            ("seller-a", "seller-owner-a"),
-            ("seller-b", "seller-owner-b"),
-        ] {
+        for wallet in ["seller-a", "seller-b"] {
             execute(
                 &mut state,
                 VectorEconomyAction::IssueResource {
@@ -3379,14 +3376,11 @@ mod resource_market_tests {
                     to_wallet_id: wallet.to_string(),
                     amount: 100,
                 },
-                owner,
+                "seller-owner-a",
                 3,
             );
         }
-        for (wallet, owner) in [
-            ("buyer-a", "buyer-owner-a"),
-            ("buyer-b", "buyer-owner-b"),
-        ] {
+        for wallet in ["buyer-a", "buyer-b"] {
             execute(
                 &mut state,
                 VectorEconomyAction::IssueResource {
@@ -3394,7 +3388,7 @@ mod resource_market_tests {
                     to_wallet_id: wallet.to_string(),
                     amount: 1_000,
                 },
-                owner,
+                "buyer-owner-a",
                 4,
             );
         }
