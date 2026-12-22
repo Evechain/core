@@ -1029,6 +1029,11 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .ok_or_else(|| {
                     EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
                 })?;
+            if dimension.kind == ResourceDimensionKind::AuthRatio {
+                return Err(EvechainError::Authorization(
+                    "AuthRatio units are issued only by evidence-weighted protocol accrual".to_string(),
+                ));
+            }
             let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
             issuer.verify_permission(
                 actor_pubkey,
@@ -1175,6 +1180,9 @@ pub(crate) fn apply_vector_economy_action_inner(
         }
         VectorEconomyAction::AccrueAuthRatio { wallet_id, token_id } => {
             const MAX_ACCRUAL_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
+            // A top-scoring, fully evidenced wallet can accrue at most
+            // 1,000 AuthRatio base units per full 24-hour accrual window.
+            const AUTH_RATIO_DAILY_EMISSION: u128 = 1_000;
             const ACCRUAL_DENOMINATOR: u128 = 100_000_000u128 * MAX_ACCRUAL_WINDOW_MS as u128;
             verify_wallet_exists(state, wallet_id)?;
             verify_token_exists(state, token_id)?;
@@ -1225,6 +1233,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             let numerator = (elapsed_ms as u128)
                 .checked_mul(profile.score_bps as u128)
                 .and_then(|value| value.checked_mul(profile.confidence_bps as u128))
+                .and_then(|value| value.checked_mul(AUTH_RATIO_DAILY_EMISSION))
                 .and_then(|value| value.checked_add(checkpoint.fractional_remainder))
                 .ok_or_else(|| EvechainError::Validation("AuthRatio accrual numerator overflow".to_string()))?;
             let calculated_units = numerator / ACCRUAL_DENOMINATOR;
