@@ -84,25 +84,58 @@ impl TokenVector {
         Ok(Self { token, ..self })
     }
 
-    /// Only dimension 0 (`token`) is transferable. `auth_ratio_au` and `energy` NEVER move across wallets.
+    pub fn checked_add_vector(self, amount: TokenVector) -> VResult<Self> {
+        Ok(Self {
+            token: self.token.checked_add(amount.token).ok_or_else(|| {
+                VNetworkError::Validation("token vector token overflow".to_string())
+            })?,
+            auth_ratio_au: self.auth_ratio_au.checked_add(amount.auth_ratio_au).ok_or_else(|| {
+                VNetworkError::Validation("token vector AuthRatio overflow".to_string())
+            })?,
+            energy: self.energy.checked_add(amount.energy).ok_or_else(|| {
+                VNetworkError::Validation("token vector Energy overflow".to_string())
+            })?,
+        })
+    }
+
+    pub fn checked_sub_vector(self, amount: TokenVector) -> VResult<Self> {
+        Ok(Self {
+            token: self.token.checked_sub(amount.token).ok_or_else(|| {
+                VNetworkError::InsufficientBalance("insufficient token component".to_string())
+            })?,
+            auth_ratio_au: self.auth_ratio_au.checked_sub(amount.auth_ratio_au).ok_or_else(|| {
+                VNetworkError::InsufficientBalance("insufficient AuthRatio component".to_string())
+            })?,
+            energy: self.energy.checked_sub(amount.energy).ok_or_else(|| {
+                VNetworkError::InsufficientBalance("insufficient Energy component".to_string())
+            })?,
+        })
+    }
+
+    /// The token component may incur a protocol transfer drain, but AuthRatio
+    /// and Energy must be conserved across the source and destination balances.
     pub fn verify_transfer_invariant(
         before_from: &TokenVector,
         after_from: &TokenVector,
         before_to: &TokenVector,
         after_to: &TokenVector,
     ) -> VResult<()> {
-        if before_from.auth_ratio_au != after_from.auth_ratio_au
-            || before_to.auth_ratio_au != after_to.auth_ratio_au
-        {
+        let auth_before = before_from.auth_ratio_au.checked_add(before_to.auth_ratio_au)
+            .ok_or_else(|| VNetworkError::Validation("AuthRatio conservation check overflow".to_string()))?;
+        let auth_after = after_from.auth_ratio_au.checked_add(after_to.auth_ratio_au)
+            .ok_or_else(|| VNetworkError::Validation("AuthRatio conservation check overflow".to_string()))?;
+        if auth_before != auth_after {
             return Err(VNetworkError::DimensionInvariant(
-                "AuthRatio (dimension 1) is non-transferable and cannot change during transfer"
-                    .to_string(),
+                "AuthRatio must be conserved across a vector transfer".to_string(),
             ));
         }
-        if before_from.energy != after_from.energy || before_to.energy != after_to.energy {
+        let energy_before = before_from.energy.checked_add(before_to.energy)
+            .ok_or_else(|| VNetworkError::Validation("Energy conservation check overflow".to_string()))?;
+        let energy_after = after_from.energy.checked_add(after_to.energy)
+            .ok_or_else(|| VNetworkError::Validation("Energy conservation check overflow".to_string()))?;
+        if energy_before != energy_after {
             return Err(VNetworkError::DimensionInvariant(
-                "Energy (dimension 2) is non-transferable and cannot change during transfer"
-                    .to_string(),
+                "Energy must be conserved across a vector transfer".to_string(),
             ));
         }
         Ok(())
