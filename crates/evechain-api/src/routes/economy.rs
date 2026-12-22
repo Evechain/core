@@ -10,6 +10,18 @@ pub async fn list_dimensions(State(app): State<ApiAppState>) -> Json<serde_json:
     Json(json!({ "dimensions": dimensions, "count": dimensions.len() }))
 }
 
+pub async fn list_market_orders(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let orders: Vec<_> = state.resource_market_orders.values().collect();
+    Json(json!({ "orders": orders, "count": orders.len() }))
+}
+
+pub async fn list_market_trades(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
+    let state = app.backend.state_snapshot().await;
+    let trades: Vec<_> = state.resource_market_trades.values().collect();
+    Json(json!({ "trades": trades, "count": trades.len() }))
+}
+
 pub async fn list_stakes(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
     let stakes: Vec<_> = state.stakes.values().collect();
