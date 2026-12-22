@@ -333,6 +333,43 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         if expected != entity {
                             return Err(EvechainError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
                         }
+                        let input_bytes = canonical_json_bytes(&args)?.len() as u128;
+                        let compute_base = if action == "increment_counter" { 2u128 } else { 1u128 };
+                        let expected_compute = compute_base
+                            .checked_add(input_bytes.div_ceil(64))
+                            .ok_or_else(|| EvechainError::Validation("entity replay Compute cost overflow".to_string()))?;
+                        let recorded_compute = ev.payload.get("compute_consumed")
+                            .and_then(|value| value.as_str())
+                            .and_then(|value| value.parse::<u128>().ok())
+                            .ok_or_else(|| EvechainError::Serialization(
+                                "missing or invalid entity compute_consumed field".to_string()
+                            ))?;
+                        let compute_registered = state.resource_dimensions.contains_key("compute");
+                        if compute_registered {
+                            if recorded_compute != expected_compute {
+                                return Err(EvechainError::Validation(
+                                    "entity Compute charge differs from deterministic action cost".to_string()
+                                ));
+                            }
+                            let payer = ev.payload.get("compute_payer_wallet")
+                                .and_then(|value| value.as_str())
+                                .ok_or_else(|| EvechainError::Serialization(
+                                    "entity action is missing Compute payer".to_string()
+                                ))?;
+                            crate::economy::consume_resource_from_wallet(
+                                state,
+                                "compute",
+                                payer,
+                                expected_compute,
+                                &ev.actor_pubkey,
+                                "entity_action_execution",
+                                ev.timestamp_ms,
+                            )?;
+                        } else if recorded_compute != 0 {
+                            return Err(EvechainError::Validation(
+                                "entity action records Compute use without a registered Compute dimension".to_string()
+                            ));
+                        }
                     }
                     _ => {}
                 }
@@ -1668,6 +1705,48 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     )?;
                 }
             }
+            // Every contract execution pays its deterministic Compute charge.
+            if let Some(recorded_value) = ev.payload.get("compute_consumed") {
+                let recorded_compute = recorded_value
+                    .as_str()
+                    .and_then(|value| value.parse::<u128>().ok())
+                    .ok_or_else(|| EvechainError::Serialization(
+                        "invalid contract compute_consumed field".to_string()
+                    ))?;
+                let args = ev.payload.get("args").ok_or_else(|| EvechainError::Serialization(
+                    "contract execution is missing args during Compute replay".to_string()
+                ))?;
+                let input_bytes = canonical_json_bytes(args)?.len() as u128;
+                let expected_compute = 3u128
+                    .checked_add(input_bytes.div_ceil(32))
+                    .ok_or_else(|| EvechainError::Validation("contract replay Compute cost overflow".to_string()))?;
+                if state.resource_dimensions.contains_key("compute") {
+                    if recorded_compute != expected_compute {
+                        return Err(EvechainError::Validation(
+                            "contract Compute charge differs from deterministic execution cost".to_string()
+                        ));
+                    }
+                    let payer = ev.payload.get("compute_payer_wallet")
+                        .and_then(|value| value.as_str())
+                        .ok_or_else(|| EvechainError::Serialization(
+                            "contract execution is missing Compute payer".to_string()
+                        ))?;
+                    crate::economy::consume_resource_from_wallet(
+                        state,
+                        "compute",
+                        payer,
+                        expected_compute,
+                        &ev.actor_pubkey,
+                        "contract_execution",
+                        ev.timestamp_ms,
+                    )?;
+                } else if recorded_compute != 0 {
+                    return Err(EvechainError::Validation(
+                        "contract execution records Compute use without a registered Compute dimension".to_string()
+                    ));
+                }
+            }
+
             if ev.payload.get("action").and_then(|value| value.as_str()) == Some("vector_economy") {
                 let args = ev.payload.get("args").ok_or_else(|| {
                     EvechainError::Serialization(
