@@ -2,6 +2,10 @@ use crate::error::{VNetworkError, VResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+fn is_zero_u128(value: &u128) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ResourceDimensionKind {
@@ -22,15 +26,15 @@ pub struct ResourceDimension {
     pub max_supply: u128,
     pub total_supply: u128,
     /// Cumulative units permanently consumed/burned from this dimension.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_u128")]
     pub total_consumed: u128,
     /// Integer value of one unit in the network's canonical base-value unit.
     #[serde(default)]
     pub unit_value_base: u128,
     /// Last price discovered by a cleared market, expressed in canonical base units.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_price_base: Option<u128>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_price_updated_at_ms: Option<u64>,
     /// Kept in the wire model for compatibility; new dimensions must be transferable.
     pub transferable: bool,
