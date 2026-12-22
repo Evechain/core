@@ -487,7 +487,7 @@ fn apply_clear_resource_market(
                 {
                     return None;
                 }
-                Some((buy_id.clone(), sell_id.clone()))
+                Some(((*buy_id).clone(), (*sell_id).clone()))
             })
         });
         let Some((buy_id, sell_id)) = pair else { break };
