@@ -337,11 +337,20 @@ pub fn compute_auth_ratio_profile(
         .saturating_add((external_counterparties.len() as u128 * 150).min(1_500))
         .saturating_add((successful_repayments as u128 * 250).min(2_500))
         .saturating_add(
-            ((successful_projection_count + failed_projection_count) as u128 * 100).min(1_000),
+            (successful_projection_count.saturating_add(failed_projection_count) as u128 * 100).min(1_000),
         )
         .saturating_add((network_participation_days.len() as u128 * 20).min(1_800))
         .saturating_add((operations.len() as u128 * 50).min(300));
     let confidence = evidence_confidence.min(10_000);
+
+    let score_breakdown = BTreeMap::from([
+        ("activity".to_string(), activity_score.min(10_000) as u16),
+        ("breadth".to_string(), breadth_score.min(10_000) as u16),
+        ("repayment".to_string(), repayment_score.min(10_000) as u16),
+        ("projection".to_string(), projection_score.min(10_000) as u16),
+        ("network_participation".to_string(), network_participation_score.min(10_000) as u16),
+        ("penalty".to_string(), penalty.min(10_000) as u16),
+    ]);
 
     Ok(AuthRatioProfile {
         wallet_id: wallet.wallet_id.clone(),
@@ -356,6 +365,7 @@ pub fn compute_auth_ratio_profile(
         early_unstake_count,
         successful_projection_count,
         failed_projection_count,
+        score_breakdown,
         network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize) as u32,
         incoming_flow_90d: incoming,
         outgoing_flow_90d: outgoing,
