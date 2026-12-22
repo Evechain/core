@@ -306,6 +306,10 @@ pub struct NetworkLedgerState {
     #[serde(default)]
     pub resource_balances: BTreeMap<String, ResourceVectorBalance>,
     #[serde(default)]
+    pub resource_market_orders: BTreeMap<String, ResourceMarketOrder>,
+    #[serde(default)]
+    pub resource_market_trades: BTreeMap<String, ResourceMarketTrade>,
+    #[serde(default)]
     pub stakes: BTreeMap<String, StakePosition>,
     #[serde(default)]
     pub projections: BTreeMap<String, ProjectionPosition>,
@@ -393,6 +397,8 @@ impl NetworkLedgerState {
             loans: BTreeMap::new(),
             resource_dimensions: BTreeMap::new(),
             resource_balances: BTreeMap::new(),
+            resource_market_orders: BTreeMap::new(),
+            resource_market_trades: BTreeMap::new(),
             stakes: BTreeMap::new(),
             projections: BTreeMap::new(),
             insurance_pools: BTreeMap::new(),
@@ -574,6 +580,8 @@ impl NetworkLedgerState {
             || !self.insurance_pools.is_empty()
             || !self.insurance_coverages.is_empty()
             || !self.loan_obligations.is_empty()
+            || !self.resource_market_orders.is_empty()
+            || !self.resource_market_trades.is_empty()
         {
             let root_map = root_obj.as_object_mut().ok_or_else(|| {
                 EvechainError::Serialization("state root must be a JSON object".to_string())
@@ -611,6 +619,16 @@ impl NetworkLedgerState {
             root_map.insert(
                 "loan_obligations".to_string(),
                 serde_json::to_value(&self.loan_obligations)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "resource_market_orders".to_string(),
+                serde_json::to_value(&self.resource_market_orders)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "resource_market_trades".to_string(),
+                serde_json::to_value(&self.resource_market_trades)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
         }
