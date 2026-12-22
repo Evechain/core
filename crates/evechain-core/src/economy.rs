@@ -700,6 +700,109 @@ fn apply_clear_resource_market(
     Ok(())
 }
 
+/// Consumes a registered resource as part of a larger deterministic protocol
+/// operation. The enclosing operation event commits the resulting resource state;
+/// replay re-runs the same reducer rather than emitting a second independent event.
+pub(crate) fn consume_resource_from_wallet(
+    state: &mut NetworkLedgerState,
+    dimension_id: &str,
+    wallet_id: &str,
+    amount: u128,
+    actor_pubkey: &str,
+    reason: &str,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    if !state.resource_dimensions.contains_key(dimension_id) {
+        return Err(EvechainError::NotFound(format!(
+            "resource dimension {dimension_id} is not registered"
+        )));
+    }
+    let action = VectorEconomyAction::ConsumeResource {
+        dimension_id: dimension_id.to_string(),
+        wallet_id: wallet_id.to_string(),
+        amount,
+        reason: reason.to_string(),
+    };
+    action.validate()?;
+    apply_vector_economy_action_inner(state, &action, actor_pubkey, timestamp_ms)
+}
+
+/// Charges a deterministic workload cost to the first eligible wallet in
+/// canonical wallet-ID order. This lets a separately authenticated Agent spend
+/// Compute delegated to it by its controlling Person or Entity.
+pub(crate) fn consume_resource_from_actor(
+    state: &mut NetworkLedgerState,
+    dimension_id: &str,
+    amount: u128,
+    actor_pubkey: &str,
+    reason: &str,
+    timestamp_ms: u64,
+) -> EResult<Option<String>> {
+    if amount == 0 || !state.resource_dimensions.contains_key(dimension_id) {
+        return Ok(None);
+    }
+    let mut payer_wallet_id = None;
+    for wallet in state.wallets.values() {
+        if wallet.verify_permission(
+            actor_pubkey,
+            WalletPermission::Send,
+            None,
+            Some(amount),
+            timestamp_ms,
+        ).is_err() {
+            continue;
+        }
+        let available = state.resource_balances
+            .get(&wallet.wallet_id)
+            .map(|balance| balance.vector.get(dimension_id))
+            .unwrap_or(0);
+        if available >= amount {
+            payer_wallet_id = Some(wallet.wallet_id.clone());
+            break;
+        }
+    }
+    let payer = payer_wallet_id.ok_or_else(|| {
+        EvechainError::InsufficientBalance(format!(
+            "actor has no authorized wallet with {amount} {dimension_id} units for {reason}"
+        ))
+    })?;
+    consume_resource_from_wallet(
+        state,
+        dimension_id,
+        &payer,
+        amount,
+        actor_pubkey,
+        reason,
+        timestamp_ms,
+    )?;
+    Ok(Some(payer))
+}
+
+/// Network transport energy scales with transfer size and hierarchical distance.
+/// One Energy unit covers up to 10,000 Token base units; moving between spaces
+/// costs four times a same-region transfer because it crosses more network scope.
+pub(crate) fn transport_energy_cost(
+    amount: u128,
+    scope: TransferScope,
+) -> EResult<u128> {
+    if amount == 0 || scope == TransferScope::SameWallet {
+        return Ok(0);
+    }
+    let size_units = amount.div_ceil(10_000).max(1);
+    let scope_multiplier = match scope {
+        TransferScope::SameWallet => 0,
+        TransferScope::DifferentWalletsSameRegion => 1,
+        TransferScope::DifferentRegionsSameSpace => 2,
+        TransferScope::DifferentSpaces => 4,
+    };
+    size_units.checked_mul(scope_multiplier).ok_or_else(|| {
+        EvechainError::Validation("transport Energy cost overflow".to_string())
+    })
+}
+
 fn economic_event(
     state: &mut NetworkLedgerState,
     action: &VectorEconomyAction,
