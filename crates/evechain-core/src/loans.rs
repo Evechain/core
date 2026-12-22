@@ -331,8 +331,12 @@ pub fn compute_auth_ratio_profile(
             continue;
         }
 
-        successful_repayments = successful_repayments
-            .saturating_add(recent_repayments.len().min(u32::MAX as usize) as u32);
+        // One loan contributes at most one confidence unit per scoring
+        // window. Splitting one repayment into many tiny installments cannot
+        // manufacture extra reputation evidence.
+        if recent_repaid_value > 0 {
+            successful_repayments = successful_repayments.saturating_add(1);
+        }
         repaid_value = repaid_value.checked_add(recent_repaid_value).ok_or_else(|| {
             EvechainError::Validation("AuthRatio repayment total overflow".to_string())
         })?;
