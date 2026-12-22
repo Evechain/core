@@ -2993,7 +2993,6 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::AccrueAuthRatio {
                 wallet_id: "wallet-a".to_string(),
-                token_id: "score-token".to_string(),
             },
             "owner-a",
             2_000,
@@ -3009,7 +3008,6 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::AccrueAuthRatio {
                 wallet_id: "wallet-a".to_string(),
-                token_id: "score-token".to_string(),
             },
             "owner-a",
             86_402_000,
@@ -3018,7 +3016,6 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::AccrueAuthRatio {
                 wallet_id: "wallet-a".to_string(),
-                token_id: "score-token".to_string(),
             },
             "owner-a",
             172_802_000,
@@ -3041,9 +3038,34 @@ mod resource_market_tests {
             1
         );
         assert_eq!(
-            state.auth_ratio_accruals["wallet-a::score-token"].total_accrued,
+            state.auth_ratio_accruals["wallet-a"].total_accrued,
             1
         );
+        assert_eq!(state.auth_ratio_accruals.len(), 1);
+        let global_profile = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-a",
+            172_802_000,
+        )
+        .unwrap();
+        assert!(global_profile.0 > 0 && global_profile.1 > 0);
+        // An additional token with no independent evidence cannot create a
+        // second accrual stream or multiply the wallet's global trust profile.
+        let mut empty_token = state.tokens["score-token"].clone();
+        empty_token.token_id = "unused-token".to_string();
+        empty_token.name = "Unused Token".to_string();
+        empty_token.symbol = "UNUSED".to_string();
+        state.tokens.insert(empty_token.token_id.clone(), empty_token);
+        assert_eq!(
+            crate::loans::compute_wallet_auth_ratio_score_confidence(
+                &state,
+                "wallet-a",
+                172_802_000,
+            )
+            .unwrap(),
+            global_profile
+        );
+        assert_eq!(state.auth_ratio_accruals.len(), 1);
         assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
 
         execute(
@@ -3092,10 +3114,10 @@ mod resource_market_tests {
             1
         );
         assert_eq!(
-            state.auth_ratio_accruals["wallet-a::score-token"].total_accrued,
+            state.auth_ratio_accruals["wallet-a"].total_accrued,
             1
         );
-        assert!(!state.auth_ratio_accruals.contains_key("wallet-b::score-token"));
+        assert!(!state.auth_ratio_accruals.contains_key("wallet-b"));
         assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
     }
 
