@@ -2620,6 +2620,7 @@ mod resource_market_tests {
                 "owner-a",
                 12,
             );
+            let expected_sender_balance = if id == "energy" { 749 } else { 750 };
             assert_eq!(
                 state
                     .resource_balances
@@ -2627,8 +2628,14 @@ mod resource_market_tests {
                     .unwrap()
                     .vector
                     .get(id),
-                750
+                expected_sender_balance
             );
+            if id == "energy" {
+                assert_eq!(
+                    state.resource_dimensions.get("energy").unwrap().total_consumed,
+                    1
+                );
+            }
             assert_eq!(
                 state
                     .resource_balances
