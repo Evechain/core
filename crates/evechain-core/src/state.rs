@@ -621,16 +621,18 @@ impl NetworkLedgerState {
                 serde_json::to_value(&self.loan_obligations)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
-            root_map.insert(
-                "resource_market_orders".to_string(),
-                serde_json::to_value(&self.resource_market_orders)
-                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
-            );
-            root_map.insert(
-                "resource_market_trades".to_string(),
-                serde_json::to_value(&self.resource_market_trades)
-                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
-            );
+            if !self.resource_market_orders.is_empty() || !self.resource_market_trades.is_empty() {
+                root_map.insert(
+                    "resource_market_orders".to_string(),
+                    serde_json::to_value(&self.resource_market_orders)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+                );
+                root_map.insert(
+                    "resource_market_trades".to_string(),
+                    serde_json::to_value(&self.resource_market_trades)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+                );
+            }
         }
         // Preserve historical v2 state roots when the optional Web4 registry is
         // empty. Once Web4 records exist, all registry maps become consensus state.
