@@ -2237,3 +2237,322 @@ mod tests {
         verify_resource_supply_conservation(&state, "energy").unwrap();
     }
 }
+
+
+#[cfg(test)]
+mod resource_market_tests {
+    use super::*;
+
+    fn empty_state() -> NetworkLedgerState {
+        let policy = DrainPolicy::new(
+            ScopeDrainRate::ConfiguredBps(0),
+            ScopeDrainRate::ConfiguredBps(0),
+            ScopeDrainRate::ConfiguredBps(0),
+            ScopeDrainRate::ConfiguredBps(0),
+        )
+        .unwrap();
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "resource-market-test",
+            "Resource Market Test",
+            Vec::new(),
+        )
+        .with_drain_policy(policy);
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    fn add_wallet(state: &mut NetworkLedgerState, wallet_id: &str, owner: &str) {
+        state.wallets.insert(
+            wallet_id.to_string(),
+            WalletEntity {
+                wallet_id: wallet_id.to_string(),
+                name: wallet_id.to_string(),
+                region_id: "region-market".to_string(),
+                space_id: "space-market".to_string(),
+                ghost: false,
+                owner_pubkey: owner.to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+    }
+
+    fn execute(
+        state: &mut NetworkLedgerState,
+        action: VectorEconomyAction,
+        actor: &str,
+        timestamp_ms: u64,
+    ) {
+        apply_vector_economy_action(state, &action, actor, timestamp_ms).unwrap();
+    }
+
+    #[test]
+    fn auth_ratio_and_energy_resources_are_transferable() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "wallet-a", "owner-a");
+        add_wallet(&mut state, "wallet-b", "owner-b");
+
+        for (id, kind) in [
+            ("authority", ResourceDimensionKind::AuthRatio),
+            ("energy", ResourceDimensionKind::Energy),
+        ] {
+            execute(
+                &mut state,
+                VectorEconomyAction::RegisterDimension {
+                    dimension_id: id.to_string(),
+                    kind,
+                    issuer_wallet_id: "wallet-a".to_string(),
+                    max_supply: 10_000,
+                    unit_value_base: 1,
+                    transferable: true,
+                },
+                "owner-a",
+                10,
+            );
+            execute(
+                &mut state,
+                VectorEconomyAction::IssueResource {
+                    dimension_id: id.to_string(),
+                    to_wallet_id: "wallet-a".to_string(),
+                    amount: 1_000,
+                },
+                "owner-a",
+                11,
+            );
+            execute(
+                &mut state,
+                VectorEconomyAction::TransferResource {
+                    dimension_id: id.to_string(),
+                    from_wallet_id: "wallet-a".to_string(),
+                    to_wallet_id: "wallet-b".to_string(),
+                    amount: 250,
+                },
+                "owner-a",
+                12,
+            );
+            assert_eq!(
+                state.resource_balances.get("wallet-a").unwrap().vector.get(id),
+                750
+            );
+            assert_eq!(
+                state.resource_balances.get("wallet-b").unwrap().vector.get(id),
+                250
+            );
+            assert!(verify_resource_supply_conservation(&state, id).unwrap());
+        }
+    }
+
+    #[test]
+    fn escrowed_double_auction_clears_energy_and_refunds_spread() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "seller", "seller-owner");
+        add_wallet(&mut state, "buyer", "buyer-owner");
+
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "seller".to_string(),
+                max_supply: 10_000,
+                unit_value_base: 4,
+                transferable: true,
+            },
+            "seller-owner",
+            10,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "currency".to_string(),
+                kind: ResourceDimensionKind::Currency,
+                issuer_wallet_id: "buyer".to_string(),
+                max_supply: 10_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "buyer-owner",
+            11,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "seller".to_string(),
+                amount: 100,
+            },
+            "seller-owner",
+            12,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "currency".to_string(),
+                to_wallet_id: "buyer".to_string(),
+                amount: 1_000,
+            },
+            "buyer-owner",
+            13,
+        );
+
+        execute(
+            &mut state,
+            VectorEconomyAction::PlaceResourceOrder {
+                order_id: "sell-energy-1".to_string(),
+                dimension_id: "energy".to_string(),
+                quote_dimension_id: "currency".to_string(),
+                wallet_id: "seller".to_string(),
+                side: ResourceMarketSide::Sell,
+                amount: 10,
+                limit_price_base: 4,
+                expires_at_ms: 1_000,
+            },
+            "seller-owner",
+            20,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::PlaceResourceOrder {
+                order_id: "buy-energy-1".to_string(),
+                dimension_id: "energy".to_string(),
+                quote_dimension_id: "currency".to_string(),
+                wallet_id: "buyer".to_string(),
+                side: ResourceMarketSide::Buy,
+                amount: 10,
+                limit_price_base: 6,
+                expires_at_ms: 1_000,
+            },
+            "buyer-owner",
+            21,
+        );
+
+        // Both orders are fully escrowed before the permissionless clear.
+        assert_eq!(
+            state.resource_balances
+                .get(&market_escrow_wallet_id("sell-energy-1"))
+                .unwrap().vector.get("energy"),
+            10
+        );
+        assert_eq!(
+            state.resource_balances
+                .get(&market_escrow_wallet_id("buy-energy-1"))
+                .unwrap().vector.get("currency"),
+            60
+        );
+
+        execute(
+            &mut state,
+            VectorEconomyAction::ClearResourceMarket {
+                dimension_id: "energy".to_string(),
+                quote_dimension_id: "currency".to_string(),
+            },
+            "seller-owner",
+            22,
+        );
+
+        assert_eq!(
+            state.resource_balances.get("buyer").unwrap().vector.get("energy"),
+            10
+        );
+        assert_eq!(
+            state.resource_balances.get("seller").unwrap().vector.get("currency"),
+            50
+        );
+        // Buyer pays the midpoint (5) and receives the unused bid reserve (10).
+        assert_eq!(
+            state.resource_balances.get("buyer").unwrap().vector.get("currency"),
+            950
+        );
+        assert_eq!(
+            state.resource_dimensions.get("energy").unwrap().market_price_base,
+            Some(5)
+        );
+        assert_eq!(
+            state.resource_market_orders.get("buy-energy-1").unwrap().status,
+            ResourceMarketOrderStatus::Filled
+        );
+        assert_eq!(
+            state.resource_market_orders.get("sell-energy-1").unwrap().status,
+            ResourceMarketOrderStatus::Filled
+        );
+        assert_eq!(state.resource_market_trades.len(), 1);
+        assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
+        assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
+    }
+
+    #[test]
+    fn market_cancel_returns_escrow_without_changing_supply() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "seller", "seller-owner");
+        add_wallet(&mut state, "buyer", "buyer-owner");
+
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "seller".to_string(),
+                max_supply: 100,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "seller-owner",
+            1,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "currency".to_string(),
+                kind: ResourceDimensionKind::Currency,
+                issuer_wallet_id: "buyer".to_string(),
+                max_supply: 100,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "buyer-owner",
+            2,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::IssueResource {
+                dimension_id: "currency".to_string(),
+                to_wallet_id: "buyer".to_string(),
+                amount: 50,
+            },
+            "buyer-owner",
+            3,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::PlaceResourceOrder {
+                order_id: "buy-cancel".to_string(),
+                dimension_id: "energy".to_string(),
+                quote_dimension_id: "currency".to_string(),
+                wallet_id: "buyer".to_string(),
+                side: ResourceMarketSide::Buy,
+                amount: 10,
+                limit_price_base: 5,
+                expires_at_ms: 500,
+            },
+            "buyer-owner",
+            4,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::CancelResourceOrder {
+                order_id: "buy-cancel".to_string(),
+            },
+            "buyer-owner",
+            5,
+        );
+        assert_eq!(state.resource_balances.get("buyer").unwrap().vector.get("currency"), 50);
+        assert_eq!(
+            state.resource_market_orders.get("buy-cancel").unwrap().status,
+            ResourceMarketOrderStatus::Cancelled
+        );
+        assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
+    }
+}
