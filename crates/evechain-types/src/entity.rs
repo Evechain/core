@@ -392,6 +392,10 @@ pub struct BorrowingPower {
     pub outgoing_flow_90d: u128,
     pub auth_ratio_bps: u16,
     pub auth_confidence_bps: u16,
+    #[serde(default)]
+    pub auth_ratio_units: u128,
+    #[serde(default)]
+    pub auth_ratio_market_value_base: u128,
     pub maximum_unsecured_principal: u128,
     pub existing_unsecured_exposure: u128,
     pub available_unsecured_capacity: u128,
