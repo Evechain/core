@@ -2833,6 +2833,162 @@ mod resource_market_tests {
     }
 
     #[test]
+    fn auth_ratio_accrues_from_identity_bound_evidence_and_does_not_transfer_history() {
+        let mut state = empty_state();
+        add_wallet(&mut state, "wallet-a", "owner-a");
+        add_wallet(&mut state, "wallet-b", "owner-b");
+        state.tokens.insert(
+            "score-token".to_string(),
+            TokenEntity {
+                token_id: "score-token".to_string(),
+                name: "Scoring Token".to_string(),
+                symbol: "SCORE".to_string(),
+                wallet_id: "wallet-a".to_string(),
+                region_id: "region-market".to_string(),
+                space_id: "space-market".to_string(),
+                ghost: false,
+                dimensions: TOKEN_VECTOR_DIMENSIONS,
+                schema_version: TOKEN_SCHEMA_VERSION,
+                initial_vector: TokenVector::zero(),
+                total_supply: 0,
+                max_supply: 0,
+                unlimited_supply: true,
+                drain_bps: 0,
+                purpose: "AuthRatio accrual test".to_string(),
+                external_monetary_value: "None".to_string(),
+                authority_pubkey: "owner-a".to_string(),
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        // One independently owned incoming flow provides auditable evidence.
+        let evidence = LedgerEvent::build(
+            1,
+            Vec::new(),
+            &state.network_id,
+            "token_transfer",
+            "score-token",
+            "TOKEN_TRANSFER",
+            "owner-b",
+            1,
+            1_000,
+            serde_json::json!({
+                "token_id": "score-token",
+                "from_wallet_id": "wallet-b",
+                "to_wallet_id": "wallet-a",
+                "amount": "500",
+                "net_received": "500"
+            }),
+            "",
+            "",
+        )
+        .unwrap();
+        state.events.push(evidence);
+        state.logical_clock = 1;
+
+        execute(
+            &mut state,
+            VectorEconomyAction::RegisterDimension {
+                dimension_id: "authratio".to_string(),
+                kind: ResourceDimensionKind::AuthRatio,
+                issuer_wallet_id: "wallet-a".to_string(),
+                max_supply: 1_000_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "owner-a",
+            2_000,
+        );
+
+        // The first call establishes the opt-in checkpoint and issues nothing.
+        execute(
+            &mut state,
+            VectorEconomyAction::AccrueAuthRatio {
+                wallet_id: "wallet-a".to_string(),
+                token_id: "score-token".to_string(),
+            },
+            "owner-a",
+            2_000,
+        );
+        assert_eq!(
+            state.resource_balances.get("wallet-a").map(|balance| balance.vector.get("authratio")).unwrap_or(0),
+            0
+        );
+
+        // Two daily windows are needed for this low-evidence profile to cross
+        // one integer base unit; sub-unit reward remains in the checkpoint.
+        execute(
+            &mut state,
+            VectorEconomyAction::AccrueAuthRatio {
+                wallet_id: "wallet-a".to_string(),
+                token_id: "score-token".to_string(),
+            },
+            "owner-a",
+            86_402_000,
+        );
+        execute(
+            &mut state,
+            VectorEconomyAction::AccrueAuthRatio {
+                wallet_id: "wallet-a".to_string(),
+                token_id: "score-token".to_string(),
+            },
+            "owner-a",
+            172_802_000,
+        );
+        let profile = crate::loans::compute_auth_ratio_profile(
+            &state,
+            "wallet-a",
+            "score-token",
+            172_802_000,
+        )
+        .unwrap();
+        assert!(profile.score_bps > 0);
+        assert!(profile.confidence_bps > 0);
+        assert_eq!(
+            state.resource_balances.get("wallet-a").unwrap().vector.get("authratio"),
+            1
+        );
+        assert_eq!(
+            state.resource_dimensions.get("authratio").unwrap().total_supply,
+            1
+        );
+        assert_eq!(
+            state.auth_ratio_accruals["wallet-a::score-token"].total_accrued,
+            1
+        );
+        assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
+
+        // Moving AuthRatio units changes the holder's economic vector, not the
+        // sender's evidence profile or accrued-history checkpoint.
+        execute(
+            &mut state,
+            VectorEconomyAction::TransferResource {
+                dimension_id: "authratio".to_string(),
+                from_wallet_id: "wallet-a".to_string(),
+                to_wallet_id: "wallet-b".to_string(),
+                amount: 1,
+            },
+            "owner-a",
+            172_802_001,
+        );
+        assert_eq!(
+            state.resource_balances.get("wallet-a").unwrap().vector.get("authratio"),
+            0
+        );
+        assert_eq!(
+            state.resource_balances.get("wallet-b").unwrap().vector.get("authratio"),
+            1
+        );
+        assert_eq!(
+            state.auth_ratio_accruals["wallet-a::score-token"].total_accrued,
+            1
+        );
+        assert!(!state.auth_ratio_accruals.contains_key("wallet-b::score-token"));
+        assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
+    }
+
+    #[test]
     fn only_four_canonical_resource_dimensions_can_be_registered() {
         assert_eq!(ResourceDimensionKind::ALL.len(), 4);
         assert_eq!(
