@@ -274,9 +274,7 @@ pub fn validate_operation_preconditions_with_policy(
                     "token vector transfer must move at least one dimension".to_string(),
                 ));
             }
-            if from_wallet_id == to_wallet_id
-                && (amount.auth_ratio_au > 0 || amount.energy > 0)
-            {
+            if from_wallet_id == to_wallet_id && (amount.auth_ratio_au > 0 || amount.energy > 0) {
                 return Err(EvechainError::Validation(
                     "AuthRatio and Energy vector transfers require distinct wallets".to_string(),
                 ));
