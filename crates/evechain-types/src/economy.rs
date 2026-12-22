@@ -1119,6 +1119,30 @@ mod unified_resource_vector_tests {
     }
 
     #[test]
+    fn unified_vector_round_trips_legacy_sparse_map_wire_format() {
+        let legacy = serde_json::json!({
+            "dimensions": {
+                "compute": 120,
+                "energy": 35,
+                "authratio": 7
+            }
+        });
+        let vector: ResourceVector = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(vector.as_token_vector(), crate::TokenVector::new_four(0, 120, 35, 7));
+        assert_eq!(serde_json::to_value(&vector).unwrap(), legacy);
+
+        let legacy_currency = serde_json::json!({
+            "dimensions": {
+                "currency": 50
+            }
+        });
+        let migrated: ResourceVector =
+            serde_json::from_value(legacy_currency.clone()).unwrap();
+        assert_eq!(migrated.get("token"), 50);
+        assert_eq!(serde_json::to_value(migrated).unwrap(), legacy_currency);
+    }
+
+    #[test]
     fn unified_vector_magnitude_and_direction_use_market_prices() {
         let registry = BTreeMap::from([
             ("token".to_string(), dimension("token", ResourceDimensionKind::Token, 1)),
