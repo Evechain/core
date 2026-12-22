@@ -383,13 +383,14 @@ fn apply_network_operation_inner(
                 name: token.symbol.clone(),
             });
             outputs.push(format!(
-                "token created: {} [{}] ({}) vec=[{}, {}, {}]",
+                "token created: {} [{}] ({}) vec=[token={}, compute={}, energy={}, authratio={}]",
                 token.name,
                 token.symbol,
                 token.token_id,
                 token.initial_vector.token,
-                token.initial_vector.auth_ratio_au,
-                token.initial_vector.energy
+                token.initial_vector.compute,
+                token.initial_vector.energy,
+                token.initial_vector.auth_ratio_au
             ));
             events.push(ev);
         }
@@ -450,16 +451,18 @@ fn apply_network_operation_inner(
                 timestamp_ms,
             )?;
             outputs.push(format!(
-                "vector transfer: {} -> {} vector=[{}, {}, {}] token_fee={} recipient=[{}, {}, {}]",
+                "vector transfer: {} -> {} vector=[token={}, compute={}, energy={}, authratio={}] token_fee={} recipient=[token={}, compute={}, energy={}, authratio={}]",
                 from_bal.wallet_id,
                 to_bal.wallet_id,
                 amount.token,
-                amount.auth_ratio_au,
+                amount.compute,
                 amount.energy,
+                amount.auth_ratio_au,
                 fee,
                 to_bal.vector.token,
-                to_bal.vector.auth_ratio_au,
+                to_bal.vector.compute,
                 to_bal.vector.energy,
+                to_bal.vector.auth_ratio_au,
             ));
             events.push(ev);
             let net_received = amount.token.checked_sub(fee).ok_or_else(|| {
