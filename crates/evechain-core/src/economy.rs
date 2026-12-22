@@ -27,6 +27,23 @@ fn stake_reward_wallet_id(asset: &EconomicAsset, risk: StakeRiskClass) -> String
 }
 
 fn economic_state_hash(state: &NetworkLedgerState) -> EResult<String> {
+    // Preserve the original vector-economy commitment for historical events
+    // until one of the new market/accrual registries is activated. The extended
+    // commitment becomes mandatory as soon as any new registry record exists.
+    if state.resource_market_orders.is_empty()
+        && state.resource_market_trades.is_empty()
+        && state.auth_ratio_accruals.is_empty()
+    {
+        return Ok(blake3_hex(&canonical_json_bytes(&(
+            &state.resource_dimensions,
+            &state.resource_balances,
+            &state.stakes,
+            &state.projections,
+            &state.insurance_pools,
+            &state.insurance_coverages,
+            &state.loan_obligations,
+        ))?));
+    }
     Ok(blake3_hex(&canonical_json_bytes(&(
         &state.resource_dimensions,
         &state.resource_balances,
