@@ -27,6 +27,31 @@ pub fn canonical_transfer_approval_bytes(
     canonical_json_bytes(&obj)
 }
 
+
+pub fn canonical_transfer_vector_approval_bytes(
+    network_id: &str,
+    protocol_version: &str,
+    token_id: &str,
+    from_wallet_id: &str,
+    to_wallet_id: &str,
+    amount: TokenVector,
+) -> EResult<Vec<u8>> {
+    let obj = serde_json::json!({
+        "amount": {
+            "token": amount.token.to_string(),
+            "auth_ratio_au": amount.auth_ratio_au.to_string(),
+            "energy": amount.energy.to_string(),
+        },
+        "domain": "evechain/token-vector-transfer-approval/v1",
+        "from_wallet_id": from_wallet_id,
+        "network_id": network_id,
+        "protocol_version": protocol_version,
+        "to_wallet_id": to_wallet_id,
+        "token_id": token_id,
+    });
+    canonical_json_bytes(&obj)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_create_token(
     state: &mut NetworkLedgerState,
@@ -243,6 +268,42 @@ pub fn apply_transfer_token(
         actor_pubkey,
         timestamp_ms,
         false,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn apply_transfer_token_vector(
+    state: &mut NetworkLedgerState,
+    token_ref: &str,
+    from_wallet_ref: &str,
+    to_wallet_ref: &str,
+    amount: TokenVector,
+    cosignatures: &[(String, String)],
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+    if amount.token == 0 && amount.auth_ratio_au == 0 && amount.energy == 0 {
+        return Err(EvechainError::Validation(
+            "token vector transfer must move at least one dimension".to_string(),
+        ));
+    }
+    if from_wallet_ref == to_wallet_ref && (amount.auth_ratio_au > 0 || amount.energy > 0) {
+        return Err(EvechainError::Validation(
+            "full-vector transfers require distinct source and destination wallets".to_string(),
+        ));
+    }
+    execute_transfer_internal(
+        state,
+        token_ref,
+        from_wallet_ref,
+        to_wallet_ref,
+        amount.token,
+        cosignatures,
+        actor_pubkey,
+        timestamp_ms,
+        false,
+        Some((amount.auth_ratio_au, amount.energy)),
     )
 }
 
@@ -266,6 +327,7 @@ pub(crate) fn apply_protocol_settlement_transfer(
         actor_pubkey,
         timestamp_ms,
         true,
+        None,
     )
 }
 
@@ -280,10 +342,11 @@ fn execute_transfer_internal(
     actor_pubkey: &str,
     timestamp_ms: u64,
     is_protocol_settlement: bool,
+    extra_dimensions: Option<(u128, u128)>,
 ) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
-    if amount == 0 {
+    if amount == 0 && extra_dimensions.is_none_or(|(auth_ratio, energy)| auth_ratio == 0 && energy == 0) {
         return Err(EvechainError::Validation(
-            "transfer amount must be positive".to_string(),
+            "transfer must move at least one vector component".to_string(),
         ));
     }
 
@@ -292,6 +355,12 @@ fn execute_transfer_internal(
     let to_wallet = verify_wallet_exists(state, to_wallet_ref)?.clone();
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
+    let (auth_ratio_amount, energy_amount) = extra_dimensions.unwrap_or((0, 0));
+    if same_wallet && (auth_ratio_amount > 0 || energy_amount > 0) {
+        return Err(EvechainError::Validation(
+            "AuthRatio and Energy vector transfers require distinct wallets".to_string(),
+        ));
+    }
 
     // 1. Source permission check
     if is_protocol_settlement {
@@ -324,14 +393,25 @@ fn execute_transfer_internal(
     // 2. Multisig verification when required on source wallet
     let mut verified_cosigner_pks: Vec<String> = Vec::new();
     if from_wallet.approval_threshold > 1 && !is_protocol_settlement {
-        let approval_bytes = canonical_transfer_approval_bytes(
-            &state.network_id,
-            &state.protocol_version,
-            &token.token_id,
-            &from_wallet.wallet_id,
-            &to_wallet.wallet_id,
-            amount,
-        )?;
+        let approval_bytes = if let Some((auth_ratio_amount, energy_amount)) = extra_dimensions {
+            canonical_transfer_vector_approval_bytes(
+                &state.network_id,
+                &state.protocol_version,
+                &token.token_id,
+                &from_wallet.wallet_id,
+                &to_wallet.wallet_id,
+                TokenVector::new(amount, auth_ratio_amount, energy_amount),
+            )?
+        } else {
+            canonical_transfer_approval_bytes(
+                &state.network_id,
+                &state.protocol_version,
+                &token.token_id,
+                &from_wallet.wallet_id,
+                &to_wallet.wallet_id,
+                amount,
+            )?
+        };
         let mut approvers = BTreeSet::new();
         approvers.insert(actor_pubkey.to_string());
         for (signer_pk, sig_hex) in cosignatures {
@@ -361,13 +441,13 @@ fn execute_transfer_internal(
     to_wallet.verify_receive_allowed(&from_wallet.wallet_id, actor_pubkey, &cosigner_refs)?;
 
     // 4. Derive transfer scope strictly from verified ledger hierarchy and compute integer drain
-    let (scope, drain_bps, base_drain_fee, _) = if is_protocol_settlement {
+    let (scope, drain_bps, base_drain_fee, _) = if is_protocol_settlement || amount == 0 {
         let s = crate::drain::derive_transfer_scope(&from_wallet, &to_wallet);
         (s, 0u16, 0u128, amount)
     } else {
         compute_scope_drain(&state.drain_policy, &from_wallet, &to_wallet, amount)?
     };
-    let auth_ratio_discount_bps = if is_protocol_settlement {
+    let auth_ratio_discount_bps = if is_protocol_settlement || amount == 0 {
         0
     } else {
         crate::loans::compute_auth_ratio_fee_discount_bps(
@@ -449,7 +529,15 @@ fn execute_transfer_internal(
                     version: 0,
                 });
             let mut after_from = before_from.clone();
-            after_from.vector = before_from.vector.checked_sub_token(amount)?;
+            after_from.vector = if extra_dimensions.is_some() {
+                before_from.vector.checked_sub_vector(TokenVector::new(
+                    amount,
+                    auth_ratio_amount,
+                    energy_amount,
+                ))?
+            } else {
+                before_from.vector.checked_sub_token(amount)?
+            };
             after_from.updated_at_ms = timestamp_ms;
             after_from.version = after_from
                 .version
@@ -457,7 +545,15 @@ fn execute_transfer_internal(
                 .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
 
             let mut after_to = before_to.clone();
-            after_to.vector = before_to.vector.checked_add_token(net_received)?;
+            after_to.vector = if extra_dimensions.is_some() {
+                before_to.vector.checked_add_vector(TokenVector::new(
+                    net_received,
+                    auth_ratio_amount,
+                    energy_amount,
+                ))?
+            } else {
+                before_to.vector.checked_add_token(net_received)?
+            };
             after_to.updated_at_ms = timestamp_ms;
             after_to.version = after_to
                 .version
@@ -491,7 +587,7 @@ fn execute_transfer_internal(
     } else {
         Vec::new()
     };
-    let loan_obligation_transfers = if !is_protocol_settlement && !same_wallet {
+    let loan_obligation_transfers = if !is_protocol_settlement && !same_wallet && amount > 0 {
         crate::loans::propagate_loan_obligations_for_transfer(
             state,
             &token.token_id,
@@ -547,6 +643,8 @@ fn execute_transfer_internal(
             "auth_ratio_discount_bps": auth_ratio_discount_bps,
             "protocol_settlement": is_protocol_settlement,
             "amount": amount.to_string(),
+            "auth_ratio_amount": auth_ratio_amount.to_string(),
+            "energy_amount": energy_amount.to_string(),
             "drain_fee": drain_fee.to_string(),
             "burned_fee": "0",
             "rewarded_fee": drain_fee.to_string(),
