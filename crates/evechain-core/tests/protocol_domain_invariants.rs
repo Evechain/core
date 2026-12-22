@@ -421,6 +421,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
             initial_supply: 50_000,
             max_supply: 50_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 777,
             energy: 42,
             drain_bps: 0,
@@ -594,6 +595,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             initial_supply: 10_000,
             max_supply: 10_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 500,
             energy: 10,
             drain_bps: 0,
@@ -1017,6 +1019,7 @@ fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
             initial_supply: 5_000,
             max_supply: 5_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 200,
             energy: 10,
             drain_bps: 0,
@@ -1141,6 +1144,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             initial_supply: 20_000,
             max_supply: 20_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 400,
             energy: 25,
             drain_bps: 0,
@@ -1666,6 +1670,7 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
             initial_supply: 1_000,
             max_supply: 1_000,
             unlimited_supply: false,
+            initial_compute: 100,
             auth_ratio_au: 200,
             energy: 10,
             drain_bps: 0,
@@ -1686,15 +1691,15 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
             token_id: token_id.clone(),
             from_wallet_id: from_wallet.clone(),
             to_wallet_id: to_wallet.clone(),
-            amount: TokenVector::new(0, 40, 3),
+            amount: TokenVector::new_four(0, 40, 3, 40),
             cosignatures: vec![],
         },
     );
 
     let sender = engine.state.get_balance(&token_id, &from_wallet).unwrap();
     let receiver = engine.state.get_balance(&token_id, &to_wallet).unwrap();
-    assert_eq!(sender.vector, TokenVector::new(1_000, 160, 7));
-    assert_eq!(receiver.vector, TokenVector::new(0, 40, 3));
+    assert_eq!(sender.vector, TokenVector::new_four(1_000, 60, 7, 160));
+    assert_eq!(receiver.vector, TokenVector::new_four(0, 40, 3, 40));
     assert!(verify_token_supply_conservation(&engine.state, &token_id).unwrap());
     assert!(engine.verify_replay().unwrap().valid);
 }
