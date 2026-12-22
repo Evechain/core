@@ -104,7 +104,7 @@ pub enum NetworkOperation {
         cosignatures: Vec<(String, String)>,
     },
     /// Transfer selected amounts of every canonical token-vector dimension.
-    /// Fees apply only to the token component; AuthRatio and Energy are conserved.
+    /// Fees apply only to Token; Compute, Energy and AuthRatio are conserved.
     TransferTokenVector {
         token_id: String,
         from_wallet_id: String,
