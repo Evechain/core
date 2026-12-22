@@ -332,17 +332,17 @@ fn apply_place_resource_order(
         .ok_or_else(|| {
             EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
         })?;
-    if dimension.kind == ResourceDimensionKind::Currency {
+    if dimension.kind == ResourceDimensionKind::Token {
         return Err(EvechainError::Validation(
-            "Currency is the market numeraire and cannot be listed as the traded resource"
+            "Token is the market numeraire and cannot be listed as the traded resource"
                 .to_string(),
         ));
     }
-    // Currency is the numeraire: its canonical unit value is fixed at one.
+    // Token is the numeraire: its canonical unit value is fixed at one.
     // Market prices apply to traded resources, not to the quote unit itself.
-    if quote.kind != ResourceDimensionKind::Currency || quote.unit_value_base != 1 {
+    if quote.kind != ResourceDimensionKind::Token || quote.unit_value_base != 1 {
         return Err(EvechainError::Validation(
-            "resource markets must settle against a Currency dimension valued at one canonical base unit".to_string(),
+            "resource markets must settle against a Token dimension valued at one canonical base unit".to_string(),
         ));
     }
     let wallet = verify_wallet_exists(state, wallet_id)?.clone();
@@ -442,15 +442,15 @@ fn apply_clear_resource_market(
         .ok_or_else(|| {
             EvechainError::NotFound(format!("quote dimension {quote_dimension_id} not found"))
         })?;
-    if dimension.kind == ResourceDimensionKind::Currency {
+    if dimension.kind == ResourceDimensionKind::Token {
         return Err(EvechainError::Validation(
-            "Currency is the market numeraire and cannot be listed as the traded resource"
+            "Token is the market numeraire and cannot be listed as the traded resource"
                 .to_string(),
         ));
     }
-    if quote.kind != ResourceDimensionKind::Currency || quote.unit_value_base != 1 {
+    if quote.kind != ResourceDimensionKind::Token || quote.unit_value_base != 1 {
         return Err(EvechainError::Validation(
-            "market clearing requires a Currency quote dimension with a fixed one-unit base valuation".to_string(),
+            "market clearing requires a Token quote dimension with a fixed one-unit base valuation".to_string(),
         ));
     }
     if dimension_id == quote_dimension_id {
@@ -810,6 +810,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "resource dimension {dimension_id} already exists"
                 )));
             }
+            if state.resource_dimensions.values().any(|existing| existing.kind == *kind) {
+                return Err(EvechainError::AlreadyExists(format!(
+                    "the canonical {:?} resource dimension is already registered",
+                    kind
+                )));
+            }
             let issuer = verify_wallet_exists(state, issuer_wallet_id)?;
             issuer.verify_permission(
                 actor_pubkey,
@@ -972,10 +978,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .ok_or_else(|| {
                     EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
                 })?;
-            if !matches!(
-                dimension.kind,
-                ResourceDimensionKind::Energy | ResourceDimensionKind::Compute
-            ) {
+            if !dimension.kind.is_consumable() {
                 return Err(EvechainError::Validation(
                     "only Energy and Compute dimensions can be consumed".to_string(),
                 ));
@@ -2541,8 +2544,8 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::RegisterDimension {
-                dimension_id: "currency".to_string(),
-                kind: ResourceDimensionKind::Currency,
+                dimension_id: "token.to_string(),
+                kind: ResourceDimensionKind::Token,
                 issuer_wallet_id: "buyer".to_string(),
                 max_supply: 10_000,
                 unit_value_base: 1,
@@ -2564,7 +2567,7 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::IssueResource {
-                dimension_id: "currency".to_string(),
+                dimension_id: "token.to_string(),
                 to_wallet_id: "buyer".to_string(),
                 amount: 1_000,
             },
@@ -2577,7 +2580,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "sell-energy-1".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "seller".to_string(),
                 side: ResourceMarketSide::Sell,
                 amount: 10,
@@ -2592,7 +2595,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "buy-energy-1".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "buyer".to_string(),
                 side: ResourceMarketSide::Buy,
                 amount: 10,
@@ -2619,7 +2622,7 @@ mod resource_market_tests {
                 .get(&market_escrow_wallet_id("buy-energy-1"))
                 .unwrap()
                 .vector
-                .get("currency"),
+                .get("token),
             60
         );
 
@@ -2627,7 +2630,7 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::ClearResourceMarket {
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
             },
             "seller-owner",
             22,
@@ -2648,7 +2651,7 @@ mod resource_market_tests {
                 .get("seller")
                 .unwrap()
                 .vector
-                .get("currency"),
+                .get("token),
             50
         );
         // Buyer pays the midpoint (5) and receives the unused bid reserve (10).
@@ -2658,7 +2661,7 @@ mod resource_market_tests {
                 .get("buyer")
                 .unwrap()
                 .vector
-                .get("currency"),
+                .get("token),
             950
         );
         assert_eq!(
@@ -2687,7 +2690,7 @@ mod resource_market_tests {
         );
         assert_eq!(state.resource_market_trades.len(), 1);
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
-        assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
+        assert!(verify_resource_supply_conservation(&state, "token).unwrap());
     }
 
     #[test]
@@ -2712,8 +2715,8 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::RegisterDimension {
-                dimension_id: "currency".to_string(),
-                kind: ResourceDimensionKind::Currency,
+                dimension_id: "token.to_string(),
+                kind: ResourceDimensionKind::Token,
                 issuer_wallet_id: "buyer".to_string(),
                 max_supply: 100,
                 unit_value_base: 1,
@@ -2725,7 +2728,7 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::IssueResource {
-                dimension_id: "currency".to_string(),
+                dimension_id: "token.to_string(),
                 to_wallet_id: "buyer".to_string(),
                 amount: 50,
             },
@@ -2737,7 +2740,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "buy-cancel".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "buyer".to_string(),
                 side: ResourceMarketSide::Buy,
                 amount: 10,
@@ -2761,7 +2764,7 @@ mod resource_market_tests {
                 .get("buyer")
                 .unwrap()
                 .vector
-                .get("currency"),
+                .get("token),
             50
         );
         assert_eq!(
@@ -2772,7 +2775,7 @@ mod resource_market_tests {
                 .status,
             ResourceMarketOrderStatus::Cancelled
         );
-        assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
+        assert!(verify_resource_supply_conservation(&state, "token).unwrap());
     }
 
     #[test]
@@ -2796,8 +2799,8 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::RegisterDimension {
-                dimension_id: "currency".to_string(),
-                kind: ResourceDimensionKind::Currency,
+                dimension_id: "token.to_string(),
+                kind: ResourceDimensionKind::Token,
                 issuer_wallet_id: "buyer".to_string(),
                 max_supply: 100,
                 unit_value_base: 1,
@@ -2819,7 +2822,7 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::IssueResource {
-                dimension_id: "currency".to_string(),
+                dimension_id: "token.to_string(),
                 to_wallet_id: "buyer".to_string(),
                 amount: 100,
             },
@@ -2831,7 +2834,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "self-sell".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "seller".to_string(),
                 side: ResourceMarketSide::Sell,
                 amount: 5,
@@ -2846,7 +2849,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "self-buy".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "buyer".to_string(),
                 side: ResourceMarketSide::Buy,
                 amount: 5,
@@ -2860,7 +2863,7 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::ClearResourceMarket {
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
             },
             "same-owner",
             7,
@@ -2879,7 +2882,7 @@ mod resource_market_tests {
             ResourceMarketOrderStatus::Open
         );
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
-        assert!(verify_resource_supply_conservation(&state, "currency").unwrap());
+        assert!(verify_resource_supply_conservation(&state, "token).unwrap());
     }
 
     #[test]
@@ -2903,8 +2906,8 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::RegisterDimension {
-                dimension_id: "currency".to_string(),
-                kind: ResourceDimensionKind::Currency,
+                dimension_id: "token.to_string(),
+                kind: ResourceDimensionKind::Token,
                 issuer_wallet_id: "buyer".to_string(),
                 max_supply: 100,
                 unit_value_base: 1,
@@ -2928,7 +2931,7 @@ mod resource_market_tests {
             VectorEconomyAction::PlaceResourceOrder {
                 order_id: "expired-sell".to_string(),
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
                 wallet_id: "seller".to_string(),
                 side: ResourceMarketSide::Sell,
                 amount: 5,
@@ -2942,7 +2945,7 @@ mod resource_market_tests {
             &mut state,
             VectorEconomyAction::ClearResourceMarket {
                 dimension_id: "energy".to_string(),
-                quote_dimension_id: "currency".to_string(),
+                quote_dimension_id: "token.to_string(),
             },
             "buyer-owner",
             6,
@@ -3035,8 +3038,8 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::RegisterDimension {
-                dimension_id: "currency".to_string(),
-                kind: ResourceDimensionKind::Currency,
+                dimension_id: "token.to_string(),
+                kind: ResourceDimensionKind::Token,
                 issuer_wallet_id: "owner".to_string(),
                 max_supply: 100,
                 unit_value_base: 1,
@@ -3048,7 +3051,7 @@ mod resource_market_tests {
         execute(
             &mut state,
             VectorEconomyAction::IssueResource {
-                dimension_id: "currency".to_string(),
+                dimension_id: "token.to_string(),
                 to_wallet_id: "owner".to_string(),
                 amount: 50,
             },
@@ -3059,7 +3062,7 @@ mod resource_market_tests {
         let result = apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::ConsumeResource {
-                dimension_id: "currency".to_string(),
+                dimension_id: "token.to_string(),
                 wallet_id: "owner".to_string(),
                 amount: 10,
                 reason: "invalid_currency_burn".to_string(),
