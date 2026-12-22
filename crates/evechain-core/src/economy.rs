@@ -2918,6 +2918,18 @@ mod resource_market_tests {
             2_000,
         );
 
+        let manual_issue = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "authratio".to_string(),
+                to_wallet_id: "wallet-a".to_string(),
+                amount: 100,
+            },
+            "owner-a",
+            1_999,
+        );
+        assert!(matches!(manual_issue, Err(EvechainError::Authorization(_))));
+
         // The first call establishes the opt-in checkpoint and issues nothing.
         execute(
             &mut state,
