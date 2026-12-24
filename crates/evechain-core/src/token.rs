@@ -109,7 +109,7 @@ fn apply_create_token_inner(
 ) -> EResult<(TokenEntity, LedgerEvent)> {
     if dimensions != TOKEN_VECTOR_DIMENSIONS {
         return Err(EvechainError::DimensionInvariant(format!(
-            "token dimensions must be exactly 3 [token, authratio(au), energy], got {dimensions}"
+            "token dimensions must be exactly 4 [token, compute, energy, authratio(au)], got {dimensions}"
         )));
     }
     if drain_bps > 10_000 {
