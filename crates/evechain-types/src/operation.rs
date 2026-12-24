@@ -168,7 +168,7 @@ pub enum NetworkOperation {
     /// Create an Entity owned and initially controlled by the authenticated actor.
     /// Deterministic resource vectors, staking, projection and insurance operations.
     VectorEconomy {
-        action: VectorEconomyAction,
+        action: Box<VectorEconomyAction>,
     },
     CreateEntity {
         entity_id: String,

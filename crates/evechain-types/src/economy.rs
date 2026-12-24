@@ -1101,7 +1101,7 @@ pub enum VectorEconomyAction {
         evidence_ref: String,
         evidence_hash: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        evidence: Option<EquivocationEvidence>,
+        evidence: Option<Box<EquivocationEvidence>>,
     },
     CreateProjection {
         projection_id: String,

@@ -1165,14 +1165,14 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut ts,
         "creq",
         NetworkOperation::VectorEconomy {
-            action: VectorEconomyAction::RegisterDimension {
+            action: Box::new(VectorEconomyAction::RegisterDimension {
                 dimension_id: "compute".to_string(),
                 kind: ResourceDimensionKind::Compute,
                 issuer_wallet_id: w_a.clone(),
                 max_supply: 10_000,
                 unit_value_base: 2,
                 transferable: true,
-            },
+            }),
         },
     );
     commit_operation(
@@ -1183,11 +1183,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut ts,
         "creq",
         NetworkOperation::VectorEconomy {
-            action: VectorEconomyAction::IssueResource {
+            action: Box::new(VectorEconomyAction::IssueResource {
                 dimension_id: "compute".to_string(),
                 to_wallet_id: w_a.clone(),
                 amount: 1_000,
-            },
+            }),
         },
     );
     commit_operation(
@@ -1198,14 +1198,14 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut ts,
         "creq",
         NetworkOperation::VectorEconomy {
-            action: VectorEconomyAction::RegisterDimension {
+            action: Box::new(VectorEconomyAction::RegisterDimension {
                 dimension_id: "energy".to_string(),
                 kind: ResourceDimensionKind::Energy,
                 issuer_wallet_id: w_a.clone(),
                 max_supply: 10_000,
                 unit_value_base: 1,
                 transferable: true,
-            },
+            }),
         },
     );
     commit_operation(
@@ -1216,11 +1216,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut ts,
         "creq",
         NetworkOperation::VectorEconomy {
-            action: VectorEconomyAction::IssueResource {
+            action: Box::new(VectorEconomyAction::IssueResource {
                 dimension_id: "energy".to_string(),
                 to_wallet_id: w_a.clone(),
                 amount: 1_000,
-            },
+            }),
         },
     );
     // Automatic loan flow-capture and explicit repayment are real Token
@@ -1233,11 +1233,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut ts,
         "creq",
         NetworkOperation::VectorEconomy {
-            action: VectorEconomyAction::IssueResource {
+            action: Box::new(VectorEconomyAction::IssueResource {
                 dimension_id: "energy".to_string(),
                 to_wallet_id: w_b.clone(),
                 amount: 1_000,
-            },
+            }),
         },
     );
 
