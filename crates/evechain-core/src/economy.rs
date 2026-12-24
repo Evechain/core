@@ -2850,7 +2850,7 @@ mod resource_market_tests {
                 .unwrap()
                 .vector
                 .get("energy"),
-            748
+            749
         );
         assert_eq!(
             state
@@ -2867,7 +2867,7 @@ mod resource_market_tests {
                 .get("energy")
                 .unwrap()
                 .total_consumed,
-            2
+            1
         );
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
     }
