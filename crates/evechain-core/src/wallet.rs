@@ -1003,7 +1003,7 @@ mod wallet_account_snapshot_tests {
                 original_amount: 2,
                 remaining_amount: 2,
                 limit_price_base: 3,
-                escrow_wallet_id: market_escrow_wallet_id("market-order-one"),
+                escrow_wallet_id: "resource_market_escrow::market-order-one".to_string(),
                 created_at_ms: 1,
                 expires_at_ms: 100,
                 status: ResourceMarketOrderStatus::Open,
