@@ -33,3 +33,12 @@ A deployment must explicitly configure its network identity, genesis commitment,
 Security-sensitive changes require regression tests for unauthorized actors, revoked/expired keys, duplicate requests, replay, threshold failure, boundary amounts, malformed payloads, event tampering and conservation. Multi-node changes additionally require restart, retry, peer-isolation and malicious-message tests.
 
 A passing static-analysis or CI run is useful evidence, not a claim that the whole protocol has been independently audited. No audit or certification is implied by this policy.
+
+## Wallet read privacy
+
+Wallet list and balance endpoints are not a global private-ledger export.
+Unauthenticated GET reads are limited to wallets under explicitly public
+regions. Private wallet detail, account, reputation and vector projections
+require a signed `SignedWalletViewRequest` and an active `View` permission
+for that wallet. The signature is scoped to the network, wallet and exact
+read resource; stale, future-dated or cross-resource requests fail closed.
