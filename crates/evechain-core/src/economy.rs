@@ -2049,6 +2049,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                         .to_string(),
                 ));
             }
+            if !legacy_protocol {
+                // A payout mandate is consent, not an immortal capability. Check
+                // that its signing keys remain active and within their limits at
+                // the exact state transition that would debit the payout wallet.
+                verify_projection_payout_mandate(state, mandate, timestamp_ms)?;
+            }
             let max_loss = projection
                 .principal
                 .checked_mul(projection.max_loss_bps as u128)
