@@ -122,7 +122,7 @@ fn build_router_with_profile(
         )
         .route(
             "/v1/programs/:program_id",
-            get(routes::programs::get_program),
+            get(routes::programs::get_program).post(routes::programs::get_program_authorized),
         )
         .route(
             "/v1/programs/:program_id/status",
