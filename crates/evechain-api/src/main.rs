@@ -13,6 +13,7 @@ use evechain_core::replay::ReplayVerificationReport;
 use evechain_core::state::{GenesisConfig, NetworkLedgerState, TransactionReceipt};
 use evechain_core::supply::SupplyConservationBreakdown;
 use evechain_types::*;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing_subscriber::EnvFilter;
@@ -23,7 +24,7 @@ use tracing_subscriber::EnvFilter;
     about = "Evechain standalone Language & Health API service (attach evechain-node for full ledger consensus)"
 )]
 struct Args {
-    #[arg(long, env = "NETWORK_API_LISTEN_ADDR", default_value = "0.0.0.0:8080")]
+    #[arg(long, env = "NETWORK_API_LISTEN_ADDR", default_value = "127.0.0.1:8080")]
     bind: String,
 
     #[arg(long, env = "NETWORK_ID", default_value = "vector-sandbox-1")]
@@ -33,6 +34,35 @@ struct Args {
     profile: String,
 }
 
+fn validate_standalone_bind(profile: NetworkProfile, bind: &str) -> Result<(), EvechainError> {
+    let address = bind.parse::<SocketAddr>().map_err(|error| {
+        EvechainError::Validation(format!("invalid standalone API bind address `{bind}`: {error}"))
+    })?;
+    if profile == NetworkProfile::Live && !address.ip().is_loopback() {
+        return Err(EvechainError::Authorization(
+            "standalone evechain-api has no TLS termination; LIVE mode must bind loopback or use evechain-node with configured TLS"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod standalone_bind_tests {
+    use super::*;
+
+    #[test]
+    fn live_standalone_api_rejects_plaintext_public_bind() {
+        assert!(validate_standalone_bind(NetworkProfile::Live, "0.0.0.0:8080").is_err());
+        assert!(validate_standalone_bind(NetworkProfile::Live, "[::]:8080").is_err());
+        assert!(validate_standalone_bind(NetworkProfile::Live, "127.0.0.1:8080").is_ok());
+    }
+
+    #[test]
+    fn standalone_api_rejects_invalid_bind_addresses() {
+        assert!(validate_standalone_bind(NetworkProfile::Sandbox, "not-an-address").is_err());
+    }
+}
 struct DetachedApiBackend {
     network_id: String,
     profile: NetworkProfile,
@@ -233,6 +263,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "LIVE profile cannot use a sandbox network_id".to_string(),
         )) as Box<dyn std::error::Error + Send + Sync>);
     }
+    validate_standalone_bind(profile, &args.bind)?;
     let genesis = GenesisConfig::for_profile(profile, &args.network_id, "Evechain", Vec::new());
     let (ws_tx, _) = broadcast::channel(64);
     let backend: Arc<dyn NetworkNodeBackend> = Arc::new(DetachedApiBackend {
