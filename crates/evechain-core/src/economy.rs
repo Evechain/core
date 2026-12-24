@@ -349,7 +349,11 @@ pub(crate) fn move_asset(
     Ok(())
 }
 
-fn asset_balance(state: &NetworkLedgerState, asset: &EconomicAsset, wallet_id: &str) -> u128 {
+pub(crate) fn asset_balance(
+    state: &NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+) -> u128 {
     match asset {
         EconomicAsset::Token(token_id) => state
             .get_balance(token_id, wallet_id)
