@@ -1,9 +1,11 @@
 {
   "schema_version": 1,
   "project": "Evechain",
-  "protocol_version": "vector-network/2.1.0",
+  "protocol_version": "vector-network/2.2.0",
   "crate_version": "0.2.0",
   "manifest_digest_algorithm": "BLAKE3-256",
   "migration_policy": "fail-closed",
-  "supported_migration_digests": []
+  "supported_migration_digests": [
+    "db541350580bf11c6269d532539f4e41378ea48fd4a86b83058e1d9ae9d5e969"
+  ]
 }
