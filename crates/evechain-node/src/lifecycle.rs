@@ -2048,6 +2048,7 @@ async fn run_node_loop(
                             propagation_source,
                             Instant::now(),
                         );
+                        let mut accepted_gossip = None;
                         let decision = if message.data.len() > MAX_GOSSIP_MESSAGE_BYTES {
                             tracing::warn!(
                                 %propagation_source,
@@ -2063,29 +2064,32 @@ async fn run_node_loop(
                             );
                             gossipsub::MessageAcceptance::Ignore
                         } else {
-                            let decoded =
-                                serde_json::from_slice::<P2pGossipMessage>(&message.data);
-                            let membership = shared_membership.read().await.clone();
-                            match decoded.as_ref() {
-                                Ok(gossip) => match validate_gossip_message_for_forwarding(
-                                    gossip,
-                                    &engine,
-                                    &genesis,
-                                    &membership,
-                                    current_round,
-                                    now,
-                                ) {
-                                    Ok(true) => gossipsub::MessageAcceptance::Accept,
-                                    Ok(false) => gossipsub::MessageAcceptance::Ignore,
-                                    Err(error) => {
-                                        tracing::warn!(
-                                            %propagation_source,
-                                            error = %error,
-                                            "rejected invalid gossip before propagation"
-                                        );
-                                        gossipsub::MessageAcceptance::Reject
+                            match serde_json::from_slice::<P2pGossipMessage>(&message.data) {
+                                Ok(gossip) => {
+                                    let membership = shared_membership.read().await.clone();
+                                    match validate_gossip_message_for_forwarding(
+                                        &gossip,
+                                        &engine,
+                                        &genesis,
+                                        &membership,
+                                        current_round.load(Ordering::Relaxed),
+                                        now,
+                                    ) {
+                                        Ok(true) => {
+                                            accepted_gossip = Some(gossip);
+                                            gossipsub::MessageAcceptance::Accept
+                                        }
+                                        Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                        Err(error) => {
+                                            tracing::warn!(
+                                                %propagation_source,
+                                                error = %error,
+                                                "rejected invalid gossip before propagation"
+                                            );
+                                            gossipsub::MessageAcceptance::Reject
+                                        }
                                     }
-                                },
+                                }
                                 Err(error) => {
                                     tracing::warn!(
                                         %propagation_source,
@@ -2097,14 +2101,28 @@ async fn run_node_loop(
                             }
                         };
 
-                        let validation_recorded = swarm
+                        // Strict validation is fail-closed: a message is only
+                        // dispatched after libp2p confirms that its validation
+                        // result was recorded for this message ID.
+                        let validation_recorded = match swarm
                             .behaviour_mut()
                             .gossipsub
                             .report_message_validation_result(
                                 &message_id,
                                 &propagation_source,
                                 decision,
-                            );
+                            ) {
+                            Ok(recorded) => recorded,
+                            Err(error) => {
+                                tracing::warn!(
+                                    %propagation_source,
+                                    message_id = %message_id,
+                                    error = %error,
+                                    "failed to record gossip validation result"
+                                );
+                                false
+                            }
+                        };
                         if !validation_recorded {
                             tracing::debug!(
                                 %propagation_source,
@@ -2113,8 +2131,8 @@ async fn run_node_loop(
                             );
                         }
 
-                        if decision == gossipsub::MessageAcceptance::Accept {
-                            if let Ok(gossip) = decoded {
+                        if validation_recorded {
+                            if let Some(gossip) = accepted_gossip {
                                 handle_gossip_or_relay_message(
                                     gossip,
                                     &cfg,
