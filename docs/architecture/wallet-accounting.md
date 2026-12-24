@@ -38,9 +38,10 @@ wallet belongs to a region whose committed visibility is explicitly
 `GET /v1/wallets` lists only these public-region wallets; wallet detail,
 account, reputation and vector GET routes reject private wallets.
 
-Private reads use POST on the corresponding route with a
+Private wallet, loan and reputation reads use POST on the corresponding route with a
 `SignedWalletViewRequest`. Its Ed25519 signature binds the network ID, wallet
-ID, resource name (`DETAILS`, `ACCOUNT`, `REPUTATION` or `VECTOR`), actor
+ID, resource name (`DETAILS`, `ACCOUNT`, `REPUTATION`, `VECTOR`,
+`LOAN_DETAILS`, `AUTH_RATIO` or `BORROWING_POWER`), actor
 public key, request ID, nonce and timestamp under the
 `evechain/wallet-view/v1` domain. Requests older than five minutes, future
 dated requests, wrong-resource signatures, and signatures for another network
