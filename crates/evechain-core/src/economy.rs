@@ -3111,7 +3111,7 @@ mod tests {
             reason: "confirmed double-signing".to_string(),
             evidence_ref: evidence_ref.clone(),
             evidence_hash: evidence_hash.clone(),
-            evidence: Some(evidence.clone()),
+            evidence: Some(Box::new(evidence.clone())),
         };
         apply_vector_economy_action(&mut state, &slash, &validator_pubkey, 4).unwrap();
 
@@ -3138,7 +3138,7 @@ mod tests {
             reason: "forged incident".to_string(),
             evidence_ref: tampered_ref,
             evidence_hash: tampered_hash,
-            evidence: Some(tampered_evidence),
+            evidence: Some(Box::new(tampered_evidence)),
         };
         assert!(apply_vector_economy_action(&mut state, &invalid, &validator_pubkey, 5,).is_err());
         assert_eq!(state, before_tampered_slash);

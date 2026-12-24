@@ -1045,6 +1045,7 @@ mod wallet_account_snapshot_tests {
                 token_id: "token-a".to_string(),
                 borrower_wallet_id: "wallet-borrower".to_string(),
                 outstanding_amount: 30,
+                unbacked_amount: 0,
                 holdings: BTreeMap::from([("wallet-one".to_string(), 10)]),
                 due_at_ms: Some(500),
                 status: LoanObligationStatus::Active,
