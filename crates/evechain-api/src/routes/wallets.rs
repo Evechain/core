@@ -312,4 +312,71 @@ mod wallet_read_authorization_tests {
         assert!(wallet_is_public(&state, &wallet));
         assert!(require_public_wallet(&state, "wallet-a").is_ok());
     }
+
+    #[test]
+    fn private_wallet_reads_require_a_fresh_signed_view_permission() {
+        let genesis = evechain_types::GenesisConfig::for_profile(
+            evechain_types::NetworkProfile::Sandbox,
+            "wallet-view-auth-test",
+            "Wallet View Auth Test",
+            Vec::new(),
+        );
+        let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
+        let owner = evechain_types::KeypairMaterial::generate("wallet-owner");
+        let viewer = evechain_types::KeypairMaterial::generate("wallet-viewer");
+        let wallet = WalletEntity {
+            wallet_id: "private-wallet".to_string(),
+            name: "Private Wallet".to_string(),
+            region_id: "private-region".to_string(),
+            space_id: "private-space".to_string(),
+            ghost: false,
+            owner_pubkey: owner.public_key_hex.clone(),
+            authorized_keys: std::collections::BTreeMap::from([(
+                viewer.public_key_hex.clone(),
+                evechain_types::WalletKeyBinding {
+                    public_key_hex: viewer.public_key_hex.clone(),
+                    role: "viewer".to_string(),
+                    permissions: vec![WalletPermission::View],
+                    allowed_token_ids: Vec::new(),
+                    max_amount_per_op: None,
+                    expires_at_ms: None,
+                    revoked: false,
+                    revoked_at_ms: None,
+                    pop_nonce: None,
+                    added_by: owner.public_key_hex.clone(),
+                    added_at_ms: 1,
+                },
+            )]),
+            approval_threshold: 1,
+            receive_policy: Default::default(),
+            created_at_ms: 1,
+            version: 1,
+        };
+        state.wallets.insert(wallet.wallet_id.clone(), wallet);
+        let timestamp_ms = evechain_types::now_ms();
+        let mut request = SignedWalletViewRequest {
+            request_id: "private-account-read".to_string(),
+            network_id: state.network_id.clone(),
+            wallet_id: "private-wallet".to_string(),
+            resource: "ACCOUNT".to_string(),
+            actor_pubkey: viewer.public_key_hex.clone(),
+            nonce: 1,
+            timestamp_ms,
+            signature: String::new(),
+        };
+        request.signature = viewer.sign(&request.signing_bytes().unwrap()).unwrap();
+
+        assert!(authorize_wallet_view(&state, "private-wallet", "ACCOUNT", &request).is_ok());
+        assert!(require_public_wallet(&state, "private-wallet").is_err());
+
+        state
+            .wallets
+            .get_mut("private-wallet")
+            .unwrap()
+            .authorized_keys
+            .get_mut(&viewer.public_key_hex)
+            .unwrap()
+            .revoked = true;
+        assert!(authorize_wallet_view(&state, "private-wallet", "ACCOUNT", &request).is_err());
+    }
 }
