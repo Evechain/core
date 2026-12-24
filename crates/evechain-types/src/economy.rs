@@ -19,14 +19,9 @@ pub enum ResourceDimensionKind {
 }
 
 impl ResourceDimensionKind {
-    pub const ALL: [Self; 4] = [
-        Self::Token,
-        Self::Compute,
-        Self::Energy,
-        Self::AuthRatio,
-    ];
-
+    pub const ALL: [Self; 4] = [Self::Token, Self::Compute, Self::Energy, Self::AuthRatio];
     pub const fn canonical_id(self) -> &'static str {
+        match self {
         match self {
             Self::Token => "token",
             Self::Compute => "compute",
@@ -128,34 +123,36 @@ impl crate::token::TokenVector {
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<u128> {
-        ResourceDimensionKind::ALL.into_iter().try_fold(0u128, |total, kind| {
-            let dimension_id = kind.canonical_id();
-            let amount = self.get(dimension_id);
-            if amount == 0 {
-                return Ok(total);
-            }
-            let dimension = registry.get(dimension_id).ok_or_else(|| {
-                VNetworkError::Validation(format!(
-                    "resource vector references unregistered dimension {dimension_id}"
-                ))
-            })?;
-            let unit_value = dimension.effective_unit_value_base();
-            if unit_value == 0 {
-                return Err(VNetworkError::Validation(format!(
-                    "resource dimension {dimension_id} has no canonical valuation"
-                )));
-            }
-            let value = amount.checked_mul(unit_value).ok_or_else(|| {
-                VNetworkError::Validation(
-                    "resource vector magnitude multiplication overflow".to_string()
-                )
-            })?;
-            total.checked_add(value).ok_or_else(|| {
-                VNetworkError::Validation("resource vector magnitude overflow".to_string())
+        ResourceDimensionKind::ALL
+            .into_iter()
+            .try_fold(0u128, |total, kind| {
+                let dimension_id = kind.canonical_id();
+                let amount = self.get(dimension_id);
+                if amount == 0 {
+                    return Ok(total);
+                }
+                let dimension = registry.get(dimension_id).ok_or_else(|| {
+                    VNetworkError::Validation(format!(
+                        "resource vector references unregistered dimension {dimension_id}"
+                    ))
+                })?;
+                let unit_value = dimension.effective_unit_value_base();
+                if unit_value == 0 {
+                    return Err(VNetworkError::Validation(format!(
+                        "resource dimension {dimension_id} has no canonical valuation"
+                    )));
+                }
+                let value = amount.checked_mul(unit_value).ok_or_else(|| {
+                    VNetworkError::Validation(
+                        "resource vector magnitude multiplication overflow".to_string(),
+                    )
+                })?;
+                total.checked_add(value).ok_or_else(|| {
+                    VNetworkError::Validation("resource vector magnitude overflow".to_string())
+                })
             })
-        })
     }
-
+    pub fn direction_bps(
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
@@ -190,7 +187,7 @@ impl crate::token::TokenVector {
             let share = if index + 1 == entries.len() {
                 10_000u128.checked_sub(allocated).ok_or_else(|| {
                     VNetworkError::Validation(
-                        "resource vector direction rounding underflow".to_string()
+                        "resource vector direction rounding underflow".to_string(),
                     )
                 })?
             } else {
@@ -203,7 +200,7 @@ impl crate::token::TokenVector {
                 dimension_id.clone(),
                 u16::try_from(share).map_err(|_| {
                     VNetworkError::Validation(
-                        "resource vector direction exceeds basis-point range".to_string()
+                        "resource vector direction exceeds basis-point range".to_string(),
                     )
                 })?,
             );
@@ -372,16 +369,25 @@ impl<'de> Deserialize<'de> for ResourceVector {
         let mut result = Self::default();
         for (id, amount) in wire.dimensions {
             match id.as_str() {
-                "token" => result.checked_add("token", amount).map_err(D::Error::custom)?,
+                "token" => result
+                    .checked_add("token", amount)
+                    .map_err(D::Error::custom)?,
                 "currency" => {
-                    result.inner.checked_add("token", amount).map_err(D::Error::custom)?;
+                    result
+                        .inner
+                        .checked_add("token", amount)
+                        .map_err(D::Error::custom)?;
                     result.present.insert("currency");
                 }
-                "compute" => result.checked_add("compute", amount).map_err(D::Error::custom)?,
-                "energy" => result.checked_add("energy", amount).map_err(D::Error::custom)?,
-                "authratio" | "auth_ratio_au" => {
-                    result.checked_add("authratio", amount).map_err(D::Error::custom)?
-                }
+                "compute" => result
+                    .checked_add("compute", amount)
+                    .map_err(D::Error::custom)?,
+                "energy" => result
+                    .checked_add("energy", amount)
+                    .map_err(D::Error::custom)?,
+                "authratio" | "auth_ratio_au" => result
+                    .checked_add("authratio", amount)
+                    .map_err(D::Error::custom)?,
                 unsupported => {
                     return Err(D::Error::custom(format!(
                         "legacy resource dimension {unsupported} is unsupported; migrate to TOKEN, COMPUTE, ENERGY or AUTH_RATIO"
@@ -1116,7 +1122,10 @@ mod unified_resource_vector_tests {
     #[test]
     fn resource_and_token_vectors_share_the_same_four_coordinates() {
         let vector = ResourceVector::new_four(10, 20, 30, 40);
-        assert_eq!(vector.as_token_vector(), crate::TokenVector::new_four(10, 20, 30, 40));
+        assert_eq!(
+            vector.as_token_vector(),
+            crate::TokenVector::new_four(10, 20, 30, 40)
+        );
         assert_eq!(vector.get("token"), 10);
         assert_eq!(vector.get("compute"), 20);
         assert_eq!(vector.get("energy"), 30);
@@ -1133,16 +1142,18 @@ mod unified_resource_vector_tests {
             }
         });
         let vector: ResourceVector = serde_json::from_value(legacy.clone()).unwrap();
-        assert_eq!(vector.as_token_vector(), crate::TokenVector::new_four(0, 120, 35, 7));
+        assert_eq!(
+            vector.as_token_vector(),
+            crate::TokenVector::new_four(0, 120, 35, 7)
+        );
         assert_eq!(serde_json::to_value(&vector).unwrap(), legacy);
-
+        let legacy_currency = serde_json::json!({
         let legacy_currency = serde_json::json!({
             "dimensions": {
                 "currency": 50
             }
         });
-        let migrated: ResourceVector =
-            serde_json::from_value(legacy_currency.clone()).unwrap();
+        let migrated: ResourceVector = serde_json::from_value(legacy_currency.clone()).unwrap();
         assert_eq!(migrated.get("token"), 50);
         assert_eq!(serde_json::to_value(migrated).unwrap(), legacy_currency);
     }
@@ -1150,15 +1161,30 @@ mod unified_resource_vector_tests {
     #[test]
     fn unified_vector_magnitude_and_direction_use_market_prices() {
         let registry = BTreeMap::from([
-            ("token".to_string(), dimension("token", ResourceDimensionKind::Token, 1)),
-            ("compute".to_string(), dimension("compute", ResourceDimensionKind::Compute, 2)),
-            ("energy".to_string(), dimension("energy", ResourceDimensionKind::Energy, 3)),
-            ("authratio".to_string(), dimension("authratio", ResourceDimensionKind::AuthRatio, 4)),
+            (
+                "token".to_string(),
+                dimension("token", ResourceDimensionKind::Token, 1),
+            ),
+            (
+                "compute".to_string(),
+                dimension("compute", ResourceDimensionKind::Compute, 2),
+            ),
+            (
+                "energy".to_string(),
+                dimension("energy", ResourceDimensionKind::Energy, 3),
+            ),
+            (
+                "authratio".to_string(),
+                dimension("authratio", ResourceDimensionKind::AuthRatio, 4),
+            ),
         ]);
         let vector = ResourceVector::new_four(10, 20, 30, 40);
         assert_eq!(vector.magnitude_base_units(&registry).unwrap(), 300);
         let direction = vector.direction_bps(&registry).unwrap();
-        assert_eq!(direction.values().copied().map(u32::from).sum::<u32>(), 10_000);
+        assert_eq!(
+            direction.values().copied().map(u32::from).sum::<u32>(),
+            10_000
+        );
         assert_eq!(direction.get("token"), Some(&333));
         assert_eq!(direction.get("compute"), Some(&1_333));
         assert_eq!(direction.get("energy"), Some(&3_000));
@@ -1166,9 +1192,6 @@ mod unified_resource_vector_tests {
 
         let mut market_registry = registry;
         market_registry.get_mut("energy").unwrap().market_price_base = Some(5);
-        assert_eq!(
-            vector.magnitude_base_units(&market_registry).unwrap(),
-            360
-        );
+        assert_eq!(vector.magnitude_base_units(&market_registry).unwrap(), 360);
     }
 }
