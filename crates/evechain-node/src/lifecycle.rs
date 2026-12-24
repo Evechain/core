@@ -2084,18 +2084,18 @@ async fn run_node_loop(
                             }
                         }
 
-                        if let Err(error) = swarm
+                        let validation_recorded = swarm
                             .behaviour_mut()
                             .gossipsub
                             .report_message_validation_result(
                                 &message_id,
                                 &propagation_source,
                                 decision,
-                            )
-                        {
+                            );
+                        if !validation_recorded {
                             tracing::debug!(
                                 %propagation_source,
-                                error = %error,
+                                message_id = %message_id,
                                 "gossipsub message aged out before validation result was recorded"
                             );
                         }
