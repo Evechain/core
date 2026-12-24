@@ -1127,7 +1127,6 @@ mod transfer_vector_approval_tests {
         .expect("approval payload should be canonical")
     }
 
-
     fn wallet_for_authorization_test(
         wallet_id: &str,
         owner_pubkey: &str,
@@ -1312,6 +1311,7 @@ mod transfer_vector_approval_tests {
         state.logical_clock = u64::MAX;
         let before_balance = state.get_balance("token-1", "wallet-a").unwrap().clone();
         let before_token = state.tokens.get("token-1").unwrap().clone();
+        let before_events = state.events.clone();
 
         let result = apply_adjust_non_transferable_dimensions(
             &mut state,
@@ -1331,7 +1331,7 @@ mod transfer_vector_approval_tests {
         );
         assert_eq!(state.tokens.get("token-1"), Some(&before_token));
         assert_eq!(state.logical_clock, u64::MAX);
-        assert!(state.events.is_empty());
+        assert_eq!(state.events, before_events);
     }
 
     #[test]

@@ -2406,7 +2406,11 @@ mod tests {
             .unwrap()
             .approval_threshold = 2;
 
-        for permission in [WalletPermission::Send, WalletPermission::LoanInteract] {
+        for permission in [
+            WalletPermission::Send,
+            WalletPermission::Drain,
+            WalletPermission::LoanInteract,
+        ] {
             let result = verify_asset_permission(
                 &state,
                 &EconomicAsset::Resource("compute".to_string()),
