@@ -1593,6 +1593,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     rewards_by_source: BTreeMap::new(),
                     withdrawn_amount: 0,
                     slashed_total: 0,
+                    slash_history: Vec::new(),
                     early_exit_count: 0,
                     version: 1,
                 },
@@ -1825,7 +1826,9 @@ pub(crate) fn apply_vector_economy_action_inner(
         VectorEconomyAction::SlashStake {
             stake_id,
             amount,
-            reason: _,
+            reason,
+            evidence_ref,
+            evidence_hash,
         } => {
             if !is_active_signer(state, actor_pubkey) {
                 return Err(EvechainError::Authorization(
@@ -1857,6 +1860,14 @@ pub(crate) fn apply_vector_economy_action_inner(
             stake.slashed_total = stake.slashed_total.checked_add(*amount).ok_or_else(|| {
                 EvechainError::Validation("stake slash total overflow".to_string())
             })?;
+            stake.slash_history.push(StakeSlashRecord {
+                amount: *amount,
+                reason: reason.clone(),
+                evidence_ref: evidence_ref.clone(),
+                evidence_hash: evidence_hash.to_ascii_lowercase(),
+                actor_pubkey: actor_pubkey.to_string(),
+                timestamp_ms,
+            });
             if stake.amount == 0 {
                 stake.status = StakeStatus::Slashed;
             }
