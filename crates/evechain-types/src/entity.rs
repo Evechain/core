@@ -383,6 +383,31 @@ pub struct AuthRatioProfile {
     pub calculated_at_ms: u64,
 }
 
+/// Versioned wallet-level trust view derived only from committed ledger
+/// evidence. Scores are expressed in both integer percent and basis points;
+/// confidence is separate so an empty history is not confused with proof.
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletReputationSnapshot {
+    pub wallet_id: String,
+    pub score_percent: u8,
+    pub score_bps: u16,
+    pub confidence_bps: u16,
+    pub policy_version: u16,
+    pub token_profile_count: u32,
+    pub active_days_90d: u32,
+    pub distinct_operations_90d: u32,
+    pub independent_counterparties_90d: u32,
+    pub successful_repayment_count: u32,
+    pub default_count: u32,
+    pub early_unstake_count: u32,
+    pub successful_projection_count: u32,
+    pub failed_projection_count: u32,
+    pub score_breakdown: BTreeMap<String, u16>,
+    pub calculated_at_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BorrowingPower {
     pub wallet_id: String,
