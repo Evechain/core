@@ -653,6 +653,16 @@ pub enum StakeStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StakeSlashRecord {
+    pub amount: u128,
+    pub reason: String,
+    pub evidence_ref: String,
+    pub evidence_hash: String,
+    pub actor_pubkey: String,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StakePosition {
     pub stake_id: String,
     pub wallet_id: String,
@@ -673,6 +683,8 @@ pub struct StakePosition {
     #[serde(default)]
     pub withdrawn_amount: u128,
     pub slashed_total: u128,
+    #[serde(default)]
+    pub slash_history: Vec<StakeSlashRecord>,
     pub early_exit_count: u32,
     pub version: u64,
 }
@@ -961,6 +973,8 @@ pub enum VectorEconomyAction {
         stake_id: String,
         amount: u128,
         reason: String,
+        evidence_ref: String,
+        evidence_hash: String,
     },
     CreateProjection {
         projection_id: String,
@@ -1143,8 +1157,18 @@ impl VectorEconomyAction {
                 stake_id,
                 amount,
                 reason,
-            } if stake_id.trim().is_empty() || *amount == 0 || reason.trim().is_empty() => {
-                Err(bad("stake slashing requires an ID, positive amount and reason"))
+                evidence_ref,
+                evidence_hash,
+            } if stake_id.trim().is_empty()
+                || *amount == 0
+                || reason.trim().is_empty()
+                || evidence_ref.trim().is_empty()
+                || evidence_hash.len() != 64
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+            {
+                Err(bad(
+                    "stake slashing requires an ID, positive amount, reason, evidence reference and 32-byte evidence digest",
+                ))
             }
             Self::CreateProjection {
                 projection_id,
