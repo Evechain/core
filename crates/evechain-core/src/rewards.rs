@@ -313,7 +313,7 @@ fn distribute_transfer_fee_inner(
 
     if reserve_amount > 0 {
         let reserve_id = format!("reserve::network-rewards::{}", token.token_id);
-        credit_token_balance(
+        crate::economy::credit_token_balance_staged(
             state,
             &token.token_id,
             &reserve_id,
