@@ -97,8 +97,8 @@ pub async fn get_wallet_vector(
                 dimension.effective_unit_value_base().to_string(),
             )
         })
-        })
         .collect::<BTreeMap<_, _>>();
+
     let authratio_accruals = state
         .auth_ratio_accruals
         .values()
