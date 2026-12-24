@@ -1,6 +1,6 @@
 use crate::canonical::canonical_json_bytes;
-use crate::EquivocationEvidence;
 use crate::error::{VNetworkError, VResult};
+use crate::EquivocationEvidence;
 use serde::de::Error as DeError;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
