@@ -6,11 +6,13 @@ use std::collections::BTreeMap;
 pub const TOKEN_VECTOR_DIMENSIONS: usize = 4;
 pub const TOKEN_SCHEMA_VERSION: u16 = 4;
 
-/// Canonical four-dimensional Token vector:
-/// - Dimension 0: `token` — primary transferable currency.
-/// - Dimension 1: `compute` — transferable execution capacity.
-/// - Dimension 2: `energy` — transferable network-transport capacity.
-/// - Dimension 3: `auth_ratio_au` — transferable trust-credit units.
+/// Legacy per-token vector attached to one `TokenEntity` holding.
+/// Every `TokenBalanceRecord` is keyed by both TokenId and WalletId; its
+/// Compute/Energy/AuthRatio coordinates are scoped to that token and are not
+/// the wallet's shared resource balances. Those shared balances live in
+/// `ResourceVectorBalance` and must never be added to these coordinates.
+/// The four names are preserved in this wire type for v2.1 replay compatibility.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct TokenVector {
     pub token: u128,
