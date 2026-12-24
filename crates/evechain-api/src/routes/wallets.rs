@@ -99,6 +99,115 @@ pub(crate) fn loan_is_public(
         && wallet_id_is_public(state, &loan.borrower_wallet_id)
 }
 
+fn asset_is_public(state: &NetworkLedgerState, asset_id: &str) -> bool {
+    if let Some(token_id) = asset_id.strip_prefix("TOKEN:") {
+        return state
+            .tokens
+            .get(token_id)
+            .is_some_and(|token| token_is_public(state, token));
+    }
+    if let Some(dimension_id) = asset_id.strip_prefix("RESOURCE:") {
+        return state
+            .resource_dimensions
+            .get(dimension_id)
+            .is_some_and(|dimension| wallet_id_is_public(state, &dimension.issuer_wallet_id));
+    }
+    false
+}
+
+fn locked_position_is_public(
+    state: &NetworkLedgerState,
+    wallet_id: &str,
+    position: &evechain_types::WalletLockedPosition,
+) -> bool {
+    if !asset_is_public(state, &position.asset_id) {
+        return false;
+    }
+    match position.kind.as_str() {
+        "STAKE" => state.stakes.get(&position.position_id).is_some_and(|stake| {
+            stake.wallet_id == wallet_id && wallet_id_is_public(state, &stake.wallet_id)
+        }),
+        "PROJECTION_ESCROW" => state
+            .projections
+            .get(&position.position_id)
+            .is_some_and(|projection| {
+                projection.wallet_id == wallet_id
+                    && wallet_id_is_public(state, &projection.wallet_id)
+                    && wallet_id_is_public(state, &projection.payout_wallet_id)
+            }),
+        "LOAN_COLLATERAL" => state
+            .loans
+            .get(&position.position_id)
+            .is_some_and(|loan| loan_is_public(state, loan)),
+        "MARKET_ORDER_ESCROW" => state
+            .resource_market_orders
+            .get(&position.position_id)
+            .is_some_and(|order| {
+                order.wallet_id == wallet_id && wallet_id_is_public(state, &order.wallet_id)
+            }),
+        "INSURANCE_PROVIDER_CAPITAL" => state
+            .insurance_pools
+            .get(&position.position_id)
+            .is_some_and(|pool| {
+                wallet_id_is_public(state, &pool.owner_wallet_id)
+                    && pool
+                        .provider_contributions
+                        .keys()
+                        .all(|id| wallet_id_is_public(state, id))
+                    && pool
+                        .provider_rewards_accrued
+                        .keys()
+                        .all(|id| wallet_id_is_public(state, id))
+            }),
+        _ => false,
+    }
+}
+
+pub(crate) fn sanitize_public_wallet_account(
+    state: &NetworkLedgerState,
+    account: &mut evechain_types::WalletAccountSnapshot,
+) {
+    account.token_balances.retain(|token_id, _| {
+        state
+            .tokens
+            .get(token_id)
+            .is_some_and(|token| token_is_public(state, token))
+    });
+    account.shared_resources.retain(|dimension_id, _| {
+        if dimension_id == "token" && !state.resource_dimensions.contains_key(dimension_id) {
+            return true;
+        }
+        state
+            .resource_dimensions
+            .get(dimension_id)
+            .is_some_and(|dimension| wallet_id_is_public(state, &dimension.issuer_wallet_id))
+    });
+    if let Some(native_token_dimension) = state.resource_dimensions.get("token") {
+        if !wallet_id_is_public(state, &native_token_dimension.issuer_wallet_id) {
+            account.native_token_balance = "0".to_string();
+        }
+    }
+    account.locked_positions.retain(|position| {
+        locked_position_is_public(state, &account.wallet_id, position)
+    });
+    account.loan_obligations.retain(|obligation| {
+        state
+            .loans
+            .get(&obligation.loan_id)
+            .is_some_and(|loan| loan_is_public(state, loan))
+            && state
+                .loan_obligations
+                .get(&obligation.loan_id)
+                .is_some_and(|tag| {
+                    wallet_id_is_public(state, &tag.borrower_wallet_id)
+                        && tag
+                            .holdings
+                            .keys()
+                            .all(|wallet_id| wallet_id_is_public(state, wallet_id))
+                })
+    });
+}
+
 /// Unauthenticated wallet reads are limited to wallets in explicitly public
 /// regions. Missing or unknown region metadata fails closed.
 pub(crate) fn require_public_wallet(
@@ -198,11 +307,12 @@ pub async fn get_wallet_account(
 ) -> ApiResult<Json<serde_json::Value>> {
     let state = app.backend.state_snapshot().await;
     require_public_wallet(&state, &wallet_id)?;
-    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+    let mut account = evechain_core::wallet::compute_wallet_account_snapshot(
         &state,
         &wallet_id,
         evechain_types::now_ms(),
     )?;
+    sanitize_public_wallet_account(&state, &mut account);
     serde_json::to_value(account).map(Json).map_err(|error| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -241,14 +351,21 @@ pub async fn get_wallet(
     let balances: Vec<_> = state
         .balances
         .values()
-        .filter(|b| b.wallet_id == w.wallet_id)
+        .filter(|balance| {
+            balance.wallet_id == w.wallet_id
+                && state
+                    .tokens
+                    .get(&balance.token_id)
+                    .is_some_and(|token| token_is_public(&state, token))
+        })
         .cloned()
         .collect();
-    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+    let mut account = evechain_core::wallet::compute_wallet_account_snapshot(
         &state,
         &w.wallet_id,
         evechain_types::now_ms(),
     )?;
+    sanitize_public_wallet_account(&state, &mut account);
     Ok(Json(serde_json::json!({
         "wallet": w,
         "balances": balances,
