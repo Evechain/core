@@ -57,6 +57,128 @@ pub fn compute_wallet_account_snapshot(
             ])
         });
 
+    let mut locked_positions = Vec::<WalletLockedPosition>::new();
+    for stake in state.stakes.values().filter(|stake| {
+        stake.wallet_id == wallet.wallet_id
+            && matches!(stake.status, StakeStatus::Active | StakeStatus::UnstakeRequested)
+            && stake.amount > 0
+    }) {
+        locked_positions.push(WalletLockedPosition {
+            kind: "STAKE".to_string(),
+            position_id: stake.stake_id.clone(),
+            asset_id: match &stake.asset {
+                EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+            },
+            amount: stake.amount.to_string(),
+            status: format!("{:?}", stake.status).to_ascii_uppercase(),
+        });
+    }
+
+    for projection in state.projections.values().filter(|projection| {
+        projection.wallet_id == wallet.wallet_id
+            && projection.status == ProjectionStatus::Active
+            && projection.principal > 0
+    }) {
+        locked_positions.push(WalletLockedPosition {
+            kind: "PROJECTION_ESCROW".to_string(),
+            position_id: projection.projection_id.clone(),
+            asset_id: match &projection.asset {
+                EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+            },
+            amount: projection.principal.to_string(),
+            status: "ACTIVE".to_string(),
+        });
+    }
+
+    for loan in state.loans.values().filter(|loan| {
+        loan.borrower_wallet_id == wallet.wallet_id && loan.collateral_locked > 0
+    }) {
+        let collateral_token = if loan.collateral_token_id.is_empty() {
+            &loan.token_id
+        } else {
+            &loan.collateral_token_id
+        };
+        locked_positions.push(WalletLockedPosition {
+            kind: "LOAN_COLLATERAL".to_string(),
+            position_id: loan.loan_id.clone(),
+            asset_id: format!("TOKEN:{collateral_token}"),
+            amount: loan.collateral_locked.to_string(),
+            status: format!("{:?}", loan.status).to_ascii_uppercase(),
+        });
+    }
+
+    for order in state.resource_market_orders.values().filter(|order| {
+        order.wallet_id == wallet.wallet_id && order.status == ResourceMarketOrderStatus::Open
+    }) {
+        let (asset_id, reserved_amount) = match order.side {
+            ResourceMarketSide::Sell => (
+                format!("RESOURCE:{}", order.dimension_id),
+                order.remaining_amount,
+            ),
+            ResourceMarketSide::Buy => (
+                format!("RESOURCE:{}", order.quote_dimension_id),
+                order
+                    .remaining_amount
+                    .checked_mul(order.limit_price_base)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(format!(
+                            "market reserve overflow in wallet snapshot for order {}",
+                            order.order_id
+                        ))
+                    })?,
+            ),
+        };
+        if reserved_amount > 0 {
+            locked_positions.push(WalletLockedPosition {
+                kind: "MARKET_ORDER_ESCROW".to_string(),
+                position_id: order.order_id.clone(),
+                asset_id,
+                amount: reserved_amount.to_string(),
+                status: "OPEN".to_string(),
+            });
+        }
+    }
+
+    for pool in state.insurance_pools.values() {
+        if let Some(amount) = pool.provider_contributions.get(&wallet.wallet_id) {
+            if *amount > 0 {
+                locked_positions.push(WalletLockedPosition {
+                    kind: "INSURANCE_PROVIDER_CAPITAL".to_string(),
+                    position_id: pool.pool_id.clone(),
+                    asset_id: match &pool.asset {
+                        EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                        EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+                    },
+                    amount: amount.to_string(),
+                    status: "COMMITTED".to_string(),
+                });
+            }
+        }
+    }
+    locked_positions.sort_by(|left, right| {
+        (&left.kind, &left.position_id).cmp(&(&right.kind, &right.position_id))
+    });
+
+    let loan_obligations = state
+        .loan_obligations
+        .values()
+        .filter_map(|tag| {
+            let held_amount = tag.holdings.get(&wallet.wallet_id).copied().unwrap_or(0);
+            (tag.status == LoanObligationStatus::Active && held_amount > 0).then(|| {
+                WalletLoanObligation {
+                    loan_id: tag.loan_id.clone(),
+                    token_id: tag.token_id.clone(),
+                    held_amount: held_amount.to_string(),
+                    total_outstanding: tag.outstanding_amount.to_string(),
+                    due_at_ms: tag.due_at_ms,
+                    status: tag.status,
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+
     Ok(WalletAccountSnapshot {
         wallet_id: wallet.wallet_id.clone(),
         token_balances,
@@ -64,6 +186,8 @@ pub fn compute_wallet_account_snapshot(
             .map(|balance| balance.vector.token.to_string())
             .unwrap_or_else(|| "0".to_string()),
         shared_resources,
+        locked_positions,
+        loan_obligations,
         valuation_time_ms,
         token_balance_version,
         resource_balance_version: resource_balance.map(|balance| balance.version).unwrap_or(0),
