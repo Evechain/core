@@ -136,9 +136,7 @@ fn commit_operation(
             current_timestamp,
         )
         .unwrap_or_else(|error| {
-            panic!(
-                "signed test operation {request_id} ({operation:?}) should stage: {error:?}"
-            )
+            panic!("signed test operation {request_id} ({operation:?}) should stage: {error:?}")
         });
     let certificate = sign_qc(&staged.proposal, signer, current_timestamp);
     engine
