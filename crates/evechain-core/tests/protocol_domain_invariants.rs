@@ -1266,6 +1266,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             contract_id: economic_contract,
             action: "vector_economy".to_string(),
             args: serde_json::json!({
+                "compute_payer_wallet_id": w_a.clone(),
                 "economic_action": {
                     "action": "CREATE_STAKE",
                     "payload": {
@@ -1410,7 +1411,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "deposit".to_string(),
-            args: serde_json::json!({ "token": tok.clone(), "from_wallet": w_a.clone(), "amount": 1_500 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "from_wallet": w_a.clone(), "amount": 1_500 }),
         },
     );
     assert_eq!(
@@ -1441,7 +1442,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut engine.state,
         &contract_id,
         "release",
-        serde_json::json!({ "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 9_999 }),
+        serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 9_999 }),
         &owner_kp.public_key_hex,
         2_060,
     )
@@ -1468,7 +1469,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "release".to_string(),
-            args: serde_json::json!({ "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 500 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 500 }),
         },
     );
     assert_eq!(
@@ -1492,7 +1493,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "increment".to_string(),
-            args: serde_json::json!({ "key": "counter", "delta": 3 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "key": "counter", "delta": 3 }),
         },
     );
     assert_eq!(
@@ -1584,7 +1585,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut contract_probe_state,
         &ungated_contract.contract_id,
         "increment",
-        serde_json::json!({ "key": "counter", "delta": 1 }),
+        serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "key": "counter", "delta": 1 }),
         &owner_kp.public_key_hex,
         2_066,
     )
