@@ -126,7 +126,7 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     let mut weighted_score_sum = 0u128;
     let mut confidence_sum = 0u128;
     let mut contributing_profiles = 0u128;
-    let mut contributing_profiles = 0u128;
+
     for token in state.tokens.values() {
         let profile =
             compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
