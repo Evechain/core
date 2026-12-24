@@ -62,6 +62,16 @@ impl TokenTransportIntent {
                 )));
             }
         }
+        if !crate::protocol_version::is_protocol_version_supported(
+            &self.source_protocol_version,
+        ) || !crate::protocol_version::is_protocol_version_supported(
+            &self.destination_protocol_version,
+        ) {
+            return Err(VNetworkError::ProfileMismatch(
+                "transport intent uses an unsupported source or destination protocol version"
+                    .to_string(),
+            ));
+        }
         if self.source_network_id == self.destination_network_id {
             return Err(VNetworkError::Validation(
                 "token transport requires distinct source and destination networks".to_string(),
@@ -168,6 +178,7 @@ impl TokenTransportCertificate {
             &self.origin_lock_certificate,
             &self.intent.source_network_id,
             &self.intent.source_genesis_commitment,
+            &self.intent.source_protocol_version,
             &self.intent_digest,
             "TOKEN_TRANSPORT_LOCK",
         )?;
@@ -175,6 +186,7 @@ impl TokenTransportCertificate {
             &self.destination_acceptance_certificate,
             &self.intent.destination_network_id,
             &self.intent.destination_genesis_commitment,
+            &self.intent.destination_protocol_version,
             &self.acceptance_digest()?,
             "TOKEN_TRANSPORT_ACCEPT",
         )?;
@@ -185,7 +197,11 @@ impl TokenTransportCertificate {
                 "transport certificates must reference committed non-genesis heights".to_string(),
             ));
         }
-        if self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
+        if self.destination_acceptance_certificate.finalized_at_ms
+            < self.origin_lock_certificate.finalized_at_ms
+            || self.origin_lock_certificate.finalized_at_ms >= self.intent.expires_at_ms
+            || self.destination_acceptance_certificate.finalized_at_ms >= self.intent.expires_at_ms
+            || self.created_at_ms < self.destination_acceptance_certificate.finalized_at_ms
             || self.created_at_ms >= self.intent.expires_at_ms
         {
             return Err(VNetworkError::Consensus(
@@ -210,6 +226,7 @@ impl TokenTransportCertificate {
         certificate: &QuorumCertificate,
         network_id: &str,
         genesis_commitment: &str,
+        protocol_version: &str,
         expected_digest: &str,
         phase: &str,
     ) -> VResult<()> {
@@ -217,6 +234,7 @@ impl TokenTransportCertificate {
         certificate.verify_certificate_id()?;
         if certificate.network_id != network_id
             || certificate.genesis_commitment != genesis_commitment
+            || certificate.protocol_version != protocol_version
             || certificate.proposal_digest != expected_digest
             || certificate.operation_scope != expected_scope
             || certificate.support_phase != SupportPhase::Commit
