@@ -205,7 +205,8 @@ fn build_router_with_profile(
         )
         .route(
             "/v1/transactions/:transaction_id",
-            get(routes::transactions::get_transaction),
+            get(routes::transactions::get_transaction)
+                .post(routes::transactions::get_transaction_authorized),
         )
         .route(
             "/v1/contracts",
