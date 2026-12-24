@@ -588,6 +588,86 @@ pub enum ProjectionStatus {
     Settled,
 }
 
+/// Payout-wallet consent for one projection. The approvals sign every field
+/// that can cause a debit, including the asset, beneficiary, principal, limits,
+/// settlement start, expiry, network and protocol domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectionPayoutMandate {
+    pub projection_id: String,
+    pub destination_wallet_id: String,
+    pub payout_wallet_id: String,
+    pub asset: EconomicAsset,
+    pub principal: u128,
+    pub max_gain: u128,
+    pub max_loss_bps: u16,
+    pub not_before_ms: u64,
+    pub expires_at_ms: u64,
+    pub nonce: String,
+    pub approvals: Vec<(String, String)>,
+}
+
+impl Default for ProjectionPayoutMandate {
+    fn default() -> Self {
+        Self {
+            projection_id: String::new(),
+            destination_wallet_id: String::new(),
+            payout_wallet_id: String::new(),
+            asset: EconomicAsset::Token(String::new()),
+            principal: 0,
+            max_gain: 0,
+            max_loss_bps: 0,
+            not_before_ms: 0,
+            expires_at_ms: 0,
+            nonce: String::new(),
+            approvals: Vec::new(),
+        }
+    }
+}
+
+impl ProjectionPayoutMandate {
+    pub fn validate(&self) -> VResult<()> {
+        let valid = !self.projection_id.trim().is_empty()
+            && !self.destination_wallet_id.trim().is_empty()
+            && !self.payout_wallet_id.trim().is_empty()
+            && !self.asset.id().trim().is_empty()
+            && self.principal > 0
+            && self.max_gain <= self.principal
+            && self.max_loss_bps <= 10_000
+            && self.not_before_ms > 0
+            && self.expires_at_ms > self.not_before_ms
+            && !self.nonce.trim().is_empty()
+            && !self.approvals.is_empty()
+            && self.approvals.iter().all(|(public_key, signature)| {
+                !public_key.trim().is_empty() && !signature.trim().is_empty()
+            });
+        if !valid {
+            return Err(VNetworkError::Validation(
+                "projection payout mandate is incomplete or has unsafe limits".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn signing_bytes(&self, network_id: &str, protocol_version: &str) -> VResult<Vec<u8>> {
+        self.validate()?;
+        canonical_json_bytes(&serde_json::json!({
+            "asset": self.asset,
+            "destination_wallet_id": self.destination_wallet_id,
+            "domain": "evechain/projection-payout-mandate/v1",
+            "expires_at_ms": self.expires_at_ms,
+            "max_gain": self.max_gain.to_string(),
+            "max_loss_bps": self.max_loss_bps,
+            "network_id": network_id,
+            "nonce": self.nonce,
+            "not_before_ms": self.not_before_ms,
+            "principal": self.principal.to_string(),
+            "projection_id": self.projection_id,
+            "protocol_version": protocol_version,
+            "payout_wallet_id": self.payout_wallet_id,
+        }))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectionPosition {
     pub projection_id: String,
@@ -595,6 +675,8 @@ pub struct ProjectionPosition {
     pub asset: EconomicAsset,
     pub principal: u128,
     pub payout_wallet_id: String,
+    #[serde(default)]
+    pub payout_mandate: ProjectionPayoutMandate,
     pub created_at_ms: u64,
     pub settlement_after_ms: u64,
     pub max_loss_bps: u16,
@@ -603,6 +685,10 @@ pub struct ProjectionPosition {
     pub gain_amount: u128,
     pub outcome_tag: Option<String>,
     pub outcome_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_evidence_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_evidence_hash: Option<String>,
     pub version: u64,
 }
 
@@ -775,12 +861,16 @@ pub enum VectorEconomyAction {
         payout_wallet_id: String,
         settlement_after_ms: u64,
         max_loss_bps: u16,
+        #[serde(default)]
+        payout_mandate: ProjectionPayoutMandate,
     },
     SettleProjection {
         projection_id: String,
         gain: u128,
         loss: u128,
         outcome_tag: String,
+        evidence_ref: String,
+        evidence_hash: String,
     },
     CreateInsurancePool {
         pool_id: String,
@@ -965,12 +1055,46 @@ impl VectorEconomyAction {
             {
                 Err(bad("invalid projection parameters"))
             }
+            Self::CreateProjection {
+                projection_id,
+                wallet_id,
+                asset,
+                amount,
+                payout_wallet_id,
+                settlement_after_ms,
+                max_loss_bps,
+                payout_mandate,
+            } => {
+                payout_mandate.validate()?;
+                if payout_mandate.projection_id != *projection_id
+                    || payout_mandate.destination_wallet_id != *wallet_id
+                    || payout_mandate.payout_wallet_id != *payout_wallet_id
+                    || payout_mandate.asset != *asset
+                    || payout_mandate.principal != *amount
+                    || payout_mandate.max_loss_bps != *max_loss_bps
+                    || payout_mandate.not_before_ms != *settlement_after_ms
+                {
+                    return Err(bad(
+                        "projection payout mandate does not bind the exact projection terms",
+                    ));
+                }
+                Ok(())
+            }
             Self::SettleProjection {
                 projection_id,
                 outcome_tag,
+                evidence_ref,
+                evidence_hash,
                 ..
-            } if projection_id.trim().is_empty() || outcome_tag.trim().is_empty() => {
-                Err(bad("projection settlement requires an ID and outcome tag"))
+            } if projection_id.trim().is_empty()
+                || outcome_tag.trim().is_empty()
+                || evidence_ref.trim().is_empty()
+                || evidence_hash.len() != 64
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+            {
+                Err(bad(
+                    "projection settlement requires an ID, outcome tag and a 32-byte evidence digest reference",
+                ))
             }
             Self::CreateInsurancePool {
                 pool_id,
