@@ -2202,6 +2202,7 @@ mod loan_obligation_tests {
                 token_id: "token_1".to_string(),
                 borrower_wallet_id: "wallet_borrower".to_string(),
                 outstanding_amount: 500,
+                unbacked_amount: 0,
                 holdings: BTreeMap::from([("wallet_borrower".to_string(), 500)]),
                 due_at_ms: Some(10_000),
                 status: LoanObligationStatus::Active,
@@ -2255,6 +2256,7 @@ mod loan_obligation_tests {
                     token_id: "token_1".to_string(),
                     borrower_wallet_id: "wallet_borrower".to_string(),
                     outstanding_amount: 80,
+                unbacked_amount: 0,
                     holdings: BTreeMap::from([("wallet_borrower".to_string(), 80)]),
                     due_at_ms: Some(due_at_ms),
                     status: LoanObligationStatus::Active,
@@ -2306,6 +2308,7 @@ mod loan_obligation_tests {
                 token_id: "token_1".to_string(),
                 borrower_wallet_id: "wallet_borrower".to_string(),
                 outstanding_amount: 300,
+                unbacked_amount: 0,
                 holdings: BTreeMap::from([
                     ("wallet_borrower".to_string(), 100),
                     ("wallet_recipient".to_string(), 200),
