@@ -65,3 +65,11 @@ Do not manually edit ledger state or delete an activation event. Once the protoc
 ## Migration scope and compatibility notes
 
 This migration handles active legacy projections without payout mandates. It does not merge the historical non-token coordinates stored inside per-token TokenVectors into the wallet-wide ResourceVector registry. Those coordinates remain scoped to their TokenId and are returned separately as legacy compatibility fields. A future consolidation requires its own descriptor, supply-preserving migration, unit/issuer policy and replay tests.
+
+## Validator slashing compatibility
+
+Protocol v2.2.0 requires a complete cryptographically verified equivocation
+proof for validator stake slashing. The proof is bound to the network,
+genesis, protocol, historical signer epoch and stake owner. A legacy v2.1
+slash event without a typed proof remains replayable with its historical wire
+shape; a typed v2.2 proof is only accepted after the protocol upgrade.
