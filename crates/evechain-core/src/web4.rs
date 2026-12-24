@@ -166,6 +166,10 @@ pub fn apply_execute_entity_action(
 ) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
+    // The payer is protocol metadata carried by the signed operation, not an
+    // argument visible to the entity action implementation.
+    let mut action_args = args.clone();
+    let requested_compute_payer = action_args.remove("compute_payer_wallet_id");
     let entity = state
         .entities
         .get(entity_id)
@@ -232,15 +236,16 @@ pub fn apply_execute_entity_action(
         .checked_add(input_bytes.div_ceil(64))
         .ok_or_else(|| EvechainError::Validation("entity Compute cost overflow".to_string()))?;
     let before_hash = state.compute_state_root()?;
-    let compute_payer_wallet = crate::economy::consume_resource_from_actor(
+    let compute_payer_wallet = crate::economy::consume_resource_from_explicit_wallet(
         state,
         "compute",
+        requested_compute_payer.as_deref(),
         compute_units,
         actor_pubkey,
         "entity_action_execution",
         timestamp_ms,
     )?;
-    let updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
+    let updated = apply_entity_action_to_record(entity, action, &action_args, timestamp_ms)?;
     updated.validate()?;
     state
         .entities
