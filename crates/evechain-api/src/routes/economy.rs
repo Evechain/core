@@ -102,11 +102,26 @@ fn wallet_vector_response(
     state: &evechain_core::state::NetworkLedgerState,
     wallet_id: &str,
 ) -> Json<serde_json::Value> {
-    let resource_vector = state
+    let full_resource_vector = state
         .resource_balances
         .get(wallet_id)
         .map(|record| record.vector.clone())
         .unwrap_or_default();
+    let mut resource_vector = full_resource_vector.clone();
+    let mut visible_dimensions = BTreeMap::new();
+    for (dimension_id, dimension) in &state.resource_dimensions {
+        if wallet_id_is_public(state, &dimension.issuer_wallet_id) {
+            visible_dimensions.insert(dimension_id.clone(), dimension.clone());
+        } else {
+            // The amount is read from this same immutable vector, so subtracting
+            // it from the clone cannot underflow; this removes the private unit
+            // from public valuation and response fields.
+            let hidden_amount = resource_vector.get(dimension_id);
+            if hidden_amount > 0 {
+                let _ = resource_vector.checked_sub(dimension_id, hidden_amount);
+            }
+        }
+    }
 
     let vector = json!({
         "token": resource_vector.get("token").to_string(),
@@ -117,7 +132,7 @@ fn wallet_vector_response(
 
     let mut token_assets = BTreeMap::new();
     let mut token_components = BTreeMap::new();
-    for token in state.tokens.values() {
+    for token in state.tokens.values().filter(|token| super::wallets::token_is_public(state, token)) {
         if let Some(balance) = state.get_balance(&token.token_id, wallet_id) {
             token_assets.insert(token.token_id.clone(), balance.vector.token.to_string());
             token_components.insert(
@@ -135,15 +150,14 @@ fn wallet_vector_response(
 
     let valuation_time_ms = now_ms();
     let magnitude = resource_vector
-        .magnitude_base_units_at(&state.resource_dimensions, valuation_time_ms)
+        .magnitude_base_units_at(&visible_dimensions, valuation_time_ms)
         .ok()
         .map(|value| value.to_string());
     let direction = resource_vector
-        .direction_bps_at(&state.resource_dimensions, valuation_time_ms)
+        .direction_bps_at(&visible_dimensions, valuation_time_ms)
         .ok()
         .unwrap_or_default();
-    let market_prices = state
-        .resource_dimensions
+    let market_prices = visible_dimensions
         .iter()
         .map(|(id, dimension)| {
             (
@@ -154,8 +168,7 @@ fn wallet_vector_response(
             )
         })
         .collect::<BTreeMap<_, _>>();
-    let market_price_metadata = state
-        .resource_dimensions
+    let market_price_metadata = visible_dimensions
         .iter()
         .map(|(id, dimension)| {
             (
