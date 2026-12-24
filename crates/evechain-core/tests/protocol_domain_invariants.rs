@@ -1406,6 +1406,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             .copied(),
         Some(1_500)
     );
+    assert_eq!(engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"), 999, "contract escrow deposit must not consume transport Energy");
 
     // Excessive release fails atomically leaving escrow & wallet balances intact
     assert!(apply_execute_contract(
@@ -1442,6 +1443,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             args: serde_json::json!({ "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 500 }),
         },
     );
+    assert_eq!(engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"), 999, "contract escrow release must not consume transport Energy");
     commit_operation(
         &mut engine,
         &val_kp,
@@ -1478,6 +1480,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         Some(1_000)
     );
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());
+    assert_eq!(engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"), 999, "Compute-only contract action must not consume transport Energy");
 
     // Closing a contract must not wrap the sum of its escrow records.
     let mut overflow_contract_state = engine.state.clone();
@@ -1548,6 +1551,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     );
 
     // Loan with missing maturity CANNOT liquidate unless defaulted, and partial draw <= principal
+    assert_eq!(engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"), 999, "loan collateral escrow movement must not consume transport Energy");
     let no_mat_loan = commit_operation(
         &mut engine,
         &val_kp,
@@ -1588,6 +1592,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             .disbursed_amount,
         400
     );
+    assert_eq!(
+        engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"),
+        998,
+        "the one same-region protocol loan draw should consume exactly one Energy unit"
+    );
     // Drawing more than remaining facility (600) MUST fail
     assert!(apply_execute_loan(
         &mut engine.state,
@@ -1608,6 +1617,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         2_071
     )
     .is_err());
+    assert_eq!(engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"), 998, "failed draw/liquidation probes must leave Energy untouched");
     // A new incoming transfer captures 10% of its net amount for the active loan.
     // The same-region drain is 10 bps, so 1,000 sent yields 999 and captures 99.
     commit_operation(
