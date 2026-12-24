@@ -135,7 +135,11 @@ fn commit_operation(
             |bytes| signer.sign(bytes),
             current_timestamp,
         )
-        .expect("signed test operation should stage");
+        .unwrap_or_else(|error| {
+            panic!(
+                "signed test operation {request_id} ({operation:?}) should stage: {error:?}"
+            )
+        });
     let certificate = sign_qc(&staged.proposal, signer, current_timestamp);
     engine
         .commit_proposal_with_qc(&staged.proposal, &certificate, current_timestamp)
@@ -1284,6 +1288,17 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert!(
         evechain_core::economy::verify_resource_supply_conservation(&engine.state, "compute")
             .unwrap()
+    );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        1_000,
+        "Compute-backed contract execution must not consume Energy reserved for Token transport"
     );
 
     commit_operation(
