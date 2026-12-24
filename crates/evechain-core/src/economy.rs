@@ -1953,6 +1953,18 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "projection {projection_id} already exists"
                 )));
             }
+            if !payout_mandate.is_legacy()
+                && state.projections.values().any(|existing| {
+                    !existing.payout_mandate.is_legacy()
+                        && existing.payout_mandate.payout_wallet_id == payout_mandate.payout_wallet_id
+                        && existing.payout_mandate.nonce == payout_mandate.nonce
+                })
+            {
+                return Err(EvechainError::ReplayRejected(
+                    "projection payout mandate nonce has already been used by this wallet"
+                        .to_string(),
+                ));
+            }
             verify_asset_exists(state, asset)?;
             verify_asset_permission(
                 state,
