@@ -517,6 +517,16 @@ pub fn apply_deeco_trade(
     state: &mut NetworkLedgerState,
     params: DeEcoTradeParams<'_>,
 ) -> EResult<(DeEcoTradeRecord, Vec<LedgerEvent>)> {
+    let mut staged = state.clone();
+    let result = apply_deeco_trade_inner(&mut staged, params)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_deeco_trade_inner(
+    state: &mut NetworkLedgerState,
+    params: DeEcoTradeParams<'_>,
+) -> EResult<(DeEcoTradeRecord, Vec<LedgerEvent>)> {
     let DeEcoTradeParams {
         economy_id,
         trade_id,
@@ -765,6 +775,29 @@ fn economy_local_money_supply(
 }
 
 pub fn apply_deeco_open_market(
+    state: &mut NetworkLedgerState,
+    economy_id: &str,
+    action: &str,
+    wallet_id: &str,
+    amount: u128,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<Vec<LedgerEvent>> {
+    let mut staged = state.clone();
+    let events = apply_deeco_open_market_inner(
+        &mut staged,
+        economy_id,
+        action,
+        wallet_id,
+        amount,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
+    *state = staged;
+    Ok(events)
+}
+
+fn apply_deeco_open_market_inner(
     state: &mut NetworkLedgerState,
     economy_id: &str,
     action: &str,

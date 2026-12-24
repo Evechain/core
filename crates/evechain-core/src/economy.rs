@@ -169,6 +169,36 @@ fn debit_asset(
     Ok(())
 }
 
+pub(crate) fn credit_token_balance_staged(
+    state: &mut NetworkLedgerState,
+    token_id: &str,
+    wallet_id: &str,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    verify_token_exists(state, token_id)?;
+    let key = NetworkLedgerState::balance_key(token_id, wallet_id);
+    let mut balance = state
+        .balances
+        .get(&key)
+        .cloned()
+        .unwrap_or(TokenBalanceRecord {
+            token_id: token_id.to_string(),
+            wallet_id: wallet_id.to_string(),
+            vector: TokenVector::zero(),
+            updated_at_ms: timestamp_ms,
+            version: 0,
+        });
+    balance.vector = balance.vector.checked_add_token(amount)?;
+    balance.updated_at_ms = timestamp_ms;
+    balance.version = balance_version_next(balance.version)?;
+    state.balances.insert(key, balance);
+    Ok(())
+}
+
 fn credit_asset(
     state: &mut NetworkLedgerState,
     asset: &EconomicAsset,
@@ -181,24 +211,8 @@ fn credit_asset(
     }
     match asset {
         EconomicAsset::Token(token_id) => {
-            let token = verify_token_exists(state, token_id)?.clone();
-            let key = NetworkLedgerState::balance_key(token_id, wallet_id);
-            let mut balance = state
-                .balances
-                .get(&key)
-                .cloned()
-                .unwrap_or(TokenBalanceRecord {
-                    token_id: token_id.clone(),
-                    wallet_id: wallet_id.to_string(),
-                    vector: TokenVector::zero(),
-                    updated_at_ms: timestamp_ms,
-                    version: 0,
-                });
-            balance.vector = balance.vector.checked_add_token(amount)?;
-            balance.updated_at_ms = timestamp_ms;
-            balance.version = balance_version_next(balance.version)?;
-            state.balances.insert(key, balance);
-            if !verify_token_supply_conservation(state, &token.token_id)? {
+            credit_token_balance_staged(state, token_id, wallet_id, amount, timestamp_ms)?;
+            if !verify_token_supply_conservation(state, token_id)? {
                 return Err(EvechainError::Validation(format!(
                     "token supply conservation failed while crediting {token_id}"
                 )));

@@ -149,37 +149,6 @@ fn node_host_wallets(
     recipients
 }
 
-fn credit_token_balance(
-    state: &mut NetworkLedgerState,
-    token_id: &str,
-    wallet_id: &str,
-    amount: u128,
-    timestamp_ms: u64,
-) -> EResult<()> {
-    if amount == 0 {
-        return Ok(());
-    }
-    let key = NetworkLedgerState::balance_key(token_id, wallet_id);
-    let mut balance = state
-        .balances
-        .get(&key)
-        .cloned()
-        .unwrap_or(TokenBalanceRecord {
-            token_id: token_id.to_string(),
-            wallet_id: wallet_id.to_string(),
-            vector: TokenVector::zero(),
-            updated_at_ms: timestamp_ms,
-            version: 0,
-        });
-    balance.vector = balance.vector.checked_add_token(amount)?;
-    balance.updated_at_ms = timestamp_ms;
-    balance.version = balance
-        .version
-        .checked_add(1)
-        .ok_or_else(|| EvechainError::Validation("reward balance version overflow".to_string()))?;
-    state.balances.insert(key, balance);
-    Ok(())
-}
 
 fn distribute_pool(
     state: &mut NetworkLedgerState,
@@ -202,7 +171,7 @@ fn distribute_pool(
         if amount == 0 {
             continue;
         }
-        credit_token_balance(state, token_id, wallet_id, amount, timestamp_ms)?;
+        crate::economy::credit_token_balance_staged(state, token_id, wallet_id, amount, timestamp_ms)?;
         paid = paid
             .checked_add(amount)
             .ok_or_else(|| EvechainError::Validation("reward allocation overflow".to_string()))?;
@@ -221,6 +190,34 @@ fn distribute_pool(
 /// relevant hierarchy. Missing/expired/out-of-scope recipients and rounding
 /// dust remain in the network reserve.
 pub fn distribute_transfer_fee(
+    state: &mut NetworkLedgerState,
+    token: &TokenEntity,
+    from: &WalletEntity,
+    to: &WalletEntity,
+    scope: TransferScope,
+    fee: u128,
+    timestamp_ms: u64,
+) -> EResult<Vec<ResourceRewardAllocation>> {
+    let mut staged = state.clone();
+    let allocations = distribute_transfer_fee_inner(
+        &mut staged,
+        token,
+        from,
+        to,
+        scope,
+        fee,
+        timestamp_ms,
+    )?;
+    if !crate::supply::verify_token_supply_conservation(&staged, &token.token_id)? {
+        return Err(EvechainError::Validation(
+            "token supply conservation failed during reward distribution".to_string(),
+        ));
+    }
+    *state = staged;
+    Ok(allocations)
+}
+
+fn distribute_transfer_fee_inner(
     state: &mut NetworkLedgerState,
     token: &TokenEntity,
     from: &WalletEntity,
