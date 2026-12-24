@@ -81,6 +81,16 @@ fn verify_asset_exists(state: &NetworkLedgerState, asset: &EconomicAsset) -> ERe
     Ok(())
 }
 
+pub(crate) fn verify_wallet_receive_policy(
+    state: &NetworkLedgerState,
+    receiving_wallet_id: &str,
+    from_wallet_id: &str,
+    actor_pubkey: &str,
+) -> EResult<()> {
+    let recipient = verify_wallet_exists(state, receiving_wallet_id)?;
+    recipient.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])
+}
+
 pub(crate) fn verify_asset_permission(
     state: &NetworkLedgerState,
     asset: &EconomicAsset,
@@ -615,12 +625,20 @@ fn apply_clear_resource_market(
                 let seller = state.wallets.get(&sell.wallet_id)?;
                 if buyer.owner_pubkey == seller.owner_pubkey
                     || buyer.wallet_id == seller.wallet_id
-                    || buyer
-                        .verify_receive_allowed(&seller.wallet_id, &seller.owner_pubkey, &[])
-                        .is_err()
-                    || seller
-                        .verify_receive_allowed(&buyer.wallet_id, &buyer.owner_pubkey, &[])
-                        .is_err()
+                    || verify_wallet_receive_policy(
+                        state,
+                        &buyer.wallet_id,
+                        &seller.wallet_id,
+                        &seller.owner_pubkey,
+                    )
+                    .is_err()
+                    || verify_wallet_receive_policy(
+                        state,
+                        &seller.wallet_id,
+                        &buyer.wallet_id,
+                        &buyer.owner_pubkey,
+                    )
+                    .is_err()
                 {
                     return None;
                 }
@@ -658,8 +676,18 @@ fn apply_clear_resource_market(
             EvechainError::Validation("market buyer refund underflow".to_string())
         })?;
 
-        buyer.verify_receive_allowed(&seller.wallet_id, &seller.owner_pubkey, &[])?;
-        seller.verify_receive_allowed(&buyer.wallet_id, &buyer.owner_pubkey, &[])?;
+        verify_wallet_receive_policy(
+            state,
+            &buyer.wallet_id,
+            &seller.wallet_id,
+            &seller.owner_pubkey,
+        )?;
+        verify_wallet_receive_policy(
+            state,
+            &seller.wallet_id,
+            &buyer.wallet_id,
+            &buyer.owner_pubkey,
+        )?;
         move_asset(
             state,
             &EconomicAsset::Resource(dimension_id.to_string()),
@@ -1186,7 +1214,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 Some(*amount),
                 timestamp_ms,
             )?;
-            to.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])?;
+            verify_wallet_receive_policy(state, to_wallet_id, from_wallet_id, actor_pubkey)?;
             let scope = crate::drain::derive_transfer_scope(&from, &to);
             let (_, fee, net) = state.drain_policy.compute_drain(scope, *amount)?;
             let energy_cost = transport_energy_cost(*amount, scope)?;
@@ -1700,6 +1728,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let reward_wallet = stake_reward_wallet_id(&stake.asset, stake.risk_class);
+            verify_wallet_receive_policy(
+                state,
+                &stake.wallet_id,
+                &reward_wallet,
+                actor_pubkey,
+            )?;
             let amount = stake.rewards_accrued;
             move_asset(
                 state,
@@ -1877,6 +1911,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 )?;
             }
             if *gain > 0 {
+                verify_wallet_receive_policy(
+                    state,
+                    &projection.wallet_id,
+                    &projection.payout_wallet_id,
+                    actor_pubkey,
+                )?;
                 move_asset(
                     state,
                     &projection.asset,
@@ -2246,6 +2286,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = insurance_escrow_wallet_id(pool_id);
+            verify_wallet_receive_policy(
+                state,
+                provider_wallet_id,
+                &escrow,
+                actor_pubkey,
+            )?;
             move_asset(
                 state,
                 &pool.asset,
@@ -2371,6 +2417,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 )));
             }
             let escrow = insurance_escrow_wallet_id(pool_id);
+            verify_wallet_receive_policy(state, &beneficiary, &escrow, actor_pubkey)?;
             let available = asset_balance(state, &pool.asset, &escrow);
             if *amount > available {
                 return Err(EvechainError::Validation(format!(
@@ -2525,6 +2572,32 @@ mod tests {
         assert!(matches!(result, Err(EvechainError::Validation(_))));
         assert_eq!(state.resource_balances["wallet_a"], source_before);
         assert_eq!(state.resource_balances["wallet_b"], destination_before);
+    }
+
+    #[test]
+    fn shared_receive_policy_guard_honors_open_frozen_and_restricted_modes() {
+        let mut state = test_state();
+
+        verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor").unwrap();
+
+        state.wallets.get_mut("wallet_b").unwrap().receive_policy =
+            WalletReceivePolicy::Frozen;
+        assert!(matches!(
+            verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor"),
+            Err(EvechainError::Authorization(_))
+        ));
+
+        state.wallets.get_mut("wallet_b").unwrap().receive_policy =
+            WalletReceivePolicy::Restricted {
+                allowed_senders: std::collections::BTreeSet::from([
+                    "wallet_a".to_string(),
+                ]),
+            };
+        verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor").unwrap();
+        assert!(matches!(
+            verify_wallet_receive_policy(&state, "wallet_b", "wallet_outsider", "actor"),
+            Err(EvechainError::Authorization(_))
+        ));
     }
 
     #[test]
