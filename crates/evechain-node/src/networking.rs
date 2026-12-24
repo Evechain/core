@@ -155,6 +155,7 @@ pub fn build_behaviour(
     let gossipsub_config = gossipsub::ConfigBuilder::default()
         .heartbeat_interval(Duration::from_millis(250))
         .validation_mode(gossipsub::ValidationMode::Strict)
+        .validate_messages()
         .max_transmit_size(4 * 1024 * 1024)
         .build()?;
     let gossipsub = gossipsub::Behaviour::new(
