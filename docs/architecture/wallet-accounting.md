@@ -55,15 +55,18 @@ create ledger state or extend its five-minute validity.
 
 Free token/resource balances are the values in the applicable asset balance record. Value moved to an escrow wallet is no longer free in the source wallet. The wallet snapshot identifies the corresponding committed position where the owning position record provides an unambiguous owner:
 
-| Position kind | Source record | Meaning |
+| Accounting bucket | Account family / source record | Meaning |
 |---|---|---|
-| `STAKE` | `StakePosition` | Asset committed to a stake while Active or Unstaking |
-| `PROJECTION_ESCROW` | `ProjectionPosition` | Principal held for an active projection |
-| `LOAN_COLLATERAL` | `VLoanEntity` | Collateral held for the borrower’s loan |
-| `MARKET_ORDER_ESCROW` | `ResourceMarketOrder` | Sell quantity or buy-side quote reserve held for an open order |
-| `CONTRACT_ESCROW` | `VContractEntity` / contract escrow account | Token value reserved for contract execution |
-| `INSURANCE_PROVIDER_CAPITAL` | `InsurancePool.provider_contributions` | Provider capital committed to a pool |
-| `INSURANCE_PROVIDER_CAPITAL` | `InsurancePool.provider_contributions` | Provider capital committed to a pool |
+| Free | Wallet account | Spendable amount in the asset's authoritative balance record |
+| Loan collateral | `escrow::loan_…` / `VLoanEntity` | Collateral held for the borrower's loan |
+| Locked position | `stake_escrow::…` / `StakePosition` | Principal committed to a stake while Active or Unstaking |
+| Locked position | `projection_escrow::…` / `ProjectionPosition` | Principal held for an active projection |
+| Reserved | `resource_market_escrow::…` / `ResourceMarketOrder` | Sell quantity or buy-side quote held for an open order |
+| Escrow | `escrow::…`, `insurance_escrow::…` | Contract value or insurance capital/claim backing |
+| Reserve | `reserve::…`, `stake_rewards::…` | Network/resource reserve and funded reward accounts |
+| Ghost custody | `ghost_custody::…` | Value held by the explicit ghost-custody mechanism |
+| Consumed | `ResourceDimension.total_consumed` | Permanently retired Compute/Energy; not an outstanding balance |
+| Burned | Token supply events | Token quantity permanently removed from outstanding supply |
 
 Loan-obligation tags are returned separately. They annotate assets as encumbered by a loan obligation but do not create a second balance or debit. A client must not subtract tagged holdings twice from the liquid amount; recovery uses the committed tag and actual balance together.
 
@@ -75,7 +78,7 @@ Consumed resource units are tracked in `ResourceDimension.total_consumed`. They 
 
 `verify_all_economic_supply_conservation` checks every registered token and resource dimension. The verifier is called at the staged network-operation boundary and during event replay.
 
-For a token asset, all user, reserve and escrow holdings are included by the token supply verifier. For a shared resource, wallet, escrow, reserve and ghost-custody balances must sum to outstanding supply. Outstanding plus permanently consumed units must remain within the lifetime issuance ceiling. Unclassified system accounts, unknown balances, arithmetic overflow or a bucket mismatch fail the staged transition or replay.
+For a token asset, the supply report separates free wallet balances, loan collateral, locked stake/projection positions, market-order reservations, contract/insurance escrow, reserves and ghost custody. For a shared resource, the same non-overlapping account classes are reported separately. All classes sum exactly once to outstanding supply; permanently consumed resources are accounted for separately and outstanding plus consumed units cannot exceed the lifetime issuance ceiling. Unknown accounts, arithmetic overflow, inconsistent embedded account IDs or a bucket mismatch fail the staged transition or replay.
 
 The account snapshot does not replace these invariants. It is an explanation/read interface over the ledger, and its locked-position annotations must never mint, debit or alter supply.
 

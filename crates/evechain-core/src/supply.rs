@@ -9,6 +9,10 @@ pub struct SupplyConservationBreakdown {
     pub wallet_balances_total: u128,
     pub escrow_balances_total: u128,
     pub locked_collateral_total: u128,
+    #[serde(default)]
+    pub locked_positions_total: u128,
+    #[serde(default)]
+    pub reserved_balances_total: u128,
     pub reserve_balances_total: u128,
     #[serde(default)]
     pub ghost_custody_balances_total: u128,
@@ -44,6 +48,8 @@ enum TokenSupplyAccountBucket {
     Wallet,
     Escrow,
     LoanCollateral,
+    LockedPosition,
+    Reserved,
     Reserve,
     GhostCustody,
     Unknown,
@@ -55,12 +61,13 @@ fn classify_token_supply_account(
 ) -> TokenSupplyAccountBucket {
     if account_id.starts_with("escrow::loan_") {
         TokenSupplyAccountBucket::LoanCollateral
-    } else if account_id.starts_with("escrow::")
-        || account_id.starts_with("stake_escrow::")
+    } else if account_id.starts_with("stake_escrow::")
         || account_id.starts_with("projection_escrow::")
-        || account_id.starts_with("insurance_escrow::")
-        || account_id.starts_with("resource_market_escrow::")
     {
+        TokenSupplyAccountBucket::LockedPosition
+    } else if account_id.starts_with("resource_market_escrow::") {
+        TokenSupplyAccountBucket::Reserved
+    } else if account_id.starts_with("escrow::") || account_id.starts_with("insurance_escrow::") {
         TokenSupplyAccountBucket::Escrow
     } else if account_id.starts_with("reserve::") || account_id.starts_with("stake_rewards::") {
         TokenSupplyAccountBucket::Reserve
@@ -79,6 +86,10 @@ pub struct ResourceSupplyConservationBreakdown {
     pub kind: ResourceDimensionKind,
     pub wallet_balances_total: u128,
     pub escrow_balances_total: u128,
+    #[serde(default)]
+    pub locked_positions_total: u128,
+    #[serde(default)]
+    pub reserved_balances_total: u128,
     pub reserve_balances_total: u128,
     pub ghost_custody_balances_total: u128,
     pub unknown_account_balances_total: u128,
@@ -90,9 +101,42 @@ pub struct ResourceSupplyConservationBreakdown {
     pub verification_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResourceSupplyAccountBucket {
+    Wallet,
+    Escrow,
+    LockedPosition,
+    Reserved,
+    Reserve,
+    GhostCustody,
+    Unknown,
+}
+
+fn classify_resource_supply_account(
+    wallet_exists: bool,
+    account_id: &str,
+) -> ResourceSupplyAccountBucket {
+    if account_id.starts_with("stake_escrow::") || account_id.starts_with("projection_escrow::") {
+        ResourceSupplyAccountBucket::LockedPosition
+    } else if account_id.starts_with("resource_market_escrow::") {
+        ResourceSupplyAccountBucket::Reserved
+    } else if account_id.starts_with("insurance_escrow::") || account_id.starts_with("escrow::") {
+        ResourceSupplyAccountBucket::Escrow
+    } else if account_id.starts_with("reserve::") || account_id.starts_with("stake_rewards::") {
+        ResourceSupplyAccountBucket::Reserve
+    } else if account_id.starts_with("ghost_custody::") {
+        ResourceSupplyAccountBucket::GhostCustody
+    } else if wallet_exists {
+        ResourceSupplyAccountBucket::Wallet
+    } else {
+        ResourceSupplyAccountBucket::Unknown
+    }
+}
+
 /// Classifies every resource holding and reconciles the outstanding and
-/// lifetime-issued quantities. Escrow/reserve buckets remain part of supply;
-/// consumed units are no longer outstanding but remain in lifetime issuance.
+/// lifetime-issued quantities. Locked positions, reservations, escrow and
+/// reserves are separate non-spendable locations; consumed units remain in
+/// lifetime issuance but are no longer outstanding.
 pub fn compute_resource_supply_breakdown(
     state: &NetworkLedgerState,
     dimension_id: &str,
@@ -102,6 +146,8 @@ pub fn compute_resource_supply_breakdown(
     })?;
     let mut wallet_balances_total = 0u128;
     let mut escrow_balances_total = 0u128;
+    let mut locked_positions_total = 0u128;
+    let mut reserved_balances_total = 0u128;
     let mut reserve_balances_total = 0u128;
     let mut ghost_custody_balances_total = 0u128;
     let mut unknown_account_balances_total = 0u128;
@@ -118,40 +164,49 @@ pub fn compute_resource_supply_breakdown(
             continue;
         }
 
-        if state.wallets.contains_key(account_id) {
-            wallet_balances_total = wallet_balances_total.checked_add(amount).ok_or_else(|| {
-                EvechainError::Validation("resource wallet balance total overflow".to_string())
-            })?;
-        } else if account_id.starts_with("stake_escrow::")
-            || account_id.starts_with("projection_escrow::")
-            || account_id.starts_with("insurance_escrow::")
-            || account_id.starts_with("resource_market_escrow::")
-            || account_id.starts_with("escrow::")
-        {
-            escrow_balances_total = escrow_balances_total.checked_add(amount).ok_or_else(|| {
-                EvechainError::Validation("resource escrow balance total overflow".to_string())
-            })?;
-        } else if account_id.starts_with("reserve::") || account_id.starts_with("stake_rewards::") {
-            reserve_balances_total =
-                reserve_balances_total.checked_add(amount).ok_or_else(|| {
+        match classify_resource_supply_account(state.wallets.contains_key(account_id), account_id) {
+            ResourceSupplyAccountBucket::Wallet => {
+                wallet_balances_total = wallet_balances_total.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("resource wallet balance total overflow".to_string())
+                })?;
+            }
+            ResourceSupplyAccountBucket::LockedPosition => {
+                locked_positions_total = locked_positions_total.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("resource locked-position total overflow".to_string())
+                })?;
+            }
+            ResourceSupplyAccountBucket::Reserved => {
+                reserved_balances_total = reserved_balances_total.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("resource reservation total overflow".to_string())
+                })?;
+            }
+            ResourceSupplyAccountBucket::Escrow => {
+                escrow_balances_total = escrow_balances_total.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("resource escrow balance total overflow".to_string())
+                })?;
+            }
+            ResourceSupplyAccountBucket::Reserve => {
+                reserve_balances_total = reserve_balances_total.checked_add(amount).ok_or_else(|| {
                     EvechainError::Validation("resource reserve balance total overflow".to_string())
                 })?;
-        } else if account_id.starts_with("ghost_custody::") {
-            ghost_custody_balances_total =
-                ghost_custody_balances_total.checked_add(amount).ok_or_else(|| {
+            }
+            ResourceSupplyAccountBucket::GhostCustody => {
+                ghost_custody_balances_total = ghost_custody_balances_total.checked_add(amount).ok_or_else(|| {
                     EvechainError::Validation("resource ghost custody total overflow".to_string())
                 })?;
-        } else {
-            unknown_account_balances_total = unknown_account_balances_total
-                .checked_add(amount)
-                .ok_or_else(|| {
+            }
+            ResourceSupplyAccountBucket::Unknown => {
+                unknown_account_balances_total = unknown_account_balances_total.checked_add(amount).ok_or_else(|| {
                     EvechainError::Validation("resource unknown account total overflow".to_string())
                 })?;
+            }
         }
     }
 
     let accounted_outstanding = wallet_balances_total
-        .checked_add(escrow_balances_total)
+        .checked_add(locked_positions_total)
+        .and_then(|value| value.checked_add(reserved_balances_total))
+        .and_then(|value| value.checked_add(escrow_balances_total))
         .and_then(|value| value.checked_add(reserve_balances_total))
         .and_then(|value| value.checked_add(ghost_custody_balances_total))
         .and_then(|value| value.checked_add(unknown_account_balances_total))
@@ -196,6 +251,8 @@ pub fn compute_resource_supply_breakdown(
         kind: dimension.kind,
         wallet_balances_total,
         escrow_balances_total,
+        locked_positions_total,
+        reserved_balances_total,
         reserve_balances_total,
         ghost_custody_balances_total,
         unknown_account_balances_total,
@@ -220,6 +277,8 @@ pub fn compute_token_supply_breakdown(
     let mut wallet_balances_total: u128 = 0;
     let mut escrow_balances_total: u128 = 0;
     let mut locked_collateral_total: u128 = 0;
+    let mut locked_positions_total: u128 = 0;
+    let mut reserved_balances_total: u128 = 0;
     let mut reserve_balances_total: u128 = 0;
     let mut ghost_custody_balances_total: u128 = 0;
     let mut unknown_account_balances_total: u128 = 0;
@@ -254,6 +313,16 @@ pub fn compute_token_supply_breakdown(
                             "locked collateral supply sum overflow".to_string(),
                         )
                     })?;
+            }
+            TokenSupplyAccountBucket::LockedPosition => {
+                locked_positions_total = locked_positions_total
+                    .checked_add(bal.vector.token)
+                    .ok_or_else(|| EvechainError::Validation("locked position supply sum overflow".to_string()))?;
+            }
+            TokenSupplyAccountBucket::Reserved => {
+                reserved_balances_total = reserved_balances_total
+                    .checked_add(bal.vector.token)
+                    .ok_or_else(|| EvechainError::Validation("reserved balance supply sum overflow".to_string()))?;
             }
             TokenSupplyAccountBucket::Escrow => {
                 escrow_balances_total = escrow_balances_total
@@ -296,6 +365,8 @@ pub fn compute_token_supply_breakdown(
     let circulating_and_escrow_total = wallet_balances_total
         .checked_add(escrow_balances_total)
         .and_then(|v| v.checked_add(locked_collateral_total))
+        .and_then(|v| v.checked_add(locked_positions_total))
+        .and_then(|v| v.checked_add(reserved_balances_total))
         .and_then(|v| v.checked_add(reserve_balances_total))
         .and_then(|v| v.checked_add(ghost_custody_balances_total))
         .and_then(|v| v.checked_add(unknown_account_balances_total))
@@ -495,6 +566,8 @@ pub fn compute_token_supply_breakdown(
         wallet_balances_total,
         escrow_balances_total,
         locked_collateral_total,
+        locked_positions_total,
+        reserved_balances_total,
         reserve_balances_total,
         ghost_custody_balances_total,
         unknown_account_balances_total,
@@ -560,19 +633,24 @@ mod token_supply_account_classification_tests {
             classify_token_supply_account(true, "wallet-1"),
             TokenSupplyAccountBucket::Wallet
         );
-        for escrow in [
-            "escrow::contract::contract-1",
-            "stake_escrow::stake-1",
-            "projection_escrow::projection-1",
-            "insurance_escrow::pool-1",
-            "resource_market_escrow::order-1",
-        ] {
+        for escrow in ["escrow::contract::contract-1", "insurance_escrow::pool-1"] {
             assert_eq!(
                 classify_token_supply_account(false, escrow),
                 TokenSupplyAccountBucket::Escrow,
                 "{escrow}"
             );
         }
+        for locked in ["stake_escrow::stake-1", "projection_escrow::projection-1"] {
+            assert_eq!(
+                classify_token_supply_account(false, locked),
+                TokenSupplyAccountBucket::LockedPosition,
+                "{locked}"
+            );
+        }
+        assert_eq!(
+            classify_token_supply_account(false, "resource_market_escrow::order-1"),
+            TokenSupplyAccountBucket::Reserved
+        );
         assert_eq!(
             classify_token_supply_account(false, "escrow::loan_1"),
             TokenSupplyAccountBucket::LoanCollateral
@@ -690,11 +768,48 @@ mod resource_supply_accounting_tests {
         let state = state_with_resource_supply(5, 80, 15);
         let report = compute_resource_supply_breakdown(&state, "energy").unwrap();
         assert_eq!(report.wallet_balances_total, 5);
-        assert_eq!(report.escrow_balances_total, 80);
+        assert_eq!(report.escrow_balances_total, 0);
+        assert_eq!(report.locked_positions_total, 80);
+        assert_eq!(report.reserved_balances_total, 0);
         assert_eq!(report.reserve_balances_total, 0);
         assert_eq!(report.unknown_account_balances_total, 0);
         assert_eq!(report.recorded_outstanding_supply, 85);
         assert_eq!(report.permanently_consumed_total, 15);
+        assert_eq!(report.recorded_issued_supply, 100);
+        assert!(report.conserved, "{:?}", report.verification_reason);
+    }
+
+    #[test]
+    fn resource_supply_breakdown_reports_locked_reserved_escrow_and_reserve_separately() {
+        let mut state = state_with_resource_supply(5, 10, 15);
+        for (account_id, amount) in [
+            ("resource_market_escrow::order-1", 20u128),
+            ("insurance_escrow::pool-1", 30u128),
+            ("reserve::resource-drain::energy", 15u128),
+            ("ghost_custody::wallet-ghost", 5u128),
+        ] {
+            state.resource_balances.insert(
+                account_id.to_string(),
+                ResourceVectorBalance {
+                    wallet_id: account_id.to_string(),
+                    vector: ResourceVector::new_four(0, 0, amount, 0),
+                    updated_at_ms: 1,
+                    version: 1,
+                },
+            );
+        }
+        let dimension = state.resource_dimensions.get_mut("energy").unwrap();
+        dimension.total_supply = 85;
+        let report = compute_resource_supply_breakdown(&state, "energy").unwrap();
+
+        assert_eq!(report.wallet_balances_total, 5);
+        assert_eq!(report.locked_positions_total, 10);
+        assert_eq!(report.reserved_balances_total, 20);
+        assert_eq!(report.escrow_balances_total, 30);
+        assert_eq!(report.reserve_balances_total, 15);
+        assert_eq!(report.ghost_custody_balances_total, 5);
+        assert_eq!(report.unknown_account_balances_total, 0);
+        assert_eq!(report.recorded_outstanding_supply, 85);
         assert_eq!(report.recorded_issued_supply, 100);
         assert!(report.conserved, "{:?}", report.verification_reason);
     }
