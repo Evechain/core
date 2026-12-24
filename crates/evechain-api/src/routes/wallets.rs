@@ -4,12 +4,86 @@ use crate::state::ApiAppState;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use evechain_core::state::TransactionReceipt;
-use evechain_types::NetworkOperation;
+use evechain_core::state::{NetworkLedgerState, TransactionReceipt};
+use evechain_types::{NetworkOperation, SignedWalletViewRequest, Visibility, WalletEntity, WalletPermission};
+
+fn resolve_wallet<'a>(
+    state: &'a NetworkLedgerState,
+    wallet_ref: &str,
+) -> ApiResult<&'a WalletEntity> {
+    state
+        .wallets
+        .get(wallet_ref)
+        .or_else(|| {
+            state
+                .wallets
+                .values()
+                .find(|wallet| wallet.name.eq_ignore_ascii_case(wallet_ref))
+        })
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "WALLET_NOT_FOUND",
+                "wallet not found",
+            )
+        })
+}
+
+fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity) -> bool {
+    state
+        .regions
+        .get(&wallet.region_id)
+        .is_some_and(|region| region.visibility == Visibility::Public)
+}
+
+/// Unauthenticated wallet reads are limited to wallets in explicitly public
+/// regions. Missing or unknown region metadata fails closed.
+pub(crate) fn require_public_wallet(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+) -> ApiResult<WalletEntity> {
+    let wallet = resolve_wallet(state, wallet_ref)?;
+    if !wallet_is_public(state, wallet) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "PRIVATE_WALLET",
+            "wallet reads require an authenticated View permission because the wallet is not in a public region",
+        ));
+    }
+    Ok(wallet.clone())
+}
+
+/// Verifies a request scoped to a single wallet projection. The signature
+/// binds the network, wallet, resource, request ID, timestamp and nonce.
+pub(crate) fn authorize_wallet_view(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    resource: &str,
+    request: &SignedWalletViewRequest,
+) -> ApiResult<WalletEntity> {
+    request
+        .validate_context(&state.network_id, wallet_ref, resource, evechain_types::now_ms())
+        .map_err(ApiError::from)?;
+    let wallet = resolve_wallet(state, wallet_ref)?;
+    wallet
+        .verify_permission(
+            &request.actor_pubkey,
+            WalletPermission::View,
+            None,
+            None,
+            request.timestamp_ms,
+        )
+        .map_err(ApiError::from)?;
+    Ok(wallet.clone())
+}
 
 pub async fn list_wallets(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let wallets: Vec<_> = state.wallets.values().collect();
+    let wallets: Vec<_> = state
+        .wallets
+        .values()
+        .filter(|wallet| wallet_is_public(&state, wallet))
+        .collect();
     Json(serde_json::json!({ "wallets": wallets, "count": wallets.len() }))
 }
 
@@ -60,6 +134,7 @@ pub async fn get_wallet_account(
     Path(wallet_id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let state = app.backend.state_snapshot().await;
+    require_public_wallet(&state, &wallet_id)?;
     let account = evechain_core::wallet::compute_wallet_account_snapshot(
         &state,
         &wallet_id,
@@ -79,6 +154,7 @@ pub async fn get_wallet_reputation(
     Path(wallet_id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let state = app.backend.state_snapshot().await;
+    require_public_wallet(&state, &wallet_id)?;
     let reputation = evechain_core::loans::compute_wallet_reputation_snapshot(
         &state,
         &wallet_id,
@@ -98,23 +174,7 @@ pub async fn get_wallet(
     Path(wallet_id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let state = app.backend.state_snapshot().await;
-    let w = state
-        .wallets
-        .get(&wallet_id)
-        .or_else(|| {
-            state
-                .wallets
-                .values()
-                .find(|w| w.name.eq_ignore_ascii_case(&wallet_id))
-        })
-        .cloned()
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::NOT_FOUND,
-                "WALLET_NOT_FOUND",
-                "wallet not found",
-            )
-        })?;
+    let w = require_public_wallet(&state, &wallet_id)?;
     let balances: Vec<_> = state
         .balances
         .values()
@@ -131,4 +191,125 @@ pub async fn get_wallet(
         "balances": balances,
         "account": account,
     })))
+}
+
+/// Authenticated private-wallet details read. The request must carry the
+/// wallet owner's signature or an active key with View permission.
+pub async fn get_wallet_authorized(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+    Json(request): Json<SignedWalletViewRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    let w = authorize_wallet_view(&state, &wallet_id, "DETAILS", &request)?;
+    let balances: Vec<_> = state
+        .balances
+        .values()
+        .filter(|balance| balance.wallet_id == w.wallet_id)
+        .cloned()
+        .collect();
+    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+        &state,
+        &w.wallet_id,
+        evechain_types::now_ms(),
+    )?;
+    Ok(Json(serde_json::json!({
+        "wallet": w,
+        "balances": balances,
+        "account": account,
+    })))
+}
+
+pub async fn get_wallet_account_authorized(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+    Json(request): Json<SignedWalletViewRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    authorize_wallet_view(&state, &wallet_id, "ACCOUNT", &request)?;
+    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+        &state,
+        &wallet_id,
+        evechain_types::now_ms(),
+    )?;
+    serde_json::to_value(account).map(Json).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            error.to_string(),
+        )
+    })
+}
+
+pub async fn get_wallet_reputation_authorized(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+    Json(request): Json<SignedWalletViewRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    authorize_wallet_view(&state, &wallet_id, "REPUTATION", &request)?;
+    let reputation = evechain_core::loans::compute_wallet_reputation_snapshot(
+        &state,
+        &wallet_id,
+        evechain_types::now_ms(),
+    )?;
+    serde_json::to_value(reputation).map(Json).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            error.to_string(),
+        )
+    })
+}
+
+#[cfg(test)]
+mod wallet_read_authorization_tests {
+    use super::*;
+
+    #[test]
+    fn wallet_visibility_requires_an_explicit_public_region() {
+        let genesis = evechain_types::GenesisConfig::for_profile(
+            evechain_types::NetworkProfile::Sandbox,
+            "wallet-read-test",
+            "Wallet Read Test",
+            Vec::new(),
+        );
+        let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
+        let wallet = WalletEntity {
+            wallet_id: "wallet-a".to_string(),
+            name: "Wallet A".to_string(),
+            region_id: "region-a".to_string(),
+            space_id: "space-a".to_string(),
+            ghost: false,
+            owner_pubkey: "owner".to_string(),
+            authorized_keys: Default::default(),
+            approval_threshold: 1,
+            receive_policy: Default::default(),
+            created_at_ms: 1,
+            version: 1,
+        };
+        state.wallets.insert(wallet.wallet_id.clone(), wallet.clone());
+        assert!(!wallet_is_public(&state, &wallet));
+
+        state.regions.insert(
+            "region-a".to_string(),
+            evechain_types::RegionEntity {
+                region_id: "region-a".to_string(),
+                space_id: "space-a".to_string(),
+                name: "Public Region".to_string(),
+                prefix: None,
+                title: None,
+                visibility: Visibility::Public,
+                section: 1,
+                ghost: false,
+                auth_ratio_bps: 10_000,
+                creator_pubkey: "owner".to_string(),
+                created_at_ms: 1,
+                version: 1,
+                metadata: Default::default(),
+            },
+        );
+        assert!(wallet_is_public(&state, &wallet));
+        assert!(require_public_wallet(&state, "wallet-a").is_ok());
+    }
 }
