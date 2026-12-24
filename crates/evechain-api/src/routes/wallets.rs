@@ -36,6 +36,60 @@ pub(crate) fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity
         .is_some_and(|region| region.visibility == Visibility::Public)
 }
 
+pub(crate) fn wallet_id_is_public(state: &NetworkLedgerState, wallet_id: &str) -> bool {
+    state
+        .wallets
+        .get(wallet_id)
+        .is_some_and(|wallet| wallet_is_public(state, wallet))
+}
+
+pub(crate) fn region_is_public(state: &NetworkLedgerState, region_id: &str) -> bool {
+    state
+        .regions
+        .get(region_id)
+        .is_some_and(|region| region.visibility == Visibility::Public)
+}
+
+pub(crate) fn space_is_public(state: &NetworkLedgerState, space_id: &str) -> bool {
+    state
+        .spaces
+        .get(space_id)
+        .is_some_and(|space| space.visibility == Visibility::Public)
+}
+
+pub(crate) fn token_is_public(
+    state: &NetworkLedgerState,
+    token: &evechain_types::TokenEntity,
+) -> bool {
+    region_is_public(state, &token.region_id)
+        && space_is_public(state, &token.space_id)
+        && wallet_id_is_public(state, &token.wallet_id)
+}
+
+pub(crate) fn contract_is_public(
+    state: &NetworkLedgerState,
+    contract: &evechain_types::VContractEntity,
+) -> bool {
+    let has_scope = contract.region_id.is_some() || contract.space_id.is_some();
+    has_scope
+        && contract
+            .region_id
+            .as_deref()
+            .is_none_or(|region_id| region_is_public(state, region_id))
+        && contract
+            .space_id
+            .as_deref()
+            .is_none_or(|space_id| space_is_public(state, space_id))
+}
+
+pub(crate) fn loan_is_public(
+    state: &NetworkLedgerState,
+    loan: &evechain_types::VLoanEntity,
+) -> bool {
+    wallet_id_is_public(state, &loan.lender_wallet_id)
+        && wallet_id_is_public(state, &loan.borrower_wallet_id)
+}
+
 /// Unauthenticated wallet reads are limited to wallets in explicitly public
 /// regions. Missing or unknown region metadata fails closed.
 pub(crate) fn require_public_wallet(
