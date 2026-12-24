@@ -3846,6 +3846,141 @@ mod tests {
         assert!(matches!(excessive_loss, Err(EvechainError::Validation(_))));
         assert_eq!(state, before_excessive_loss);
 
+        let unauthorized_payout_key = KeypairMaterial::generate("unauthorized-settlement-approver");
+        let unauthorized_hash = "e".repeat(64);
+        let unauthorized_bytes = state.projections["projection_1"]
+            .payout_mandate
+            .settlement_signing_bytes(
+                &state.network_id,
+                &state.protocol_version,
+                10,
+                0,
+                "unauthorized-approver",
+                "report://projection-1/unauthorized",
+                &unauthorized_hash,
+            )
+            .unwrap();
+        let unauthorized_approval = unauthorized_payout_key.sign(&unauthorized_bytes).unwrap();
+        let before_unauthorized_approver = state.clone();
+        let unauthorized_approver_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 10,
+                loss: 0,
+                outcome_tag: "unauthorized-approver".to_string(),
+                evidence_ref: "report://projection-1/unauthorized".to_string(),
+                evidence_hash: unauthorized_hash,
+                payout_approvals: vec![(
+                    unauthorized_payout_key.public_key_hex.clone(),
+                    unauthorized_approval,
+                )],
+            },
+            "actor",
+            100,
+        );
+        assert!(unauthorized_approver_result.is_err());
+        assert_eq!(state, before_unauthorized_approver);
+
+        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 2;
+        let threshold_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            10,
+            0,
+            "threshold-not-met",
+            "report://projection-1/threshold",
+            &"f".repeat(64),
+        );
+        let before_threshold_failure = state.clone();
+        let threshold_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 10,
+                loss: 0,
+                outcome_tag: "threshold-not-met".to_string(),
+                evidence_ref: "report://projection-1/threshold".to_string(),
+                evidence_hash: "f".repeat(64),
+                payout_approvals: threshold_approvals,
+            },
+            "actor",
+            100,
+        );
+        assert!(threshold_result.is_err());
+        assert_eq!(state, before_threshold_failure);
+        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 1;
+
+        let payout_binding = state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .authorized_keys
+            .get_mut(&payout_key.public_key_hex)
+            .unwrap();
+        payout_binding.revoked = true;
+        let revoked_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            10,
+            0,
+            "revoked-key",
+            "report://projection-1/revoked",
+            &"1".repeat(64),
+        );
+        let before_revoked_key_failure = state.clone();
+        let revoked_key_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 10,
+                loss: 0,
+                outcome_tag: "revoked-key".to_string(),
+                evidence_ref: "report://projection-1/revoked".to_string(),
+                evidence_hash: "1".repeat(64),
+                payout_approvals: revoked_approvals,
+            },
+            "actor",
+            100,
+        );
+        assert!(revoked_key_result.is_err());
+        assert_eq!(state, before_revoked_key_failure);
+        state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .authorized_keys
+            .get_mut(&payout_key.public_key_hex)
+            .unwrap()
+            .revoked = false;
+
+        let excessive_loss_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            0,
+            11,
+            "over-limit-loss",
+            "report://projection-1/over-limit-loss",
+            &"2".repeat(64),
+        );
+        let before_excessive_loss = state.clone();
+        let excessive_loss = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 0,
+                loss: 11,
+                outcome_tag: "over-limit-loss".to_string(),
+                evidence_ref: "report://projection-1/over-limit-loss".to_string(),
+                evidence_hash: "2".repeat(64),
+                payout_approvals: excessive_loss_approvals,
+            },
+            "actor",
+            100,
+        );
+        assert!(matches!(excessive_loss, Err(EvechainError::Validation(_))));
+        assert_eq!(state, before_excessive_loss);
+
         let before_tampered_settlement = state.clone();
         let wrong_outcome_bytes = state.projections["projection_1"]
             .payout_mandate
@@ -3889,7 +4024,8 @@ mod tests {
             "report://projection-1/outcome",
             &"b".repeat(64),
         );
-        apply_vector_economy_action(
+        let before_valid_settlement = state.clone();
+        let settlement_event = apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::SettleProjection {
                 projection_id: "projection_1".to_string(),
@@ -3904,6 +4040,9 @@ mod tests {
             100,
         )
         .unwrap();
+        let mut replayed_settlement = before_valid_settlement;
+        replay_vector_economy_event(&mut replayed_settlement, &settlement_event).unwrap();
+        assert_eq!(replayed_settlement, state);
         let after_first_settlement = state.clone();
         let duplicate_settlement_approvals = make_settlement_approvals(
             &state,

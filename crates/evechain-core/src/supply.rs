@@ -846,5 +846,19 @@ mod resource_supply_accounting_tests {
             .verification_reason
             .as_deref()
             .is_some_and(|reason| { reason.contains("unclassified resource accounts") }));
+
+        let before_issue = state.clone();
+        let attempted_issue = crate::economy::apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: "issuer".to_string(),
+                amount: 1,
+            },
+            "issuer-owner",
+            2,
+        );
+        assert!(attempted_issue.is_err());
+        assert_eq!(state, before_issue);
     }
 }
