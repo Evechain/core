@@ -43,19 +43,16 @@ pub async fn list_insurance_pools(State(app): State<ApiAppState>) -> Json<serde_
 
 /// Returns a wallet's complete visible vector: legacy token dimensions plus
 /// every registered extensible resource dimension.
-pub async fn get_wallet_vector(
-    State(app): State<ApiAppState>,
-    Path(wallet_id): Path<String>,
+fn wallet_vector_response(
+    state: &evechain_core::state::NetworkLedgerState,
+    wallet_id: &str,
 ) -> Json<serde_json::Value> {
-    let state = app.backend.state_snapshot().await;
     let resource_vector = state
         .resource_balances
-        .get(&wallet_id)
+        .get(wallet_id)
         .map(|record| record.vector.clone())
         .unwrap_or_default();
 
-    // The public vector has exactly four canonical coordinates. Legacy
-    // token-entity balances are exposed separately for compatibility.
     let vector = json!({
         "token": resource_vector.get("token").to_string(),
         "compute": resource_vector.get("compute").to_string(),
@@ -66,7 +63,7 @@ pub async fn get_wallet_vector(
     let mut token_assets = BTreeMap::new();
     let mut token_components = BTreeMap::new();
     for token in state.tokens.values() {
-        if let Some(balance) = state.get_balance(&token.token_id, &wallet_id) {
+        if let Some(balance) = state.get_balance(&token.token_id, wallet_id) {
             token_assets.insert(token.token_id.clone(), balance.vector.token.to_string());
             token_components.insert(
                 token.token_id.clone(),
@@ -139,8 +136,27 @@ pub async fn get_wallet_vector(
         "market_prices_token_base": market_prices,
         "market_price_metadata": market_price_metadata,
         "valuation_time_ms": valuation_time_ms,
-        "updated_at_ms": state.resource_balances.get(&wallet_id).map(|balance| balance.updated_at_ms)
+        "updated_at_ms": state.resource_balances.get(wallet_id).map(|balance| balance.updated_at_ms)
     }))
+}
+
+pub async fn get_wallet_vector(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+) -> crate::errors::ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    super::wallets::require_public_wallet(&state, &wallet_id)?;
+    Ok(wallet_vector_response(&state, &wallet_id))
+}
+
+pub async fn get_wallet_vector_authorized(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+    Json(request): Json<evechain_types::SignedWalletViewRequest>,
+) -> crate::errors::ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    super::wallets::authorize_wallet_view(&state, &wallet_id, "VECTOR", &request)?;
+    Ok(wallet_vector_response(&state, &wallet_id))
 }
 
 pub async fn list_insurance_coverages(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
