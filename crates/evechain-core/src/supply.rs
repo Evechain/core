@@ -49,7 +49,10 @@ enum TokenSupplyAccountBucket {
     Unknown,
 }
 
-fn classify_token_supply_account(wallet_exists: bool, account_id: &str) -> TokenSupplyAccountBucket {
+fn classify_token_supply_account(
+    wallet_exists: bool,
+    account_id: &str,
+) -> TokenSupplyAccountBucket {
     if account_id.starts_with("escrow::loan_") {
         TokenSupplyAccountBucket::LoanCollateral
     } else if account_id.starts_with("escrow::")
@@ -129,17 +132,19 @@ pub fn compute_resource_supply_breakdown(
                 EvechainError::Validation("resource escrow balance total overflow".to_string())
             })?;
         } else if account_id.starts_with("reserve::") || account_id.starts_with("stake_rewards::") {
-            reserve_balances_total = reserve_balances_total.checked_add(amount).ok_or_else(|| {
-                EvechainError::Validation("resource reserve balance total overflow".to_string())
-            })?;
+            reserve_balances_total =
+                reserve_balances_total.checked_add(amount).ok_or_else(|| {
+                    EvechainError::Validation("resource reserve balance total overflow".to_string())
+                })?;
         } else if account_id.starts_with("ghost_custody::") {
             ghost_custody_balances_total =
                 ghost_custody_balances_total.checked_add(amount).ok_or_else(|| {
                     EvechainError::Validation("resource ghost custody total overflow".to_string())
                 })?;
         } else {
-            unknown_account_balances_total =
-                unknown_account_balances_total.checked_add(amount).ok_or_else(|| {
+            unknown_account_balances_total = unknown_account_balances_total
+                .checked_add(amount)
+                .ok_or_else(|| {
                     EvechainError::Validation("resource unknown account total overflow".to_string())
                 })?;
         }
@@ -156,7 +161,9 @@ pub fn compute_resource_supply_breakdown(
     let total_issued_from_balances = dimension
         .total_supply
         .checked_add(dimension.total_consumed)
-        .ok_or_else(|| EvechainError::Validation("resource issued supply sum overflow".to_string()))?;
+        .ok_or_else(|| {
+            EvechainError::Validation("resource issued supply sum overflow".to_string())
+        })?;
     let recorded_issued_supply = dimension.total_issued_units()?;
 
     let mut reasons = Vec::new();
@@ -242,32 +249,46 @@ pub fn compute_token_supply_breakdown(
             TokenSupplyAccountBucket::LoanCollateral => {
                 locked_collateral_total = locked_collateral_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("locked collateral supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "locked collateral supply sum overflow".to_string(),
+                        )
+                    })?;
             }
             TokenSupplyAccountBucket::Escrow => {
                 escrow_balances_total = escrow_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("escrow supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("escrow supply sum overflow".to_string())
+                    })?;
             }
             TokenSupplyAccountBucket::Reserve => {
                 reserve_balances_total = reserve_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("reserve supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("reserve supply sum overflow".to_string())
+                    })?;
             }
             TokenSupplyAccountBucket::GhostCustody => {
                 ghost_custody_balances_total = ghost_custody_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("ghost custody supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("ghost custody supply sum overflow".to_string())
+                    })?;
             }
             TokenSupplyAccountBucket::Wallet => {
                 wallet_balances_total = wallet_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("wallet supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("wallet supply sum overflow".to_string())
+                    })?;
             }
             TokenSupplyAccountBucket::Unknown => {
                 unknown_account_balances_total = unknown_account_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("unknown balance supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("unknown balance supply sum overflow".to_string())
+                    })?;
             }
         }
     }
@@ -535,7 +556,10 @@ mod token_supply_account_classification_tests {
 
     #[test]
     fn every_committed_token_account_family_has_a_supply_bucket() {
-        assert_eq!(classify_token_supply_account(true, "wallet-1"), TokenSupplyAccountBucket::Wallet);
+        assert_eq!(
+            classify_token_supply_account(true, "wallet-1"),
+            TokenSupplyAccountBucket::Wallet
+        );
         for escrow in [
             "escrow::contract::contract-1",
             "stake_escrow::stake-1",
@@ -543,13 +567,32 @@ mod token_supply_account_classification_tests {
             "insurance_escrow::pool-1",
             "resource_market_escrow::order-1",
         ] {
-            assert_eq!(classify_token_supply_account(false, escrow), TokenSupplyAccountBucket::Escrow, "{escrow}");
+            assert_eq!(
+                classify_token_supply_account(false, escrow),
+                TokenSupplyAccountBucket::Escrow,
+                "{escrow}"
+            );
         }
-        assert_eq!(classify_token_supply_account(false, "escrow::loan_1"), TokenSupplyAccountBucket::LoanCollateral);
-        assert_eq!(classify_token_supply_account(false, "reserve::network-rewards::token-1"), TokenSupplyAccountBucket::Reserve);
-        assert_eq!(classify_token_supply_account(false, "stake_rewards::TOKEN::token-1::Safe"), TokenSupplyAccountBucket::Reserve);
-        assert_eq!(classify_token_supply_account(false, "ghost_custody::wallet-1"), TokenSupplyAccountBucket::GhostCustody);
-        assert_eq!(classify_token_supply_account(false, "unclassified-account"), TokenSupplyAccountBucket::Unknown);
+        assert_eq!(
+            classify_token_supply_account(false, "escrow::loan_1"),
+            TokenSupplyAccountBucket::LoanCollateral
+        );
+        assert_eq!(
+            classify_token_supply_account(false, "reserve::network-rewards::token-1"),
+            TokenSupplyAccountBucket::Reserve
+        );
+        assert_eq!(
+            classify_token_supply_account(false, "stake_rewards::TOKEN::token-1::Safe"),
+            TokenSupplyAccountBucket::Reserve
+        );
+        assert_eq!(
+            classify_token_supply_account(false, "ghost_custody::wallet-1"),
+            TokenSupplyAccountBucket::GhostCustody
+        );
+        assert_eq!(
+            classify_token_supply_account(false, "unclassified-account"),
+            TokenSupplyAccountBucket::Unknown
+        );
     }
 }
 
@@ -563,7 +606,11 @@ mod resource_supply_accounting_tests {
     };
     use std::collections::BTreeMap;
 
-    fn state_with_resource_supply(wallet_balance: u128, escrow_balance: u128, consumed: u128) -> NetworkLedgerState {
+    fn state_with_resource_supply(
+        wallet_balance: u128,
+        escrow_balance: u128,
+        consumed: u128,
+    ) -> NetworkLedgerState {
         let genesis = GenesisConfig::for_profile(
             NetworkProfile::Sandbox,
             "resource-supply-accounting-test",
@@ -668,7 +715,11 @@ mod resource_supply_accounting_tests {
         );
         assert!(matches!(result, Err(EvechainError::Validation(_))));
         assert_eq!(state, before);
-        assert!(compute_resource_supply_breakdown(&state, "energy").unwrap().conserved);
+        assert!(
+            compute_resource_supply_breakdown(&state, "energy")
+                .unwrap()
+                .conserved
+        );
     }
 
     #[test]
@@ -687,8 +738,9 @@ mod resource_supply_accounting_tests {
         assert_eq!(report.wallet_balances_total, 19);
         assert_eq!(report.unknown_account_balances_total, 1);
         assert!(!report.conserved);
-        assert!(report.verification_reason.as_deref().is_some_and(|reason| {
-            reason.contains("unclassified resource accounts")
-        }));
+        assert!(report
+            .verification_reason
+            .as_deref()
+            .is_some_and(|reason| { reason.contains("unclassified resource accounts") }));
     }
 }

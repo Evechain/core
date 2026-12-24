@@ -1448,7 +1448,9 @@ pub(crate) fn apply_vector_economy_action_inner(
             let next_issued = dimension
                 .total_issued_units()?
                 .checked_add(*amount)
-                .ok_or_else(|| EvechainError::Validation("resource lifetime issuance overflow".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::Validation("resource lifetime issuance overflow".to_string())
+                })?;
             if next_issued > dimension.max_supply {
                 return Err(EvechainError::Validation(format!(
                     "resource lifetime issuance exceeds dimension cap {}",
@@ -3720,7 +3722,10 @@ mod tests {
             "actor",
             100,
         );
-        assert!(matches!(tampered_settlement, Err(EvechainError::Signature(_))));
+        assert!(matches!(
+            tampered_settlement,
+            Err(EvechainError::Signature(_))
+        ));
         assert_eq!(state, before_tampered_settlement);
 
         let verified_loss_approvals = make_settlement_approvals(

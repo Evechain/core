@@ -139,7 +139,10 @@ mod tests {
         assert_eq!(parse_admin_token("undefined"), None);
         assert_eq!(parse_admin_token(&"a".repeat(31)), None);
         assert_eq!(parse_admin_token(&"a".repeat(32)), Some("a".repeat(32)));
-        assert_eq!(parse_admin_token(&format!("  {}  ", "b".repeat(32))), Some("b".repeat(32)));
+        assert_eq!(
+            parse_admin_token(&format!("  {}  ", "b".repeat(32))),
+            Some("b".repeat(32))
+        );
     }
 
     #[test]
