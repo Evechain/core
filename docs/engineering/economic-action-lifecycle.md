@@ -23,8 +23,8 @@ Every user-originated debit must therefore pass wallet authorization at the econ
 - **Token transfers:** `apply_transfer_token` and `apply_transfer_token_vector` are the threshold-capable path. Their actor and cosigners must pass wallet permission checks; the signed approval bytes bind the destination, network, protocol, token and amounts.
 - **Resource transfers, consumption, market orders, staking, rewards, projections and insurance:** use the shared asset authorization guard for source-wallet debits. If the action type cannot carry wallet cosignatures, multisig wallets fail closed rather than silently falling back to single-key authorization.
 - **Loans:** borrower acceptance, lender funding/draw, borrower repayment and lender-controlled loan transitions use the same wallet/asset guard. Protocol settlement is not an authorization bypass.
-- **Contracts:** escrow deposits require both contract interaction authority and the shared wallet Send authorization. Contract escrow movement uses the shared asset mover.
-- **Web4 and Agent execution:** Compute charges resolve an authorized wallet and re-enter the same resource debit guard. A Web4 capability alone does not grant wallet spending authority.
+- **Contracts:** escrow deposits require both contract interaction authority and the shared wallet Send authorization. Contract escrow movement uses the shared asset mover. A metered execution includes `compute_payer_wallet_id` in its signed argument object; the protocol removes that reserved field before contract action semantics are evaluated.
+- **Web4 and Agent execution:** Web4 entity actions include `compute_payer_wallet_id` in the signed argument map when Compute is registered. The reserved field is excluded from the entity action's business arguments. The reducer checks that exact wallet's Send permission and balance; it never searches for a convenient payer. A Web4 capability alone does not grant wallet spending authority.
 - **Issuance and rewards:** resource/token issuance and token-dimension increases validate the destination receive policy. Fee/reward recipients are filtered by their current receive policy; unallocated shares remain in the reserve rather than being forced into Frozen or sender-restricted wallets.
 - **Pre-funded escrow settlement:** a reducer may release already-locked value to the committed owner/beneficiary under the original mandate; it must not treat the escrow as an arbitrary wallet debit.
 
@@ -36,3 +36,16 @@ Every user-originated debit must therefore pass wallet authorization at the econ
 - Protocol-version activation, bridge transport and complete gossip lifecycle are tracked in issues #31, #34 and #35.
 
 Any new economic action must follow this lifecycle and add unauthorized, threshold, amount-boundary, replay and conservation tests before it is considered complete.
+
+## Metered execution payer
+
+When a network registers the Compute dimension, every contract execution and Web4 entity action must identify its Compute payer in the signed operation payload using the reserved key `compute_payer_wallet_id`. The value is a wallet ID, not an actor ID or token ID.
+
+The deterministic reducer:
+- rejects a missing, blank or unknown payer when Compute is active;
+- verifies `Send` authority and the exact amount against that wallet and the active protocol state;
+- debits only that wallet through the shared resource-consumption path;
+- records the payer in the event so replay can consume from the same wallet; and
+- rejects a replay whose signed argument payer and recorded payer disagree.
+
+A node's consensus role, an Agent's entity capability and the ordering of wallet IDs are never grounds to pick a payer. If the Compute dimension is not registered, execution is unmetered for compatibility and a payer field is not accepted.
