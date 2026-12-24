@@ -2353,6 +2353,119 @@ mod loan_obligation_tests {
         assert_eq!(tag.holdings.get("wallet_recipient"), Some(&150));
         assert_eq!(tag.status, LoanObligationStatus::Active);
     }
+    fn loan_fixture(
+        disbursed_amount: u128,
+        accrued_interest: u128,
+        repaid_amount: u128,
+    ) -> VLoanEntity {
+        VLoanEntity {
+            loan_id: "loan_unbacked".to_string(),
+            name: "Unbacked Loan".to_string(),
+            token_id: "token_1".to_string(),
+            collateral_token_id: "token_1".to_string(),
+            lender_wallet_id: "wallet_lender".to_string(),
+            borrower_wallet_id: "wallet_borrower".to_string(),
+            lender_pubkey: "lender".to_string(),
+            borrower_pubkey: "borrower".to_string(),
+            principal: 100,
+            disbursed_amount,
+            obligations_recovered: 0,
+            collateral_locked: 0,
+            repaid_amount,
+            accrued_interest,
+            interest_bps: 0,
+            maturity_at_ms: Some(10_000),
+            defaulted: false,
+            repayment_history: Vec::new(),
+            status: LoanStatus::Active,
+            creator_pubkey: "lender".to_string(),
+            created_at_ms: 1,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn loan_interest_is_unbacked_and_fee_loss_does_not_create_recovery_claims() {
+        let mut state = empty_state();
+        let previous = loan_fixture(100, 0, 0);
+        let with_interest = loan_fixture(100, 25, 0);
+        reconcile_loan_obligation_delta(&mut state, &previous, &with_interest, 2).unwrap();
+
+        let tag = state.loan_obligations.get("loan_unbacked").unwrap();
+        assert_eq!(tag.outstanding_amount, 125);
+        assert_eq!(tag.holdings.get("wallet_borrower"), Some(&100));
+        assert_eq!(tag.unbacked_amount, 25);
+
+        let after_interest_repayment = loan_fixture(100, 25, 110);
+        reconcile_loan_obligation_delta(&mut state, &with_interest, &after_interest_repayment, 3)
+            .unwrap();
+        let tag = state.loan_obligations.get("loan_unbacked").unwrap();
+        assert_eq!(tag.outstanding_amount, 15);
+        assert_eq!(tag.holdings.get("wallet_borrower"), None);
+        assert_eq!(tag.unbacked_amount, 15);
+
+        let mut transfer_state = empty_state();
+        transfer_state.loan_obligations.insert(
+            "loan_fee".to_string(),
+            LoanObligationTag {
+                loan_id: "loan_fee".to_string(),
+                token_id: "token_1".to_string(),
+                borrower_wallet_id: "wallet_borrower".to_string(),
+                outstanding_amount: 100,
+                unbacked_amount: 0,
+                holdings: BTreeMap::from([("wallet_borrower".to_string(), 100)]),
+                due_at_ms: Some(10_000),
+                status: LoanObligationStatus::Active,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+        let transfers = propagate_loan_obligations_for_transfer(
+            &mut transfer_state,
+            "token_1",
+            "wallet_borrower",
+            "wallet_recipient",
+            100,
+            90,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(transfers[0].gross_tagged_amount, 100);
+        assert_eq!(transfers[0].delivered_tagged_amount, 90);
+        let tag = transfer_state.loan_obligations.get("loan_fee").unwrap();
+        assert_eq!(tag.outstanding_amount, 100);
+        assert_eq!(tag.holdings.get("wallet_recipient"), Some(&90));
+        assert_eq!(tag.holdings.get("wallet_borrower"), None);
+        assert_eq!(tag.unbacked_amount, 10);
+    }
+
+    #[test]
+    fn loan_obligation_counters_must_be_monotonic_and_identity_stable() {
+        let mut state = empty_state();
+        let previous = loan_fixture(100, 10, 0);
+        let mut decreased_interest = previous.clone();
+        decreased_interest.accrued_interest = 9;
+        assert!(reconcile_loan_obligation_delta(
+            &mut state,
+            &previous,
+            &decreased_interest,
+            2
+        )
+        .is_err());
+        assert!(state.loan_obligations.is_empty());
+
+        let mut changed_identity = previous.clone();
+        changed_identity.borrower_wallet_id = "other-borrower".to_string();
+        assert!(reconcile_loan_obligation_delta(
+            &mut state,
+            &previous,
+            &changed_identity,
+            2
+        )
+        .is_err());
+        assert!(state.loan_obligations.is_empty());
+    }
+
     fn test_wallet(wallet_id: &str, owner_pubkey: &str) -> WalletEntity {
         WalletEntity {
             wallet_id: wallet_id.to_string(),
