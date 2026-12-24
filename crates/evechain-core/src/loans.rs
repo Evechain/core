@@ -50,6 +50,60 @@ pub fn move_loan_escrow_balance(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
+
+/// Full weight at creation, then linear fixed-point decay to zero across 90 days.
+fn auth_ratio_decay_weight_bps(now_ms: u64, evidence_ms: u64) -> u128 {
+    if evidence_ms > now_ms {
+        return 0;
+    }
+    let age_ms = now_ms - evidence_ms;
+    if age_ms >= AUTH_RATIO_WINDOW_MS {
+        return 0;
+    }
+    ((AUTH_RATIO_WINDOW_MS - age_ms) as u128 * 10_000) / AUTH_RATIO_WINDOW_MS as u128
+}
+
+/// Converts summed evidence weights into bounded score points.
+fn auth_ratio_weighted_points(weight_sum_bps: u128, points: u128, cap: u128) -> u128 {
+    weight_sum_bps
+        .saturating_mul(points)
+        .checked_div(10_000)
+        .unwrap_or(u128::MAX)
+        .min(cap)
+}
+
+/// Weights an amount without multiplying the full amount by the basis-point scale.
+fn auth_ratio_weighted_amount(amount: u128, weight_bps: u128) -> EResult<u128> {
+    let whole = amount / 10_000;
+    let remainder = amount % 10_000;
+    whole
+        .checked_mul(weight_bps)
+        .and_then(|value| {
+            remainder
+                .checked_mul(weight_bps)
+                .and_then(|fraction| value.checked_add(fraction / 10_000))
+        })
+        .ok_or_else(|| EvechainError::Validation("AuthRatio weighted amount overflow".to_string()))
+}
+
+fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
+    event
+        .payload
+        .get(key)
+        .and_then(|value| value.as_str())
+        .and_then(|value| value.parse::<u128>().ok())
+        .or_else(|| {
+            event
+                .payload
+                .get(key)
+                .and_then(|value| value.as_u64())
+                .map(u128::from)
+        })
+        .unwrap_or(0)
+}
+
 pub fn compute_wallet_auth_ratio_score_confidence(
     state: &NetworkLedgerState,
     wallet_ref: &str,
