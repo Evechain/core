@@ -3304,6 +3304,69 @@ mod tests {
         assert!(matches!(replayed_result, Err(EvechainError::ReplayRejected(_))));
         assert_eq!(state, before_replayed_mandate);
 
+        // A zero-premium policy is still an economic commitment by the
+        // insured wallet. A third party cannot reserve the coverage slot.
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateInsurancePool {
+                pool_id: "pool_zero".to_string(),
+                owner_wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                coverage_bps: 10_000,
+                premium_bps: 0,
+            },
+            "actor",
+            11,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::ContributeInsurance {
+                pool_id: "pool_zero".to_string(),
+                provider_wallet_id: "wallet_b".to_string(),
+                amount: 50,
+            },
+            "actor_b",
+            12,
+        )
+        .unwrap();
+        let before_zero_premium_attempt = state.clone();
+        let unauthorized_zero_premium = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::PurchaseInsuranceCoverage {
+                pool_id: "pool_zero".to_string(),
+                coverage_id: "coverage_zero".to_string(),
+                insured_wallet_id: "wallet_a".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_1".to_string(),
+                coverage_amount: 10,
+            },
+            "actor_b",
+            13,
+        );
+        assert!(matches!(
+            unauthorized_zero_premium,
+            Err(EvechainError::Authorization(_))
+        ));
+        assert_eq!(state, before_zero_premium_attempt);
+
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::PurchaseInsuranceCoverage {
+                pool_id: "pool_zero".to_string(),
+                coverage_id: "coverage_zero".to_string(),
+                insured_wallet_id: "wallet_a".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_1".to_string(),
+                coverage_amount: 10,
+            },
+            "actor",
+            13,
+        )
+        .unwrap();
+        assert_eq!(state.insurance_coverages["coverage_zero"].premium_paid, 0);
+        assert_eq!(state.insurance_pools["pool_zero"].total_premiums, 0);
+
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::PurchaseInsuranceCoverage {
