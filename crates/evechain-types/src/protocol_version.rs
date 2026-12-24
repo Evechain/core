@@ -4,9 +4,9 @@ pub const LEGACY_PROTOCOL_VERSION: &str = "vector-network/2.1.0";
 pub const PROTOCOL_VERSION: &str = "vector-network/2.2.0";
 /// Exact migration policy committed in the v2.2.0 release manifest.
 pub const LEGACY_PROJECTION_MANDATE_MIGRATION_DESCRIPTOR: &str =
-    "evechain/protocol-migration/vector-network/2.1.0-to-2.2.0/cancel-legacy-active-projections-without-payout-mandate/v1";
+    "evechain/protocol-migration/vector-network/2.1.0-to-2.2.0/refund-legacy-projections-without-payout-mandate-and-normalize-loan-obligation-backed-holdings/v2";
 pub const LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST: &str =
-    "db541350580bf11c6269d532539f4e41378ea48fd4a86b83058e1d9ae9d5e969";
+    "ff16c7b1a337481329ac682974f394c6b64021a38ae8ed35df952bc86c8c174d";
 pub const LANGUAGE_VERSION: &str = "v-langx/1.2.0";
 pub const COMPILER_VERSION: &str = "vectorspace-compiler/1.2.0";
 // Version 2 requires every program proposal to carry an actor-authenticated submitter signature.
