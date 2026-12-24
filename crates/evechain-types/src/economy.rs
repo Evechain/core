@@ -20,8 +20,8 @@ pub enum ResourceDimensionKind {
 
 impl ResourceDimensionKind {
     pub const ALL: [Self; 4] = [Self::Token, Self::Compute, Self::Energy, Self::AuthRatio];
+
     pub const fn canonical_id(self) -> &'static str {
-        match self {
         match self {
             Self::Token => "token",
             Self::Compute => "compute",
@@ -152,7 +152,7 @@ impl crate::token::TokenVector {
                 })
             })
     }
-    pub fn direction_bps(
+
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
@@ -1147,7 +1147,7 @@ mod unified_resource_vector_tests {
             crate::TokenVector::new_four(0, 120, 35, 7)
         );
         assert_eq!(serde_json::to_value(&vector).unwrap(), legacy);
-        let legacy_currency = serde_json::json!({
+
         let legacy_currency = serde_json::json!({
             "dimensions": {
                 "currency": 50
