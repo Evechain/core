@@ -1086,6 +1086,204 @@ pub fn apply_flow_capture_for_incoming(
     Ok(events)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LoanObligationBackingMigration {
+    pub loan_id: String,
+    pub previous_backed_amount: u128,
+    pub normalized_backed_amount: u128,
+    pub unbacked_amount: u128,
+    pub version: u64,
+}
+
+/// Normalizes legacy tags in deterministic due-date/loan-ID order. Each token
+/// unit can back at most one active obligation across the whole wallet. Any
+/// debt not represented by an available transferable token remains recorded
+/// as unbacked debt, never as a recoverable token holding.
+pub fn migrate_legacy_loan_obligation_backing(
+    state: &mut NetworkLedgerState,
+) -> EResult<Vec<LoanObligationBackingMigration>> {
+    let mut loan_ids: Vec<_> = state
+        .loan_obligations
+        .values()
+        .filter(|tag| tag.status == LoanObligationStatus::Active)
+        .map(|tag| {
+            (
+                tag.due_at_ms.unwrap_or(u64::MAX),
+                tag.created_at_ms,
+                tag.loan_id.clone(),
+            )
+        })
+        .collect();
+    loan_ids.sort();
+
+    let mut available_balances = BTreeMap::<(String, String), u128>::new();
+    let mut reports = Vec::new();
+    for (_, _, loan_id) in loan_ids {
+        let snapshot = state
+            .loan_obligations
+            .get(&loan_id)
+            .cloned()
+            .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id}")))?;
+        let previous_backed_amount = snapshot.holdings.values().try_fold(
+            0u128,
+            |sum, amount| {
+                sum.checked_add(*amount).ok_or_else(|| {
+                    EvechainError::Validation("legacy loan tagged balance overflow".to_string())
+                })
+            },
+        )?;
+
+        let mut holders: Vec<_> = snapshot
+            .holdings
+            .iter()
+            .map(|(wallet_id, amount)| (wallet_id.clone(), *amount))
+            .collect();
+        holders.sort_by(|(left_id, _), (right_id, _)| {
+            let left_borrower = left_id == &snapshot.borrower_wallet_id;
+            let right_borrower = right_id == &snapshot.borrower_wallet_id;
+            right_borrower
+                .cmp(&left_borrower)
+                .then_with(|| left_id.cmp(right_id))
+        });
+
+        let mut backed_remaining = snapshot
+            .outstanding_amount
+            .checked_sub(snapshot.unbacked_amount.min(snapshot.outstanding_amount))
+            .ok_or_else(|| {
+                EvechainError::Validation("legacy unbacked obligation exceeds debt".to_string())
+            })?;
+        let mut normalized_holdings = BTreeMap::new();
+        for (wallet_id, legacy_amount) in holders {
+            if legacy_amount == 0 || backed_remaining == 0 {
+                continue;
+            }
+            let key = (snapshot.token_id.clone(), wallet_id.clone());
+            if !available_balances.contains_key(&key) {
+                let balance = state
+                    .get_balance(&snapshot.token_id, &wallet_id)
+                    .map(|record| record.vector.token)
+                    .unwrap_or(0);
+                available_balances.insert(key.clone(), balance);
+            }
+            let available = available_balances.get(&key).copied().unwrap_or(0);
+            let backed = legacy_amount.min(available).min(backed_remaining);
+            if backed == 0 {
+                continue;
+            }
+            available_balances.insert(
+                key,
+                available.checked_sub(backed).ok_or_else(|| {
+                    EvechainError::Validation("legacy backing availability underflow".to_string())
+                })?,
+            );
+            normalized_holdings.insert(wallet_id, backed);
+            backed_remaining = backed_remaining.checked_sub(backed).ok_or_else(|| {
+                EvechainError::Validation("legacy backing allocation underflow".to_string())
+            })?;
+        }
+
+        let normalized_backed_amount = normalized_holdings.values().try_fold(
+            0u128,
+            |sum, amount| {
+                sum.checked_add(*amount).ok_or_else(|| {
+                    EvechainError::Validation("normalized loan backing overflow".to_string())
+                })
+            },
+        )?;
+        let normalized_unbacked = snapshot
+            .outstanding_amount
+            .checked_sub(normalized_backed_amount)
+            .ok_or_else(|| {
+                EvechainError::Validation("normalized backing exceeds loan debt".to_string())
+            })?;
+
+        if normalized_holdings != snapshot.holdings
+            || normalized_unbacked != snapshot.unbacked_amount
+        {
+            let tag = state
+                .loan_obligations
+                .get_mut(&loan_id)
+                .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id}")))?;
+            tag.holdings = normalized_holdings;
+            tag.unbacked_amount = normalized_unbacked;
+            tag.version = tag.version.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation("loan obligation version overflow".to_string())
+            })?;
+            reports.push(LoanObligationBackingMigration {
+                loan_id,
+                previous_backed_amount,
+                normalized_backed_amount,
+                unbacked_amount: normalized_unbacked,
+                version: tag.version,
+            });
+        }
+    }
+
+    verify_loan_obligation_invariants(state)?;
+    Ok(reports)
+}
+
+/// Verifies that each obligation's debt is exactly partitioned into backed
+/// transferable holdings and unbacked debt, and that active tags never
+/// encumber more token units than a wallet actually owns.
+pub fn verify_loan_obligation_invariants(state: &NetworkLedgerState) -> EResult<()> {
+    let mut aggregate_backing = BTreeMap::<(String, String), u128>::new();
+    for tag in state.loan_obligations.values() {
+        let backed = tag.holdings.values().try_fold(0u128, |sum, amount| {
+            if *amount == 0 {
+                return Err(EvechainError::Validation(
+                    "loan obligation must not retain zero-value holder entries".to_string(),
+                ));
+            }
+            sum.checked_add(*amount).ok_or_else(|| {
+                EvechainError::Validation("loan obligation backing sum overflow".to_string())
+            })
+        })?;
+        let reconciled = backed
+            .checked_add(tag.unbacked_amount)
+            .ok_or_else(|| EvechainError::Validation("loan obligation total overflow".to_string()))?;
+        if reconciled != tag.outstanding_amount {
+            return Err(EvechainError::Validation(format!(
+                "loan obligation {} does not reconcile: backed {backed} + unbacked {} != outstanding {}",
+                tag.loan_id, tag.unbacked_amount, tag.outstanding_amount
+            )));
+        }
+        if tag.status != LoanObligationStatus::Active
+            && (tag.outstanding_amount != 0 || !tag.holdings.is_empty() || tag.unbacked_amount != 0)
+        {
+            return Err(EvechainError::Validation(format!(
+                "terminal loan obligation {} still carries outstanding debt or backing",
+                tag.loan_id
+            )));
+        }
+        if tag.status == LoanObligationStatus::Active {
+            for (wallet_id, amount) in &tag.holdings {
+                let key = (tag.token_id.clone(), wallet_id.clone());
+                let current = aggregate_backing.get(&key).copied().unwrap_or(0);
+                aggregate_backing.insert(
+                    key,
+                    current.checked_add(*amount).ok_or_else(|| {
+                        EvechainError::Validation("aggregate loan backing overflow".to_string())
+                    })?,
+                );
+            }
+        }
+    }
+
+    for ((token_id, wallet_id), encumbered) in aggregate_backing {
+        let available = state
+            .get_balance(&token_id, &wallet_id)
+            .map(|record| record.vector.token)
+            .unwrap_or(0);
+        if encumbered > available {
+            return Err(EvechainError::Validation(format!(
+                "loan obligations encumber {encumbered} {token_id} units in wallet {wallet_id}, but the wallet holds only {available}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn reconcile_loan_obligation_delta(
     state: &mut NetworkLedgerState,
     previous: &VLoanEntity,
