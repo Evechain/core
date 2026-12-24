@@ -2093,8 +2093,7 @@ mod loan_obligation_tests {
             (10_000, 0)
         );
         assert_eq!(
-            compute_wallet_auth_ratio_issuance_score_confidence(&state, "wallet_new", 100)
-                .unwrap(),
+            compute_wallet_auth_ratio_issuance_score_confidence(&state, "wallet_new", 100).unwrap(),
             (0, 0)
         );
     }
