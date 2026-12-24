@@ -24,21 +24,21 @@ fn is_zero_u128(value: &u128) -> bool {
     *value == 0
 }
 
+/// Wire representation for canonical vectors and pre-v4 extensible maps.
+/// A single struct is used instead of an untagged enum so replay from
+/// serde_json::Value follows the same deserialization path as direct JSON input.
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum TokenVectorWire {
-    Structured {
-        token: u128,
-        #[serde(default)]
-        compute: u128,
-        #[serde(default)]
-        energy: u128,
-        #[serde(default, alias = "authratio")]
-        auth_ratio_au: u128,
-    },
-    /// Legacy extensible ResourceVector JSON. Only the four canonical
-    /// coordinates survive the fixed-schema migration.
-    LegacyResourceMap { dimensions: BTreeMap<String, u128> },
+struct TokenVectorWire {
+    #[serde(default)]
+    token: Option<u128>,
+    #[serde(default)]
+    compute: u128,
+    #[serde(default)]
+    energy: u128,
+    #[serde(default, alias = "authratio")]
+    auth_ratio_au: u128,
+    #[serde(default)]
+    dimensions: Option<BTreeMap<String, u128>>,
 }
 
 impl<'de> Deserialize<'de> for TokenVector {
@@ -46,31 +46,32 @@ impl<'de> Deserialize<'de> for TokenVector {
     where
         D: Deserializer<'de>,
     {
-        match TokenVectorWire::deserialize(deserializer)? {
-            TokenVectorWire::Structured {
-                token,
-                compute,
-                energy,
-                auth_ratio_au,
-            } => Ok(Self::new_four(token, compute, energy, auth_ratio_au)),
-            TokenVectorWire::LegacyResourceMap { dimensions } => {
-                let mut vector = Self::zero();
-                for (dimension, amount) in dimensions {
-                    match dimension.as_str() {
-                        "token" | "currency" => vector.token = amount,
-                        "compute" => vector.compute = amount,
-                        "energy" => vector.energy = amount,
-                        "authratio" | "auth_ratio_au" => vector.auth_ratio_au = amount,
-                        unsupported => {
-                            return Err(D::Error::custom(format!(
-                                "legacy resource dimension {unsupported} is unsupported; migrate to TOKEN, COMPUTE, ENERGY or AUTH_RATIO"
-                            )));
-                        }
+        let wire = TokenVectorWire::deserialize(deserializer)?;
+        if let Some(dimensions) = wire.dimensions {
+            let mut vector = Self::zero();
+            for (dimension, amount) in dimensions {
+                match dimension.as_str() {
+                    "token" | "currency" => vector.token = amount,
+                    "compute" => vector.compute = amount,
+                    "energy" => vector.energy = amount,
+                    "authratio" | "auth_ratio_au" => vector.auth_ratio_au = amount,
+                    unsupported => {
+                        return Err(D::Error::custom(format!(
+                            "legacy resource dimension {unsupported} is unsupported; migrate to TOKEN, COMPUTE, ENERGY or AUTH_RATIO"
+                        )));
                     }
                 }
-                Ok(vector)
             }
+            return Ok(vector);
         }
+
+        let token = wire.token.ok_or_else(|| D::Error::missing_field("token"))?;
+        Ok(Self::new_four(
+            token,
+            wire.compute,
+            wire.energy,
+            wire.auth_ratio_au,
+        ))
     }
 }
 
@@ -427,6 +428,17 @@ mod token_vector_schema_tests {
         let vector: TokenVector =
             serde_json::from_str(r#"{"token":10,"auth_ratio_au":30,"energy":20}"#).unwrap();
         assert_eq!(vector, TokenVector::new_four(10, 0, 20, 30));
+    }
+
+    #[test]
+    fn event_replay_vector_shape_deserializes_from_json_value() {
+        let payload = serde_json::json!({
+            "token": 20_000,
+            "energy": 10,
+            "auth_ratio_au": 100
+        });
+        let vector: TokenVector = serde_json::from_value(payload).unwrap();
+        assert_eq!(vector, TokenVector::new_four(20_000, 0, 10, 100));
     }
 
     #[test]
