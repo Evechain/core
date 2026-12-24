@@ -81,7 +81,7 @@ fn verify_asset_exists(state: &NetworkLedgerState, asset: &EconomicAsset) -> ERe
     Ok(())
 }
 
-fn verify_asset_permission(
+pub(crate) fn verify_asset_permission(
     state: &NetworkLedgerState,
     asset: &EconomicAsset,
     wallet_id: &str,
@@ -96,7 +96,11 @@ fn verify_asset_permission(
         EconomicAsset::Resource(_) => None,
     };
     wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
-    if permission == WalletPermission::Send && wallet.approval_threshold > 1 {
+    if matches!(
+        permission,
+        WalletPermission::Send | WalletPermission::LoanInteract
+    ) && wallet.approval_threshold > 1
+    {
         return Err(EvechainError::Authorization(format!(
             "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the debit",
             wallet.wallet_id, wallet.approval_threshold
@@ -228,7 +232,7 @@ fn credit_asset(
     Ok(())
 }
 
-fn move_asset(
+pub(crate) fn move_asset(
     state: &mut NetworkLedgerState,
     asset: &EconomicAsset,
     from_wallet_id: &str,
@@ -834,7 +838,7 @@ pub(crate) fn consume_resource_from_wallet(
         reason: reason.to_string(),
     };
     action.validate()?;
-    apply_vector_economy_action_inner_with_context(state, &action, actor_pubkey, timestamp_ms, true)
+    apply_vector_economy_action_inner(state, &action, actor_pubkey, timestamp_ms)
 }
 
 /// Charges a deterministic workload cost to the first eligible wallet in
@@ -853,16 +857,16 @@ pub(crate) fn consume_resource_from_actor(
     }
     let mut payer_wallet_id = None;
     for wallet in state.wallets.values() {
-        if wallet.approval_threshold > 1
-            || wallet
-                .verify_permission(
-                    actor_pubkey,
-                    WalletPermission::Send,
-                    None,
-                    Some(amount),
-                    timestamp_ms,
-                )
-                .is_err()
+        if verify_asset_permission(
+            state,
+            &EconomicAsset::Resource(dimension_id.to_string()),
+            &wallet.wallet_id,
+            actor_pubkey,
+            WalletPermission::Send,
+            Some(amount),
+            timestamp_ms,
+        )
+        .is_err()
         {
             continue;
         }
@@ -1007,16 +1011,6 @@ pub(crate) fn apply_vector_economy_action_inner(
     action: &VectorEconomyAction,
     actor_pubkey: &str,
     timestamp_ms: u64,
-) -> EResult<()> {
-    apply_vector_economy_action_inner_with_context(state, action, actor_pubkey, timestamp_ms, false)
-}
-
-fn apply_vector_economy_action_inner_with_context(
-    state: &mut NetworkLedgerState,
-    action: &VectorEconomyAction,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
-    enclosing_debit_preapproved: bool,
 ) -> EResult<()> {
     match action {
         VectorEconomyAction::RegisterDimension {
@@ -1244,20 +1238,15 @@ fn apply_vector_economy_action_inner_with_context(
                     "only Energy and Compute dimensions can be consumed".to_string(),
                 ));
             }
-            let wallet = verify_wallet_exists(state, wallet_id)?.clone();
-            wallet.verify_permission(
+            verify_asset_permission(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                wallet_id,
                 actor_pubkey,
                 WalletPermission::Send,
-                None,
                 Some(*amount),
                 timestamp_ms,
             )?;
-            if wallet.approval_threshold > 1 && !enclosing_debit_preapproved {
-                return Err(EvechainError::Authorization(format!(
-                    "wallet {} requires {} approvals for resource consumption",
-                    wallet.wallet_id, wallet.approval_threshold
-                )));
-            }
             debit_asset(
                 state,
                 &EconomicAsset::Resource(dimension_id.clone()),
@@ -2405,6 +2394,70 @@ fn apply_vector_economy_action_inner_with_context(
 mod tests {
     use super::*;
     use crate::state::GenesisConfig;
+
+    #[test]
+    fn common_asset_authorization_rejects_multisig_without_cosignatures() {
+        let mut state = test_state();
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .approval_threshold = 2;
+
+        for permission in [WalletPermission::Send, WalletPermission::LoanInteract] {
+            let result = verify_asset_permission(
+                &state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "actor",
+                permission,
+                Some(1),
+                10,
+            );
+            assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        }
+    }
+
+    #[test]
+    fn resource_consumption_cannot_use_a_nested_authorization_bypass() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 1_000,
+            unit_value_base: 1,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_a".to_string(),
+            amount: 100,
+        };
+        apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .approval_threshold = 2;
+
+        let result = consume_resource_from_wallet(
+            &mut state,
+            "compute",
+            "wallet_a",
+            10,
+            "actor",
+            "nested-test",
+            3,
+        );
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            100
+        );
+        verify_resource_supply_conservation(&state, "compute").unwrap();
+    }
 
     #[test]
     fn resource_vector_uses_integer_components_and_checked_arithmetic() {

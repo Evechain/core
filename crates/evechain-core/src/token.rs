@@ -450,12 +450,13 @@ fn execute_transfer_internal_inner(
 
     // 1. Source permission check
     if is_protocol_settlement {
-        verify_vector_transfer_permission(
-            &from_wallet,
+        crate::economy::verify_asset_permission(
+            state,
+            &EconomicAsset::Token(token.token_id.clone()),
+            &from_wallet.wallet_id,
             actor_pubkey,
             WalletPermission::LoanInteract,
-            &token.token_id,
-            transfer_vector,
+            Some(amount),
             timestamp_ms,
         )?;
     } else {

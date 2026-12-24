@@ -1,3 +1,4 @@
+use crate::economy::{move_asset, verify_asset_permission};
 use crate::hierarchy::{verify_token_exists, verify_wallet_exists};
 use crate::state::NetworkLedgerState;
 use crate::supply::verify_token_supply_conservation;
@@ -7,6 +8,25 @@ use std::collections::BTreeMap;
 
 pub fn loan_escrow_wallet_id(loan_id: &str) -> String {
     format!("escrow::{loan_id}")
+}
+
+fn verify_loan_interaction(
+    state: &NetworkLedgerState,
+    wallet_id: &str,
+    token_id: &str,
+    actor_pubkey: &str,
+    amount: Option<u128>,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    verify_asset_permission(
+        state,
+        &EconomicAsset::Token(token_id.to_string()),
+        wallet_id,
+        actor_pubkey,
+        WalletPermission::LoanInteract,
+        amount,
+        timestamp_ms,
+    )
 }
 
 pub fn move_loan_escrow_balance(
@@ -20,102 +40,16 @@ pub fn move_loan_escrow_balance(
     if amount == 0 {
         return Ok(());
     }
-    let from_key = NetworkLedgerState::balance_key(token_id, from_id);
-    let to_key = NetworkLedgerState::balance_key(token_id, to_id);
-
-    let mut from_bal = state.balances.get(&from_key).cloned().ok_or_else(|| {
-        EvechainError::InsufficientBalance(format!(
-            "missing balance for escrow move from `{from_id}`"
-        ))
-    })?;
-    from_bal.vector = from_bal.vector.checked_sub_token(amount)?;
-    from_bal.updated_at_ms = timestamp_ms;
-    from_bal.version = from_bal
-        .version
-        .checked_add(1)
-        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
-
-    let mut to_bal = state
-        .balances
-        .get(&to_key)
-        .cloned()
-        .unwrap_or(TokenBalanceRecord {
-            token_id: token_id.to_string(),
-            wallet_id: to_id.to_string(),
-            vector: TokenVector::zero(),
-            updated_at_ms: timestamp_ms,
-            version: 0,
-        });
-    to_bal.vector = to_bal.vector.checked_add_token(amount)?;
-    to_bal.updated_at_ms = timestamp_ms;
-    to_bal.version = to_bal
-        .version
-        .checked_add(1)
-        .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
-
-    state.balances.insert(from_key, from_bal);
-    state.balances.insert(to_key, to_bal);
-    Ok(())
+    move_asset(
+        state,
+        &EconomicAsset::Token(token_id.to_string()),
+        from_id,
+        to_id,
+        amount,
+        timestamp_ms,
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
-const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
-
-/// Full weight at creation, then linear fixed-point decay to zero across 90 days.
-fn auth_ratio_decay_weight_bps(now_ms: u64, evidence_ms: u64) -> u128 {
-    if evidence_ms > now_ms {
-        return 0;
-    }
-    let age_ms = now_ms - evidence_ms;
-    if age_ms >= AUTH_RATIO_WINDOW_MS {
-        return 0;
-    }
-    ((AUTH_RATIO_WINDOW_MS - age_ms) as u128 * 10_000) / AUTH_RATIO_WINDOW_MS as u128
-}
-
-/// Converts summed evidence weights into bounded score points.
-fn auth_ratio_weighted_points(weight_sum_bps: u128, points: u128, cap: u128) -> u128 {
-    weight_sum_bps
-        .saturating_mul(points)
-        .checked_div(10_000)
-        .unwrap_or(u128::MAX)
-        .min(cap)
-}
-
-/// Weights an amount without multiplying the full amount by the basis-point scale.
-fn auth_ratio_weighted_amount(amount: u128, weight_bps: u128) -> EResult<u128> {
-    let whole = amount / 10_000;
-    let remainder = amount % 10_000;
-    whole
-        .checked_mul(weight_bps)
-        .and_then(|value| {
-            remainder
-                .checked_mul(weight_bps)
-                .and_then(|fraction| value.checked_add(fraction / 10_000))
-        })
-        .ok_or_else(|| EvechainError::Validation("AuthRatio weighted amount overflow".to_string()))
-}
-
-fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
-    event
-        .payload
-        .get(key)
-        .and_then(|value| value.as_str())
-        .and_then(|value| value.parse::<u128>().ok())
-        .or_else(|| {
-            event
-                .payload
-                .get(key)
-                .and_then(|value| value.as_u64())
-                .map(u128::from)
-        })
-        .unwrap_or(0)
-}
-
-/// Computes one wallet-wide trust score from token contexts.
-/// The conservative minimum prevents adding token IDs from diluting a low-trust
-/// signal. Confidence is averaged independently and remains zero until there is
-/// attributable evidence; an unproven wallet still starts at 100% trust.
 pub fn compute_wallet_auth_ratio_score_confidence(
     state: &NetworkLedgerState,
     wallet_ref: &str,
@@ -1228,15 +1162,15 @@ pub fn apply_create_loan(
         ));
     }
 
-    let borrower_ok = borrower
-        .verify_permission(
-            actor_pubkey,
-            WalletPermission::LoanInteract,
-            Some(&token.token_id),
-            Some(principal),
-            timestamp_ms,
-        )
-        .is_ok();
+    let borrower_ok = verify_loan_interaction(
+        state,
+        &borrower.wallet_id,
+        &token.token_id,
+        actor_pubkey,
+        Some(principal),
+        timestamp_ms,
+    )
+    .is_ok();
     if !borrower_ok {
         return Err(EvechainError::Authorization(
             "loan creation requires explicit borrower wallet LoanInteract authorization; lender authorization alone cannot create borrower obligations"
@@ -1375,24 +1309,24 @@ pub fn apply_execute_loan(
                     "only an unfunded Created loan can be cancelled".to_string(),
                 ));
             }
-            let borrower_authorized = borrower
-                .verify_permission(
-                    actor_pubkey,
-                    WalletPermission::LoanInteract,
-                    Some(&loan.token_id),
-                    None,
-                    timestamp_ms,
-                )
-                .is_ok();
-            let lender_authorized = lender
-                .verify_permission(
-                    actor_pubkey,
-                    WalletPermission::LoanInteract,
-                    Some(&loan.token_id),
-                    None,
-                    timestamp_ms,
-                )
-                .is_ok();
+            let borrower_authorized = verify_loan_interaction(
+                state,
+                &borrower.wallet_id,
+                &loan.token_id,
+                actor_pubkey,
+                None,
+                timestamp_ms,
+            )
+            .is_ok();
+            let lender_authorized = verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
+                actor_pubkey,
+                None,
+                timestamp_ms,
+            )
+            .is_ok();
             if !borrower_authorized && !lender_authorized {
                 return Err(EvechainError::Authorization(
                     "loan cancellation requires lender or borrower LoanInteract authorization"
@@ -1444,10 +1378,11 @@ pub fn apply_execute_loan(
                     loan.principal
                 )));
             }
-            lender.verify_permission(
+            verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 Some(draw_amt),
                 timestamp_ms,
             )?;
@@ -1507,10 +1442,11 @@ pub fn apply_execute_loan(
                     "loan draw amount `{draw_amt}` exceeds remaining authorized principal `{remaining_facility}`"
                 )));
             }
-            lender.verify_permission(
+            verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 Some(draw_amt),
                 timestamp_ms,
             )?;
@@ -1544,10 +1480,11 @@ pub fn apply_execute_loan(
                     "loan must be Active before repayment".to_string(),
                 ));
             }
-            borrower.verify_permission(
+            verify_loan_interaction(
+                state,
+                &borrower.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 None,
                 timestamp_ms,
             )?;
@@ -1643,10 +1580,11 @@ pub fn apply_execute_loan(
                     "loan is already marked defaulted".to_string(),
                 ));
             }
-            lender.verify_permission(
+            verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 None,
                 timestamp_ms,
             )?;
@@ -1674,10 +1612,11 @@ pub fn apply_execute_loan(
                     "tagged vector recovery requires an active defaulted loan".to_string(),
                 ));
             }
-            lender.verify_permission(
+            verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 None,
                 timestamp_ms,
             )?;
@@ -1747,10 +1686,11 @@ pub fn apply_execute_loan(
                     "only active loans can liquidate".to_string(),
                 ));
             }
-            lender.verify_permission(
+            verify_loan_interaction(
+                state,
+                &lender.wallet_id,
+                &loan.token_id,
                 actor_pubkey,
-                WalletPermission::LoanInteract,
-                Some(&loan.token_id),
                 None,
                 timestamp_ms,
             )?;

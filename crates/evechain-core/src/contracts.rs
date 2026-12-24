@@ -1,3 +1,4 @@
+use crate::economy::verify_asset_permission;
 use crate::hierarchy::{verify_region_exists, verify_token_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
 use crate::loans::move_loan_escrow_balance;
@@ -469,10 +470,12 @@ pub fn apply_execute_contract(
                 Some(amount),
                 timestamp_ms,
             )?;
-            from_wallet.verify_permission(
+            verify_asset_permission(
+                state,
+                &EconomicAsset::Token(token.token_id.clone()),
+                &from_wallet.wallet_id,
                 actor_pubkey,
                 WalletPermission::Send,
-                Some(&token.token_id),
                 Some(amount),
                 timestamp_ms,
             )?;

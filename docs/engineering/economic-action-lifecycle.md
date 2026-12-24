@@ -1,0 +1,37 @@
+# Economic action lifecycle
+
+This document defines the authorization and accounting path for economic actions on PR #23.
+
+## Security boundary
+
+A signed network request authenticates the actor and binds the operation payload. Consensus validators re-execute that operation against the same pre-state before supporting a proposal. A validator signature or quorum certificate proves network approval of the deterministic state transition; it does **not** replace the source wallet's economic consent.
+
+Every user-originated debit must therefore pass wallet authorization at the economic boundary. A reducer must never infer debit authority solely from the actor being an enrolled participant, proposer, validator, contract caller, Web4 Agent, or transport peer.
+
+## Required lifecycle
+
+1. **Authenticate and bind the operation.** Validate the signed request envelope, network, nonce, request ID, actor scope and canonical operation payload. Validators independently re-run the operation from the committed pre-state.
+2. **Resolve the actual source wallet and asset.** Use a wallet ID and an explicit `EconomicAsset` (Token or Resource). Token IDs identify assets; wallets identify holders.
+3. **Authorize the wallet action.** Use `verify_asset_permission` for generic economic actions. It checks the wallet key's permission, revocation and expiry, token scope where applicable, and per-operation amount. Actions without a wallet-cosignature payload must reject source wallets whose approval threshold is greater than one for `Send` or `LoanInteract`.
+4. **Handle threshold-capable token transfers explicitly.** Token-vector transfers use the vector-specific permission checker and canonical cosignature payload. All four coordinates—Token, Compute, Energy and AuthRatio—must be bound. Any additional resource charge is separately authorized; it cannot inherit multisig approval unless that charge is part of the signed approval payload.
+5. **Authorize the destination.** Apply the wallet receive policy before crediting a destination wallet. An escrow release may use the consent already committed when the funds were placed in escrow, provided the beneficiary and release conditions are fixed and validated.
+6. **Move value through the shared asset mover.** Use `move_asset` for Token and Resource movements where the operation is a direct economic move. Loan and contract escrow compatibility helpers delegate to this implementation; they must not maintain a second debit/credit algorithm.
+7. **Commit a deterministic transition.** Checked arithmetic, supply checks, state updates and the operation event must agree. Failed operations must not be committed. Consensus replay must derive the same events and state root.
+
+## Action-family rules
+
+- **Token transfers:** `apply_transfer_token` and `apply_transfer_token_vector` are the threshold-capable path. Their actor and cosigners must pass wallet permission checks; the signed approval bytes bind the destination, network, protocol, token and amounts.
+- **Resource transfers, consumption, market orders, staking, rewards, projections and insurance:** use the shared asset authorization guard for source-wallet debits. If the action type cannot carry wallet cosignatures, multisig wallets fail closed rather than silently falling back to single-key authorization.
+- **Loans:** borrower acceptance, lender funding/draw, borrower repayment and lender-controlled loan transitions use the same wallet/asset guard. Protocol settlement is not an authorization bypass.
+- **Contracts:** escrow deposits require both contract interaction authority and the shared wallet Send authorization. Contract escrow movement uses the shared asset mover.
+- **Web4 and Agent execution:** Compute charges resolve an authorized wallet and re-enter the same resource debit guard. A Web4 capability alone does not grant wallet spending authority.
+- **Pre-funded escrow settlement:** a reducer may release already-locked value to the committed owner/beneficiary under the original mandate; it must not treat the escrow as an arbitrary wallet debit.
+
+## Explicit boundaries tracked elsewhere
+
+- Resource-specific delegated allowlists and the full wallet authorization schema are tracked in issue #27.
+- A single canonical wallet balance representation and full escrow/supply accounting audit are tracked in issue #26.
+- Web4 identity/capability unification is tracked in issue #32.
+- Protocol-version activation, bridge transport and complete gossip lifecycle are tracked in issues #31, #34 and #35.
+
+Any new economic action must follow this lifecycle and add unauthorized, threshold, amount-boundary, replay and conservation tests before it is considered complete.
