@@ -3254,6 +3254,32 @@ mod resource_market_tests {
             2,
         );
 
+        let before_missing_payer = state.clone();
+        assert!(consume_resource_from_explicit_wallet(
+            &mut state,
+            "compute",
+            None,
+            25,
+            "agent-key",
+            "agent_task_execution",
+            3,
+        )
+        .is_err());
+        assert_eq!(state, before_missing_payer);
+
+        let before_unknown_payer = state.clone();
+        assert!(consume_resource_from_explicit_wallet(
+            &mut state,
+            "compute",
+            Some("unowned-wallet"),
+            25,
+            "agent-key",
+            "agent_task_execution",
+            3,
+        )
+        .is_err());
+        assert_eq!(state, before_unknown_payer);
+
         let payer = consume_resource_from_explicit_wallet(
             &mut state,
             "compute",
