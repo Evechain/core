@@ -2699,6 +2699,94 @@ mod tests {
     }
 
     #[test]
+    fn stake_slashing_records_reason_and_verifiable_evidence() {
+        let mut state = test_state();
+        state.signers.push(ConsensusSigner {
+            signer_id: "slash-validator".to_string(),
+            node_id: "slash-node".to_string(),
+            signer_pubkey_hex: "actor".to_string(),
+            weight: 100,
+            active: true,
+            joined_epoch: 1,
+        });
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::RegisterDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: "wallet_a".to_string(),
+                max_supply: 1_000,
+                unit_value_base: 1,
+                transferable: true,
+            },
+            "actor",
+            1,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::IssueResource {
+                dimension_id: "compute".to_string(),
+                to_wallet_id: "wallet_a".to_string(),
+                amount: 100,
+            },
+            "actor",
+            2,
+        )
+        .unwrap();
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateStake {
+                stake_id: "stake_evidence".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("compute".to_string()),
+                amount: 100,
+                risk_class: StakeRiskClass::Validator,
+                lock_duration_ms: 10_000,
+            },
+            "actor",
+            3,
+        )
+        .unwrap();
+
+        let slash = VectorEconomyAction::SlashStake {
+            stake_id: "stake_evidence".to_string(),
+            amount: 25,
+            reason: "confirmed double-signing".to_string(),
+            evidence_ref: "evidence://incident/consensus-17".to_string(),
+            evidence_hash: "a".repeat(64),
+        };
+        apply_vector_economy_action(&mut state, &slash, "actor", 4).unwrap();
+
+        let stake = state.stakes.get("stake_evidence").unwrap();
+        assert_eq!(stake.amount, 75);
+        assert_eq!(stake.slashed_total, 25);
+        assert_eq!(stake.slash_history.len(), 1);
+        assert_eq!(stake.slash_history[0].amount, 25);
+        assert_eq!(
+            stake.slash_history[0].reason,
+            "confirmed double-signing"
+        );
+        assert_eq!(
+            stake.slash_history[0].evidence_ref,
+            "evidence://incident/consensus-17"
+        );
+        assert_eq!(stake.slash_history[0].evidence_hash, "a".repeat(64));
+        assert_eq!(stake.slash_history[0].actor_pubkey, "actor");
+        assert_eq!(stake.slash_history[0].timestamp_ms, 4);
+        assert!(verify_resource_supply_conservation(&state, "compute").unwrap());
+
+        let invalid = VectorEconomyAction::SlashStake {
+            stake_id: "stake_evidence".to_string(),
+            amount: 1,
+            reason: "unproven incident".to_string(),
+            evidence_ref: "evidence://incident/empty".to_string(),
+            evidence_hash: "not-a-digest".to_string(),
+        };
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
     fn stake_early_exit_penalties_are_bounded_by_risk_class() {
         assert_eq!(StakeRiskClass::Safe.early_exit_penalty_bps(), 100);
         assert_eq!(StakeRiskClass::Projection.early_exit_penalty_bps(), 500);
