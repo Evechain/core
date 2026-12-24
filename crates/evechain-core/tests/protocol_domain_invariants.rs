@@ -1222,6 +1222,23 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             },
         },
     );
+    // Automatic loan flow-capture and explicit repayment are real Token
+    // movements, so the borrower wallet must also fund their transport Energy.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: w_b.clone(),
+                amount: 1_000,
+            },
+        },
+    );
 
     let economic_contract = commit_operation(
         &mut engine,
@@ -1408,12 +1425,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     );
     assert_eq!(
         engine
-        .state
-        .resource_balances
-        .get(&w_a)
-        .unwrap()
-        .vector
-        .get("energy"),
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         999,
         "contract escrow deposit must not consume transport Energy"
     );
@@ -1455,12 +1472,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     );
     assert_eq!(
         engine
-        .state
-        .resource_balances
-        .get(&w_a)
-        .unwrap()
-        .vector
-        .get("energy"),
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         999,
         "contract escrow release must not consume transport Energy"
     );
@@ -1502,12 +1519,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());
     assert_eq!(
         engine
-        .state
-        .resource_balances
-        .get(&w_a)
-        .unwrap()
-        .vector
-        .get("energy"),
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         999,
         "Compute-only contract action must not consume transport Energy"
     );
@@ -1583,12 +1600,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     // Loan with missing maturity CANNOT liquidate unless defaulted, and partial draw <= principal
     assert_eq!(
         engine
-        .state
-        .resource_balances
-        .get(&w_a)
-        .unwrap()
-        .vector
-        .get("energy"),
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         999,
         "loan collateral escrow movement must not consume transport Energy"
     );
@@ -1633,7 +1650,13 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         400
     );
     assert_eq!(
-        engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"),
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         998,
         "the one same-region protocol loan draw should consume exactly one Energy unit"
     );
@@ -1659,12 +1682,12 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     .is_err());
     assert_eq!(
         engine
-        .state
-        .resource_balances
-        .get(&w_a)
-        .unwrap()
-        .vector
-        .get("energy"),
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         998,
         "failed draw/liquidation probes must leave Energy untouched"
     );
@@ -1687,6 +1710,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     );
     let captured = engine.state.loans.get(&no_mat_loan).unwrap();
     assert_eq!(captured.repaid_amount, 99);
+    assert_eq!(
+        engine.state.resource_balances.get(&w_b).unwrap().vector.get("energy"),
+        999,
+        "automatic flow-capture repayment must charge the borrower's transport Energy"
+    );
     assert_eq!(captured.repayment_history.len(), 1);
     let obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
     assert_eq!(obligation.outstanding_amount, 341);
@@ -1710,6 +1738,11 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(settled.status, LoanStatus::Repaid);
     assert_eq!(settled.collateral_locked, 0);
     assert_eq!(settled.repayment_history.len(), 2);
+    assert_eq!(
+        engine.state.resource_balances.get(&w_b).unwrap().vector.get("energy"),
+        998,
+        "explicit loan repayment must charge the borrower's transport Energy"
+    );
     let settled_obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
     assert_eq!(settled_obligation.outstanding_amount, 0);
     assert_eq!(settled_obligation.status, LoanObligationStatus::Repaid);
