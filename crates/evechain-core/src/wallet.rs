@@ -916,6 +916,145 @@ mod wallet_account_snapshot_tests {
     }
 
     #[test]
+    fn wallet_snapshot_separates_free_balances_locked_positions_and_obligations() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet-one".to_string(),
+            WalletEntity {
+                wallet_id: "wallet-one".to_string(),
+                name: "Wallet One".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "wallet-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        state.tokens.insert("token-a".to_string(), token("token-a", "AAA"));
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-a", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-a".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(100, 0, 0, 0),
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+        state.stakes.insert(
+            "stake-one".to_string(),
+            StakePosition {
+                stake_id: "stake-one".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                asset: EconomicAsset::Resource("compute".to_string()),
+                amount: 12,
+                risk_class: StakeRiskClass::Safe,
+                created_at_ms: 1,
+                lock_duration_ms: 10,
+                unlock_at_ms: 11,
+                status: StakeStatus::Active,
+                unstake_requested_at_ms: None,
+                withdrawable_at_ms: None,
+                pending_penalty: 0,
+                rewards_accrued: 0,
+                rewards_claimed: 0,
+                rewards_by_source: BTreeMap::new(),
+                withdrawn_amount: 0,
+                slashed_total: 0,
+                slash_history: Vec::new(),
+                early_exit_count: 0,
+                version: 1,
+            },
+        );
+        state.projections.insert(
+            "projection-one".to_string(),
+            ProjectionPosition {
+                projection_id: "projection-one".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                asset: EconomicAsset::Token("token-a".to_string()),
+                principal: 25,
+                payout_wallet_id: "wallet-payout".to_string(),
+                payout_mandate: ProjectionPayoutMandate::default(),
+                created_at_ms: 1,
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+                status: ProjectionStatus::Active,
+                loss_amount: 0,
+                gain_amount: 0,
+                outcome_tag: None,
+                outcome_hash: None,
+                outcome_evidence_ref: None,
+                outcome_evidence_hash: None,
+                version: 1,
+            },
+        );
+        state.resource_market_orders.insert(
+            "market-order-one".to_string(),
+            ResourceMarketOrder {
+                order_id: "market-order-one".to_string(),
+                dimension_id: "compute".to_string(),
+                quote_dimension_id: "token".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                side: ResourceMarketSide::Buy,
+                original_amount: 2,
+                remaining_amount: 2,
+                limit_price_base: 3,
+                escrow_wallet_id: market_escrow_wallet_id("market-order-one"),
+                created_at_ms: 1,
+                expires_at_ms: 100,
+                status: ResourceMarketOrderStatus::Open,
+                version: 1,
+            },
+        );
+        state.loan_obligations.insert(
+            "loan-one".to_string(),
+            LoanObligationTag {
+                loan_id: "loan-one".to_string(),
+                token_id: "token-a".to_string(),
+                borrower_wallet_id: "wallet-borrower".to_string(),
+                outstanding_amount: 30,
+                holdings: BTreeMap::from([("wallet-one".to_string(), 10)]),
+                due_at_ms: Some(500),
+                status: LoanObligationStatus::Active,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        let account = compute_wallet_account_snapshot(&state, "wallet-one", 10).unwrap();
+        assert_eq!(account.token_balances["token-a"].amount, "100");
+        assert_eq!(account.locked_positions.len(), 3);
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "STAKE"
+                && position.position_id == "stake-one"
+                && position.asset_id == "RESOURCE:compute"
+                && position.amount == "12"
+        }));
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "PROJECTION_ESCROW"
+                && position.position_id == "projection-one"
+                && position.asset_id == "TOKEN:token-a"
+                && position.amount == "25"
+        }));
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "MARKET_ORDER_ESCROW"
+                && position.position_id == "market-order-one"
+                && position.asset_id == "RESOURCE:token"
+                && position.amount == "6"
+        }));
+        assert_eq!(account.loan_obligations.len(), 1);
+        assert_eq!(account.loan_obligations[0].held_amount, "10");
+        assert_eq!(account.loan_obligations[0].total_outstanding, "30");
+        // Locked positions and loan tags are annotations; liquid balances
+        // remain unchanged and must not be subtracted twice by API clients.
+        assert_eq!(account.token_balances["token-a"].amount, "100");
+    }
+
+    #[test]
     fn one_wallet_holds_multiple_tokens_and_one_shared_resource_vector() {
         let mut state = empty_state();
         state.wallets.insert(
