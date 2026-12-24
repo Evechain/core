@@ -141,6 +141,77 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     Ok((wallet_score, confidence.min(10_000) as u16))
 }
 
+/// Returns the wallet-wide reputation view used by public APIs and economic
+/// policy. Each token profile is evaluated independently; the wallet score is
+/// the weakest token profile, while confidence is averaged only across profiles
+/// that actually contain evidence. This prevents adding empty token accounts
+/// from improving a wallet's reputation.
+pub fn compute_wallet_reputation_snapshot(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    timestamp_ms: u64,
+) -> EResult<WalletReputationSnapshot> {
+    let wallet = verify_wallet_exists(state, wallet_ref)?;
+    let (score_bps, confidence_bps) =
+        compute_wallet_auth_ratio_score_confidence(state, &wallet.wallet_id, timestamp_ms)?;
+
+    let mut profile_count = 0u32;
+    let mut active_days_90d = 0u32;
+    let mut distinct_operations_90d = 0u32;
+    let mut independent_counterparties_90d = 0u32;
+    let mut successful_repayment_count = 0u32;
+    let mut default_count = 0u32;
+    let mut early_unstake_count = 0u32;
+    let mut successful_projection_count = 0u32;
+    let mut failed_projection_count = 0u32;
+    let mut score_breakdown = BTreeMap::<String, u16>::new();
+
+    for token in state.tokens.values() {
+        let profile =
+            compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
+        profile_count = profile_count.saturating_add(1);
+        active_days_90d = active_days_90d.max(profile.active_days_90d);
+        distinct_operations_90d =
+            distinct_operations_90d.max(profile.distinct_operations_90d);
+        independent_counterparties_90d =
+            independent_counterparties_90d.max(profile.external_counterparties_90d);
+        successful_repayment_count =
+            successful_repayment_count.saturating_add(profile.successful_repayment_count);
+        default_count = default_count.saturating_add(profile.default_count);
+        early_unstake_count = early_unstake_count.max(profile.early_unstake_count);
+        successful_projection_count =
+            successful_projection_count.max(profile.successful_projection_count);
+        failed_projection_count =
+            failed_projection_count.max(profile.failed_projection_count);
+
+        for (component, score) in profile.score_breakdown {
+            score_breakdown
+                .entry(component)
+                .and_modify(|current| *current = (*current).min(score))
+                .or_insert(score);
+        }
+    }
+
+    Ok(WalletReputationSnapshot {
+        wallet_id: wallet.wallet_id.clone(),
+        score_percent: (score_bps / 100).min(100) as u8,
+        score_bps,
+        confidence_bps,
+        policy_version: WALLET_REPUTATION_POLICY_VERSION,
+        token_profile_count: profile_count,
+        active_days_90d,
+        distinct_operations_90d,
+        independent_counterparties_90d,
+        successful_repayment_count,
+        default_count,
+        early_unstake_count,
+        successful_projection_count,
+        failed_projection_count,
+        score_breakdown,
+        calculated_at_ms: timestamp_ms,
+    })
+}
+
 /// Computes the evidence-earned score used only for AuthRatio resource issuance.
 /// This is intentionally distinct from the wallet reputation score: an empty
 /// history starts at 100% trust but earns no emission until verified evidence
