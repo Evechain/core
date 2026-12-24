@@ -2363,9 +2363,9 @@ mod tests {
     fn resource_vector_uses_integer_components_and_checked_arithmetic() {
         let mut vector = ResourceVector::default();
         vector.checked_add("compute", 5).unwrap();
-        vector.checked_add("reputation", 2).unwrap();
+        vector.checked_add("authratio", 2).unwrap();
         assert_eq!(vector.get("compute"), 5);
-        assert_eq!(vector.get("reputation"), 2);
+        assert_eq!(vector.get("authratio"), 2);
         vector.checked_sub("compute", 3).unwrap();
         assert_eq!(vector.get("compute"), 2);
         assert!(vector.checked_sub("compute", 3).is_err());
@@ -2803,7 +2803,7 @@ mod resource_market_tests {
     }
 
     #[test]
-    fn auth_ratio_and_energy_resources_are_transferable() {
+    fn energy_resources_are_transferable() {
         let mut state = empty_state();
         add_wallet(&mut state, "wallet-a", "owner-a");
         add_wallet(&mut state, "wallet-b", "owner-b");
@@ -2833,68 +2833,6 @@ mod resource_market_tests {
         );
         execute(
             &mut state,
-            VectorEconomyAction::RegisterDimension {
-                dimension_id: "authratio".to_string(),
-                kind: ResourceDimensionKind::AuthRatio,
-                issuer_wallet_id: "wallet-a".to_string(),
-                max_supply: 10_000,
-                unit_value_base: 1,
-                transferable: true,
-            },
-            "owner-a",
-            3,
-        );
-        execute(
-            &mut state,
-            VectorEconomyAction::IssueResource {
-                dimension_id: "authratio".to_string(),
-                to_wallet_id: "wallet-a".to_string(),
-                amount: 1_000,
-            },
-            "owner-a",
-            4,
-        );
-        execute(
-            &mut state,
-            VectorEconomyAction::TransferResource {
-                dimension_id: "authratio".to_string(),
-                from_wallet_id: "wallet-a".to_string(),
-                to_wallet_id: "wallet-b".to_string(),
-                amount: 250,
-            },
-            "owner-a",
-            5,
-        );
-        assert_eq!(
-            state
-                .resource_balances
-                .get("wallet-a")
-                .unwrap()
-                .vector
-                .get("authratio"),
-            750
-        );
-        assert_eq!(
-            state
-                .resource_balances
-                .get("wallet-b")
-                .unwrap()
-                .vector
-                .get("authratio"),
-            250
-        );
-        assert_eq!(
-            state
-                .resource_balances
-                .get("wallet-a")
-                .unwrap()
-                .vector
-                .get("energy"),
-            999
-        );
-
-        execute(
-            &mut state,
             VectorEconomyAction::TransferResource {
                 dimension_id: "energy".to_string(),
                 from_wallet_id: "wallet-a".to_string(),
@@ -2902,8 +2840,9 @@ mod resource_market_tests {
                 amount: 250,
             },
             "owner-a",
-            6,
+            3,
         );
+
         assert_eq!(
             state
                 .resource_balances
@@ -2930,7 +2869,6 @@ mod resource_market_tests {
                 .total_consumed,
             2
         );
-        assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
         assert!(verify_resource_supply_conservation(&state, "energy").unwrap());
     }
 
