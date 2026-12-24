@@ -118,7 +118,12 @@ fn wallet_vector_response(
             // from public valuation and response fields.
             let hidden_amount = resource_vector.get(dimension_id);
             if hidden_amount > 0 {
-                let _ = resource_vector.checked_sub(dimension_id, hidden_amount);
+                let canonical_id = if dimension_id == "currency" {
+                    "token"
+                } else {
+                    dimension_id.as_str()
+                };
+                let _ = resource_vector.checked_sub(canonical_id, hidden_amount);
             }
         }
     }
