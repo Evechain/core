@@ -803,7 +803,7 @@ fn compute_borrowing_power_with_reserved_balance(
     let auth_ratio_unit_price = state
         .resource_dimensions
         .get("authratio")
-        .map(ResourceDimension::effective_unit_value_base)
+        .map(|dimension| dimension.effective_unit_value_base_at(timestamp_ms))
         .unwrap_or(0);
     let auth_ratio_market_value_base = auth_ratio_units
         .checked_mul(auth_ratio_unit_price)
