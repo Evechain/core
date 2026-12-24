@@ -60,7 +60,7 @@ pub fn compute_wallet_account_snapshot(
     let mut locked_positions = Vec::<WalletLockedPosition>::new();
     for stake in state.stakes.values().filter(|stake| {
         stake.wallet_id == wallet.wallet_id
-            && matches!(stake.status, StakeStatus::Active | StakeStatus::UnstakeRequested)
+            && matches!(stake.status, StakeStatus::Active | StakeStatus::Unstaking)
             && stake.amount > 0
     }) {
         locked_positions.push(WalletLockedPosition {
