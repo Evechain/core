@@ -1249,8 +1249,7 @@ impl VectorEconomyAction {
                 || reason.trim().is_empty()
                 || evidence_ref.trim().is_empty()
                 || evidence_hash.len() != 64
-                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-                || evidence.is_none() =>
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
             {
                 Err(bad(
                     "stake slashing requires an ID, positive amount, reason, evidence reference and 32-byte evidence digest",
