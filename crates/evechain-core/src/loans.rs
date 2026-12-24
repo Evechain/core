@@ -137,6 +137,83 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     Ok((wallet_score, confidence.min(10_000) as u16))
 }
 
+/// Computes the evidence-earned score used only for AuthRatio resource issuance.
+/// This is intentionally distinct from the wallet reputation score: an empty
+/// history starts at 100% trust but earns no emission until verified evidence
+/// exists. The same rolling-window penalties and confidence weight are applied.
+pub fn compute_wallet_auth_ratio_issuance_score_confidence(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    timestamp_ms: u64,
+) -> EResult<(u16, u16)> {
+    let wallet = verify_wallet_exists(state, wallet_ref)?;
+    let mut weighted_score_sum = 0u128;
+    let mut confidence_sum = 0u128;
+    let mut contributing_profiles = 0u128;
+
+    for token in state.tokens.values() {
+        let profile =
+            compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
+        if profile.confidence_bps == 0 {
+            continue;
+        }
+
+        let positive_evidence_score = [
+            "activity",
+            "breadth",
+            "repayment",
+            "projection",
+            "network_participation",
+        ]
+        .iter()
+        .map(|key| profile.score_breakdown.get(*key).copied().unwrap_or(0) as u128)
+        .fold(0u128, u128::saturating_add);
+        let penalty = [
+            "default_penalty",
+            "early_unstake_penalty",
+            "projection_penalty",
+        ]
+        .iter()
+        .map(|key| profile.score_breakdown.get(*key).copied().unwrap_or(0) as u128)
+        .fold(0u128, u128::saturating_add);
+        let issuance_score = positive_evidence_score.saturating_sub(penalty).min(10_000);
+
+        weighted_score_sum = weighted_score_sum
+            .checked_add(
+                issuance_score
+                    .checked_mul(profile.confidence_bps as u128)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "AuthRatio issuance score weighting overflow".to_string(),
+                        )
+                    })?,
+            )
+            .ok_or_else(|| {
+                EvechainError::Validation(
+                    "AuthRatio issuance score aggregation overflow".to_string(),
+                )
+            })?;
+        confidence_sum = confidence_sum
+            .checked_add(profile.confidence_bps as u128)
+            .ok_or_else(|| {
+                EvechainError::Validation(
+                    "AuthRatio issuance confidence aggregation overflow".to_string(),
+                )
+            })?;
+        contributing_profiles = contributing_profiles.checked_add(1).ok_or_else(|| {
+            EvechainError::Validation("AuthRatio issuance profile count overflow".to_string())
+        })?;
+    }
+
+    if contributing_profiles == 0 || confidence_sum == 0 {
+        return Ok((0, 0));
+    }
+
+    let score = weighted_score_sum / confidence_sum;
+    let confidence = confidence_sum / contributing_profiles;
+    Ok((score.min(10_000) as u16, confidence.min(10_000) as u16))
+}
+
 pub fn compute_auth_ratio_profile(
     state: &NetworkLedgerState,
     wallet_ref: &str,
@@ -2014,6 +2091,11 @@ mod loan_obligation_tests {
         assert_eq!(
             compute_wallet_auth_ratio_score_confidence(&state, "wallet_new", 100).unwrap(),
             (10_000, 0)
+        );
+        assert_eq!(
+            compute_wallet_auth_ratio_issuance_score_confidence(&state, "wallet_new", 100)
+                .unwrap(),
+            (0, 0)
         );
     }
 

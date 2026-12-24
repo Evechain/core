@@ -1327,7 +1327,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .saturating_sub(checkpoint.last_accrued_at_ms)
                 .min(MAX_ACCRUAL_WINDOW_MS);
             let (score_bps, confidence_bps) =
-                crate::loans::compute_wallet_auth_ratio_score_confidence(
+                crate::loans::compute_wallet_auth_ratio_issuance_score_confidence(
                     state,
                     wallet_id,
                     timestamp_ms,
@@ -2472,7 +2472,7 @@ mod tests {
             dimension_id: "compute".to_string(),
             kind: ResourceDimensionKind::Compute,
             issuer_wallet_id: "wallet_a".to_string(),
-            max_supply: u128::MAX,
+            max_supply: u64::MAX as u128,
             unit_value_base: 1,
             transferable: true,
         };
