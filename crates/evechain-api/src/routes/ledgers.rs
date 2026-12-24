@@ -80,6 +80,126 @@ fn public_ledger_events(state: &evechain_core::state::NetworkLedgerState) -> Vec
 const DEFAULT_EVENT_PAGE_SIZE: usize = 100;
 const MAX_EVENT_PAGE_SIZE: usize = 1_000;
 
+#[cfg(test)]
+mod public_event_visibility_tests {
+    use super::*;
+    use evechain_core::state::NetworkLedgerState;
+    use evechain_types::{
+        GenesisConfig, NetworkProfile, RegionEntity, SpaceEntity, Visibility, WalletEntity,
+        WalletReceivePolicy,
+    };
+    use std::collections::BTreeMap;
+
+    fn insert_wallet_scope(
+        state: &mut NetworkLedgerState,
+        wallet_id: &str,
+        visibility: Visibility,
+    ) {
+        let space_id = format!("space-{wallet_id}");
+        let region_id = format!("region-{wallet_id}");
+        state.spaces.insert(
+            space_id.clone(),
+            SpaceEntity {
+                space_id: space_id.clone(),
+                name: space_id.clone(),
+                visibility,
+                ghost: false,
+                owner_pubkey: "owner".to_string(),
+                created_at_ms: 1,
+                version: 1,
+                metadata: BTreeMap::new(),
+            },
+        );
+        state.regions.insert(
+            region_id.clone(),
+            RegionEntity {
+                region_id: region_id.clone(),
+                space_id: space_id.clone(),
+                name: region_id.clone(),
+                prefix: None,
+                title: None,
+                visibility,
+                section: 1,
+                ghost: false,
+                auth_ratio_bps: 0,
+                creator_pubkey: "owner".to_string(),
+                created_at_ms: 1,
+                version: 1,
+                metadata: BTreeMap::new(),
+            },
+        );
+        state.wallets.insert(
+            wallet_id.to_string(),
+            WalletEntity {
+                wallet_id: wallet_id.to_string(),
+                name: wallet_id.to_string(),
+                region_id,
+                space_id,
+                ghost: false,
+                owner_pubkey: "owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+    }
+
+    #[test]
+    fn public_event_pages_do_not_disclose_private_wallet_event_payloads() {
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "public-event-test",
+            "Public Event Test",
+            Vec::new(),
+        );
+        let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
+        insert_wallet_scope(&mut state, "private-wallet", Visibility::Private);
+        insert_wallet_scope(&mut state, "public-wallet", Visibility::Public);
+
+        state.events.push(
+            evechain_types::LedgerEvent::build(
+                1,
+                Vec::new(),
+                state.network_id.clone(),
+                "wallet",
+                "private-wallet",
+                "WALLET_TRANSFER",
+                "actor",
+                1,
+                1,
+                serde_json::json!({"from_wallet_id":"private-wallet","amount":123}),
+                "before",
+                "after",
+            )
+            .unwrap(),
+        );
+        state.events.push(
+            evechain_types::LedgerEvent::build(
+                2,
+                Vec::new(),
+                state.network_id.clone(),
+                "wallet",
+                "public-wallet",
+                "WALLET_TRANSFER",
+                "actor",
+                2,
+                2,
+                serde_json::json!({"from_wallet_id":"public-wallet","amount":456}),
+                "before",
+                "after",
+            )
+            .unwrap(),
+        );
+
+        let visible = public_ledger_events(&state);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].entity_id, "public-wallet");
+        assert_eq!(visible[0].payload["amount"], 456);
+    }
+}
+
 /// Returns a bounded page of the append-only ledger event history.
 /// Use ?limit=100&offset=0 and advance offset by next_offset.
 pub async fn list_events(
