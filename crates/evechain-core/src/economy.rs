@@ -905,7 +905,8 @@ fn apply_clear_resource_market(
         let price_discovery_ready = recent_trades.len() >= 3
             && independent_buyers.len() >= 2
             && independent_sellers.len() >= 2
-            && distinct_market_participants.len() >= 4;
+            && distinct_market_participants.len() >= 4
+            && window_quote >= RESOURCE_MARKET_MIN_NOTIONAL_BASE;
         if window_volume > 0 && price_discovery_ready {
             let rolling_vwap = window_quote / window_volume;
             let updated = state
