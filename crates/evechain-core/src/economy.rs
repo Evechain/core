@@ -3075,7 +3075,7 @@ mod tests {
         assert!(apply_vector_economy_action(
             &mut state,
             &invalid,
-            &state.wallets["wallet_a"].owner_pubkey.clone(),
+            &validator_pubkey,
             5,
         )
         .is_err());
