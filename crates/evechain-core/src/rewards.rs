@@ -170,16 +170,28 @@ fn eligible_reward_recipients(
         .collect()
 }
 
+struct RewardPoolContext<'a> {
+    token_id: &'a str,
+    role: &'a str,
+    recipients: &'a BTreeMap<String, String>,
+    source_wallet_id: &'a str,
+    actor_pubkey: &'a str,
+    timestamp_ms: u64,
+}
+
 fn distribute_pool(
     state: &mut NetworkLedgerState,
-    token_id: &str,
-    role: &str,
     pool: u128,
-    recipients: &BTreeMap<String, String>,
-    source_wallet_id: &str,
-    actor_pubkey: &str,
-    timestamp_ms: u64,
+    context: RewardPoolContext<'_>,
 ) -> EResult<(u128, Vec<ResourceRewardAllocation>)> {
+    let RewardPoolContext {
+        token_id,
+        role,
+        recipients,
+        source_wallet_id,
+        actor_pubkey,
+        timestamp_ms,
+    } = context;
     let eligible = eligible_reward_recipients(state, recipients, source_wallet_id, actor_pubkey);
     if pool == 0 || eligible.is_empty() {
         return Ok((0, Vec::new()));
@@ -308,13 +320,15 @@ fn distribute_transfer_fee_inner(
             / 10_000;
         let (paid, mut role_allocations) = distribute_pool(
             state,
-            &token.token_id,
-            role,
             pool,
-            &recipients,
-            &from.wallet_id,
-            &from.owner_pubkey,
-            timestamp_ms,
+            RewardPoolContext {
+                token_id: &token.token_id,
+                role,
+                recipients: &recipients,
+                source_wallet_id: &from.wallet_id,
+                actor_pubkey: &from.owner_pubkey,
+                timestamp_ms,
+            },
         )?;
         paid_total = paid_total
             .checked_add(paid)
