@@ -62,3 +62,12 @@ Legacy v2.1 events without a typed evidence field remain decodable and replay
 under their historical protocol rules; typed v2.2 evidence is not accepted
 before protocol activation. New v2.2 slash requests fail closed when the
 cryptographic proof is absent.
+
+## Program and transaction read privacy
+
+Anonymous program and transaction lookup routes return metadata/commitment
+summaries only. Submitted source bytes, resolved imports, execution parameters,
+outputs, validation errors, event IDs, quorum certificates and the serialized
+operation are not exposed by a public identifier lookup. Full program or
+transaction records require a fresh Ed25519 request signed by the original
+submitter/actor and bound to the current network and exact record ID.
