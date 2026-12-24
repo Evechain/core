@@ -961,62 +961,6 @@ pub(crate) fn consume_resource_from_explicit_wallet(
     Ok(Some(payer.to_string()))
 }
 
-/// Charges a deterministic workload cost to the first eligible wallet in
-/// canonical wallet-ID order. This helper is retained for internal Agent tasks
-/// whose scheduler has already bound the payer through its delegated task grant.
-pub(crate) fn consume_resource_from_actor(
-    state: &mut NetworkLedgerState,
-    dimension_id: &str,
-    amount: u128,
-    actor_pubkey: &str,
-    reason: &str,
-    timestamp_ms: u64,
-) -> EResult<Option<String>> {
-    if amount == 0 || !state.resource_dimensions.contains_key(dimension_id) {
-        return Ok(None);
-    }
-    let mut payer_wallet_id = None;
-    for wallet in state.wallets.values() {
-        if verify_asset_permission(
-            state,
-            &EconomicAsset::Resource(dimension_id.to_string()),
-            &wallet.wallet_id,
-            actor_pubkey,
-            WalletPermission::Send,
-            Some(amount),
-            timestamp_ms,
-        )
-        .is_err()
-        {
-            continue;
-        }
-        let available = state
-            .resource_balances
-            .get(&wallet.wallet_id)
-            .map(|balance| balance.vector.get(dimension_id))
-            .unwrap_or(0);
-        if available >= amount {
-            payer_wallet_id = Some(wallet.wallet_id.clone());
-            break;
-        }
-    }
-    let payer = payer_wallet_id.ok_or_else(|| {
-        EvechainError::InsufficientBalance(format!(
-            "actor has no authorized wallet with {amount} {dimension_id} units for {reason}"
-        ))
-    })?;
-    consume_resource_from_wallet(
-        state,
-        dimension_id,
-        &payer,
-        amount,
-        actor_pubkey,
-        reason,
-        timestamp_ms,
-    )?;
-    Ok(Some(payer))
-}
-
 /// Network transport energy scales with transfer size and hierarchical distance.
 /// One Energy unit covers up to 10,000 Token base units; moving between spaces
 /// costs four times a same-region transfer because it crosses more network scope.
@@ -3310,9 +3254,10 @@ mod resource_market_tests {
             2,
         );
 
-        let payer = consume_resource_from_actor(
+        let payer = consume_resource_from_explicit_wallet(
             &mut state,
             "compute",
+            Some("agent-treasury"),
             25,
             "agent-key",
             "agent_task_execution",
