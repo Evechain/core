@@ -50,8 +50,10 @@ pub fn move_loan_escrow_balance(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
+/// Token-denominated or market-valued transfers below this notional do not
+/// manufacture positive reputation activity or counterparty breadth.
+const AUTH_RATIO_MIN_ACTIVITY_NOTIONAL_BASE: u128 = 100;
 
 /// Full weight at creation, then linear fixed-point decay to zero across 90 days.
 fn auth_ratio_decay_weight_bps(now_ms: u64, evidence_ms: u64) -> u128 {
@@ -174,6 +176,7 @@ pub fn compute_wallet_auth_ratio_issuance_score_confidence(
             "default_penalty",
             "early_unstake_penalty",
             "projection_penalty",
+            "security_penalty",
         ]
         .iter()
         .map(|key| profile.score_breakdown.get(*key).copied().unwrap_or(0) as u128)
@@ -258,6 +261,27 @@ pub fn compute_auth_ratio_profile(
                 )),
             )
         });
+
+    // Only slashes with a committed reason and digest count as security
+    // evidence. Old stakes without slash history remain replay-compatible.
+    let mut security_incident_count = 0u32;
+    let mut security_incident_weight_bps = 0u128;
+    for stake in state.stakes.values().filter(|stake| stake.wallet_id == wallet.wallet_id) {
+        for incident in &stake.slash_history {
+            if incident.timestamp_ms < cutoff
+                || incident.timestamp_ms > timestamp_ms
+                || incident.reason.trim().is_empty()
+                || incident.evidence_ref.trim().is_empty()
+                || incident.evidence_hash.len() != 64
+                || !incident.evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                continue;
+            }
+            security_incident_count = security_incident_count.saturating_add(1);
+            security_incident_weight_bps = security_incident_weight_bps
+                .saturating_add(auth_ratio_decay_weight_bps(timestamp_ms, incident.timestamp_ms));
+        }
+    }
 
     let mut incoming = 0u128;
     let mut outgoing = 0u128;
@@ -418,6 +442,7 @@ pub fn compute_auth_ratio_profile(
         };
 
         let resource_transfer = event.operation == "VEC_ECONOMY_RESOURCE_TRANSFER";
+        let token_transfer = event.operation == "TOKEN_TRANSFER";
         if !involves_wallet
             || (event_token != Some(token.token_id.as_str()) && !resource_transfer)
             || !independent_flow
@@ -426,26 +451,45 @@ pub fn compute_auth_ratio_profile(
         }
 
         let evidence_weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
-        let day = event.timestamp_ms / 86_400_000;
-        active_days.insert(day);
-        active_day_weights
-            .entry(day)
-            .and_modify(|current| *current = (*current).max(evidence_weight))
-            .or_insert(evidence_weight);
-        operations.insert(event.operation.as_str());
-        operation_weights
-            .entry(event.operation.as_str())
-            .and_modify(|current| *current = (*current).max(evidence_weight))
-            .or_insert(evidence_weight);
+        let transfer_notional_base = if token_transfer {
+            parse_event_amount(event, "amount")
+        } else if resource_transfer {
+            let amount = parse_event_amount(event, "amount");
+            let unit_value = event_token
+                .and_then(|dimension_id| state.resource_dimensions.get(dimension_id))
+                .map(|dimension| dimension.effective_unit_value_base_at(timestamp_ms))
+                .unwrap_or(0);
+            amount.saturating_mul(unit_value)
+        } else {
+            0
+        };
+        // Receiving value is not evidence of the receiver's conduct. Inbound
+        // transfers still contribute to transparent flow accounting below, but
+        // cannot increase reputation, active days or counterparty breadth.
+        let inbound_transfer = (token_transfer || resource_transfer)
+            && to == Some(wallet.wallet_id.as_str());
+        let positive_transfer_evidence = !token_transfer && !resource_transfer
+            || (!inbound_transfer
+                && transfer_notional_base >= AUTH_RATIO_MIN_ACTIVITY_NOTIONAL_BASE);
+        if positive_transfer_evidence {
+            let day = event.timestamp_ms / 86_400_000;
+            active_days.insert(day);
+            active_day_weights
+                .entry(day)
+                .and_modify(|current| *current = (*current).max(evidence_weight))
+                .or_insert(evidence_weight);
+            operations.insert(event.operation.as_str());
+            operation_weights
+                .entry(event.operation.as_str())
+                .and_modify(|current| *current = (*current).max(evidence_weight))
+                .or_insert(evidence_weight);
+        }
 
-        if resource_transfer {
-            let counterparty_id = if from == Some(wallet.wallet_id.as_str()) {
-                to
-            } else {
-                from
-            };
-            if let Some(counterparty) = counterparty_id.and_then(|id| state.wallets.get(id)) {
-                if counterparty.owner_pubkey != wallet.owner_pubkey {
+        if resource_transfer && positive_transfer_evidence {
+            if let Some(counterparty) = to.and_then(|id| state.wallets.get(id)) {
+                if from == Some(wallet.wallet_id.as_str())
+                    && counterparty.owner_pubkey != wallet.owner_pubkey
+                {
                     external_counterparties.insert(counterparty.owner_pubkey.clone());
                     counterparty_weights
                         .entry(counterparty.owner_pubkey.clone())
@@ -472,11 +516,6 @@ pub fn compute_auth_ratio_profile(
                                     "AuthRatio incoming flow overflow".to_string(),
                                 )
                             })?;
-                            external_counterparties.insert(sender.owner_pubkey.clone());
-                            counterparty_weights
-                                .entry(sender.owner_pubkey.clone())
-                                .and_modify(|current| *current = (*current).max(evidence_weight))
-                                .or_insert(evidence_weight);
                         }
                     }
                 }
@@ -490,11 +529,13 @@ pub fn compute_auth_ratio_profile(
                                     "AuthRatio outgoing flow overflow".to_string(),
                                 )
                             })?;
-                            external_counterparties.insert(recipient.owner_pubkey.clone());
-                            counterparty_weights
-                                .entry(recipient.owner_pubkey.clone())
-                                .and_modify(|current| *current = (*current).max(evidence_weight))
-                                .or_insert(evidence_weight);
+                            if positive_transfer_evidence {
+                                external_counterparties.insert(recipient.owner_pubkey.clone());
+                                counterparty_weights
+                                    .entry(recipient.owner_pubkey.clone())
+                                    .and_modify(|current| *current = (*current).max(evidence_weight))
+                                    .or_insert(evidence_weight);
+                            }
                         }
                     }
                 }
@@ -650,9 +691,12 @@ pub fn compute_auth_ratio_profile(
 
     let default_penalty = auth_ratio_weighted_points(default_weight_bps, 3_000, 10_000);
     let early_unstake_penalty = auth_ratio_weighted_points(early_unstake_weight_bps, 500, 10_000);
+    let security_penalty =
+        auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
     let penalty = default_penalty
         .saturating_add(early_unstake_penalty)
-        .saturating_add(projection_penalty);
+        .saturating_add(projection_penalty)
+        .saturating_add(security_penalty);
     let positive_evidence_score = activity_score
         .saturating_add(breadth_score)
         .saturating_add(repayment_score)
@@ -690,6 +734,11 @@ pub fn compute_auth_ratio_profile(
             early_unstake_weight_bps,
             100,
             1_000,
+        ))
+        .saturating_add(auth_ratio_weighted_points(
+            security_incident_weight_bps,
+            250,
+            2_500,
         ));
     let confidence = evidence_confidence.min(10_000);
 
@@ -722,6 +771,10 @@ pub fn compute_auth_ratio_profile(
             "projection_penalty".to_string(),
             projection_penalty.min(10_000) as u16,
         ),
+        (
+            "security_penalty".to_string(),
+            security_penalty.min(10_000) as u16,
+        ),
     ]);
 
     Ok(AuthRatioProfile {
@@ -737,6 +790,8 @@ pub fn compute_auth_ratio_profile(
         early_unstake_count,
         successful_projection_count,
         failed_projection_count,
+        security_incident_count,
+        security_penalty_bps: security_penalty.min(10_000) as u16,
         score_breakdown,
         network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize)
             as u32,
