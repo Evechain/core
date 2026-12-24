@@ -1055,6 +1055,8 @@ pub enum VectorEconomyAction {
         reason: String,
         evidence_ref: String,
         evidence_hash: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<EquivocationEvidence>,
     },
     CreateProjection {
         projection_id: String,
@@ -1241,12 +1243,14 @@ impl VectorEconomyAction {
                 reason,
                 evidence_ref,
                 evidence_hash,
+                evidence,
             } if stake_id.trim().is_empty()
                 || *amount == 0
                 || reason.trim().is_empty()
                 || evidence_ref.trim().is_empty()
                 || evidence_hash.len() != 64
-                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || evidence.is_none() =>
             {
                 Err(bad(
                     "stake slashing requires an ID, positive amount, reason, evidence reference and 32-byte evidence digest",
