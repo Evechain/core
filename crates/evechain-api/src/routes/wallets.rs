@@ -51,6 +51,26 @@ pub async fn update_wallet_receive_policy(
     Ok(Json(receipt))
 }
 
+/// Returns the versioned, ledger-derived trust snapshot for a wallet.
+pub async fn get_wallet_reputation(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    let reputation = evechain_core::loans::compute_wallet_reputation_snapshot(
+        &state,
+        &wallet_id,
+        evechain_types::now_ms(),
+    )?;
+    serde_json::to_value(reputation).map(Json).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            error.to_string(),
+        )
+    })
+}
+
 pub async fn get_wallet(
     State(app): State<ApiAppState>,
     Path(wallet_id): Path<String>,
