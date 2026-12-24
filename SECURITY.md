@@ -42,3 +42,23 @@ regions. Private wallet detail, account, reputation and vector projections
 require a signed `SignedWalletViewRequest` and an active `View` permission
 for that wallet. The signature is scoped to the network, wallet and exact
 read resource; stale, future-dated or cross-resource requests fail closed.
+
+
+## Validator stake slashing evidence
+
+Under protocol `vector-network/2.2.0`, a `SlashStake` action must carry the
+complete typed `EquivocationEvidence`, not only a caller-supplied URI and
+digest. Every support in the proof is checked as an Ed25519 signature in the
+same network, genesis, protocol, signer epoch, height, round and support
+phase; the supports must conflict. The signer is resolved against the
+committed signer set for that historical epoch and both support signatures are
+verified against that member's key. Only Validator-class stake owned by the
+equivocating signer can be slashed. The evidence reference must be
+`equivocation://<blake3(canonical evidence)>`, and the digest is checked by
+the reducer. A malformed, altered, cross-network or wrong-owner proof rejects
+the staged action without changing balances or stake state.
+
+Legacy v2.1 events without a typed evidence field remain decodable and replay
+under their historical protocol rules; typed v2.2 evidence is not accepted
+before protocol activation. New v2.2 slash requests fail closed when the
+cryptographic proof is absent.
