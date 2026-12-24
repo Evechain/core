@@ -343,3 +343,26 @@ pub fn verify_token_supply_conservation(
 ) -> EResult<bool> {
     Ok(compute_token_supply_breakdown(state, token_id)?.conserved)
 }
+
+
+/// Verifies every registered economic asset at once. This is the commit-boundary
+/// invariant: token balances include user, reserve and escrow accounts, while
+/// shared resources include wallet and escrow balances plus permanently
+/// consumed units. A caller must fail the entire transition if any asset fails.
+pub fn verify_all_economic_supply_conservation(state: &NetworkLedgerState) -> EResult<()> {
+    for token_id in state.tokens.keys() {
+        if !verify_token_supply_conservation(state, token_id)? {
+            return Err(EvechainError::Validation(format!(
+                "token supply conservation failed for {token_id}"
+            )));
+        }
+    }
+    for dimension_id in state.resource_dimensions.keys() {
+        if !crate::economy::verify_resource_supply_conservation(state, dimension_id)? {
+            return Err(EvechainError::Validation(format!(
+                "resource supply conservation failed for {dimension_id}"
+            )));
+        }
+    }
+    Ok(())
+}
