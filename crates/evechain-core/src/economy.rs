@@ -1728,12 +1728,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let reward_wallet = stake_reward_wallet_id(&stake.asset, stake.risk_class);
-            verify_wallet_receive_policy(
-                state,
-                &stake.wallet_id,
-                &reward_wallet,
-                actor_pubkey,
-            )?;
+            verify_wallet_receive_policy(state, &stake.wallet_id, &reward_wallet, actor_pubkey)?;
             let amount = stake.rewards_accrued;
             move_asset(
                 state,
@@ -2286,12 +2281,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = insurance_escrow_wallet_id(pool_id);
-            verify_wallet_receive_policy(
-                state,
-                provider_wallet_id,
-                &escrow,
-                actor_pubkey,
-            )?;
+            verify_wallet_receive_policy(state, provider_wallet_id, &escrow, actor_pubkey)?;
             move_asset(
                 state,
                 &pool.asset,
@@ -2580,8 +2570,7 @@ mod tests {
 
         verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor").unwrap();
 
-        state.wallets.get_mut("wallet_b").unwrap().receive_policy =
-            WalletReceivePolicy::Frozen;
+        state.wallets.get_mut("wallet_b").unwrap().receive_policy = WalletReceivePolicy::Frozen;
         assert!(matches!(
             verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor"),
             Err(EvechainError::Authorization(_))
@@ -2589,9 +2578,7 @@ mod tests {
 
         state.wallets.get_mut("wallet_b").unwrap().receive_policy =
             WalletReceivePolicy::Restricted {
-                allowed_senders: std::collections::BTreeSet::from([
-                    "wallet_a".to_string(),
-                ]),
+                allowed_senders: std::collections::BTreeSet::from(["wallet_a".to_string()]),
             };
         verify_wallet_receive_policy(&state, "wallet_b", "wallet_a", "actor").unwrap();
         assert!(matches!(

@@ -180,12 +180,7 @@ fn distribute_pool(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(u128, Vec<ResourceRewardAllocation>)> {
-    let eligible = eligible_reward_recipients(
-        state,
-        recipients,
-        source_wallet_id,
-        actor_pubkey,
-    );
+    let eligible = eligible_reward_recipients(state, recipients, source_wallet_id, actor_pubkey);
     if pool == 0 || eligible.is_empty() {
         return Ok((0, Vec::new()));
     }
@@ -408,14 +403,12 @@ mod tests {
     #[test]
     fn reward_allocations_skip_frozen_and_unapproved_restricted_wallets() {
         let mut state = test_state();
-        state.wallets.insert(
-            "source".to_string(),
-            test_wallet("source", "source-owner"),
-        );
-        state.wallets.insert(
-            "open".to_string(),
-            test_wallet("open", "open-owner"),
-        );
+        state
+            .wallets
+            .insert("source".to_string(), test_wallet("source", "source-owner"));
+        state
+            .wallets
+            .insert("open".to_string(), test_wallet("open", "open-owner"));
         state.wallets.insert(
             "frozen".to_string(),
             WalletEntity {
@@ -427,9 +420,7 @@ mod tests {
             "restricted-allowed".to_string(),
             WalletEntity {
                 receive_policy: WalletReceivePolicy::Restricted {
-                    allowed_senders: std::collections::BTreeSet::from([
-                        "source".to_string(),
-                    ]),
+                    allowed_senders: std::collections::BTreeSet::from(["source".to_string()]),
                 },
                 ..test_wallet("restricted-allowed", "restricted-owner")
             },
@@ -438,9 +429,7 @@ mod tests {
             "restricted-denied".to_string(),
             WalletEntity {
                 receive_policy: WalletReceivePolicy::Restricted {
-                    allowed_senders: std::collections::BTreeSet::from([
-                        "someone-else".to_string(),
-                    ]),
+                    allowed_senders: std::collections::BTreeSet::from(["someone-else".to_string()]),
                 },
                 ..test_wallet("restricted-denied", "denied-owner")
             },
@@ -453,16 +442,15 @@ mod tests {
                 "restricted-allowed".to_string(),
                 "restricted-owner".to_string(),
             ),
-            (
-                "restricted-denied".to_string(),
-                "denied-owner".to_string(),
-            ),
+            ("restricted-denied".to_string(), "denied-owner".to_string()),
         ]);
 
-        let eligible =
-            eligible_reward_recipients(&state, &recipients, "source", "source-owner");
+        let eligible = eligible_reward_recipients(&state, &recipients, "source", "source-owner");
         assert_eq!(
-            eligible.keys().cloned().collect::<std::collections::BTreeSet<_>>(),
+            eligible
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
             std::collections::BTreeSet::from([
                 "open".to_string(),
                 "restricted-allowed".to_string(),
