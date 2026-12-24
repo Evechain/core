@@ -1945,7 +1945,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             if projection.status != ProjectionStatus::Active
                 || timestamp_ms < projection.settlement_after_ms
                 || timestamp_ms < mandate.not_before_ms
-                || timestamp_ms > mandate.expires_at_ms
+                || timestamp_ms >= mandate.expires_at_ms
                 || mandate.projection_id != projection.projection_id
                 || mandate.destination_wallet_id != projection.wallet_id
                 || mandate.payout_wallet_id != projection.payout_wallet_id
