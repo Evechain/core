@@ -3270,6 +3270,40 @@ mod tests {
             10,
         )
         .unwrap();
+        // A valid signature for one projection cannot be replayed for a
+        // second projection, even when every other term is valid.
+        let first_mandate = state.projections["projection_1"].payout_mandate.clone();
+        let mut replayed_mandate = ProjectionPayoutMandate {
+            projection_id: "projection_replayed".to_string(),
+            approvals: Vec::new(),
+            ..first_mandate
+        };
+        let replayed_bytes = replayed_mandate
+            .signing_bytes(&state.network_id, &state.protocol_version)
+            .unwrap();
+        replayed_mandate.approvals.push((
+            payout_key.public_key_hex.clone(),
+            payout_key.sign(&replayed_bytes).unwrap(),
+        ));
+        let before_replayed_mandate = state.clone();
+        let replayed_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_replayed".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_c".to_string(),
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+                payout_mandate: replayed_mandate,
+            },
+            "actor",
+            10,
+        );
+        assert!(matches!(replayed_result, Err(EvechainError::ReplayRejected(_))));
+        assert_eq!(state, before_replayed_mandate);
+
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::PurchaseInsuranceCoverage {
@@ -3318,6 +3352,26 @@ mod tests {
             100,
         )
         .unwrap();
+        let after_first_settlement = state.clone();
+        let duplicate_settlement = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 0,
+                loss: 1,
+                outcome_tag: "duplicate-settlement".to_string(),
+                evidence_ref: "report://projection-1/duplicate".to_string(),
+                evidence_hash: "c".repeat(64),
+            },
+            "actor",
+            100,
+        );
+        assert!(matches!(
+            duplicate_settlement,
+            Err(EvechainError::Validation(_))
+        ));
+        assert_eq!(state, after_first_settlement);
+
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::ClaimInsurance {
@@ -3354,6 +3408,45 @@ mod tests {
             state.resource_balances["wallet_b"].vector.get("energy"),
             505
         );
+
+        // A mandate expires at the exact expiry timestamp, not one tick later.
+        let expiring_mandate =
+            make_mandate(&state, "projection_expiring", "wallet_c");
+        apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_expiring".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_c".to_string(),
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+                payout_mandate: expiring_mandate,
+            },
+            "actor",
+            103,
+        )
+        .unwrap();
+        let before_expired_settlement = state.clone();
+        let expired_settlement = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_expiring".to_string(),
+                gain: 1,
+                loss: 0,
+                outcome_tag: "expired-mandate".to_string(),
+                evidence_ref: "report://projection-expiring/outcome".to_string(),
+                evidence_hash: "d".repeat(64),
+            },
+            "actor",
+            1_000,
+        );
+        assert!(matches!(
+            expired_settlement,
+            Err(EvechainError::Validation(_))
+        ));
+        assert_eq!(state, before_expired_settlement);
         assert_eq!(
             state.resource_balances[&insurance_escrow_wallet_id("pool_1")]
                 .vector
