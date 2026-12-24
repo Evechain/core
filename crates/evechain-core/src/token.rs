@@ -280,13 +280,9 @@ pub fn apply_transfer_token_vector(
     amount: TokenVector,
     cosignatures: &[(String, String)],
     actor_pubkey: &str,
+    actor_pubkey: &str,
     timestamp_ms: u64,
-) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
-    if amount.token == 0
-        && amount.compute == 0
-        && amount.energy == 0
-        && amount.auth_ratio_au == 0
-    {
+    if amount.token == 0 && amount.compute == 0 && amount.energy == 0 && amount.auth_ratio_au == 0 {
         return Err(EvechainError::Validation(
             "token vector transfer must move at least one dimension".to_string(),
         ));
@@ -352,6 +348,39 @@ fn execute_transfer_internal(
     let mut staged = state.clone();
     let result = execute_transfer_internal_inner(
         &mut staged,
+        TransferExecutionRequest {
+            token_ref,
+            from_wallet_ref,
+            to_wallet_ref,
+            amount,
+            cosignatures,
+            actor_pubkey,
+            timestamp_ms,
+            is_protocol_settlement,
+            extra_dimensions,
+        },
+    )?;
+    *state = staged;
+    Ok(result)
+}
+
+struct TransferExecutionRequest<'a> {
+    token_ref: &'a str,
+    from_wallet_ref: &'a str,
+    to_wallet_ref: &'a str,
+    amount: u128,
+    cosignatures: &'a [(String, String)],
+    actor_pubkey: &'a str,
+    timestamp_ms: u64,
+    is_protocol_settlement: bool,
+    extra_dimensions: Option<TokenVector>,
+}
+
+fn execute_transfer_internal_inner(
+    state: &mut NetworkLedgerState,
+    request: TransferExecutionRequest<'_>,
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+    let TransferExecutionRequest {
         token_ref,
         from_wallet_ref,
         to_wallet_ref,
@@ -361,25 +390,9 @@ fn execute_transfer_internal(
         timestamp_ms,
         is_protocol_settlement,
         extra_dimensions,
-    )?;
-    *state = staged;
-    Ok(result)
-}
-
-fn execute_transfer_internal_inner(
-    state: &mut NetworkLedgerState,
-    token_ref: &str,
-    from_wallet_ref: &str,
-    to_wallet_ref: &str,
-    amount: u128,
-    cosignatures: &[(String, String)],
-    actor_pubkey: &str,
-    timestamp_ms: u64,
-    is_protocol_settlement: bool,
-    extra_dimensions: Option<TokenVector>,
-) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
+    } = request;
     if amount == 0
-        && extra_dimensions.map_or(true, |vector| {
+        && extra_dimensions.is_none_or(|vector| {
             vector.compute == 0 && vector.auth_ratio_au == 0 && vector.energy == 0
         })
     {
@@ -394,7 +407,9 @@ fn execute_transfer_internal_inner(
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
     let compute_amount = extra_dimensions.map(|vector| vector.compute).unwrap_or(0);
-    let auth_ratio_amount = extra_dimensions.map(|vector| vector.auth_ratio_au).unwrap_or(0);
+    let auth_ratio_amount = extra_dimensions
+        .map(|vector| vector.auth_ratio_au)
+        .unwrap_or(0);
     let energy_amount = extra_dimensions.map(|vector| vector.energy).unwrap_or(0);
     if same_wallet && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0) {
         return Err(EvechainError::Validation(
@@ -491,7 +506,11 @@ fn execute_transfer_internal_inner(
     // Energy market has been registered, preserving old networks until their
     // explicit resource activation. The enclosing transfer event replays this
     // burn deterministically from the same scope and amount.
-    let transport_amount = if amount == 0 && extra_dimensions.is_some() { 1 } else { amount };
+    let transport_amount = if amount == 0 && extra_dimensions.is_some() {
+        1
+    } else {
+        amount
+    };
     let transport_energy_cost = crate::economy::transport_energy_cost(transport_amount, scope)?;
     let energy_dimension_registered = state
         .resource_dimensions
@@ -608,12 +627,14 @@ fn execute_transfer_internal_inner(
                 });
             let mut after_from = before_from.clone();
             after_from.vector = if extra_dimensions.is_some() {
-                before_from.vector.checked_sub_vector(TokenVector::new_four(
-                    amount,
-                    compute_amount,
-                    energy_amount,
-                    auth_ratio_amount,
-                ))?
+                before_from
+                    .vector
+                    .checked_sub_vector(TokenVector::new_four(
+                        amount,
+                        compute_amount,
+                        energy_amount,
+                        auth_ratio_amount,
+                    ))?
             } else {
                 before_from.vector.checked_sub_token(amount)?
             };
@@ -936,24 +957,34 @@ pub fn apply_adjust_non_transferable_dimensions(
     if let Some(au) = new_auth_ratio_au {
         let previous = before.vector.auth_ratio_au;
         updated_token.initial_vector.auth_ratio_au = if au >= previous {
-            updated_token.initial_vector.auth_ratio_au
+            updated_token
+                .initial_vector
+                .auth_ratio_au
                 .checked_add(au - previous)
                 .ok_or_else(|| EvechainError::Validation("AuthRatio supply overflow".to_string()))?
         } else {
-            updated_token.initial_vector.auth_ratio_au
+            updated_token
+                .initial_vector
+                .auth_ratio_au
                 .checked_sub(previous - au)
-                .ok_or_else(|| EvechainError::Validation("AuthRatio supply underflow".to_string()))?
+                .ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio supply underflow".to_string())
+                })?
         };
         after.vector.auth_ratio_au = au;
     }
     if let Some(en) = new_energy {
         let previous = before.vector.energy;
         updated_token.initial_vector.energy = if en >= previous {
-            updated_token.initial_vector.energy
+            updated_token
+                .initial_vector
+                .energy
                 .checked_add(en - previous)
                 .ok_or_else(|| EvechainError::Validation("Energy supply overflow".to_string()))?
         } else {
-            updated_token.initial_vector.energy
+            updated_token
+                .initial_vector
+                .energy
                 .checked_sub(previous - en)
                 .ok_or_else(|| EvechainError::Validation("Energy supply underflow".to_string()))?
         };
@@ -964,12 +995,15 @@ pub fn apply_adjust_non_transferable_dimensions(
         .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("balance version overflow".to_string()))?;
-    updated_token.version = updated_token.version
+    updated_token.version = updated_token
+        .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
     state.balances.insert(key, after.clone());
     state.tokens.insert(token.token_id.clone(), updated_token.clone());
-
+    state
+        .tokens
+        .insert(token.token_id.clone(), updated_token.clone());
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
