@@ -707,6 +707,7 @@ pub enum StakeRewardSource {
 pub enum ProjectionStatus {
     Active,
     Settled,
+    Cancelled,
 }
 
 /// Payout-wallet consent for one projection. The approvals sign every field
@@ -746,6 +747,23 @@ impl Default for ProjectionPayoutMandate {
 }
 
 impl ProjectionPayoutMandate {
+    /// Empty mandates are the on-wire representation of projections created
+    /// before the v2.2.0 activation. They may be replayed under v2.1.0, but are
+    /// cancelled by the activation migration and are never accepted afterwards.
+    pub fn is_legacy(&self) -> bool {
+        self.projection_id.is_empty()
+            && self.destination_wallet_id.is_empty()
+            && self.payout_wallet_id.is_empty()
+            && self.asset == EconomicAsset::Token(String::new())
+            && self.principal == 0
+            && self.max_gain == 0
+            && self.max_loss_bps == 0
+            && self.not_before_ms == 0
+            && self.expires_at_ms == 0
+            && self.nonce.is_empty()
+            && self.approvals.is_empty()
+    }
+
     pub fn validate(&self) -> VResult<()> {
         let valid = !self.projection_id.trim().is_empty()
             && !self.destination_wallet_id.trim().is_empty()
@@ -796,7 +814,10 @@ pub struct ProjectionPosition {
     pub asset: EconomicAsset,
     pub principal: u128,
     pub payout_wallet_id: String,
-    #[serde(default)]
+    #[serde(
+        default,
+        skip_serializing_if = "ProjectionPayoutMandate::is_legacy"
+    )]
     pub payout_mandate: ProjectionPayoutMandate,
     pub created_at_ms: u64,
     pub settlement_after_ms: u64,
@@ -984,7 +1005,10 @@ pub enum VectorEconomyAction {
         payout_wallet_id: String,
         settlement_after_ms: u64,
         max_loss_bps: u16,
-        #[serde(default)]
+        #[serde(
+            default,
+            skip_serializing_if = "ProjectionPayoutMandate::is_legacy"
+        )]
         payout_mandate: ProjectionPayoutMandate,
     },
     SettleProjection {
@@ -992,7 +1016,9 @@ pub enum VectorEconomyAction {
         gain: u128,
         loss: u128,
         outcome_tag: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         evidence_ref: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         evidence_hash: String,
     },
     CreateInsurancePool {
@@ -1189,6 +1215,9 @@ impl VectorEconomyAction {
                 Err(bad("invalid projection parameters"))
             }
             Self::CreateProjection {
+                payout_mandate, ..
+            } if payout_mandate.is_legacy() => Ok(()),
+            Self::CreateProjection {
                 projection_id,
                 wallet_id,
                 asset,
@@ -1219,14 +1248,26 @@ impl VectorEconomyAction {
                 evidence_ref,
                 evidence_hash,
                 ..
-            } if projection_id.trim().is_empty()
-                || outcome_tag.trim().is_empty()
-                || evidence_ref.trim().is_empty()
+            } if projection_id.trim().is_empty() || outcome_tag.trim().is_empty() => {
+                Err(bad(
+                    "projection settlement requires an ID and outcome tag",
+                ))
+            }
+            Self::SettleProjection {
+                evidence_ref,
+                evidence_hash,
+                ..
+            } if evidence_ref.is_empty() && evidence_hash.is_empty() => Ok(()),
+            Self::SettleProjection {
+                evidence_ref,
+                evidence_hash,
+                ..
+            } if evidence_ref.trim().is_empty()
                 || evidence_hash.len() != 64
                 || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
             {
                 Err(bad(
-                    "projection settlement requires an ID, outcome tag and a 32-byte evidence digest reference",
+                    "projection settlement requires a 32-byte evidence digest and reference",
                 ))
             }
             Self::CreateInsurancePool {
