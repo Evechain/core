@@ -142,6 +142,53 @@ pub(crate) fn verify_asset_permission(
     )
 }
 
+/// Verifies the payout-wallet approvals that authorize a projection to
+/// debit that wallet later. The signed mandate is a one-projection agreement;
+/// the active network signer that proposes creation cannot manufacture consent.
+fn verify_projection_payout_mandate(
+    state: &NetworkLedgerState,
+    mandate: &ProjectionPayoutMandate,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    mandate.validate()?;
+    if timestamp_ms >= mandate.expires_at_ms {
+        return Err(EvechainError::Authorization(
+            "projection payout mandate has expired".to_string(),
+        ));
+    }
+    let payout_wallet = verify_wallet_exists(state, &mandate.payout_wallet_id)?;
+    let signing_bytes = mandate.signing_bytes(&state.network_id, &state.protocol_version)?;
+    let token_id = match &mandate.asset {
+        EconomicAsset::Token(token_id) => Some(token_id.as_str()),
+        EconomicAsset::Resource(_) => None,
+    };
+    let mut approvers = std::collections::BTreeSet::new();
+    for (public_key, signature) in &mandate.approvals {
+        if !approvers.insert(public_key.as_str()) {
+            return Err(EvechainError::Authorization(
+                "projection payout mandate contains a duplicate wallet approver".to_string(),
+            ));
+        }
+        payout_wallet.verify_permission(
+            public_key,
+            WalletPermission::Send,
+            token_id,
+            Some(mandate.max_gain),
+            timestamp_ms,
+        )?;
+        verify_ed25519(public_key, &signing_bytes, signature)?;
+    }
+    if approvers.len() < payout_wallet.approval_threshold as usize {
+        return Err(EvechainError::Authorization(format!(
+            "projection payout mandate has {} approvals; wallet {} requires {}",
+            approvers.len(),
+            payout_wallet.wallet_id,
+            payout_wallet.approval_threshold
+        )));
+    }
+    Ok(())
+}
+
 fn balance_version_next(version: u64) -> EResult<u64> {
     version
         .checked_add(1)
@@ -1823,6 +1870,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             payout_wallet_id,
             settlement_after_ms,
             max_loss_bps,
+            payout_mandate,
         } => {
             if *settlement_after_ms <= timestamp_ms {
                 return Err(EvechainError::Validation(
@@ -1844,15 +1892,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                 Some(*amount),
                 timestamp_ms,
             )?;
-            verify_asset_permission(
-                state,
-                asset,
-                payout_wallet_id,
-                actor_pubkey,
-                WalletPermission::Send,
-                Some(*amount),
-                timestamp_ms,
-            )?;
+            verify_wallet_exists(state, payout_wallet_id)?;
+            verify_projection_payout_mandate(state, payout_mandate, timestamp_ms)?;
             let escrow = projection_escrow_wallet_id(projection_id);
             move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
             state.projections.insert(
@@ -1863,6 +1904,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     asset: asset.clone(),
                     principal: *amount,
                     payout_wallet_id: payout_wallet_id.clone(),
+                    payout_mandate: payout_mandate.clone(),
                     created_at_ms: timestamp_ms,
                     settlement_after_ms: *settlement_after_ms,
                     max_loss_bps: *max_loss_bps,
@@ -1871,6 +1913,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                     gain_amount: 0,
                     outcome_tag: None,
                     outcome_hash: None,
+                    outcome_evidence_ref: None,
+                    outcome_evidence_hash: None,
                     version: 1,
                 },
             );
@@ -1880,6 +1924,8 @@ pub(crate) fn apply_vector_economy_action_inner(
             gain,
             loss,
             outcome_tag,
+            evidence_ref,
+            evidence_hash,
         } => {
             if !is_active_signer(state, actor_pubkey) {
                 return Err(EvechainError::Authorization(
@@ -1894,11 +1940,21 @@ pub(crate) fn apply_vector_economy_action_inner(
                     .ok_or_else(|| {
                         EvechainError::NotFound(format!("projection {projection_id} not found"))
                     })?;
+            let mandate = &projection.payout_mandate;
             if projection.status != ProjectionStatus::Active
                 || timestamp_ms < projection.settlement_after_ms
+                || timestamp_ms < mandate.not_before_ms
+                || timestamp_ms > mandate.expires_at_ms
+                || mandate.projection_id != projection.projection_id
+                || mandate.destination_wallet_id != projection.wallet_id
+                || mandate.payout_wallet_id != projection.payout_wallet_id
+                || mandate.asset != projection.asset
+                || mandate.principal != projection.principal
+                || mandate.max_loss_bps != projection.max_loss_bps
             {
                 return Err(EvechainError::Validation(
-                    "projection is not yet eligible for settlement".to_string(),
+                    "projection is not eligible for settlement under its committed payout mandate"
+                        .to_string(),
                 ));
             }
             let max_loss = projection
@@ -1913,10 +1969,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "projection loss exceeds its committed loss limit".to_string(),
                 ));
             }
-            if *gain > projection.principal {
+            if *gain > mandate.max_gain {
                 return Err(EvechainError::Validation(
-                    "projection gain exceeds the payout wallet's consented principal limit"
-                        .to_string(),
+                    "projection gain exceeds the payout wallet's signed mandate".to_string(),
                 ));
             }
             let payout = projection.principal.checked_sub(*loss).ok_or_else(|| {
@@ -1953,12 +2008,17 @@ pub(crate) fn apply_vector_economy_action_inner(
             projection.loss_amount = *loss;
             projection.gain_amount = *gain;
             projection.outcome_tag = Some(outcome_tag.clone());
+            projection.outcome_evidence_ref = Some(evidence_ref.clone());
+            projection.outcome_evidence_hash = Some(evidence_hash.clone());
             projection.outcome_hash = Some(blake3_hex(&canonical_json_bytes(&(
                 projection_id,
                 projection.principal,
                 gain,
                 loss,
                 outcome_tag,
+                evidence_ref,
+                evidence_hash,
+                mandate.nonce.as_str(),
                 timestamp_ms,
             ))?));
             projection.version = balance_version_next(projection.version)?;
