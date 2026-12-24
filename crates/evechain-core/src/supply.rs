@@ -363,5 +363,8 @@ pub fn verify_all_economic_supply_conservation(state: &NetworkLedgerState) -> ER
             )));
         }
     }
+    if state.protocol_version == evechain_types::PROTOCOL_VERSION {
+        crate::loans::verify_loan_obligation_invariants(state)?;
+    }
     Ok(())
 }
