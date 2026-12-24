@@ -561,6 +561,7 @@ pub fn apply_protocol_upgrade_activation(
     let migration =
         apply_protocol_upgrade_migration(&mut staged, &schedule.migration_digest, timestamp_ms)?;
     staged.protocol_version = schedule.to_protocol_version.clone();
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
     staged.protocol_upgrade_history.push(ProtocolUpgradeRecord {
         schedule: schedule.clone(),
         activated_height: activation_height,
