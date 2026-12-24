@@ -1066,6 +1066,88 @@ fn economic_event(
     Ok(event)
 }
 
+fn verify_stake_slash_equivocation(
+    state: &NetworkLedgerState,
+    stake: &StakePosition,
+    evidence: &EquivocationEvidence,
+    evidence_ref: &str,
+    evidence_hash: &str,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    evidence.verify_cryptographic_conflict()?;
+    if evidence.network_id != state.network_id
+        || evidence.genesis_commitment != state.genesis_commitment
+        || evidence.protocol_version != state.protocol_version
+        || evidence.epoch == 0
+        || evidence.epoch > state.signer_epoch
+        || evidence.height == 0
+        || evidence.detected_at_ms == 0
+        || evidence.detected_at_ms > timestamp_ms
+        || evidence.support_a.timestamp_ms > evidence.detected_at_ms
+        || evidence.support_b.timestamp_ms > evidence.detected_at_ms
+    {
+        return Err(EvechainError::Consensus(
+            "stake slash evidence does not belong to this network, protocol and committed signer epoch"
+                .to_string(),
+        ));
+    }
+
+    let historical_signers = if evidence.epoch == state.signer_epoch {
+        Some(state.signers.as_slice())
+    } else {
+        state
+            .signer_membership_history
+            .iter()
+            .find(|transition| transition.epoch == evidence.epoch)
+            .map(|transition| transition.new_signers.as_slice())
+    }
+    .ok_or_else(|| {
+        EvechainError::Consensus(
+            "stake slash cannot verify signer membership for the evidence epoch".to_string(),
+        )
+    })?;
+    let signer = historical_signers
+        .iter()
+        .find(|signer| signer.signer_id == evidence.signer_id)
+        .ok_or_else(|| {
+            EvechainError::Consensus(
+                "equivocation evidence signer was not a member of the referenced epoch"
+                    .to_string(),
+            )
+        })?;
+    if !signer.active || signer.joined_epoch > evidence.epoch {
+        return Err(EvechainError::Consensus(
+            "equivocation evidence signer was inactive in the referenced epoch".to_string(),
+        ));
+    }
+    evidence.support_a.verify(signer)?;
+    evidence.support_b.verify(signer)?;
+
+    if stake.risk_class != StakeRiskClass::Validator {
+        return Err(EvechainError::Authorization(
+            "consensus equivocation can only slash Validator-class stake".to_string(),
+        ));
+    }
+    let stake_wallet = verify_wallet_exists(state, &stake.wallet_id)?;
+    let signer_key = canonical_ed25519_pubkey_bytes(&signer.signer_pubkey_hex)?;
+    let stake_owner_key = canonical_ed25519_pubkey_bytes(&stake_wallet.owner_pubkey)?;
+    if signer_key != stake_owner_key {
+        return Err(EvechainError::Authorization(
+            "equivocation signer does not own the Validator stake being slashed".to_string(),
+        ));
+    }
+
+    let expected_hash = blake3_hex(&canonical_json_bytes(evidence)?);
+    let expected_ref = format!("equivocation://{expected_hash}");
+    if evidence_hash != expected_hash || evidence_ref != expected_ref {
+        return Err(EvechainError::Consensus(
+            "stake slash evidence reference or digest does not match the canonical signed proof"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Applies a signed economic operation atomically. The action and both hashes
 /// are committed into one deterministic ledger event so every node can replay it.
 fn validate_projection_protocol_semantics(
@@ -1073,6 +1155,18 @@ fn validate_projection_protocol_semantics(
     action: &VectorEconomyAction,
 ) -> EResult<()> {
     match (protocol_version, action) {
+        (LEGACY_PROTOCOL_VERSION, VectorEconomyAction::SlashStake { evidence: Some(_), .. }) => {
+            Err(EvechainError::ProfileMismatch(
+                "typed stake slash evidence requires protocol vector-network/2.2.0 activation"
+                    .to_string(),
+            ))
+        }
+        (PROTOCOL_VERSION, VectorEconomyAction::SlashStake { evidence: None, .. }) => {
+            Err(EvechainError::Authorization(
+                "protocol vector-network/2.2.0 requires cryptographic equivocation evidence for stake slashing"
+                    .to_string(),
+            ))
+        }
         (LEGACY_PROTOCOL_VERSION, VectorEconomyAction::CreateProjection { payout_mandate, .. })
             if !payout_mandate.is_legacy() =>
         {
@@ -1886,6 +1980,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             reason,
             evidence_ref,
             evidence_hash,
+            evidence,
         } => {
             if !is_active_signer(state, actor_pubkey) {
                 return Err(EvechainError::Authorization(
@@ -1899,6 +1994,27 @@ pub(crate) fn apply_vector_economy_action_inner(
             if stake.status != StakeStatus::Active || *amount > stake.amount {
                 return Err(EvechainError::Validation(
                     "stake slash amount exceeds active stake".to_string(),
+                ));
+            }
+            if state.protocol_version != LEGACY_PROTOCOL_VERSION {
+                let proof = evidence.as_ref().ok_or_else(|| {
+                    EvechainError::Authorization(
+                        "protocol vector-network/2.2.0 requires a cryptographic equivocation proof for stake slashing"
+                            .to_string(),
+                    )
+                })?;
+                verify_stake_slash_equivocation(
+                    state,
+                    &stake,
+                    proof,
+                    evidence_ref,
+                    evidence_hash,
+                    timestamp_ms,
+                )?;
+            } else if evidence.is_some() {
+                return Err(EvechainError::ProfileMismatch(
+                    "typed equivocation slash proofs require protocol vector-network/2.2.0"
+                        .to_string(),
                 ));
             }
             let escrow = stake_escrow_wallet_id(stake_id);
