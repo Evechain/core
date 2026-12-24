@@ -389,6 +389,63 @@ mod tests {
     }
 
     #[test]
+    fn source_wallet_signature_binds_the_complete_transport_intent() {
+        let mut altered = signed_intent();
+        altered.destination_wallet_id = "attacker-wallet".to_string();
+        assert!(altered.validate(1_000).is_err());
+
+        let mut missing_signature = signed_intent();
+        missing_signature.source_authority_signature.clear();
+        assert!(missing_signature.validate(1_000).is_err());
+    }
+
+    #[test]
+    fn transport_quorums_must_match_each_network_protocol_version() {
+        let mut certificate = {
+            let intent = signed_intent();
+            let intent_digest = intent.digest().unwrap();
+            let origin = quorum_certificate(
+                &intent.source_network_id,
+                &intent.source_genesis_commitment,
+                &intent_digest,
+                format!("TOKEN_TRANSPORT_LOCK:{intent_digest}"),
+                1_000,
+            );
+            let placeholder = quorum_certificate(
+                &intent.destination_network_id,
+                &intent.destination_genesis_commitment,
+                "placeholder",
+                "TOKEN_TRANSPORT_ACCEPT:placeholder".to_string(),
+                1_400,
+            );
+            let mut certificate = TokenTransportCertificate {
+                transport_id: intent.transport_id().unwrap(),
+                intent,
+                intent_digest,
+                origin_lock_certificate: origin,
+                destination_acceptance_certificate: placeholder,
+                created_at_ms: 1_500,
+            };
+            let acceptance_digest = certificate.acceptance_digest().unwrap();
+            certificate.destination_acceptance_certificate = quorum_certificate(
+                &certificate.intent.destination_network_id,
+                &certificate.intent.destination_genesis_commitment,
+                &acceptance_digest,
+                format!("TOKEN_TRANSPORT_ACCEPT:{acceptance_digest}"),
+                1_400,
+            );
+            certificate
+        };
+        certificate.destination_acceptance_certificate.protocol_version =
+            "vector-network/2.1.0".to_string();
+        certificate
+            .destination_acceptance_certificate
+            .finalize_certificate_id()
+            .unwrap();
+        assert!(certificate.validate_bindings(1_500).is_err());
+    }
+
+    #[test]
     fn transport_intent_rejects_non_hex_genesis_commitment() {
         let mut invalid = intent();
         invalid.source_genesis_commitment = "z".repeat(64);
