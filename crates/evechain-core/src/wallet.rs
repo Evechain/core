@@ -751,3 +751,130 @@ pub fn apply_update_wallet_receive_policy(
     state.events.push(event.clone());
     Ok((wallet, event))
 }
+
+
+#[cfg(test)]
+mod wallet_account_snapshot_tests {
+    use super::*;
+
+    fn empty_state() -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "wallet-account-snapshot-test",
+            "Wallet Account Snapshot Test",
+            Vec::new(),
+        );
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    fn token(token_id: &str, symbol: &str) -> TokenEntity {
+        TokenEntity {
+            token_id: token_id.to_string(),
+            name: symbol.to_string(),
+            symbol: symbol.to_string(),
+            wallet_id: "wallet-one".to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            dimensions: TOKEN_VECTOR_DIMENSIONS,
+            schema_version: TOKEN_SCHEMA_VERSION,
+            initial_vector: TokenVector::zero(),
+            total_supply: 0,
+            max_supply: 1_000_000,
+            unlimited_supply: false,
+            drain_bps: 0,
+            purpose: "wallet-account-test".to_string(),
+            external_monetary_value: String::new(),
+            authority_pubkey: "wallet-owner".to_string(),
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn one_wallet_holds_multiple_tokens_and_one_shared_resource_vector() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet-one".to_string(),
+            WalletEntity {
+                wallet_id: "wallet-one".to_string(),
+                name: "Wallet One".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "wallet-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        state.tokens.insert("token-a".to_string(), token("token-a", "AAA"));
+        state.tokens.insert("token-b".to_string(), token("token-b", "BBB"));
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-a", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-a".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(125, 7, 3, 2),
+                updated_at_ms: 10,
+                version: 2,
+            },
+        );
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-b", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-b".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(900, 0, 0, 0),
+                updated_at_ms: 11,
+                version: 3,
+            },
+        );
+        state.resource_balances.insert(
+            "wallet-one".to_string(),
+            ResourceVectorBalance {
+                wallet_id: "wallet-one".to_string(),
+                vector: ResourceVector::new_four(50, 40, 30, 20),
+                updated_at_ms: 12,
+                version: 4,
+            },
+        );
+
+        let account = compute_wallet_account_snapshot(&state, "wallet-one", 13).unwrap();
+        assert_eq!(account.wallet_id, "wallet-one");
+        assert_eq!(account.token_balances.len(), 2);
+        assert_eq!(account.token_balances["token-a"].symbol, "AAA");
+        assert_eq!(account.token_balances["token-a"].amount, "125");
+        assert_eq!(
+            account.token_balances["token-a"]
+                .legacy_token_components
+                .get("compute"),
+            Some(&"7".to_string())
+        );
+        assert_eq!(account.token_balances["token-b"].amount, "900");
+        assert_eq!(account.native_token_balance, "50");
+        assert_eq!(account.shared_resources.get("compute"), Some(&"40".to_string()));
+        assert_eq!(account.shared_resources.get("energy"), Some(&"30".to_string()));
+        assert_eq!(
+            account.shared_resources.get("authratio"),
+            Some(&"20".to_string())
+        );
+        assert_eq!(account.token_balance_version, 3);
+        assert_eq!(account.resource_balance_version, 4);
+        assert_eq!(account.resource_updated_at_ms, 12);
+        assert_eq!(account.valuation_time_ms, 13);
+
+        // Per-token legacy coordinates are not included in shared-resource
+        // totals: a client can account for both namespaces without double count.
+        assert_eq!(
+            account.shared_resources.get("compute"),
+            Some(&"40".to_string())
+        );
+        assert_ne!(
+            account.token_balances["token-a"].legacy_token_components.get("compute"),
+            account.shared_resources.get("compute")
+        );
+    }
+}
