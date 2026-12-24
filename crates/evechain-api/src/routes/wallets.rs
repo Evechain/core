@@ -29,7 +29,7 @@ fn resolve_wallet<'a>(
         })
 }
 
-fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity) -> bool {
+pub(crate) fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity) -> bool {
     state
         .regions
         .get(&wallet.region_id)
