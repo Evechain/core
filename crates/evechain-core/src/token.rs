@@ -280,8 +280,8 @@ pub fn apply_transfer_token_vector(
     amount: TokenVector,
     cosignatures: &[(String, String)],
     actor_pubkey: &str,
-    actor_pubkey: &str,
     timestamp_ms: u64,
+) -> EResult<(TokenBalanceRecord, TokenBalanceRecord, u128, LedgerEvent)> {
     if amount.token == 0 && amount.compute == 0 && amount.energy == 0 && amount.auth_ratio_au == 0 {
         return Err(EvechainError::Validation(
             "token vector transfer must move at least one dimension".to_string(),
@@ -1000,10 +1000,10 @@ pub fn apply_adjust_non_transferable_dimensions(
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
     state.balances.insert(key, after.clone());
-    state.tokens.insert(token.token_id.clone(), updated_token.clone());
     state
         .tokens
         .insert(token.token_id.clone(), updated_token.clone());
+
     state.logical_clock = state
         .logical_clock
         .checked_add(1)
