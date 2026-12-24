@@ -333,6 +333,31 @@ pub(crate) fn apply_protocol_settlement_transfer(
     )
 }
 
+fn verify_vector_transfer_permission(
+    wallet: &WalletEntity,
+    pubkey_hex: &str,
+    permission: WalletPermission,
+    token_id: &str,
+    amount: TokenVector,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    for component in [
+        amount.token,
+        amount.compute,
+        amount.energy,
+        amount.auth_ratio_au,
+    ] {
+        wallet.verify_permission(
+            pubkey_hex,
+            permission,
+            Some(token_id),
+            Some(component),
+            timestamp_ms,
+        )?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_transfer_internal(
     state: &mut NetworkLedgerState,
@@ -407,11 +432,16 @@ fn execute_transfer_internal_inner(
     let to_wallet = verify_wallet_exists(state, to_wallet_ref)?.clone();
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
-    let compute_amount = extra_dimensions.map(|vector| vector.compute).unwrap_or(0);
-    let auth_ratio_amount = extra_dimensions
-        .map(|vector| vector.auth_ratio_au)
-        .unwrap_or(0);
-    let energy_amount = extra_dimensions.map(|vector| vector.energy).unwrap_or(0);
+    let transfer_vector = extra_dimensions
+        .unwrap_or_else(|| TokenVector::new_four(amount, 0, 0, 0));
+    if transfer_vector.token != amount {
+        return Err(EvechainError::Validation(
+            "token transfer amount does not match the signed vector token component".to_string(),
+        ));
+    }
+    let compute_amount = transfer_vector.compute;
+    let auth_ratio_amount = transfer_vector.auth_ratio_au;
+    let energy_amount = transfer_vector.energy;
     if same_wallet && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0) {
         return Err(EvechainError::Validation(
             "Compute, Energy and AuthRatio vector transfers require distinct wallets".to_string(),
@@ -420,27 +450,30 @@ fn execute_transfer_internal_inner(
 
     // 1. Source permission check
     if is_protocol_settlement {
-        from_wallet.verify_permission(
+        verify_vector_transfer_permission(
+            &from_wallet,
             actor_pubkey,
             WalletPermission::LoanInteract,
-            Some(&token.token_id),
-            Some(amount),
+            &token.token_id,
+            transfer_vector,
             timestamp_ms,
         )?;
     } else {
-        from_wallet.verify_permission(
+        verify_vector_transfer_permission(
+            &from_wallet,
             actor_pubkey,
             WalletPermission::Send,
-            Some(&token.token_id),
-            Some(amount),
+            &token.token_id,
+            transfer_vector,
             timestamp_ms,
         )?;
         if same_wallet {
-            from_wallet.verify_permission(
+            verify_vector_transfer_permission(
+                &from_wallet,
                 actor_pubkey,
                 WalletPermission::Receive,
-                Some(&token.token_id),
-                Some(amount),
+                &token.token_id,
+                transfer_vector,
                 timestamp_ms,
             )?;
         }
@@ -471,11 +504,12 @@ fn execute_transfer_internal_inner(
         let mut approvers = BTreeSet::new();
         approvers.insert(actor_pubkey.to_string());
         for (signer_pk, sig_hex) in cosignatures {
-            from_wallet.verify_permission(
+            verify_vector_transfer_permission(
+                &from_wallet,
                 signer_pk,
                 WalletPermission::Send,
-                Some(&token.token_id),
-                Some(amount),
+                &token.token_id,
+                transfer_vector,
                 timestamp_ms,
             )?;
             verify_ed25519(signer_pk, &approval_bytes, sig_hex)?;
@@ -1054,6 +1088,69 @@ mod transfer_vector_approval_tests {
             amount,
         )
         .expect("approval payload should be canonical")
+    }
+
+    fn delegated_wallet(max_amount_per_op: u128) -> WalletEntity {
+        WalletEntity {
+            wallet_id: "wallet-source".to_string(),
+            name: "Source".to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: "owner".to_string(),
+            authorized_keys: BTreeMap::from([(
+                "delegate".to_string(),
+                WalletKeyBinding {
+                    public_key_hex: "delegate".to_string(),
+                    role: "spender".to_string(),
+                    permissions: vec![WalletPermission::Send],
+                    allowed_token_ids: vec!["token-1".to_string()],
+                    max_amount_per_op: Some(max_amount_per_op),
+                    expires_at_ms: None,
+                    revoked: false,
+                    revoked_at_ms: None,
+                    pop_nonce: None,
+                    added_by: "owner".to_string(),
+                    added_at_ms: 0,
+                },
+            )]),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn delegated_limits_apply_to_each_vector_dimension() {
+        let wallet = delegated_wallet(50);
+        let compute_only = TokenVector::new_four(0, 51, 0, 0);
+
+        let result = verify_vector_transfer_permission(
+            &wallet,
+            "delegate",
+            WalletPermission::Send,
+            "token-1",
+            compute_only,
+            1,
+        );
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+    }
+
+    #[test]
+    fn delegated_vector_limits_allow_each_component_within_cap() {
+        let wallet = delegated_wallet(50);
+        let vector = TokenVector::new_four(50, 50, 50, 50);
+
+        verify_vector_transfer_permission(
+            &wallet,
+            "delegate",
+            WalletPermission::Send,
+            "token-1",
+            vector,
+            1,
+        )
+        .unwrap();
     }
 
     #[test]
