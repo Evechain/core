@@ -1148,7 +1148,9 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             state.wallets.insert(wallet.wallet_id.clone(), wallet);
         }
         "TOKEN_CREATE" | "GHOST_TOKEN_CREATE" => {
-            let token: TokenEntity = serde_json::from_value(ev.payload.clone()).map_err(|error| {
+            let token_result =
+                serde_json::from_value::<TokenEntity>(ev.payload.clone());
+            let token = token_result.map_err(|error| {
                 let vector = ev
                     .payload
                     .get("initial_vector")
