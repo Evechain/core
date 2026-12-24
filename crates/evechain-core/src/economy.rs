@@ -908,9 +908,62 @@ pub(crate) fn consume_resource_from_wallet(
     apply_vector_economy_action_inner(state, &action, actor_pubkey, timestamp_ms)
 }
 
+/// Charges a workload to a wallet explicitly named by the signed operation.
+///
+/// The payer is part of the operation payload. Network proposal authority alone
+/// is never used to choose a wallet, and a missing payer is rejected whenever
+/// the resource dimension is active.
+pub(crate) fn consume_resource_from_explicit_wallet(
+    state: &mut NetworkLedgerState,
+    dimension_id: &str,
+    payer_wallet_id: Option<&str>,
+    amount: u128,
+    actor_pubkey: &str,
+    reason: &str,
+    timestamp_ms: u64,
+) -> EResult<Option<String>> {
+    if amount == 0 {
+        if payer_wallet_id.is_some() {
+            return Err(EvechainError::Validation(format!(
+                "a zero-cost {dimension_id} operation must not name a payer"
+            )));
+        }
+        return Ok(None);
+    }
+
+    if !state.resource_dimensions.contains_key(dimension_id) {
+        if payer_wallet_id.is_some() {
+            return Err(EvechainError::NotFound(format!(
+                "payer was supplied for unregistered resource dimension {dimension_id}"
+            )));
+        }
+        return Ok(None);
+    }
+
+    let payer = payer_wallet_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            EvechainError::Authorization(format!(
+                "{reason} requires an explicit {dimension_id} payer wallet"
+            ))
+        })?;
+
+    consume_resource_from_wallet(
+        state,
+        dimension_id,
+        payer,
+        amount,
+        actor_pubkey,
+        reason,
+        timestamp_ms,
+    )?;
+    Ok(Some(payer.to_string()))
+}
+
 /// Charges a deterministic workload cost to the first eligible wallet in
-/// canonical wallet-ID order. This lets a separately authenticated Agent spend
-/// Compute delegated to it by its controlling Person or Entity.
+/// canonical wallet-ID order. This helper is retained for internal Agent tasks
+/// whose scheduler has already bound the payer through its delegated task grant.
 pub(crate) fn consume_resource_from_actor(
     state: &mut NetworkLedgerState,
     dimension_id: &str,
