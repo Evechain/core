@@ -1290,6 +1290,7 @@ pub fn reconcile_loan_obligation_delta(
     current: &VLoanEntity,
     timestamp_ms: u64,
 ) -> EResult<()> {
+    let legacy_protocol = state.protocol_version == LEGACY_PROTOCOL_VERSION;
     if current.loan_id != previous.loan_id
         || current.token_id != previous.token_id
         || current.borrower_wallet_id != previous.borrower_wallet_id
@@ -1298,25 +1299,44 @@ pub fn reconcile_loan_obligation_delta(
             "loan obligation identity cannot change during reconciliation".to_string(),
         ));
     }
-    let disbursed_delta = current
-        .disbursed_amount
-        .checked_sub(previous.disbursed_amount)
-        .ok_or_else(|| {
-            EvechainError::Validation("loan disbursed amount cannot decrease".to_string())
-        })?;
-    let interest_delta = current
-        .accrued_interest
-        .checked_sub(previous.accrued_interest)
-        .ok_or_else(|| {
-            EvechainError::Validation("loan accrued interest cannot decrease".to_string())
-        })?;
+    let disbursed_delta = if legacy_protocol {
+        current
+            .disbursed_amount
+            .saturating_sub(previous.disbursed_amount)
+    } else {
+        current
+            .disbursed_amount
+            .checked_sub(previous.disbursed_amount)
+            .ok_or_else(|| {
+                EvechainError::Validation("loan disbursed amount cannot decrease".to_string())
+            })?
+    };
+    let interest_delta = if legacy_protocol {
+        current
+            .accrued_interest
+            .saturating_sub(previous.accrued_interest)
+    } else {
+        current
+            .accrued_interest
+            .checked_sub(previous.accrued_interest)
+            .ok_or_else(|| {
+                EvechainError::Validation("loan accrued interest cannot decrease".to_string())
+            })?
+    };
     let obligation_delta = disbursed_delta
         .checked_add(interest_delta)
         .ok_or_else(|| EvechainError::Validation("loan obligation delta overflow".to_string()))?;
-    let repaid_delta = current
-        .repaid_amount
-        .checked_sub(previous.repaid_amount)
-        .ok_or_else(|| EvechainError::Validation("loan repaid amount cannot decrease".to_string()))?;
+    let repaid_delta = if legacy_protocol {
+        current.repaid_amount.saturating_sub(previous.repaid_amount)
+    } else {
+        current
+            .repaid_amount
+            .checked_sub(previous.repaid_amount)
+            .ok_or_else(|| {
+                EvechainError::Validation("loan repaid amount cannot decrease".to_string())
+            })?
+    };
+
     if obligation_delta > 0 {
         let tag = state
             .loan_obligations
@@ -1345,59 +1365,82 @@ pub fn reconcile_loan_obligation_delta(
             .ok_or_else(|| {
                 EvechainError::Validation("loan obligation amount overflow".to_string())
             })?;
-        // Only disbursed principal is represented by transferable token
-        // holdings. Accrued interest increases the debt but does not create
-        // additional tokens that could be tagged or recovered.
-        let held = tag
-            .holdings
-            .entry(current.borrower_wallet_id.clone())
-            .or_default();
-        *held = held.checked_add(disbursed_delta).ok_or_else(|| {
-            EvechainError::Validation("loan obligation holding overflow".to_string())
-        })?;
-        tag.unbacked_amount = tag
-            .unbacked_amount
-            .checked_add(interest_delta)
-            .ok_or_else(|| {
-                EvechainError::Validation("unbacked loan obligation overflow".to_string())
+        let represented_amount = if legacy_protocol {
+            // Preserve the v2.1 replay semantics exactly. Legacy records treated
+            // accrued interest as tagged exposure; the v2.2 activation migration
+            // deterministically reconciles those tags against actual balances.
+            obligation_delta
+        } else {
+            // v2.2 tags only principal as transferable token backing. Interest
+            // increases debt without minting token units.
+            tag.unbacked_amount = tag
+                .unbacked_amount
+                .checked_add(interest_delta)
+                .ok_or_else(|| {
+                    EvechainError::Validation("unbacked loan obligation overflow".to_string())
+                })?;
+            disbursed_delta
+        };
+        if represented_amount > 0 {
+            let held = tag
+                .holdings
+                .entry(current.borrower_wallet_id.clone())
+                .or_default();
+            *held = held.checked_add(represented_amount).ok_or_else(|| {
+                EvechainError::Validation("loan obligation holding overflow".to_string())
             })?;
+        }
         tag.due_at_ms = current.maturity_at_ms;
         tag.status = LoanObligationStatus::Active;
         tag.version = tag.version.checked_add(1).ok_or_else(|| {
             EvechainError::Validation("loan obligation version overflow".to_string())
         })?;
     }
+
     if repaid_delta > 0 {
-        if let Some(tag) = state.loan_obligations.get_mut(&current.loan_id) {
-            if repaid_delta > tag.outstanding_amount {
-                return Err(EvechainError::Validation(
-                    "loan repayment exceeds the recorded outstanding obligation".to_string(),
-                ));
+        let Some(tag) = state.loan_obligations.get_mut(&current.loan_id) else {
+            if legacy_protocol {
+                return Ok(());
             }
-            let released_total = repaid_delta;
-            let mut remaining = released_total;
-            let mut holders: Vec<String> = tag.holdings.keys().cloned().collect();
-            holders.sort_by(|a, b| {
-                let a_borrower = a == &tag.borrower_wallet_id;
-                let b_borrower = b == &tag.borrower_wallet_id;
-                b_borrower.cmp(&a_borrower).then_with(|| a.cmp(b))
-            });
-            for wallet_id in holders {
-                if remaining == 0 {
-                    break;
-                }
-                let held = tag.holdings.get(&wallet_id).copied().unwrap_or(0);
-                let released = held.min(remaining);
-                let next = held.checked_sub(released).ok_or_else(|| {
-                    EvechainError::Validation("loan obligation holding underflow".to_string())
-                })?;
-                if next == 0 {
-                    tag.holdings.remove(&wallet_id);
-                } else {
-                    tag.holdings.insert(wallet_id, next);
-                }
-                remaining = remaining.saturating_sub(released);
+            return Err(EvechainError::Validation(format!(
+                "loan {} has a repayment delta but no obligation tag",
+                current.loan_id
+            )));
+        };
+        if !legacy_protocol && repaid_delta > tag.outstanding_amount {
+            return Err(EvechainError::Validation(
+                "loan repayment exceeds the recorded outstanding obligation".to_string(),
+            ));
+        }
+        let released_total = if legacy_protocol {
+            repaid_delta.min(tag.outstanding_amount)
+        } else {
+            repaid_delta
+        };
+        let mut remaining = released_total;
+        let mut holders: Vec<String> = tag.holdings.keys().cloned().collect();
+        holders.sort_by(|a, b| {
+            let a_borrower = a == &tag.borrower_wallet_id;
+            let b_borrower = b == &tag.borrower_wallet_id;
+            b_borrower.cmp(&a_borrower).then_with(|| a.cmp(b))
+        });
+        for wallet_id in holders {
+            if remaining == 0 {
+                break;
             }
+            let held = tag.holdings.get(&wallet_id).copied().unwrap_or(0);
+            let released = held.min(remaining);
+            let next = held.checked_sub(released).ok_or_else(|| {
+                EvechainError::Validation("loan obligation holding underflow".to_string())
+            })?;
+            if next == 0 {
+                tag.holdings.remove(&wallet_id);
+            } else {
+                tag.holdings.insert(wallet_id, next);
+            }
+            remaining = remaining.saturating_sub(released);
+        }
+        if !legacy_protocol {
             let released_unbacked = remaining.min(tag.unbacked_amount);
             tag.unbacked_amount = tag
                 .unbacked_amount
@@ -1411,21 +1454,21 @@ pub fn reconcile_loan_obligation_delta(
                     "loan repayment exceeds tagged and unbacked outstanding exposure".to_string(),
                 ));
             }
-            tag.outstanding_amount = tag
-                .outstanding_amount
-                .checked_sub(released_total)
-                .ok_or_else(|| {
-                    EvechainError::Validation("loan obligation underflow".to_string())
-                })?;
-            if tag.outstanding_amount == 0 {
-                tag.status = LoanObligationStatus::Repaid;
-                tag.holdings.clear();
-                tag.unbacked_amount = 0;
-            }
-            tag.version = tag.version.checked_add(1).ok_or_else(|| {
-                EvechainError::Validation("loan obligation version overflow".to_string())
-            })?;
         }
+        tag.outstanding_amount = tag
+            .outstanding_amount
+            .checked_sub(released_total)
+            .ok_or_else(|| {
+                EvechainError::Validation("loan obligation underflow".to_string())
+            })?;
+        if tag.outstanding_amount == 0 {
+            tag.status = LoanObligationStatus::Repaid;
+            tag.holdings.clear();
+            tag.unbacked_amount = 0;
+        }
+        tag.version = tag.version.checked_add(1).ok_or_else(|| {
+            EvechainError::Validation("loan obligation version overflow".to_string())
+        })?;
     }
     Ok(())
 }
@@ -1534,15 +1577,17 @@ pub fn propagate_loan_obligations_for_transfer(
         let tag = state.loan_obligations.get_mut(&loan_id).ok_or_else(|| {
             EvechainError::NotFound(format!("loan obligation {loan_id} not found"))
         })?;
-        let unbacked_delta = gross_tagged.checked_sub(delivered_tagged).ok_or_else(|| {
-            EvechainError::Validation("tagged delivery exceeds the tagged source amount".to_string())
-        })?;
-        tag.unbacked_amount = tag
-            .unbacked_amount
-            .checked_add(unbacked_delta)
-            .ok_or_else(|| {
-                EvechainError::Validation("unbacked obligation amount overflow".to_string())
+        if state.protocol_version == PROTOCOL_VERSION {
+            let unbacked_delta = gross_tagged.checked_sub(delivered_tagged).ok_or_else(|| {
+                EvechainError::Validation("tagged delivery exceeds the tagged source amount".to_string())
             })?;
+            tag.unbacked_amount = tag
+                .unbacked_amount
+                .checked_add(unbacked_delta)
+                .ok_or_else(|| {
+                    EvechainError::Validation("unbacked obligation amount overflow".to_string())
+                })?;
+        }
         let next_source = held.checked_sub(gross_tagged).ok_or_else(|| {
             EvechainError::Validation("source obligation holding underflow".to_string())
         })?;
