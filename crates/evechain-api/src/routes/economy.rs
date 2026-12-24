@@ -80,12 +80,13 @@ pub async fn get_wallet_vector(
         }
     }
 
+    let valuation_time_ms = now_ms();
     let magnitude = resource_vector
-        .magnitude_base_units(&state.resource_dimensions)
+        .magnitude_base_units_at(&state.resource_dimensions, valuation_time_ms)
         .ok()
         .map(|value| value.to_string());
     let direction = resource_vector
-        .direction_bps(&state.resource_dimensions)
+        .direction_bps_at(&state.resource_dimensions, valuation_time_ms)
         .ok()
         .unwrap_or_default();
     let market_prices = state
@@ -94,7 +95,28 @@ pub async fn get_wallet_vector(
         .map(|(id, dimension)| {
             (
                 id.clone(),
-                dimension.effective_unit_value_base().to_string(),
+                dimension
+                    .effective_unit_value_base_at(valuation_time_ms)
+                    .to_string(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let market_price_metadata = state
+        .resource_dimensions
+        .iter()
+        .map(|(id, dimension)| {
+            (
+                id.clone(),
+                json!({
+                    "market_price_base": dimension.market_price_base.map(|value| value.to_string()),
+                    "market_price_updated_at_ms": dimension.market_price_updated_at_ms,
+                    "market_price_age_ms": dimension.market_price_age_ms(valuation_time_ms),
+                    "market_price_fresh": dimension.market_price_is_fresh_at(valuation_time_ms),
+                    "effective_unit_value_base": dimension
+                        .effective_unit_value_base_at(valuation_time_ms)
+                        .to_string(),
+                    "fallback_unit_value_base": dimension.unit_value_base.to_string()
+                }),
             )
         })
         .collect::<BTreeMap<_, _>>();
@@ -114,6 +136,8 @@ pub async fn get_wallet_vector(
         "resource_magnitude_base_units": magnitude,
         "resource_direction_bps": direction,
         "market_prices_token_base": market_prices,
+        "market_price_metadata": market_price_metadata,
+        "valuation_time_ms": valuation_time_ms,
         "updated_at_ms": state.resource_balances.get(&wallet_id).map(|balance| balance.updated_at_ms)
     }))
 }
