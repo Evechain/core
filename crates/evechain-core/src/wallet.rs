@@ -27,13 +27,13 @@ pub fn compute_wallet_account_snapshot(
                 WalletTokenHolding {
                     token_id: token.token_id.clone(),
                     symbol: token.symbol.clone(),
-                    amount: balance.vector.token.to_string(),
+                    amount: balance.vector.get("token").to_string(),
                     legacy_token_components: BTreeMap::from([
-                        ("compute".to_string(), balance.vector.compute.to_string()),
-                        ("energy".to_string(), balance.vector.energy.to_string()),
+                        ("compute".to_string(), balance.vector.get("compute").to_string()),
+                        ("energy".to_string(), balance.vector.get("energy").to_string()),
                         (
                             "authratio".to_string(),
-                            balance.vector.auth_ratio_au.to_string(),
+                            balance.vector.get("authratio").to_string(),
                         ),
                     ]),
                 },
@@ -44,9 +44,9 @@ pub fn compute_wallet_account_snapshot(
     let shared_resources = resource_balance
         .map(|balance| {
             BTreeMap::from([
-                ("compute".to_string(), balance.vector.compute.to_string()),
-                ("energy".to_string(), balance.vector.energy.to_string()),
-                ("authratio".to_string(), balance.vector.auth_ratio_au.to_string()),
+                ("compute".to_string(), balance.vector.get("compute").to_string()),
+                ("energy".to_string(), balance.vector.get("energy").to_string()),
+                ("authratio".to_string(), balance.vector.get("authratio").to_string()),
             ])
         })
         .unwrap_or_else(|| {
@@ -183,7 +183,7 @@ pub fn compute_wallet_account_snapshot(
         wallet_id: wallet.wallet_id.clone(),
         token_balances,
         native_token_balance: resource_balance
-            .map(|balance| balance.vector.token.to_string())
+            .map(|balance| balance.vector.get("token").to_string())
             .unwrap_or_else(|| "0".to_string()),
         shared_resources,
         locked_positions,
