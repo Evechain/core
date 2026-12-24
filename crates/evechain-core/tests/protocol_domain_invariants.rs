@@ -1273,15 +1273,20 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         .get("compute");
     assert!(compute_after_execution < 900);
     assert!(
-        engine.state.resource_dimensions.get("compute").unwrap().total_consumed > 0
+        engine
+            .state
+            .resource_dimensions
+            .get("compute")
+            .unwrap()
+            .total_consumed
+            > 0
     );
-    assert!(evechain_core::economy::verify_resource_supply_conservation(
-        &engine.state,
-        "compute"
-    )
-    .unwrap());
-
+    assert!(
+        evechain_core::economy::verify_resource_supply_conservation(&engine.state, "compute")
+            .unwrap()
+    );
     commit_operation(
+        &mut engine,
         &mut engine,
         &val_kp,
         &owner_kp,
@@ -1297,20 +1302,30 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         },
     );
     assert_eq!(
-        engine.state.resource_balances.get(&w_a).unwrap().vector.get("energy"),
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
         999
     );
     assert_eq!(
-        engine.state.resource_dimensions.get("energy").unwrap().total_consumed,
+        engine
+            .state
+            .resource_dimensions
+            .get("energy")
+            .unwrap()
+            .total_consumed,
         1
     );
-    assert!(evechain_core::economy::verify_resource_supply_conservation(
-        &engine.state,
-        "energy"
-    )
-    .unwrap());
-
+    assert!(
+        evechain_core::economy::verify_resource_supply_conservation(&engine.state, "energy")
+            .unwrap()
+    );
     // Reject nondeterministic rules on contract creation
+    let mut bad_rules = BTreeMap::new();
     let mut bad_rules = BTreeMap::new();
     bad_rules.insert(
         "http_call".to_string(),
