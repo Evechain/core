@@ -30,6 +30,26 @@ All u128 amounts in the public snapshot are decimal strings so JavaScript client
 
 The snapshot is a read model, not a second mutable balance store. Reducers continue to write the ledger's asset-specific maps, and the snapshot combines those namespaces without adding them together. In particular, the old non-token coordinates of a per-token `TokenVector` are exposed only as `legacy_token_components`; they are not included in `shared_resources`.
 
+## Public and private wallet reads
+
+Unauthenticated wallet discovery and balance reads are public only when the
+wallet belongs to a region whose committed visibility is explicitly
+`public`. A missing region or visibility record is private by default.
+`GET /v1/wallets` lists only these public-region wallets; wallet detail,
+account, reputation and vector GET routes reject private wallets.
+
+Private reads use POST on the corresponding route with a
+`SignedWalletViewRequest`. Its Ed25519 signature binds the network ID, wallet
+ID, resource name (`DETAILS`, `ACCOUNT`, `REPUTATION` or `VECTOR`), actor
+public key, request ID, nonce and timestamp under the
+`evechain/wallet-view/v1` domain. Requests older than five minutes, future
+dated requests, wrong-resource signatures, and signatures for another network
+or wallet are rejected. The signer must hold an active wallet `View`
+permission at read time; owner authority is checked by the same wallet
+permission model. Revocation and key expiry therefore take effect on the next
+read. These read requests are non-mutating; replaying a valid request does not
+create ledger state or extend its five-minute validity.
+
 ## Free, locked, reserved and consumed value
 
 Free token/resource balances are the values in the applicable asset balance record. Value moved to an escrow wallet is no longer free in the source wallet. The wallet snapshot identifies the corresponding committed position where the owning position record provides an unambiguous owner:
