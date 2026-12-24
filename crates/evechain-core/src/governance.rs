@@ -946,6 +946,64 @@ mod tests {
     }
 
     #[test]
+    fn v2_2_migration_reports_deterministic_loan_backing_normalization() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(100)?;
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token_legacy", "wallet_investor"),
+            TokenBalanceRecord {
+                token_id: "token_legacy".to_string(),
+                wallet_id: "wallet_investor".to_string(),
+                vector: TokenVector::new_four(100, 0, 0, 0),
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+        for (loan_id, outstanding, due_at_ms) in [
+            ("loan_early", 100u128, 10u64),
+            ("loan_late", 80u128, 20u64),
+        ] {
+            state.loan_obligations.insert(
+                loan_id.to_string(),
+                LoanObligationTag {
+                    loan_id: loan_id.to_string(),
+                    token_id: "token_legacy".to_string(),
+                    borrower_wallet_id: "wallet_investor".to_string(),
+                    outstanding_amount: outstanding,
+                    unbacked_amount: 0,
+                    holdings: BTreeMap::from([(
+                        "wallet_investor".to_string(),
+                        outstanding,
+                    )]),
+                    due_at_ms: Some(due_at_ms),
+                    status: LoanObligationStatus::Active,
+                    created_at_ms: 1,
+                    version: 1,
+                },
+            );
+        }
+
+        let report = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        )?;
+
+        assert_eq!(report.normalized_loan_obligations.len(), 1);
+        assert_eq!(
+            report.normalized_loan_obligations[0].loan_id,
+            "loan_late"
+        );
+        assert_eq!(
+            state.loan_obligations["loan_early"].holdings["wallet_investor"],
+            100
+        );
+        assert!(state.loan_obligations["loan_late"].holdings.is_empty());
+        assert_eq!(state.loan_obligations["loan_late"].unbacked_amount, 80);
+        crate::loans::verify_loan_obligation_invariants(&state)?;
+        Ok(())
+    }
+
+    #[test]
     fn v2_2_migration_fails_atomically_when_legacy_escrow_is_inconsistent() -> EResult<()> {
         let mut state = legacy_projection_migration_state(99)?;
         let before = state.clone();
