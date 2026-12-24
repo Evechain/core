@@ -10,6 +10,73 @@ pub struct EventListQuery {
     pub offset: Option<usize>,
 }
 
+fn json_references_private_id(value: &serde_json::Value, private_ids: &std::collections::BTreeSet<String>) -> bool {
+    match value {
+        serde_json::Value::String(text) => private_ids.contains(text),
+        serde_json::Value::Array(values) => values
+            .iter()
+            .any(|value| json_references_private_id(value, private_ids)),
+        serde_json::Value::Object(values) => values
+            .values()
+            .any(|value| json_references_private_id(value, private_ids)),
+        _ => false,
+    }
+}
+
+fn public_ledger_events(state: &evechain_core::state::NetworkLedgerState) -> Vec<evechain_types::LedgerEvent> {
+    let mut private_ids = std::collections::BTreeSet::new();
+    private_ids.extend(
+        state
+            .wallets
+            .values()
+            .filter(|wallet| !super::wallets::wallet_is_public(state, wallet))
+            .map(|wallet| wallet.wallet_id.clone()),
+    );
+    private_ids.extend(
+        state
+            .tokens
+            .values()
+            .filter(|token| !super::wallets::token_is_public(state, token))
+            .map(|token| token.token_id.clone()),
+    );
+    private_ids.extend(
+        state
+            .contracts
+            .values()
+            .filter(|contract| !super::wallets::contract_is_public(state, contract))
+            .map(|contract| contract.contract_id.clone()),
+    );
+    private_ids.extend(
+        state
+            .loans
+            .values()
+            .filter(|loan| !super::wallets::loan_is_public(state, loan))
+            .map(|loan| loan.loan_id.clone()),
+    );
+    private_ids.extend(
+        state
+            .resource_dimensions
+            .values()
+            .filter(|dimension| {
+                !super::wallets::wallet_id_is_public(state, &dimension.issuer_wallet_id)
+            })
+            .map(|dimension| dimension.dimension_id.clone()),
+    );
+    state
+        .events
+        .iter()
+        .filter(|event| {
+            !private_ids.contains(&event.entity_id)
+                && !private_ids.iter().any(|id| {
+                    event.event_id.contains(&format!("::{id}::"))
+                        || event.event_id.ends_with(&format!("::{id}"))
+                })
+                && !json_references_private_id(&event.payload, &private_ids)
+        })
+        .cloned()
+        .collect()
+}
+
 const DEFAULT_EVENT_PAGE_SIZE: usize = 100;
 const MAX_EVENT_PAGE_SIZE: usize = 1_000;
 
@@ -29,7 +96,24 @@ pub async fn list_events(
         ));
     }
 
-    let page = app.backend.ledger_events_page(limit, offset).await?;
+    let state = app.backend.state_snapshot().await;
+    let events = public_ledger_events(&state);
+    let total = events.len();
+    let page_events: Vec<_> = events.into_iter().skip(offset).take(limit).collect();
+    let count = page_events.len();
+    let next_offset = offset.checked_add(count).filter(|next| *next < total);
+    let page = LedgerEventPage {
+        network_id: state.network_id,
+        height: state.height,
+        count,
+        total,
+        offset,
+        limit,
+        has_more: next_offset.is_some(),
+        next_offset,
+        event_history_root: state.event_history_root,
+        events: page_events,
+    };
     Ok(Json(page))
 }
 
