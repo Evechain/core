@@ -221,13 +221,16 @@ fn build_router_with_profile(
             get(routes::loans::list_loans).post(routes::loans::create_or_execute_loan),
         )
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
+        .route("/v1/loans/:loan_id/view", post(routes::loans::get_loan_authorized))
         .route(
             "/v1/loans/auth-ratio/:wallet_id/:token_id",
-            get(routes::loans::get_auth_ratio_profile),
+            get(routes::loans::get_auth_ratio_profile)
+                .post(routes::loans::get_auth_ratio_profile_authorized),
         )
         .route(
             "/v1/loans/borrowing-power/:wallet_id/:token_id",
-            get(routes::loans::get_borrowing_power),
+            get(routes::loans::get_borrowing_power)
+                .post(routes::loans::get_borrowing_power_authorized),
         )
         .route("/v1/deeco", get(routes::deeco::list_economies))
         .route("/v1/deeco/:economy_id", get(routes::deeco::get_economy))
