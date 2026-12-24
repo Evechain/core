@@ -1148,19 +1148,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             state.wallets.insert(wallet.wallet_id.clone(), wallet);
         }
         "TOKEN_CREATE" | "GHOST_TOKEN_CREATE" => {
-            let token_result =
-                serde_json::from_value::<TokenEntity>(ev.payload.clone());
-            let token = token_result.map_err(|error| {
-                let vector = ev
-                    .payload
-                    .get("initial_vector")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null);
-                EvechainError::Serialization(format!(
-                    "invalid {} event token payload (initial_vector={vector}): {error}",
-                    ev.operation
-                ))
-            })?;
+            let token: TokenEntity =
+                serde_json::from_value(ev.payload.clone()).map_err(|error| {
+                    let vector = ev
+                        .payload
+                        .get("initial_vector")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    EvechainError::Serialization(format!(
+                        "invalid {} event token payload (initial_vector={vector}): {error}",
+                        ev.operation
+                    ))
+                })?;
             let bal_wallet_id = if token.ghost && token.wallet_id.is_empty() {
                 format!("ghost_custody::{}", token.token_id)
             } else {
