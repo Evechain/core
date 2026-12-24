@@ -1102,7 +1102,11 @@ pub fn propagate_loan_obligations_for_transfer(
         .collect();
     eligible.sort();
     let mut results = Vec::new();
+    let mut remaining_gross = gross_amount;
     for (_, loan_id) in eligible {
+        if remaining_gross == 0 {
+            break;
+        }
         let snapshot = state
             .loan_obligations
             .get(&loan_id)
@@ -1111,10 +1115,13 @@ pub fn propagate_loan_obligations_for_transfer(
                 EvechainError::NotFound(format!("loan obligation {loan_id} not found"))
             })?;
         let held = snapshot.holdings.get(from_wallet_id).copied().unwrap_or(0);
-        let gross_tagged = held.min(gross_amount);
+        let gross_tagged = held.min(remaining_gross);
         if gross_tagged == 0 {
             continue;
         }
+        remaining_gross = remaining_gross.checked_sub(gross_tagged).ok_or_else(|| {
+            EvechainError::Validation("remaining loan-tagged transfer underflow".to_string())
+        })?;
         let delivered_tagged = gross_tagged.checked_mul(delivered_total).ok_or_else(|| {
             EvechainError::Validation("tagged delivery multiplication overflow".to_string())
         })? / gross_amount;
@@ -2041,6 +2048,58 @@ mod loan_obligation_tests {
         assert_eq!(tag.holdings.get("wallet_borrower"), Some(&400));
         assert_eq!(tag.holdings.get("wallet_recipient"), Some(&90));
         assert_eq!(tag.holdings.get("network_reserve"), Some(&10));
+    }
+
+    #[test]
+    fn multiple_loan_tags_cannot_exceed_the_gross_transfer() {
+        let mut state = empty_state();
+        for (loan_id, due_at_ms) in [("loan_early", 100), ("loan_late", 200)] {
+            state.loan_obligations.insert(
+                loan_id.to_string(),
+                LoanObligationTag {
+                    loan_id: loan_id.to_string(),
+                    token_id: "token_1".to_string(),
+                    borrower_wallet_id: "wallet_borrower".to_string(),
+                    outstanding_amount: 80,
+                    holdings: BTreeMap::from([("wallet_borrower".to_string(), 80)]),
+                    due_at_ms: Some(due_at_ms),
+                    status: LoanObligationStatus::Active,
+                    created_at_ms: 1,
+                    version: 1,
+                },
+            );
+        }
+
+        let transfers = propagate_loan_obligations_for_transfer(
+            &mut state,
+            "token_1",
+            "wallet_borrower",
+            "wallet_recipient",
+            100,
+            100,
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(transfers.len(), 2);
+        assert_eq!(transfers[0].loan_id, "loan_early");
+        assert_eq!(transfers[0].gross_tagged_amount, 80);
+        assert_eq!(transfers[1].loan_id, "loan_late");
+        assert_eq!(transfers[1].gross_tagged_amount, 20);
+        assert_eq!(
+            transfers
+                .iter()
+                .map(|transfer| transfer.gross_tagged_amount)
+                .sum::<u128>(),
+            100
+        );
+
+        let early = state.loan_obligations.get("loan_early").unwrap();
+        let late = state.loan_obligations.get("loan_late").unwrap();
+        assert_eq!(early.holdings.get("wallet_borrower"), None);
+        assert_eq!(late.holdings.get("wallet_borrower"), Some(&60));
+        assert_eq!(early.holdings.get("wallet_recipient"), Some(&80));
+        assert_eq!(late.holdings.get("wallet_recipient"), Some(&20));
     }
 
     #[test]
