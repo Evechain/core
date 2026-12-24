@@ -71,8 +71,19 @@ pub fn apply_create_token(
 ) -> EResult<(TokenEntity, LedgerEvent)> {
     let mut staged = state.clone();
     let result = apply_create_token_inner(
-        &mut staged, wallet_ref, name, symbol, dimensions, initial_vector, max_supply,
-        unlimited_supply, drain_bps, purpose, external_monetary_value, ghost, actor_pubkey,
+        &mut staged,
+        wallet_ref,
+        name,
+        symbol,
+        dimensions,
+        initial_vector,
+        max_supply,
+        unlimited_supply,
+        drain_bps,
+        purpose,
+        external_monetary_value,
+        ghost,
+        actor_pubkey,
         timestamp_ms,
     )?;
     *state = staged;
@@ -1030,8 +1041,8 @@ pub fn apply_adjust_non_transferable_dimensions(
     // holder's wallet consent for reductions; increases remain token-authority
     // issuance. Parentless ghost custody remains controlled by its authority.
     if target_wallet_id != expected_ghost_custody {
-        let increases_auth_ratio = new_auth_ratio_au
-            .is_some_and(|new_value| new_value > before.vector.auth_ratio_au);
+        let increases_auth_ratio =
+            new_auth_ratio_au.is_some_and(|new_value| new_value > before.vector.auth_ratio_au);
         let increases_energy = new_energy.is_some_and(|new_value| new_value > before.vector.energy);
         if increases_auth_ratio || increases_energy {
             crate::economy::verify_wallet_receive_policy(
@@ -1268,8 +1279,7 @@ mod transfer_vector_approval_tests {
     #[test]
     fn token_authority_cannot_increase_holder_dimensions_when_wallet_is_frozen() {
         let mut state = state_with_authorization_test_token(1);
-        state.wallets.get_mut("wallet-a").unwrap().receive_policy =
-            WalletReceivePolicy::Frozen;
+        state.wallets.get_mut("wallet-a").unwrap().receive_policy = WalletReceivePolicy::Frozen;
         let result = apply_adjust_non_transferable_dimensions(
             &mut state,
             "token-1",
