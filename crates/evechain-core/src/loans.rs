@@ -164,6 +164,8 @@ pub fn compute_wallet_reputation_snapshot(
     let mut early_unstake_count = 0u32;
     let mut successful_projection_count = 0u32;
     let mut failed_projection_count = 0u32;
+    let mut security_incident_count = 0u32;
+    let mut security_penalty_bps = 0u16;
     let mut score_breakdown = BTreeMap::<String, u16>::new();
 
     for token in state.tokens.values() {
@@ -183,6 +185,8 @@ pub fn compute_wallet_reputation_snapshot(
             successful_projection_count.max(profile.successful_projection_count);
         failed_projection_count =
             failed_projection_count.max(profile.failed_projection_count);
+        security_incident_count = security_incident_count.max(profile.security_incident_count);
+        security_penalty_bps = security_penalty_bps.max(profile.security_penalty_bps);
 
         for (component, score) in profile.score_breakdown {
             score_breakdown
@@ -207,6 +211,8 @@ pub fn compute_wallet_reputation_snapshot(
         early_unstake_count,
         successful_projection_count,
         failed_projection_count,
+        security_incident_count,
+        security_penalty_bps,
         score_breakdown,
         calculated_at_ms: timestamp_ms,
     })
