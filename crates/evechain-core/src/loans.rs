@@ -133,7 +133,7 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     }
 
     if contributing_profiles == 0 {
-        return Ok((10_000, 0));
+        return Ok((wallet_score, 0));
     }
     let confidence = confidence_sum / contributing_profiles;
     Ok((wallet_score, confidence.min(10_000) as u16))
@@ -684,7 +684,13 @@ pub fn compute_auth_ratio_profile(
             1_000,
         ))
         .saturating_add(auth_ratio_weighted_points(network_weight_bps, 20, 1_800))
-        .saturating_add(auth_ratio_weighted_points(operation_weight_bps, 50, 300));
+        .saturating_add(auth_ratio_weighted_points(operation_weight_bps, 50, 300))
+        .saturating_add(auth_ratio_weighted_points(default_weight_bps, 300, 3_000))
+        .saturating_add(auth_ratio_weighted_points(
+            early_unstake_weight_bps,
+            100,
+            1_000,
+        ));
     let confidence = evidence_confidence.min(10_000);
 
     let score_breakdown = BTreeMap::from([
@@ -2144,6 +2150,7 @@ mod loan_obligation_tests {
             compute_auth_ratio_profile(&state, "wallet_borrower", "token_1", 100).unwrap();
         assert_eq!(profile.score_bps, 7_000);
         assert_eq!(profile.default_count, 1);
+        assert!(profile.confidence_bps > 0);
         assert_eq!(
             compute_wallet_auth_ratio_score_confidence(&state, "wallet_borrower", 100)
                 .unwrap()
