@@ -33,7 +33,13 @@ pub(crate) fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity
     state
         .regions
         .get(&wallet.region_id)
-        .is_some_and(|region| region.visibility == Visibility::Public)
+        .is_some_and(|region| {
+            region.visibility == Visibility::Public
+                && state
+                    .spaces
+                    .get(&region.space_id)
+                    .is_some_and(|space| space.visibility == Visibility::Public)
+        })
 }
 
 pub(crate) fn wallet_id_is_public(state: &NetworkLedgerState, wallet_id: &str) -> bool {
@@ -47,7 +53,10 @@ pub(crate) fn region_is_public(state: &NetworkLedgerState, region_id: &str) -> b
     state
         .regions
         .get(region_id)
-        .is_some_and(|region| region.visibility == Visibility::Public)
+        .is_some_and(|region| {
+            region.visibility == Visibility::Public
+                && space_is_public(state, &region.space_id)
+        })
 }
 
 pub(crate) fn space_is_public(state: &NetworkLedgerState, space_id: &str) -> bool {
