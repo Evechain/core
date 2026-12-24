@@ -6,7 +6,7 @@ use axum::Json;
 
 pub async fn list_spaces(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let spaces: Vec<_> = state.spaces.values().collect();
+    let spaces: Vec<_> = state.spaces.values().filter(|space| super::wallets::space_is_public(&state, &space.space_id)).collect();
     Json(serde_json::json!({ "spaces": spaces, "count": spaces.len() }))
 }
 
@@ -28,6 +28,13 @@ pub async fn get_space(
         .ok_or_else(|| {
             ApiError::new(StatusCode::NOT_FOUND, "SPACE_NOT_FOUND", "space not found")
         })?;
+    if !super::wallets::space_is_public(&state, &space.space_id) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "SPACE_NOT_FOUND",
+            "space not found",
+        ));
+    }
     serde_json::to_value(space).map(Json).map_err(|e| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
