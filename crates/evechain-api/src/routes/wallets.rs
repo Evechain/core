@@ -173,6 +173,14 @@ pub(crate) fn sanitize_public_wallet_account(
             .get(token_id)
             .is_some_and(|token| token_is_public(state, token))
     });
+    for holding in account.token_balances.values_mut() {
+        holding.legacy_token_components.retain(|dimension_id, _| {
+            state
+                .resource_dimensions
+                .get(dimension_id)
+                .is_some_and(|dimension| wallet_id_is_public(state, &dimension.issuer_wallet_id))
+        });
+    }
     account.shared_resources.retain(|dimension_id, _| {
         if dimension_id == "token" && !state.resource_dimensions.contains_key(dimension_id) {
             return true;
@@ -571,5 +579,69 @@ mod wallet_read_authorization_tests {
             .unwrap()
             .revoked = true;
         assert!(authorize_wallet_view(&state, "private-wallet", "ACCOUNT", &request).is_err());
+    }
+}
+
+#[cfg(test)]
+mod public_wallet_projection_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn public_wallet_account_fails_closed_for_unregistered_private_assets() {
+        let genesis = evechain_types::GenesisConfig::for_profile(
+            evechain_types::NetworkProfile::Sandbox,
+            "wallet-projection-test",
+            "Wallet Projection Test",
+            Vec::new(),
+        );
+        let state = NetworkLedgerState::try_new(&genesis).unwrap();
+        let mut account = evechain_types::WalletAccountSnapshot {
+            wallet_id: "wallet-a".to_string(),
+            token_balances: BTreeMap::from([(
+                "private-token".to_string(),
+                evechain_types::WalletTokenHolding {
+                    token_id: "private-token".to_string(),
+                    symbol: "SECRET".to_string(),
+                    amount: "50".to_string(),
+                    legacy_token_components: BTreeMap::from([(
+                        "compute".to_string(),
+                        "12".to_string(),
+                    )]),
+                },
+            )]),
+            native_token_balance: "7".to_string(),
+            shared_resources: BTreeMap::from([
+                ("compute".to_string(), "12".to_string()),
+                ("energy".to_string(), "8".to_string()),
+            ]),
+            locked_positions: vec![evechain_types::WalletLockedPosition {
+                kind: "STAKE".to_string(),
+                position_id: "private-stake".to_string(),
+                asset_id: "TOKEN:private-token".to_string(),
+                amount: "20".to_string(),
+                status: "ACTIVE".to_string(),
+            }],
+            loan_obligations: vec![evechain_types::WalletLoanObligation {
+                loan_id: "private-loan".to_string(),
+                token_id: "private-token".to_string(),
+                held_amount: "5".to_string(),
+                total_outstanding: "15".to_string(),
+                unbacked_amount: "10".to_string(),
+                due_at_ms: None,
+                status: evechain_types::LoanObligationStatus::Active,
+            }],
+            valuation_time_ms: 1,
+            token_balance_version: 1,
+            resource_balance_version: 1,
+            resource_updated_at_ms: 1,
+        };
+
+        sanitize_public_wallet_account(&state, &mut account);
+        assert!(account.token_balances.is_empty());
+        assert!(account.shared_resources.is_empty());
+        assert!(account.locked_positions.is_empty());
+        assert!(account.loan_obligations.is_empty());
+        assert_eq!(account.native_token_balance, "7");
     }
 }
