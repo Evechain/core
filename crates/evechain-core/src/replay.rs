@@ -289,11 +289,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                         let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
                         let mut action_args = args.clone();
-                        let requested_compute_payer =
-                            action_args.remove("compute_payer_wallet_id");
+                        let requested_compute_payer = action_args.remove("compute_payer_wallet_id");
                         let amount = if action == "increment_counter" {
                             Some(
-                                action_args.get("delta")
+                                action_args
+                                    .get("delta")
                                     .ok_or_else(|| {
                                         EvechainError::Serialization(
                                             "increment_counter event is missing delta".to_string(),
@@ -345,10 +345,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         let expected_compute = compute_base
                             .checked_add(input_bytes.div_ceil(64))
                             .ok_or_else(|| {
-                            EvechainError::Validation(
-                                "entity replay Compute cost overflow".to_string(),
-                            )
-                        })?;
+                                EvechainError::Validation(
+                                    "entity replay Compute cost overflow".to_string(),
+                                )
+                            })?;
                         let recorded_compute = ev
                             .payload
                             .get("compute_consumed")
@@ -376,16 +376,15 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                         "entity action is missing Compute payer".to_string(),
                                     )
                                 })?;
-                            let replay_payer =
-                                crate::economy::consume_resource_from_explicit_wallet(
-                                    state,
-                                    "compute",
-                                    requested_compute_payer.as_deref(),
-                                    expected_compute,
-                                    &ev.actor_pubkey,
-                                    "entity_action_execution",
-                                    ev.timestamp_ms,
-                                )?;
+                            let replay_payer = crate::economy::consume_resource_from_explicit_wallet(
+                                state,
+                                "compute",
+                                requested_compute_payer.as_deref(),
+                                expected_compute,
+                                &ev.actor_pubkey,
+                                "entity_action_execution",
+                                ev.timestamp_ms,
+                            )?;
                             if replay_payer.as_deref() != Some(recorded_payer) {
                                 return Err(EvechainError::Validation(
                                     "entity Compute payer differs from deterministic wallet selection".to_string()
@@ -1806,16 +1805,15 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     let requested_payer = args
                         .get("compute_payer_wallet_id")
                         .and_then(serde_json::Value::as_str);
-                    let replay_payer =
-                        crate::economy::consume_resource_from_explicit_wallet(
-                            state,
-                            "compute",
-                            requested_payer,
-                            expected_compute,
-                            &ev.actor_pubkey,
-                            "contract_execution",
-                            ev.timestamp_ms,
-                        )?;
+                    let replay_payer = crate::economy::consume_resource_from_explicit_wallet(
+                        state,
+                        "compute",
+                        requested_payer,
+                        expected_compute,
+                        &ev.actor_pubkey,
+                        "contract_execution",
+                        ev.timestamp_ms,
+                    )?;
                     if replay_payer.as_deref() != Some(recorded_payer) {
                         return Err(EvechainError::Validation(
                             "contract Compute payer differs from deterministic wallet selection"
@@ -2121,12 +2119,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 &schedule.migration_digest,
                 ev.timestamp_ms,
             )?;
-            let recorded_migration =
-                ev.payload.get("migration").cloned().ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "missing protocol upgrade migration report".to_string(),
-                    )
-                })?;
+            let recorded_migration = ev.payload.get("migration").cloned().ok_or_else(|| {
+                EvechainError::Serialization(
+                    "missing protocol upgrade migration report".to_string(),
+                )
+            })?;
             let actual_migration = serde_json::to_value(&migration)
                 .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             if actual_migration != recorded_migration {
