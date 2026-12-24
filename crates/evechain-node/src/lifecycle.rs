@@ -4,7 +4,7 @@ use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
 use crate::metrics::NodeMetrics;
-use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent};
+use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
@@ -36,10 +36,10 @@ use libp2p::{
     gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
     PeerId,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 fn consensus_timeout_ms() -> u64 {
@@ -214,6 +214,28 @@ enum PendingKind {
 }
 
 const MAX_API_FORWARD_HOPS: u8 = 2;
+
+const PEER_GOSSIP_RATE_WINDOW: Duration = Duration::from_secs(1);
+const MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW: usize = 256;
+
+fn record_peer_gossip_message(
+    windows: &mut HashMap<PeerId, VecDeque<Instant>>,
+    peer_id: PeerId,
+    now: Instant,
+) -> bool {
+    let recent = windows.entry(peer_id).or_default();
+    while recent
+        .front()
+        .is_some_and(|timestamp| now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW)
+    {
+        recent.pop_front();
+    }
+    if recent.len() >= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+        return false;
+    }
+    recent.push_back(now);
+    true
+}
 
 enum PendingApiForward {
     Challenge(oneshot::Sender<Result<ParticipantChallenge, ApiError>>),
@@ -1232,6 +1254,7 @@ async fn run_node_loop(
     let mut pending_api_forwards: HashMap<request_response::OutboundRequestId, PendingApiForward> =
         HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
+    let mut peer_gossip_windows: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
     let mut shutdown_rx = shutdown.subscribe();
@@ -1964,6 +1987,7 @@ async fn run_node_loop(
                     }
                     SwarmEvent::ConnectionClosed { peer_id, .. } => {
                         connected_peer_ids.remove(&peer_id);
+                        peer_gossip_windows.remove(&peer_id);
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
@@ -2018,36 +2042,57 @@ async fn run_node_loop(
                             ..
                         },
                     )) => {
-                        let decoded =
-                            serde_json::from_slice::<P2pGossipMessage>(&message.data);
-                        let membership = shared_membership.read().await.clone();
-                        let decision = match decoded.as_ref() {
-                            Ok(gossip) => match validate_gossip_message_for_forwarding(
-                                gossip,
-                                &engine,
-                                &genesis,
-                                &membership,
-                                current_round,
-                                now,
-                            ) {
-                                Ok(true) => gossipsub::MessageAcceptance::Accept,
-                                Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                        let rate_allowed = record_peer_gossip_message(
+                            &mut peer_gossip_windows,
+                            propagation_source,
+                            Instant::now(),
+                        );
+                        let decision = if message.data.len() > MAX_GOSSIP_MESSAGE_BYTES {
+                            tracing::warn!(
+                                %propagation_source,
+                                bytes = message.data.len(),
+                                max_bytes = MAX_GOSSIP_MESSAGE_BYTES,
+                                "rejected oversized gossip payload"
+                            );
+                            gossipsub::MessageAcceptance::Reject
+                        } else if !rate_allowed {
+                            tracing::debug!(
+                                %propagation_source,
+                                "ignored gossip payload above per-peer rate limit"
+                            );
+                            gossipsub::MessageAcceptance::Ignore
+                        } else {
+                            let decoded =
+                                serde_json::from_slice::<P2pGossipMessage>(&message.data);
+                            let membership = shared_membership.read().await.clone();
+                            match decoded.as_ref() {
+                                Ok(gossip) => match validate_gossip_message_for_forwarding(
+                                    gossip,
+                                    &engine,
+                                    &genesis,
+                                    &membership,
+                                    current_round,
+                                    now,
+                                ) {
+                                    Ok(true) => gossipsub::MessageAcceptance::Accept,
+                                    Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                    Err(error) => {
+                                        tracing::warn!(
+                                            %propagation_source,
+                                            error = %error,
+                                            "rejected invalid gossip before propagation"
+                                        );
+                                        gossipsub::MessageAcceptance::Reject
+                                    }
+                                },
                                 Err(error) => {
                                     tracing::warn!(
                                         %propagation_source,
                                         error = %error,
-                                        "rejected invalid gossip before propagation"
+                                        "rejected malformed gossip payload"
                                     );
                                     gossipsub::MessageAcceptance::Reject
                                 }
-                            },
-                            Err(error) => {
-                                tracing::warn!(
-                                    %propagation_source,
-                                    error = %error,
-                                    "rejected malformed gossip payload"
-                                );
-                                gossipsub::MessageAcceptance::Reject
                             }
                         };
 
@@ -3588,3 +3633,33 @@ mod gossip_validation_tests {
         .is_err());
     }
 }
+#[cfg(test)]
+mod gossip_rate_limit_tests {
+    use super::*;
+
+    #[test]
+    fn per_peer_gossip_rate_window_is_bounded_and_expires() {
+        let peer = PeerId::random();
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        for index in 0..MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_peer_gossip_message(
+                &mut windows,
+                peer,
+                start + Duration::from_millis(index as u64),
+            ));
+        }
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            peer,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            peer,
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(windows[&peer].len() <= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW);
+    }
+}
+
