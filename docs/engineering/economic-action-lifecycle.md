@@ -37,6 +37,33 @@ Every user-originated debit must therefore pass wallet authorization at the econ
 
 Any new economic action must follow this lifecycle and add unauthorized, threshold, amount-boundary, replay and conservation tests before it is considered complete.
 
+## Projection payout consent and evidence
+
+A projection that may pay gains from a second wallet must carry a
+`ProjectionPayoutMandate` signed by the payout wallet's authorized Send keys.
+The canonical signing payload is domain-separated and binds the network and
+protocol versions, projection ID, beneficiary wallet, payout wallet, asset,
+principal, maximum gain, maximum loss basis points, settlement start, expiry
+and one-time nonce. The mandate's approvals must meet the payout wallet's
+configured approval threshold, and each signer must still have the required
+Send permission and amount limit when the projection is created.
+
+The reducer stores the verified mandate with the projection. Settlement cannot
+change its beneficiary, asset or payout wallet, cannot occur before the signed
+settlement time or after mandate expiry, and cannot debit more than the signed
+maximum gain. The projection's escrow principal is released through the common
+asset mover; any gain is debited from the committed payout wallet only after
+checking the beneficiary's receive policy. A settled projection cannot settle
+again.
+
+Every settlement also commits an evidence reference and a 32-byte digest. The
+reference identifies the report or evidence package that the active network
+signer attests to; the digest makes later substitution detectable. This is an
+auditable signer attestation to referenced evidence, **not** an assertion that
+the network has an independent oracle or has independently verified arbitrary
+off-chain data. A production oracle integration would require its own trusted
+provider registry, proof format and consensus verification path.
+
 ## Metered execution payer
 
 When a network registers the Compute dimension, every contract execution and Web4 entity action must identify its Compute payer in the signed operation payload using the reserved key `compute_payer_wallet_id`. The value is a wallet ID, not an actor ID or token ID.
