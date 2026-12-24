@@ -3410,8 +3410,26 @@ mod tests {
         );
 
         // A mandate expires at the exact expiry timestamp, not one tick later.
-        let expiring_mandate =
-            make_mandate(&state, "projection_expiring", "wallet_c");
+        let mut expiring_mandate = ProjectionPayoutMandate {
+            projection_id: "projection_expiring".to_string(),
+            destination_wallet_id: "wallet_a".to_string(),
+            payout_wallet_id: "wallet_c".to_string(),
+            asset: EconomicAsset::Resource("energy".to_string()),
+            principal: 100,
+            max_gain: 100,
+            max_loss_bps: 1_000,
+            not_before_ms: 200,
+            expires_at_ms: 201,
+            nonce: "projection-expiry-boundary".to_string(),
+            approvals: Vec::new(),
+        };
+        let expiring_bytes = expiring_mandate
+            .signing_bytes(&state.network_id, &state.protocol_version)
+            .unwrap();
+        expiring_mandate.approvals.push((
+            payout_key.public_key_hex.clone(),
+            payout_key.sign(&expiring_bytes).unwrap(),
+        ));
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::CreateProjection {
@@ -3420,7 +3438,7 @@ mod tests {
                 asset: EconomicAsset::Resource("energy".to_string()),
                 amount: 100,
                 payout_wallet_id: "wallet_c".to_string(),
-                settlement_after_ms: 100,
+                settlement_after_ms: 200,
                 max_loss_bps: 1_000,
                 payout_mandate: expiring_mandate,
             },
@@ -3440,7 +3458,7 @@ mod tests {
                 evidence_hash: "d".repeat(64),
             },
             "actor",
-            1_000,
+            201,
         );
         assert!(matches!(
             expired_settlement,
