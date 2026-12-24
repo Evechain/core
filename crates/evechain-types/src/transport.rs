@@ -8,10 +8,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenTransportIntent {
     pub source_network_id: String,
+    pub source_protocol_version: String,
     pub source_genesis_commitment: String,
     pub source_token_id: String,
     pub source_wallet_id: String,
+    pub source_authority_pubkey: String,
+    pub source_authority_signature: String,
     pub destination_network_id: String,
+    pub destination_protocol_version: String,
     pub destination_genesis_commitment: String,
     pub destination_token_id: String,
     pub destination_wallet_id: String,
@@ -24,9 +28,19 @@ impl TokenTransportIntent {
     pub fn validate(&self, now_ms: u64) -> VResult<()> {
         for (field, value) in [
             ("source_network_id", self.source_network_id.as_str()),
+            ("source_protocol_version", self.source_protocol_version.as_str()),
             (
                 "source_genesis_commitment",
                 self.source_genesis_commitment.as_str(),
+            ),
+            ("source_authority_pubkey", self.source_authority_pubkey.as_str()),
+            (
+                "source_authority_signature",
+                self.source_authority_signature.as_str(),
+            ),
+            (
+                "destination_protocol_version",
+                self.destination_protocol_version.as_str(),
             ),
             ("source_token_id", self.source_token_id.as_str()),
             ("source_wallet_id", self.source_wallet_id.as_str()),
@@ -78,7 +92,39 @@ impl TokenTransportIntent {
                 "transport genesis commitments must be 64-character hashes".to_string(),
             ));
         }
+        self.verify_source_authorization()?;
         Ok(())
+    }
+
+    /// The source wallet signs every field that affects the cross-network
+    /// debit. The signature is excluded from this payload to avoid circularity.
+    pub fn signing_bytes(&self) -> VResult<Vec<u8>> {
+        canonical_json_bytes(&serde_json::json!({
+            "amount": self.amount.to_string(),
+            "destination_genesis_commitment": &self.destination_genesis_commitment,
+            "destination_network_id": &self.destination_network_id,
+            "destination_protocol_version": &self.destination_protocol_version,
+            "destination_token_id": &self.destination_token_id,
+            "destination_wallet_id": &self.destination_wallet_id,
+            "domain": "evechain/token-transport-source-authorization/v1",
+            "expires_at_ms": self.expires_at_ms,
+            "nonce": &self.nonce,
+            "source_genesis_commitment": &self.source_genesis_commitment,
+            "source_network_id": &self.source_network_id,
+            "source_protocol_version": &self.source_protocol_version,
+            "source_token_id": &self.source_token_id,
+            "source_wallet_id": &self.source_wallet_id,
+            "source_authority_pubkey": &self.source_authority_pubkey,
+        }))
+    }
+
+    pub fn verify_source_authorization(&self) -> VResult<()> {
+        let bytes = self.signing_bytes()?;
+        crate::verify_ed25519(
+            &self.source_authority_pubkey,
+            &bytes,
+            &self.source_authority_signature,
+        )
     }
 
     pub fn digest(&self) -> VResult<String> {
@@ -195,10 +241,14 @@ mod tests {
     fn intent() -> TokenTransportIntent {
         TokenTransportIntent {
             source_network_id: "eve-beta-a".to_string(),
+            source_protocol_version: crate::protocol_version::PROTOCOL_VERSION.to_string(),
             source_genesis_commitment: "a".repeat(64),
             source_token_id: "token-a".to_string(),
             source_wallet_id: "wallet-a".to_string(),
+            source_authority_pubkey: String::new(),
+            source_authority_signature: String::new(),
             destination_network_id: "eve-beta-b".to_string(),
+            destination_protocol_version: crate::protocol_version::PROTOCOL_VERSION.to_string(),
             destination_genesis_commitment: "b".repeat(64),
             destination_token_id: "token-b".to_string(),
             destination_wallet_id: "wallet-b".to_string(),
@@ -206,6 +256,15 @@ mod tests {
             nonce: "unique-transport-nonce".to_string(),
             expires_at_ms: 2_000,
         }
+    }
+
+    fn signed_intent() -> TokenTransportIntent {
+        let keypair = crate::KeypairMaterial::generate("transport-source");
+        let mut intent = intent();
+        intent.source_authority_pubkey = keypair.public_key_hex.clone();
+        let bytes = intent.signing_bytes().unwrap();
+        intent.source_authority_signature = keypair.sign(&bytes).unwrap();
+        intent
     }
 
     fn quorum_certificate(
@@ -246,7 +305,7 @@ mod tests {
 
     #[test]
     fn transport_acceptance_commits_origin_certificate_and_survives_expiry() {
-        let intent = intent();
+        let intent = signed_intent();
         let intent_digest = intent.digest().unwrap();
         let origin = quorum_certificate(
             &intent.source_network_id,
@@ -262,6 +321,8 @@ mod tests {
             "TOKEN_TRANSPORT_ACCEPT:placeholder".to_string(),
             1_400,
         );
+        let intent = signed_intent();
+        let intent_digest = intent.digest().unwrap();
         let mut certificate = TokenTransportCertificate {
             transport_id: intent.transport_id().unwrap(),
             intent,
@@ -292,8 +353,8 @@ mod tests {
 
     #[test]
     fn transport_intent_digest_is_deterministic() {
-        let first = intent();
-        let second = intent();
+        let first = signed_intent();
+        let second = first.clone();
         assert_eq!(first.digest().unwrap(), second.digest().unwrap());
         assert_eq!(
             first.transport_id().unwrap(),
