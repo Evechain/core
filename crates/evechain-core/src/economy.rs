@@ -318,19 +318,35 @@ fn release_resource_market_order(
     )
 }
 
-fn apply_place_resource_order(
-    state: &mut NetworkLedgerState,
-    order_id: &str,
-    dimension_id: &str,
-    quote_dimension_id: &str,
-    wallet_id: &str,
+struct PlaceResourceOrderRequest<'a> {
+    order_id: &'a str,
+    dimension_id: &'a str,
+    quote_dimension_id: &'a str,
+    wallet_id: &'a str,
     side: ResourceMarketSide,
     amount: u128,
     limit_price_base: u128,
     expires_at_ms: u64,
-    actor_pubkey: &str,
+    actor_pubkey: &'a str,
     timestamp_ms: u64,
+}
+
+fn apply_place_resource_order(
+    state: &mut NetworkLedgerState,
+    request: PlaceResourceOrderRequest<'_>,
 ) -> EResult<()> {
+    let PlaceResourceOrderRequest {
+        order_id,
+        dimension_id,
+        quote_dimension_id,
+        wallet_id,
+        side,
+        amount,
+        limit_price_base,
+        expires_at_ms,
+        actor_pubkey,
+        timestamp_ms,
+    } = request;
     if state.resource_market_orders.contains_key(order_id) {
         return Err(EvechainError::AlreadyExists(format!(
             "market order {order_id} already exists"
@@ -352,8 +368,7 @@ fn apply_place_resource_order(
         })?;
     if dimension.kind == ResourceDimensionKind::Token {
         return Err(EvechainError::Validation(
-            "Token is the market numeraire and cannot be listed as the traded resource"
-                .to_string(),
+            "Token is the market numeraire and cannot be listed as the traded resource".to_string(),
         ));
     }
     // Token is the numeraire: its canonical unit value is fixed at one.
@@ -462,13 +477,13 @@ fn apply_clear_resource_market(
         })?;
     if dimension.kind == ResourceDimensionKind::Token {
         return Err(EvechainError::Validation(
-            "Token is the market numeraire and cannot be listed as the traded resource"
-                .to_string(),
+            "Token is the market numeraire and cannot be listed as the traded resource".to_string(),
         ));
     }
     if quote.kind != ResourceDimensionKind::Token || quote.unit_value_base != 1 {
         return Err(EvechainError::Validation(
-            "market clearing requires a Token quote dimension with a fixed one-unit base valuation".to_string(),
+            "market clearing requires a Token quote dimension with a fixed one-unit base valuation"
+                .to_string(),
         ));
     }
     if dimension_id == quote_dimension_id {
@@ -716,26 +731,27 @@ fn apply_clear_resource_market(
             })
             .collect();
         recent_trades.sort_by(|left, right| {
-            left.settled_at_ms.cmp(&right.settled_at_ms)
+            left.settled_at_ms
+                .cmp(&right.settled_at_ms)
                 .then(left.trade_id.cmp(&right.trade_id))
         });
         if recent_trades.len() > 20 {
             let remove_count = recent_trades.len() - 20;
             recent_trades.drain(..remove_count);
         }
-        let (window_volume, window_quote) = recent_trades.iter().try_fold(
-            (0u128, 0u128),
-            |(volume, quote), trade| {
-                Ok::<(u128, u128), EvechainError>((
-                    volume.checked_add(trade.amount).ok_or_else(|| {
-                        EvechainError::Validation("market VWAP volume overflow".to_string())
-                    })?,
-                    quote.checked_add(trade.quote_amount).ok_or_else(|| {
-                        EvechainError::Validation("market VWAP quote overflow".to_string())
-                    })?,
-                ))
-            },
-        )?;
+        let (window_volume, window_quote) =
+            recent_trades
+                .iter()
+                .try_fold((0u128, 0u128), |(volume, quote), trade| {
+                    Ok::<(u128, u128), EvechainError>((
+                        volume.checked_add(trade.amount).ok_or_else(|| {
+                            EvechainError::Validation("market VWAP volume overflow".to_string())
+                        })?,
+                        quote.checked_add(trade.quote_amount).ok_or_else(|| {
+                            EvechainError::Validation("market VWAP quote overflow".to_string())
+                        })?,
+                    ))
+                })?;
         let mut independent_buyers = std::collections::BTreeSet::new();
         let mut independent_sellers = std::collections::BTreeSet::new();
         for trade in &recent_trades {
@@ -746,8 +762,10 @@ fn apply_clear_resource_market(
                 independent_sellers.insert(wallet.owner_pubkey.clone());
             }
         }
-        let distinct_market_participants: std::collections::BTreeSet<String> =
-            independent_buyers.union(&independent_sellers).cloned().collect();
+        let distinct_market_participants: std::collections::BTreeSet<String> = independent_buyers
+            .union(&independent_sellers)
+            .cloned()
+            .collect();
         // Thin or concentrated markets keep the committed initial valuation.
         // A rolling market price is published only after at least three fills,
         // two independent buyers, two independent sellers, and four distinct
@@ -821,16 +839,20 @@ pub(crate) fn consume_resource_from_actor(
     }
     let mut payer_wallet_id = None;
     for wallet in state.wallets.values() {
-        if wallet.verify_permission(
-            actor_pubkey,
-            WalletPermission::Send,
-            None,
-            Some(amount),
-            timestamp_ms,
-        ).is_err() {
+        if wallet
+            .verify_permission(
+                actor_pubkey,
+                WalletPermission::Send,
+                None,
+                Some(amount),
+                timestamp_ms,
+            )
+            .is_err()
+        {
             continue;
         }
-        let available = state.resource_balances
+        let available = state
+            .resource_balances
             .get(&wallet.wallet_id)
             .map(|balance| balance.vector.get(dimension_id))
             .unwrap_or(0);
@@ -859,10 +881,7 @@ pub(crate) fn consume_resource_from_actor(
 /// Network transport energy scales with transfer size and hierarchical distance.
 /// One Energy unit covers up to 10,000 Token base units; moving between spaces
 /// costs four times a same-region transfer because it crosses more network scope.
-pub(crate) fn transport_energy_cost(
-    amount: u128,
-    scope: TransferScope,
-) -> EResult<u128> {
+pub(crate) fn transport_energy_cost(amount: u128, scope: TransferScope) -> EResult<u128> {
     if amount == 0 || scope == TransferScope::SameWallet {
         return Ok(0);
     }
@@ -873,9 +892,9 @@ pub(crate) fn transport_energy_cost(
         TransferScope::DifferentRegionsSameSpace => 2,
         TransferScope::DifferentSpaces => 4,
     };
-    size_units.checked_mul(scope_multiplier).ok_or_else(|| {
-        EvechainError::Validation("transport Energy cost overflow".to_string())
-    })
+    size_units
+        .checked_mul(scope_multiplier)
+        .ok_or_else(|| EvechainError::Validation("transport Energy cost overflow".to_string()))
 }
 
 fn economic_event(
@@ -988,7 +1007,11 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "resource dimension {dimension_id} already exists"
                 )));
             }
-            if state.resource_dimensions.values().any(|existing| existing.kind == *kind) {
+            if state
+                .resource_dimensions
+                .values()
+                .any(|existing| existing.kind == *kind)
+            {
                 return Err(EvechainError::AlreadyExists(format!(
                     "the canonical {:?} resource dimension is already registered",
                     kind
@@ -1068,7 +1091,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                 })?;
             if dimension.kind == ResourceDimensionKind::AuthRatio {
                 return Err(EvechainError::Authorization(
-                    "AuthRatio units are issued only by evidence-weighted protocol accrual".to_string(),
+                    "AuthRatio units are issued only by evidence-weighted protocol accrual"
+                        .to_string(),
                 ));
             }
             let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
@@ -1135,7 +1159,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .is_some_and(|energy| energy.kind == ResourceDimensionKind::Energy);
             if !energy_dimension_registered && energy_cost > 0 {
                 return Err(EvechainError::Validation(
-                    "Energy must be registered before resource-vector transport is enabled".to_string(),
+                    "Energy must be registered before resource-vector transport is enabled"
+                        .to_string(),
                 ));
             }
             if energy_dimension_registered && energy_cost > 0 {
@@ -1231,12 +1256,18 @@ pub(crate) fn apply_vector_economy_action_inner(
             const AUTH_RATIO_DAILY_EMISSION: u128 = 1_000;
             const ACCRUAL_DENOMINATOR: u128 = 100_000_000u128 * MAX_ACCRUAL_WINDOW_MS as u128;
             verify_wallet_exists(state, wallet_id)?;
-            let dimension = state.resource_dimensions.get("authratio").cloned().ok_or_else(|| {
-                EvechainError::NotFound("AuthRatio resource dimension is not registered".to_string())
-            })?;
+            let dimension = state
+                .resource_dimensions
+                .get("authratio")
+                .cloned()
+                .ok_or_else(|| {
+                    EvechainError::NotFound(
+                        "AuthRatio resource dimension is not registered".to_string(),
+                    )
+                })?;
             if dimension.kind != ResourceDimensionKind::AuthRatio {
                 return Err(EvechainError::Validation(
-                    "authratio resource ID is not registered with AuthRatio kind".to_string()
+                    "authratio resource ID is not registered with AuthRatio kind".to_string(),
                 ));
             }
 
@@ -1265,7 +1296,7 @@ pub(crate) fn apply_vector_economy_action_inner(
 
             if timestamp_ms <= checkpoint.last_accrued_at_ms {
                 return Err(EvechainError::Validation(
-                    "AuthRatio accrual timestamp must advance beyond its checkpoint".to_string()
+                    "AuthRatio accrual timestamp must advance beyond its checkpoint".to_string(),
                 ));
             }
             let elapsed_ms = timestamp_ms
@@ -1282,7 +1313,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .and_then(|value| value.checked_mul(confidence_bps as u128))
                 .and_then(|value| value.checked_mul(AUTH_RATIO_DAILY_EMISSION))
                 .and_then(|value| value.checked_add(checkpoint.fractional_remainder))
-                .ok_or_else(|| EvechainError::Validation("AuthRatio accrual numerator overflow".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio accrual numerator overflow".to_string())
+                })?;
             let calculated_units = numerator / ACCRUAL_DENOMINATOR;
             let next_remainder = numerator % ACCRUAL_DENOMINATOR;
             let remaining_supply = dimension.max_supply.saturating_sub(dimension.total_supply);
@@ -1296,12 +1329,21 @@ pub(crate) fn apply_vector_economy_action_inner(
                     accrued_units,
                     timestamp_ms,
                 )?;
-                let updated = state.resource_dimensions.get_mut("authratio").ok_or_else(|| {
-                    EvechainError::NotFound("AuthRatio resource dimension disappeared".to_string())
-                })?;
-                updated.total_supply = updated.total_supply
-                    .checked_add(accrued_units)
-                    .ok_or_else(|| EvechainError::Validation("AuthRatio supply overflow".to_string()))?;
+                let updated = state
+                    .resource_dimensions
+                    .get_mut("authratio")
+                    .ok_or_else(|| {
+                        EvechainError::NotFound(
+                            "AuthRatio resource dimension disappeared".to_string(),
+                        )
+                    })?;
+                updated.total_supply =
+                    updated
+                        .total_supply
+                        .checked_add(accrued_units)
+                        .ok_or_else(|| {
+                            EvechainError::Validation("AuthRatio supply overflow".to_string())
+                        })?;
                 updated.version = balance_version_next(updated.version)?;
             }
 
@@ -1309,9 +1351,12 @@ pub(crate) fn apply_vector_economy_action_inner(
             // Any whole units above the hard supply cap are discarded; only
             // the sub-unit fractional remainder is retained.
             checkpoint.fractional_remainder = next_remainder;
-            checkpoint.total_accrued = checkpoint.total_accrued
+            checkpoint.total_accrued = checkpoint
+                .total_accrued
                 .checked_add(accrued_units)
-                .ok_or_else(|| EvechainError::Validation("AuthRatio accrued total overflow".to_string()))?;
+                .ok_or_else(|| {
+                    EvechainError::Validation("AuthRatio accrued total overflow".to_string())
+                })?;
             checkpoint.version = balance_version_next(checkpoint.version)?;
             state.auth_ratio_accruals.insert(accrual_key, checkpoint);
             verify_resource_supply_conservation(state, "authratio")?;
@@ -1328,16 +1373,18 @@ pub(crate) fn apply_vector_economy_action_inner(
         } => {
             apply_place_resource_order(
                 state,
-                order_id,
-                dimension_id,
-                quote_dimension_id,
-                wallet_id,
-                *side,
-                *amount,
-                *limit_price_base,
-                *expires_at_ms,
-                actor_pubkey,
-                timestamp_ms,
+                PlaceResourceOrderRequest {
+                    order_id,
+                    dimension_id,
+                    quote_dimension_id,
+                    wallet_id,
+                    side: *side,
+                    amount: *amount,
+                    limit_price_base: *limit_price_base,
+                    expires_at_ms: *expires_at_ms,
+                    actor_pubkey,
+                    timestamp_ms,
+                },
             )?;
         }
         VectorEconomyAction::CancelResourceOrder { order_id } => {
@@ -2819,15 +2866,30 @@ mod resource_market_tests {
             5,
         );
         assert_eq!(
-            state.resource_balances.get("wallet-a").unwrap().vector.get("authratio"),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .unwrap()
+                .vector
+                .get("authratio"),
             750
         );
         assert_eq!(
-            state.resource_balances.get("wallet-b").unwrap().vector.get("authratio"),
+            state
+                .resource_balances
+                .get("wallet-b")
+                .unwrap()
+                .vector
+                .get("authratio"),
             250
         );
         assert_eq!(
-            state.resource_balances.get("wallet-a").unwrap().vector.get("energy"),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .unwrap()
+                .vector
+                .get("energy"),
             999
         );
 
@@ -2843,15 +2905,29 @@ mod resource_market_tests {
             6,
         );
         assert_eq!(
-            state.resource_balances.get("wallet-a").unwrap().vector.get("energy"),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .unwrap()
+                .vector
+                .get("energy"),
             748
         );
         assert_eq!(
-            state.resource_balances.get("wallet-b").unwrap().vector.get("energy"),
+            state
+                .resource_balances
+                .get("wallet-b")
+                .unwrap()
+                .vector
+                .get("energy"),
             250
         );
         assert_eq!(
-            state.resource_dimensions.get("energy").unwrap().total_consumed,
+            state
+                .resource_dimensions
+                .get("energy")
+                .unwrap()
+                .total_consumed,
             2
         );
         assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
@@ -2898,7 +2974,12 @@ mod resource_market_tests {
 
         assert_eq!(payer.as_deref(), Some("agent-treasury"));
         assert_eq!(
-            state.resource_balances.get("agent-treasury").unwrap().vector.get("compute"),
+            state
+                .resource_balances
+                .get("agent-treasury")
+                .unwrap()
+                .vector
+                .get("compute"),
             475
         );
         let dimension = state.resource_dimensions.get("compute").unwrap();
@@ -2998,7 +3079,11 @@ mod resource_market_tests {
             2_000,
         );
         assert_eq!(
-            state.resource_balances.get("wallet-a").map(|balance| balance.vector.get("authratio")).unwrap_or(0),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .map(|balance| balance.vector.get("authratio"))
+                .unwrap_or(0),
             0
         );
 
@@ -3030,17 +3115,23 @@ mod resource_market_tests {
         assert!(profile.score_bps > 0);
         assert!(profile.confidence_bps > 0);
         assert_eq!(
-            state.resource_balances.get("wallet-a").unwrap().vector.get("authratio"),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .unwrap()
+                .vector
+                .get("authratio"),
             1
         );
         assert_eq!(
-            state.resource_dimensions.get("authratio").unwrap().total_supply,
+            state
+                .resource_dimensions
+                .get("authratio")
+                .unwrap()
+                .total_supply,
             1
         );
-        assert_eq!(
-            state.auth_ratio_accruals["wallet-a"].total_accrued,
-            1
-        );
+        assert_eq!(state.auth_ratio_accruals["wallet-a"].total_accrued, 1);
         assert_eq!(state.auth_ratio_accruals.len(), 1);
         let global_profile = crate::loans::compute_wallet_auth_ratio_score_confidence(
             &state,
@@ -3055,7 +3146,9 @@ mod resource_market_tests {
         empty_token.token_id = "unused-token".to_string();
         empty_token.name = "Unused Token".to_string();
         empty_token.symbol = "UNUSED".to_string();
-        state.tokens.insert(empty_token.token_id.clone(), empty_token);
+        state
+            .tokens
+            .insert(empty_token.token_id.clone(), empty_token);
         assert_eq!(
             crate::loans::compute_wallet_auth_ratio_score_confidence(
                 &state,
@@ -3106,17 +3199,24 @@ mod resource_market_tests {
             172_802_001,
         );
         assert_eq!(
-            state.resource_balances.get("wallet-a").unwrap().vector.get("authratio"),
+            state
+                .resource_balances
+                .get("wallet-a")
+                .unwrap()
+                .vector
+                .get("authratio"),
             0
         );
         assert_eq!(
-            state.resource_balances.get("wallet-b").unwrap().vector.get("authratio"),
+            state
+                .resource_balances
+                .get("wallet-b")
+                .unwrap()
+                .vector
+                .get("authratio"),
             1
         );
-        assert_eq!(
-            state.auth_ratio_accruals["wallet-a"].total_accrued,
-            1
-        );
+        assert_eq!(state.auth_ratio_accruals["wallet-a"].total_accrued, 1);
         assert!(!state.auth_ratio_accruals.contains_key("wallet-b"));
         assert!(verify_resource_supply_conservation(&state, "authratio").unwrap());
     }
@@ -3150,9 +3250,12 @@ mod resource_market_tests {
             transport_energy_cost(10_001, TransferScope::DifferentSpaces).unwrap(),
             8
         );
-        assert_eq!(transport_energy_cost(1_000, TransferScope::SameWallet).unwrap(), 0);
+        assert_eq!(
+            transport_energy_cost(1_000, TransferScope::SameWallet).unwrap(),
+            0
+        );
     }
-
+    #[test]
     #[test]
     fn escrowed_double_auction_clears_energy_and_refunds_spread() {
         let mut state = empty_state();
@@ -3306,7 +3409,11 @@ mod resource_market_tests {
             None
         );
         assert_eq!(
-            state.resource_dimensions.get("energy").unwrap().effective_unit_value_base(),
+            state
+                .resource_dimensions
+                .get("energy")
+                .unwrap()
+                .effective_unit_value_base(),
             4
         );
         assert_eq!(
@@ -3454,11 +3561,18 @@ mod resource_market_tests {
             "buyer-owner-a",
             20,
         );
-
+        );
         assert_eq!(state.resource_market_trades.len(), 3);
-        assert!(state.resource_market_trades.values().all(|trade| trade.price_base == 3));
+        assert!(state
+            .resource_market_trades
+            .values()
+            .all(|trade| trade.price_base == 3));
         assert_eq!(
-            state.resource_dimensions.get("compute").unwrap().market_price_base,
+            state
+                .resource_dimensions
+                .get("compute")
+                .unwrap()
+                .market_price_base,
             Some(3)
         );
         assert!(verify_resource_supply_conservation(&state, "compute").unwrap());
