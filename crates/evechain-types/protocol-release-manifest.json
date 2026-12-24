@@ -6,6 +6,6 @@
   "manifest_digest_algorithm": "BLAKE3-256",
   "migration_policy": "fail-closed",
   "supported_migration_digests": [
-    "db541350580bf11c6269d532539f4e41378ea48fd4a86b83058e1d9ae9d5e969"
+    "ff16c7b1a337481329ac682974f394c6b64021a38ae8ed35df952bc86c8c174d"
   ]
 }
