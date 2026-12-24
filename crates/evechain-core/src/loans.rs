@@ -2863,6 +2863,68 @@ mod loan_obligation_tests {
     }
 
     #[test]
+    fn loan_recovery_action_rechecks_authority_and_all_asset_invariants() {
+        let mut state = empty_state();
+        for (wallet_id, owner) in [
+            ("wallet_borrower", "borrower"),
+            ("wallet_recipient", "recipient"),
+            ("wallet_lender", "lender"),
+        ] {
+            state.wallets.insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
+        }
+        let mut token = test_token();
+        token.initial_vector = TokenVector::new_four(80, 0, 0, 0);
+        token.total_supply = 80;
+        state.tokens.insert("token_1".to_string(), token);
+        insert_balance(&mut state, "token_1", "wallet_borrower", 50);
+        insert_balance(&mut state, "token_1", "wallet_recipient", 30);
+        state.loan_obligations.insert(
+            "loan_recovery".to_string(),
+            obligation_tag(
+                "loan_recovery",
+                "wallet_borrower",
+                80,
+                BTreeMap::from([
+                    ("wallet_borrower".to_string(), 50),
+                    ("wallet_recipient".to_string(), 30),
+                ]),
+                1,
+            ),
+        );
+
+        let mut loan = loan_fixture(80, 0, 0);
+        loan.loan_id = "loan_recovery".to_string();
+        loan.defaulted = true;
+        loan.status = LoanStatus::Active;
+        state.loans.insert(loan.loan_id.clone(), loan);
+
+        let (updated, events) = apply_execute_loan(
+            &mut state,
+            "loan_recovery",
+            "recover",
+            0,
+            "lender",
+            10,
+        )
+        .unwrap();
+
+        assert_eq!(updated.obligations_recovered, 80);
+        assert_eq!(updated.status, LoanStatus::Repaid);
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            80
+        );
+        assert_eq!(
+            state.loan_obligations["loan_recovery"].status,
+            LoanObligationStatus::Recovered
+        );
+        verify_loan_obligation_invariants(&state).unwrap();
+        assert!(verify_token_supply_conservation(&state, "token_1").unwrap());
+        crate::supply::verify_all_economic_supply_conservation(&state).unwrap();
+    }
+
+    #[test]
     fn loan_interest_is_unbacked_and_fee_loss_does_not_create_recovery_claims() {
         let mut state = empty_state();
         let previous = loan_fixture(100, 0, 0);
