@@ -6,7 +6,11 @@ use axum::Json;
 
 pub async fn list_regions(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let regions: Vec<_> = state.regions.values().filter(|region| super::wallets::region_is_public(&state, &region.region_id)).collect();
+    let regions: Vec<_> = state
+        .regions
+        .values()
+        .filter(|region| super::wallets::region_is_public(&state, &region.region_id))
+        .collect();
     Json(serde_json::json!({ "regions": regions, "count": regions.len() }))
 }
 

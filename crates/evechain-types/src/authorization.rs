@@ -56,7 +56,6 @@ pub struct ParticipantChallenge {
     pub expires_at_ms: u64,
 }
 
-
 /// A signed, read-only authorization request for private wallet projections.
 /// The resource and wallet identifiers are part of the signed payload so a
 /// signature for one endpoint cannot be replayed against another wallet view.

@@ -958,10 +958,9 @@ mod tests {
                 version: 1,
             },
         );
-        for (loan_id, outstanding, due_at_ms) in [
-            ("loan_early", 100u128, 10u64),
-            ("loan_late", 80u128, 20u64),
-        ] {
+        for (loan_id, outstanding, due_at_ms) in
+            [("loan_early", 100u128, 10u64), ("loan_late", 80u128, 20u64)]
+        {
             state.loan_obligations.insert(
                 loan_id.to_string(),
                 LoanObligationTag {
@@ -970,10 +969,7 @@ mod tests {
                     borrower_wallet_id: "wallet_investor".to_string(),
                     outstanding_amount: outstanding,
                     unbacked_amount: 0,
-                    holdings: BTreeMap::from([(
-                        "wallet_investor".to_string(),
-                        outstanding,
-                    )]),
+                    holdings: BTreeMap::from([("wallet_investor".to_string(), outstanding)]),
                     due_at_ms: Some(due_at_ms),
                     status: LoanObligationStatus::Active,
                     created_at_ms: 1,
@@ -989,10 +985,7 @@ mod tests {
         )?;
 
         assert_eq!(report.normalized_loan_obligations.len(), 1);
-        assert_eq!(
-            report.normalized_loan_obligations[0].loan_id,
-            "loan_late"
-        );
+        assert_eq!(report.normalized_loan_obligations[0].loan_id, "loan_late");
         assert_eq!(
             state.loan_obligations["loan_early"].holdings["wallet_investor"],
             100

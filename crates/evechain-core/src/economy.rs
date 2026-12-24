@@ -1111,8 +1111,7 @@ fn verify_stake_slash_equivocation(
         .find(|signer| signer.signer_id == evidence.signer_id)
         .ok_or_else(|| {
             EvechainError::Consensus(
-                "equivocation evidence signer was not a member of the referenced epoch"
-                    .to_string(),
+                "equivocation evidence signer was not a member of the referenced epoch".to_string(),
             )
         })?;
     if !signer.active || signer.joined_epoch > evidence.epoch {
@@ -3072,13 +3071,7 @@ mod tests {
             evidence_hash: tampered_hash,
             evidence: Some(tampered_evidence),
         };
-        assert!(apply_vector_economy_action(
-            &mut state,
-            &invalid,
-            &validator_pubkey,
-            5,
-        )
-        .is_err());
+        assert!(apply_vector_economy_action(&mut state, &invalid, &validator_pubkey, 5,).is_err());
         assert_eq!(state, before_tampered_slash);
 
         let malformed = VectorEconomyAction::SlashStake {

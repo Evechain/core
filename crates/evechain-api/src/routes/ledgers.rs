@@ -10,7 +10,10 @@ pub struct EventListQuery {
     pub offset: Option<usize>,
 }
 
-fn json_references_private_id(value: &serde_json::Value, private_ids: &std::collections::BTreeSet<String>) -> bool {
+fn json_references_private_id(
+    value: &serde_json::Value,
+    private_ids: &std::collections::BTreeSet<String>,
+) -> bool {
     match value {
         serde_json::Value::String(text) => private_ids.contains(text),
         serde_json::Value::Array(values) => values
@@ -23,7 +26,9 @@ fn json_references_private_id(value: &serde_json::Value, private_ids: &std::coll
     }
 }
 
-fn public_ledger_events(state: &evechain_core::state::NetworkLedgerState) -> Vec<evechain_types::LedgerEvent> {
+fn public_ledger_events(
+    state: &evechain_core::state::NetworkLedgerState,
+) -> Vec<evechain_types::LedgerEvent> {
     let mut private_ids = std::collections::BTreeSet::new();
     private_ids.extend(
         state

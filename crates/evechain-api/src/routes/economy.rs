@@ -5,10 +5,7 @@ use evechain_types::now_ms;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn wallet_id_is_public(
-    state: &evechain_core::state::NetworkLedgerState,
-    wallet_id: &str,
-) -> bool {
+fn wallet_id_is_public(state: &evechain_core::state::NetworkLedgerState, wallet_id: &str) -> bool {
     state
         .wallets
         .get(wallet_id)
@@ -137,7 +134,11 @@ fn wallet_vector_response(
 
     let mut token_assets = BTreeMap::new();
     let mut token_components = BTreeMap::new();
-    for token in state.tokens.values().filter(|token| super::wallets::token_is_public(state, token)) {
+    for token in state
+        .tokens
+        .values()
+        .filter(|token| super::wallets::token_is_public(state, token))
+    {
         if let Some(balance) = state.get_balance(&token.token_id, wallet_id) {
             token_assets.insert(token.token_id.clone(), balance.vector.token.to_string());
             token_components.insert(

@@ -188,10 +188,7 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
             .values()
             .filter(|projection| {
                 !super::wallets::wallet_id_is_public(&state, &projection.wallet_id)
-                    || !super::wallets::wallet_id_is_public(
-                        &state,
-                        &projection.payout_wallet_id,
-                    )
+                    || !super::wallets::wallet_id_is_public(&state, &projection.payout_wallet_id)
             })
             .map(|projection| projection.projection_id.clone()),
     );
@@ -201,12 +198,14 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
             .values()
             .filter(|pool| {
                 !super::wallets::wallet_id_is_public(&state, &pool.owner_wallet_id)
-                    || pool.provider_contributions.keys().any(|wallet_id| {
-                        !super::wallets::wallet_id_is_public(&state, wallet_id)
-                    })
-                    || pool.provider_rewards_accrued.keys().any(|wallet_id| {
-                        !super::wallets::wallet_id_is_public(&state, wallet_id)
-                    })
+                    || pool
+                        .provider_contributions
+                        .keys()
+                        .any(|wallet_id| !super::wallets::wallet_id_is_public(&state, wallet_id))
+                    || pool
+                        .provider_rewards_accrued
+                        .keys()
+                        .any(|wallet_id| !super::wallets::wallet_id_is_public(&state, wallet_id))
             })
             .map(|pool| pool.pool_id.clone()),
     );
@@ -237,9 +236,10 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
             .values()
             .filter(|obligation| {
                 !super::wallets::wallet_id_is_public(&state, &obligation.borrower_wallet_id)
-                    || obligation.holdings.keys().any(|wallet_id| {
-                        !super::wallets::wallet_id_is_public(&state, wallet_id)
-                    })
+                    || obligation
+                        .holdings
+                        .keys()
+                        .any(|wallet_id| !super::wallets::wallet_id_is_public(&state, wallet_id))
             })
             .map(|obligation| obligation.loan_id.clone()),
     );

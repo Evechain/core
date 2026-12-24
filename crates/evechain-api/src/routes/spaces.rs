@@ -6,7 +6,11 @@ use axum::Json;
 
 pub async fn list_spaces(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let spaces: Vec<_> = state.spaces.values().filter(|space| super::wallets::space_is_public(&state, &space.space_id)).collect();
+    let spaces: Vec<_> = state
+        .spaces
+        .values()
+        .filter(|space| super::wallets::space_is_public(&state, &space.space_id))
+        .collect();
     Json(serde_json::json!({ "spaces": spaces, "count": spaces.len() }))
 }
 

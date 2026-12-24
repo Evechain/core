@@ -52,8 +52,12 @@ impl SignedTransactionReadRequest {
                 "transaction read request is stale or does not match the transaction submitter, network and ID",
             ));
         }
-        verify_ed25519(&self.actor_pubkey, &self.signing_bytes().map_err(ApiError::from)?, &self.signature)
-            .map_err(ApiError::from)
+        verify_ed25519(
+            &self.actor_pubkey,
+            &self.signing_bytes().map_err(ApiError::from)?,
+            &self.signature,
+        )
+        .map_err(ApiError::from)
     }
 }
 
@@ -146,15 +150,21 @@ mod transaction_read_privacy_tests {
 
         let mut wrong_network = request.clone();
         wrong_network.network_id = "network-b".to_string();
-        assert!(wrong_network.verify_for_transaction("network-a", &tx).is_err());
+        assert!(wrong_network
+            .verify_for_transaction("network-a", &tx)
+            .is_err());
 
         let mut wrong_transaction = request.clone();
         wrong_transaction.transaction_id = "tx-b".to_string();
-        assert!(wrong_transaction.verify_for_transaction("network-a", &tx).is_err());
+        assert!(wrong_transaction
+            .verify_for_transaction("network-a", &tx)
+            .is_err());
 
         let mut wrong_actor = request.clone();
         wrong_actor.actor_pubkey = "00".repeat(32);
-        assert!(wrong_actor.verify_for_transaction("network-a", &tx).is_err());
+        assert!(wrong_actor
+            .verify_for_transaction("network-a", &tx)
+            .is_err());
     }
 
     #[test]

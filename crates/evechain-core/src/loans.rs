@@ -1124,14 +1124,12 @@ pub fn migrate_legacy_loan_obligation_backing(
             .get(&loan_id)
             .cloned()
             .ok_or_else(|| EvechainError::NotFound(format!("loan obligation {loan_id}")))?;
-        let previous_backed_amount = snapshot.holdings.values().try_fold(
-            0u128,
-            |sum, amount| {
+        let previous_backed_amount =
+            snapshot.holdings.values().try_fold(0u128, |sum, amount| {
                 sum.checked_add(*amount).ok_or_else(|| {
                     EvechainError::Validation("legacy loan tagged balance overflow".to_string())
                 })
-            },
-        )?;
+            })?;
 
         let mut holders: Vec<_> = snapshot
             .holdings
@@ -1182,14 +1180,14 @@ pub fn migrate_legacy_loan_obligation_backing(
             })?;
         }
 
-        let normalized_backed_amount = normalized_holdings.values().try_fold(
-            0u128,
-            |sum, amount| {
-                sum.checked_add(*amount).ok_or_else(|| {
-                    EvechainError::Validation("normalized loan backing overflow".to_string())
-                })
-            },
-        )?;
+        let normalized_backed_amount =
+            normalized_holdings
+                .values()
+                .try_fold(0u128, |sum, amount| {
+                    sum.checked_add(*amount).ok_or_else(|| {
+                        EvechainError::Validation("normalized loan backing overflow".to_string())
+                    })
+                })?;
         let normalized_unbacked = snapshot
             .outstanding_amount
             .checked_sub(normalized_backed_amount)
@@ -1239,9 +1237,9 @@ pub fn verify_loan_obligation_invariants(state: &NetworkLedgerState) -> EResult<
                 EvechainError::Validation("loan obligation backing sum overflow".to_string())
             })
         })?;
-        let reconciled = backed
-            .checked_add(tag.unbacked_amount)
-            .ok_or_else(|| EvechainError::Validation("loan obligation total overflow".to_string()))?;
+        let reconciled = backed.checked_add(tag.unbacked_amount).ok_or_else(|| {
+            EvechainError::Validation("loan obligation total overflow".to_string())
+        })?;
         if reconciled != tag.outstanding_amount {
             return Err(EvechainError::Validation(format!(
                 "loan obligation {} does not reconcile: backed {backed} + unbacked {} != outstanding {}",
@@ -1373,12 +1371,12 @@ pub fn reconcile_loan_obligation_delta(
         } else {
             // v2.2 tags only principal as transferable token backing. Interest
             // increases debt without minting token units.
-            tag.unbacked_amount = tag
-                .unbacked_amount
-                .checked_add(interest_delta)
-                .ok_or_else(|| {
-                    EvechainError::Validation("unbacked loan obligation overflow".to_string())
-                })?;
+            tag.unbacked_amount =
+                tag.unbacked_amount
+                    .checked_add(interest_delta)
+                    .ok_or_else(|| {
+                        EvechainError::Validation("unbacked loan obligation overflow".to_string())
+                    })?;
             disbursed_delta
         };
         if represented_amount > 0 {
@@ -1458,9 +1456,7 @@ pub fn reconcile_loan_obligation_delta(
         tag.outstanding_amount = tag
             .outstanding_amount
             .checked_sub(released_total)
-            .ok_or_else(|| {
-                EvechainError::Validation("loan obligation underflow".to_string())
-            })?;
+            .ok_or_else(|| EvechainError::Validation("loan obligation underflow".to_string()))?;
         if tag.outstanding_amount == 0 {
             tag.status = LoanObligationStatus::Repaid;
             tag.holdings.clear();
@@ -1580,14 +1576,16 @@ pub fn propagate_loan_obligations_for_transfer(
         })?;
         if is_v2_2 {
             let unbacked_delta = gross_tagged.checked_sub(delivered_tagged).ok_or_else(|| {
-                EvechainError::Validation("tagged delivery exceeds the tagged source amount".to_string())
+                EvechainError::Validation(
+                    "tagged delivery exceeds the tagged source amount".to_string(),
+                )
             })?;
-            tag.unbacked_amount = tag
-                .unbacked_amount
-                .checked_add(unbacked_delta)
-                .ok_or_else(|| {
-                    EvechainError::Validation("unbacked obligation amount overflow".to_string())
-                })?;
+            tag.unbacked_amount =
+                tag.unbacked_amount
+                    .checked_add(unbacked_delta)
+                    .ok_or_else(|| {
+                        EvechainError::Validation("unbacked obligation amount overflow".to_string())
+                    })?;
         }
         let next_source = held.checked_sub(gross_tagged).ok_or_else(|| {
             EvechainError::Validation("source obligation holding underflow".to_string())
@@ -2436,7 +2434,12 @@ mod loan_obligation_tests {
         NetworkLedgerState::try_new(&genesis).unwrap()
     }
 
-    fn insert_balance(state: &mut NetworkLedgerState, token_id: &str, wallet_id: &str, amount: u128) {
+    fn insert_balance(
+        state: &mut NetworkLedgerState,
+        token_id: &str,
+        wallet_id: &str,
+        amount: u128,
+    ) {
         let mut vector = TokenVector::zero();
         vector.token = amount;
         state.balances.insert(
@@ -2511,7 +2514,10 @@ mod loan_obligation_tests {
 
         let report = migrate_legacy_loan_obligation_backing(&mut state).unwrap();
         assert_eq!(
-            report.iter().map(|item| item.loan_id.as_str()).collect::<Vec<_>>(),
+            report
+                .iter()
+                .map(|item| item.loan_id.as_str())
+                .collect::<Vec<_>>(),
             vec!["loan_early", "loan_late", "loan_recipient"]
         );
         assert_eq!(
@@ -2555,8 +2561,17 @@ mod loan_obligation_tests {
         );
         assert!(verify_loan_obligation_invariants(&state).is_err());
 
-        state.loan_obligations.get_mut("loan_b").unwrap().unbacked_amount = 20;
-        state.loan_obligations.get_mut("loan_b").unwrap().holdings.clear();
+        state
+            .loan_obligations
+            .get_mut("loan_b")
+            .unwrap()
+            .unbacked_amount = 20;
+        state
+            .loan_obligations
+            .get_mut("loan_b")
+            .unwrap()
+            .holdings
+            .clear();
         verify_loan_obligation_invariants(&state).unwrap();
     }
 
@@ -2637,7 +2652,7 @@ mod loan_obligation_tests {
                     token_id: "token_1".to_string(),
                     borrower_wallet_id: "wallet_borrower".to_string(),
                     outstanding_amount: 80,
-                unbacked_amount: 0,
+                    unbacked_amount: 0,
                     holdings: BTreeMap::from([("wallet_borrower".to_string(), 80)]),
                     due_at_ms: Some(due_at_ms),
                     status: LoanObligationStatus::Active,
@@ -2826,24 +2841,16 @@ mod loan_obligation_tests {
         let previous = loan_fixture(100, 10, 0);
         let mut decreased_interest = previous.clone();
         decreased_interest.accrued_interest = 9;
-        assert!(reconcile_loan_obligation_delta(
-            &mut state,
-            &previous,
-            &decreased_interest,
-            2
-        )
-        .is_err());
+        assert!(
+            reconcile_loan_obligation_delta(&mut state, &previous, &decreased_interest, 2).is_err()
+        );
         assert!(state.loan_obligations.is_empty());
 
         let mut changed_identity = previous.clone();
         changed_identity.borrower_wallet_id = "other-borrower".to_string();
-        assert!(reconcile_loan_obligation_delta(
-            &mut state,
-            &previous,
-            &changed_identity,
-            2
-        )
-        .is_err());
+        assert!(
+            reconcile_loan_obligation_delta(&mut state, &previous, &changed_identity, 2).is_err()
+        );
         assert!(state.loan_obligations.is_empty());
     }
 

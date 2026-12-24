@@ -4,7 +4,9 @@ use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
 use crate::metrics::NodeMetrics;
-use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES};
+use crate::networking::{
+    build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES,
+};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
@@ -224,10 +226,9 @@ fn record_peer_gossip_message(
     now: Instant,
 ) -> bool {
     let recent = windows.entry(peer_id).or_default();
-    while recent
-        .front()
-        .is_some_and(|timestamp| now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW)
-    {
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW
+    }) {
         recent.pop_front();
     }
     if recent.len() >= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
@@ -3662,4 +3663,3 @@ mod gossip_rate_limit_tests {
         assert!(windows[&peer].len() <= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW);
     }
 }
-

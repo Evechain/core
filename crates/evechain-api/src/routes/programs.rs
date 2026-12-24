@@ -66,8 +66,12 @@ impl SignedProgramReadRequest {
                 "program read request is stale or does not match the program submitter, network and ID",
             ));
         }
-        verify_ed25519(&self.actor_pubkey, &self.signing_bytes().map_err(ApiError::from)?, &self.signature)
-            .map_err(ApiError::from)
+        verify_ed25519(
+            &self.actor_pubkey,
+            &self.signing_bytes().map_err(ApiError::from)?,
+            &self.signature,
+        )
+        .map_err(ApiError::from)
     }
 }
 
@@ -253,6 +257,9 @@ mod program_read_privacy_tests {
         assert!(summary.get("execution_params").is_none());
         assert!(summary.get("outputs").is_none());
         assert!(summary.get("error_message").is_none());
-        assert_eq!(summary.get("source_hash").unwrap(), &serde_json::json!("a".repeat(64)));
+        assert_eq!(
+            summary.get("source_hash").unwrap(),
+            &serde_json::json!("a".repeat(64))
+        );
     }
 }

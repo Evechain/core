@@ -148,7 +148,10 @@ fn build_router_with_profile(
             "/v1/web4/read/persons/:person_id",
             post(routes::web4::read_person),
         )
-        .route("/v1/wallets/:wallet_id", get(routes::wallets::get_wallet).post(routes::wallets::get_wallet_authorized))
+        .route(
+            "/v1/wallets/:wallet_id",
+            get(routes::wallets::get_wallet).post(routes::wallets::get_wallet_authorized),
+        )
         .route(
             "/v1/wallets/:wallet_id/account",
             get(routes::wallets::get_wallet_account)
@@ -222,7 +225,10 @@ fn build_router_with_profile(
             get(routes::loans::list_loans).post(routes::loans::create_or_execute_loan),
         )
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
-        .route("/v1/loans/:loan_id/view", post(routes::loans::get_loan_authorized))
+        .route(
+            "/v1/loans/:loan_id/view",
+            post(routes::loans::get_loan_authorized),
+        )
         .route(
             "/v1/loans/auth-ratio/:wallet_id/:token_id",
             get(routes::loans::get_auth_ratio_profile)

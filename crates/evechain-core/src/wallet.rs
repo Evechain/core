@@ -190,8 +190,7 @@ pub fn compute_wallet_account_snapshot(
             };
             (tag.status == LoanObligationStatus::Active
                 && (held_amount > 0 || borrower_unbacked > 0))
-            .then(|| {
-                WalletLoanObligation {
+                .then(|| WalletLoanObligation {
                     loan_id: tag.loan_id.clone(),
                     token_id: tag.token_id.clone(),
                     held_amount: held_amount.to_string(),
@@ -203,8 +202,7 @@ pub fn compute_wallet_account_snapshot(
                     },
                     due_at_ms: tag.due_at_ms,
                     status: tag.status,
-                }
-            })
+                })
         })
         .collect::<Vec<_>>();
 

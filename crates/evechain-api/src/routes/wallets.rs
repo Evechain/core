@@ -5,7 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use evechain_core::state::{NetworkLedgerState, TransactionReceipt};
-use evechain_types::{NetworkOperation, SignedWalletViewRequest, Visibility, WalletEntity, WalletPermission};
+use evechain_types::{
+    NetworkOperation, SignedWalletViewRequest, Visibility, WalletEntity, WalletPermission,
+};
 
 fn resolve_wallet<'a>(
     state: &'a NetworkLedgerState,
@@ -30,16 +32,13 @@ fn resolve_wallet<'a>(
 }
 
 pub(crate) fn wallet_is_public(state: &NetworkLedgerState, wallet: &WalletEntity) -> bool {
-    state
-        .regions
-        .get(&wallet.region_id)
-        .is_some_and(|region| {
-            region.visibility == Visibility::Public
-                && state
-                    .spaces
-                    .get(&region.space_id)
-                    .is_some_and(|space| space.visibility == Visibility::Public)
-        })
+    state.regions.get(&wallet.region_id).is_some_and(|region| {
+        region.visibility == Visibility::Public
+            && state
+                .spaces
+                .get(&region.space_id)
+                .is_some_and(|space| space.visibility == Visibility::Public)
+    })
 }
 
 pub(crate) fn wallet_id_is_public(state: &NetworkLedgerState, wallet_id: &str) -> bool {
@@ -50,13 +49,9 @@ pub(crate) fn wallet_id_is_public(state: &NetworkLedgerState, wallet_id: &str) -
 }
 
 pub(crate) fn region_is_public(state: &NetworkLedgerState, region_id: &str) -> bool {
-    state
-        .regions
-        .get(region_id)
-        .is_some_and(|region| {
-            region.visibility == Visibility::Public
-                && space_is_public(state, &region.space_id)
-        })
+    state.regions.get(region_id).is_some_and(|region| {
+        region.visibility == Visibility::Public && space_is_public(state, &region.space_id)
+    })
 }
 
 pub(crate) fn space_is_public(state: &NetworkLedgerState, space_id: &str) -> bool {
@@ -124,17 +119,22 @@ fn locked_position_is_public(
         return false;
     }
     match position.kind.as_str() {
-        "STAKE" => state.stakes.get(&position.position_id).is_some_and(|stake| {
-            stake.wallet_id == wallet_id && wallet_id_is_public(state, &stake.wallet_id)
-        }),
-        "PROJECTION_ESCROW" => state
-            .projections
+        "STAKE" => state
+            .stakes
             .get(&position.position_id)
-            .is_some_and(|projection| {
-                projection.wallet_id == wallet_id
-                    && wallet_id_is_public(state, &projection.wallet_id)
-                    && wallet_id_is_public(state, &projection.payout_wallet_id)
+            .is_some_and(|stake| {
+                stake.wallet_id == wallet_id && wallet_id_is_public(state, &stake.wallet_id)
             }),
+        "PROJECTION_ESCROW" => {
+            state
+                .projections
+                .get(&position.position_id)
+                .is_some_and(|projection| {
+                    projection.wallet_id == wallet_id
+                        && wallet_id_is_public(state, &projection.wallet_id)
+                        && wallet_id_is_public(state, &projection.payout_wallet_id)
+                })
+        }
         "LOAN_COLLATERAL" => state
             .loans
             .get(&position.position_id)
@@ -195,9 +195,9 @@ pub(crate) fn sanitize_public_wallet_account(
             account.native_token_balance = "0".to_string();
         }
     }
-    account.locked_positions.retain(|position| {
-        locked_position_is_public(state, &account.wallet_id, position)
-    });
+    account
+        .locked_positions
+        .retain(|position| locked_position_is_public(state, &account.wallet_id, position));
     account.loan_obligations.retain(|obligation| {
         state
             .loans
@@ -242,7 +242,12 @@ pub(crate) fn authorize_wallet_view(
     request: &SignedWalletViewRequest,
 ) -> ApiResult<WalletEntity> {
     request
-        .validate_context(&state.network_id, wallet_ref, resource, evechain_types::now_ms())
+        .validate_context(
+            &state.network_id,
+            wallet_ref,
+            resource,
+            evechain_types::now_ms(),
+        )
         .map_err(ApiError::from)?;
     let wallet = resolve_wallet(state, wallet_ref)?;
     wallet
@@ -476,7 +481,9 @@ mod wallet_read_authorization_tests {
             created_at_ms: 1,
             version: 1,
         };
-        state.wallets.insert(wallet.wallet_id.clone(), wallet.clone());
+        state
+            .wallets
+            .insert(wallet.wallet_id.clone(), wallet.clone());
         assert!(!wallet_is_public(&state, &wallet));
 
         state.spaces.insert(

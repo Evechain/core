@@ -9,7 +9,11 @@ use evechain_types::NetworkOperation;
 
 pub async fn list_contracts(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let contracts: Vec<_> = state.contracts.values().filter(|contract| super::wallets::contract_is_public(&state, contract)).collect();
+    let contracts: Vec<_> = state
+        .contracts
+        .values()
+        .filter(|contract| super::wallets::contract_is_public(&state, contract))
+        .collect();
     Json(serde_json::json!({ "contracts": contracts, "count": contracts.len() }))
 }
 

@@ -131,9 +131,7 @@ pub async fn get_loan_authorized(
         })
         .cloned()
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "LOAN_NOT_FOUND", "loan not found"))?;
-    if request.wallet_id != loan.lender_wallet_id
-        && request.wallet_id != loan.borrower_wallet_id
-    {
+    if request.wallet_id != loan.lender_wallet_id && request.wallet_id != loan.borrower_wallet_id {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "NOT_LOAN_PARTICIPANT",
