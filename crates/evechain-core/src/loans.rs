@@ -2351,6 +2351,158 @@ mod loan_obligation_tests {
     }
 
     #[test]
+    fn inbound_and_dust_transfers_do_not_mint_reputation() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_new".to_string(),
+            test_wallet("wallet_new", "new-owner"),
+        );
+        state.wallets.insert(
+            "wallet_sender".to_string(),
+            test_wallet("wallet_sender", "sender-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+
+        let inbound = LedgerEvent::build(
+            1,
+            Vec::new(),
+            &state.network_id,
+            "token",
+            "token_1",
+            "TOKEN_TRANSFER",
+            "sender-owner",
+            1,
+            100,
+            serde_json::json!({
+                "token_id": "token_1",
+                "from_wallet_id": "wallet_sender",
+                "to_wallet_id": "wallet_new",
+                "amount": "1000",
+                "net_received": "1000"
+            }),
+            "",
+            "",
+        )
+        .unwrap();
+        state.events.push(inbound);
+
+        let dust_outbound = LedgerEvent::build(
+            2,
+            vec![state.events[0].event_hash.clone()],
+            &state.network_id,
+            "token",
+            "token_1",
+            "TOKEN_TRANSFER",
+            "new-owner",
+            2,
+            101,
+            serde_json::json!({
+                "token_id": "token_1",
+                "from_wallet_id": "wallet_new",
+                "to_wallet_id": "wallet_sender",
+                "amount": "50",
+                "net_received": "50"
+            }),
+            "",
+            "",
+        )
+        .unwrap();
+        state.events.push(dust_outbound);
+
+        let profile = compute_auth_ratio_profile(&state, "wallet_new", "token_1", 101).unwrap();
+        assert_eq!(profile.score_bps, 10_000);
+        assert_eq!(profile.confidence_bps, 0);
+        assert_eq!(profile.active_days_90d, 0);
+        assert_eq!(profile.distinct_operations_90d, 0);
+        assert_eq!(profile.external_counterparties_90d, 0);
+        assert_eq!(profile.incoming_flow_90d, 1_000);
+        assert_eq!(profile.outgoing_flow_90d, 50);
+
+        let snapshot =
+            compute_wallet_reputation_snapshot(&state, "wallet_new", 101).unwrap();
+        assert_eq!(snapshot.score_percent, 100);
+        assert_eq!(snapshot.score_bps, 10_000);
+        assert_eq!(snapshot.confidence_bps, 0);
+        assert_eq!(snapshot.policy_version, WALLET_REPUTATION_POLICY_VERSION);
+    }
+
+    #[test]
+    fn evidence_backed_stake_slashes_reduce_reputation_and_decay() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_new".to_string(),
+            test_wallet("wallet_new", "new-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+        state.stakes.insert(
+            "stake_security".to_string(),
+            StakePosition {
+                stake_id: "stake_security".to_string(),
+                wallet_id: "wallet_new".to_string(),
+                asset: EconomicAsset::Token("token_1".to_string()),
+                amount: 75,
+                risk_class: StakeRiskClass::Validator,
+                created_at_ms: 1,
+                lock_duration_ms: 1_000,
+                unlock_at_ms: 1_001,
+                status: StakeStatus::Active,
+                unstake_requested_at_ms: None,
+                withdrawable_at_ms: None,
+                pending_penalty: 0,
+                rewards_accrued: 0,
+                rewards_claimed: 0,
+                rewards_by_source: BTreeMap::new(),
+                withdrawn_amount: 0,
+                slashed_total: 25,
+                slash_history: vec![
+                    StakeSlashRecord {
+                        amount: 25,
+                        reason: "confirmed double-signing".to_string(),
+                        evidence_ref: "evidence://incident/current".to_string(),
+                        evidence_hash: "a".repeat(64),
+                        actor_pubkey: "network-validator".to_string(),
+                        timestamp_ms: 100,
+                    },
+                    StakeSlashRecord {
+                        amount: 10,
+                        reason: "historical incident outside window".to_string(),
+                        evidence_ref: "evidence://incident/expired".to_string(),
+                        evidence_hash: "b".repeat(64),
+                        actor_pubkey: "network-validator".to_string(),
+                        timestamp_ms: 99,
+                    },
+                ],
+                early_exit_count: 0,
+                version: 2,
+            },
+        );
+
+        let now = AUTH_RATIO_WINDOW_MS + 100;
+        let profile = compute_auth_ratio_profile(&state, "wallet_new", "token_1", now).unwrap();
+        assert_eq!(profile.security_incident_count, 1);
+        assert_eq!(profile.security_penalty_bps, 2_500);
+        assert_eq!(profile.score_breakdown.get("security_penalty"), Some(&2_500));
+        assert_eq!(profile.score_bps, 7_500);
+        assert!(profile.confidence_bps > 0);
+
+        let snapshot = compute_wallet_reputation_snapshot(&state, "wallet_new", now).unwrap();
+        assert_eq!(snapshot.score_percent, 75);
+        assert_eq!(snapshot.security_incident_count, 1);
+        assert_eq!(snapshot.security_penalty_bps, 2_500);
+
+        let decayed = compute_auth_ratio_profile(
+            &state,
+            "wallet_new",
+            "token_1",
+            now + AUTH_RATIO_WINDOW_MS,
+        )
+        .unwrap();
+        assert_eq!(decayed.security_incident_count, 0);
+        assert_eq!(decayed.security_penalty_bps, 0);
+        assert_eq!(decayed.score_bps, 10_000);
+    }
+
+    #[test]
     fn overdue_active_loan_reduces_wallet_auth_ratio_inside_the_rolling_window() {
         let mut state = empty_state();
         state.wallets.insert(
