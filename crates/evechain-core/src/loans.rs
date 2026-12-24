@@ -1730,6 +1730,7 @@ pub fn apply_create_loan(
         actor_pubkey,
         timestamp_ms,
     )?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
     *state = staged;
     Ok(result)
 }
@@ -1905,6 +1906,7 @@ pub fn apply_execute_loan(
         actor_pubkey,
         timestamp_ms,
     )?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
     *state = staged;
     Ok(result)
 }
@@ -2898,15 +2900,8 @@ mod loan_obligation_tests {
         loan.status = LoanStatus::Active;
         state.loans.insert(loan.loan_id.clone(), loan);
 
-        let (updated, events) = apply_execute_loan(
-            &mut state,
-            "loan_recovery",
-            "recover",
-            0,
-            "lender",
-            10,
-        )
-        .unwrap();
+        let (updated, events) =
+            apply_execute_loan(&mut state, "loan_recovery", "recover", 0, "lender", 10).unwrap();
 
         assert_eq!(updated.obligations_recovered, 80);
         assert_eq!(updated.status, LoanStatus::Repaid);
