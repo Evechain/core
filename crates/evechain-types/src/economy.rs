@@ -610,6 +610,8 @@ pub struct WalletLoanObligation {
     pub token_id: String,
     pub held_amount: String,
     pub total_outstanding: String,
+    #[serde(default)]
+    pub unbacked_amount: String,
     pub due_at_ms: Option<u64>,
     pub status: LoanObligationStatus,
 }
@@ -952,6 +954,11 @@ pub struct LoanObligationTag {
     pub token_id: String,
     pub borrower_wallet_id: String,
     pub outstanding_amount: u128,
+    /// The portion of outstanding debt that is not represented by tagged
+    /// transferable token units (for example accrued interest or fees burned
+    /// while tagged value moved between wallets).
+    #[serde(default)]
+    pub unbacked_amount: u128,
     /// Current holders of units carrying this obligation.
     #[serde(default)]
     pub holdings: BTreeMap<String, u128>,
