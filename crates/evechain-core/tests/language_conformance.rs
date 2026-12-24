@@ -683,7 +683,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
 
     // 4. Mint token in MultiVault and test 2-of-2 multisig transfer
     let tok_op = NetworkOperation::CreateToken {
-        wallet_id: vault_id.clone(),
+        wallet_id: borrower_id.clone(),
         name: "Multi Token".to_string(),
         symbol: "MTOK".to_string(),
         initial_supply: 50_000,
@@ -707,6 +707,30 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         .unwrap();
     let token_id = b6.created_entities[0].id.clone();
 
+    // Seed the multisig vault from the single-owner issuance wallet.
+    let seed_vault = NetworkOperation::TransferToken {
+        token_id: token_id.clone(),
+        from_wallet_id: borrower_id.clone(),
+        to_wallet_id: vault_id.clone(),
+        amount: 50_000,
+        cosignatures: vec![],
+    };
+    let env_seed = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        7,
+        "op_7_seed",
+        4_013,
+        &seed_vault,
+    );
+    let seeded = engine
+        .stage_signed_operation(&env_seed, &seed_vault, "val_1", |b| val_kp.sign(b), 4_013)
+        .unwrap();
+    let qc_seed = single_val_qc(&seeded.proposal, &val_kp, "qc_m7_seed", 4_014);
+    engine
+        .commit_proposal_with_qc(&seeded.proposal, &qc_seed, 4_014)
+        .unwrap();
+
     let solo_xfer = NetworkOperation::TransferToken {
         token_id: token_id.clone(),
         from_wallet_id: vault_id.clone(),
@@ -717,13 +741,13 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env_solo = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        7,
-        "op_7_solo",
-        4_013,
+        8,
+        "op_8_solo",
+        4_015,
         &solo_xfer,
     );
     assert!(engine
-        .stage_signed_operation(&env_solo, &solo_xfer, "val_1", |b| val_kp.sign(b), 4_013)
+        .stage_signed_operation(&env_solo, &solo_xfer, "val_1", |b| val_kp.sign(b), 4_015)
         .is_err());
 
     let approval_bytes = canonical_transfer_approval_bytes(
@@ -743,13 +767,13 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         amount: 5_000,
         cosignatures: vec![(cosigner_kp.public_key_hex.clone(), cosig)],
     };
-    let env7 = sign_operation(&actor_kp, "vector-sandbox-1", 7, "op_7", 4_014, &multi_xfer);
+    let env7 = sign_operation(&actor_kp, "vector-sandbox-1", 8, "op_8", 4_016, &multi_xfer);
     let b7 = engine
-        .stage_signed_operation(&env7, &multi_xfer, "val_1", |b| val_kp.sign(b), 4_014)
+        .stage_signed_operation(&env7, &multi_xfer, "val_1", |b| val_kp.sign(b), 4_016)
         .unwrap();
-    let qc7 = single_val_qc(&b7.proposal, &val_kp, "qc_m7", 4_015);
+    let qc7 = single_val_qc(&b7.proposal, &val_kp, "qc_m8", 4_017);
     engine
-        .commit_proposal_with_qc(&b7.proposal, &qc7, 4_015)
+        .commit_proposal_with_qc(&b7.proposal, &qc7, 4_017)
         .unwrap();
 
     // Non-transferable dimensions stay [5000, 0, 0] on recipient
@@ -771,13 +795,13 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         interest_bps: 0,
         maturity_at_ms: None,
     };
-    let env8 = sign_operation(&actor_kp, "vector-sandbox-1", 8, "op_8", 4_016, &loan_op);
+    let env8 = sign_operation(&actor_kp, "vector-sandbox-1", 9, "op_9", 4_018, &loan_op);
     let b8 = engine
-        .stage_signed_operation(&env8, &loan_op, "val_1", |b| val_kp.sign(b), 4_016)
+        .stage_signed_operation(&env8, &loan_op, "val_1", |b| val_kp.sign(b), 4_018)
         .unwrap();
-    let qc8 = single_val_qc(&b8.proposal, &val_kp, "qc_m8", 4_017);
+    let qc8 = single_val_qc(&b8.proposal, &val_kp, "qc_m9", 4_019);
     engine
-        .commit_proposal_with_qc(&b8.proposal, &qc8, 4_017)
+        .commit_proposal_with_qc(&b8.proposal, &qc8, 4_019)
         .unwrap();
     assert_eq!(
         engine
