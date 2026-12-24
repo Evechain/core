@@ -70,7 +70,9 @@ pub fn compute_token_supply_breakdown(
             .ok_or_else(|| EvechainError::Validation("Energy supply sum overflow".to_string()))?;
         auth_ratio_balances_total = auth_ratio_balances_total
             .checked_add(bal.vector.auth_ratio_au)
-            .ok_or_else(|| EvechainError::Validation("AuthRatio supply sum overflow".to_string()))?;
+            .ok_or_else(|| {
+                EvechainError::Validation("AuthRatio supply sum overflow".to_string())
+            })?;
         if bal.wallet_id.starts_with("escrow::loan_") {
             locked_collateral_total = locked_collateral_total
                 .checked_add(bal.vector.token)
