@@ -26,7 +26,7 @@ a2f4470e93b5a5f145502be69ecabc4a4055bdb0  src/compiler.rs
 c636902d7f27c436dd4ca547bed42f0144525471  src/main.rs
 c477d268b55c111d7ce33fcb78d45a27ba7e032e  src/parser.rs
 98860d58d989f7b9414d68c7f4a3364151525130  src/runtime.rs
-d0377c831159c6326cbd8d883fbdb39bf55095d9  src/semantic.rs
+36efd1f3028c3dcd13cdb6ea78bb0fc1b609f6c4  src/semantic.rs
 14e4953d1dc72ee9e32404ec972f4677c00038c0  src/state.rs
 b1d6e0effccb39baa433572e12efceb071838872  src/token.rs
 67c814b5b2436f4f4cf20fefd72606c485096f51  src/value.rs
