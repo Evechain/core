@@ -354,6 +354,19 @@ mod wallet_read_authorization_tests {
         state.wallets.insert(wallet.wallet_id.clone(), wallet.clone());
         assert!(!wallet_is_public(&state, &wallet));
 
+        state.spaces.insert(
+            "space-a".to_string(),
+            evechain_types::SpaceEntity {
+                space_id: "space-a".to_string(),
+                name: "Public Space".to_string(),
+                visibility: Visibility::Public,
+                ghost: false,
+                owner_pubkey: "owner".to_string(),
+                created_at_ms: 1,
+                version: 1,
+                metadata: Default::default(),
+            },
+        );
         state.regions.insert(
             "region-a".to_string(),
             evechain_types::RegionEntity {
