@@ -335,18 +335,14 @@ jobs:
           retention-days: 7
 
   build-python-native:
-    # macOS hosted runners can remain unassigned on PRs; keep the full matrix for releases.
-    if: ${{ matrix.os != 'macos-latest' || github.event_name != 'pull_request' }}
     name: Build optional Python native wheels (${{ matrix.os }})
     needs: validate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
+        # macOS hosted runners are deferred on PRs, but remain part of every release build.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
