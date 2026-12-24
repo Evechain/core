@@ -3255,7 +3255,7 @@ mod resource_market_tests {
             0
         );
     }
-    #[test]
+
     #[test]
     fn escrowed_double_auction_clears_energy_and_refunds_spread() {
         let mut state = empty_state();
@@ -3561,7 +3561,7 @@ mod resource_market_tests {
             "buyer-owner-a",
             20,
         );
-        );
+
         assert_eq!(state.resource_market_trades.len(), 3);
         assert!(state
             .resource_market_trades
