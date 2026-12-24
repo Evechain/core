@@ -148,18 +148,21 @@ fn build_router_with_profile(
             "/v1/web4/read/persons/:person_id",
             post(routes::web4::read_person),
         )
-        .route("/v1/wallets/:wallet_id", get(routes::wallets::get_wallet))
+        .route("/v1/wallets/:wallet_id", get(routes::wallets::get_wallet).post(routes::wallets::get_wallet_authorized))
         .route(
             "/v1/wallets/:wallet_id/account",
-            get(routes::wallets::get_wallet_account),
+            get(routes::wallets::get_wallet_account)
+                .post(routes::wallets::get_wallet_account_authorized),
         )
         .route(
             "/v1/wallets/:wallet_id/reputation",
-            get(routes::wallets::get_wallet_reputation),
+            get(routes::wallets::get_wallet_reputation)
+                .post(routes::wallets::get_wallet_reputation_authorized),
         )
         .route(
             "/v1/wallets/:wallet_id/vector",
-            get(routes::economy::get_wallet_vector),
+            get(routes::economy::get_wallet_vector)
+                .post(routes::economy::get_wallet_vector_authorized),
         )
         .route(
             "/v1/economy/dimensions",
