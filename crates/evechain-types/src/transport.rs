@@ -321,8 +321,6 @@ mod tests {
             "TOKEN_TRANSPORT_ACCEPT:placeholder".to_string(),
             1_400,
         );
-        let intent = signed_intent();
-        let intent_digest = intent.digest().unwrap();
         let mut certificate = TokenTransportCertificate {
             transport_id: intent.transport_id().unwrap(),
             intent,
