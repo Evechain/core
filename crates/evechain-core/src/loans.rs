@@ -2436,6 +2436,112 @@ mod loan_obligation_tests {
         NetworkLedgerState::try_new(&genesis).unwrap()
     }
 
+    fn insert_balance(state: &mut NetworkLedgerState, token_id: &str, wallet_id: &str, amount: u128) {
+        let mut vector = TokenVector::zero();
+        vector.token = amount;
+        state.balances.insert(
+            NetworkLedgerState::balance_key(token_id, wallet_id),
+            TokenBalanceRecord {
+                token_id: token_id.to_string(),
+                wallet_id: wallet_id.to_string(),
+                vector,
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+    }
+
+    fn obligation_tag(
+        loan_id: &str,
+        wallet_id: &str,
+        outstanding: u128,
+        holdings: BTreeMap<String, u128>,
+        due_at_ms: u64,
+    ) -> LoanObligationTag {
+        LoanObligationTag {
+            loan_id: loan_id.to_string(),
+            token_id: "token_1".to_string(),
+            borrower_wallet_id: wallet_id.to_string(),
+            outstanding_amount: outstanding,
+            unbacked_amount: 0,
+            holdings,
+            due_at_ms: Some(due_at_ms),
+            status: LoanObligationStatus::Active,
+            created_at_ms: 1,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn v22_migration_normalizes_legacy_loan_tags_against_wallet_balances() {
+        let mut state = empty_state();
+        state.tokens.insert("token_1".to_string(), test_token());
+        insert_balance(&mut state, "token_1", "wallet_borrower", 100);
+        insert_balance(&mut state, "token_1", "wallet_recipient", 30);
+        state.loan_obligations.insert(
+            "loan_early".to_string(),
+            obligation_tag(
+                "loan_early",
+                "wallet_borrower",
+                100,
+                BTreeMap::from([("wallet_borrower".to_string(), 100)]),
+                10,
+            ),
+        );
+        state.loan_obligations.insert(
+            "loan_late".to_string(),
+            obligation_tag(
+                "loan_late",
+                "wallet_borrower",
+                80,
+                BTreeMap::from([("wallet_borrower".to_string(), 80)]),
+                20,
+            ),
+        );
+        state.loan_obligations.insert(
+            "loan_recipient".to_string(),
+            obligation_tag(
+                "loan_recipient",
+                "wallet_recipient",
+                70,
+                BTreeMap::from([("wallet_recipient".to_string(), 70)]),
+                30,
+            ),
+        );
+
+        let report = migrate_legacy_loan_obligation_backing(&mut state).unwrap();
+        assert_eq!(
+            report.iter().map(|item| item.loan_id.as_str()).collect::<Vec<_>>(),
+            vec!["loan_early", "loan_late", "loan_recipient"]
+        );
+        assert_eq!(
+            state.loan_obligations["loan_early"].holdings["wallet_borrower"],
+            100
+        );
+        assert_eq!(state.loan_obligations["loan_early"].unbacked_amount, 0);
+        assert!(state.loan_obligations["loan_late"].holdings.is_empty());
+        assert_eq!(state.loan_obligations["loan_late"].unbacked_amount, 80);
+        assert_eq!(
+            state.loan_obligations["loan_recipient"].holdings["wallet_recipient"],
+            30
+        );
+        assert_eq!(state.loan_obligations["loan_recipient"].unbacked_amount, 40);
+        verify_loan_obligation_invariants(&state).unwrap();
+    }
+
+    #[test]
+    fn legacy_loan_replay_keeps_interest_in_historical_tagged_holdings() {
+        let mut state = empty_state();
+        state.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
+        let previous = loan_fixture(100, 0, 0);
+        let current = loan_fixture(100, 25, 0);
+        reconcile_loan_obligation_delta(&mut state, &previous, &current, 2).unwrap();
+        let tag = state.loan_obligations.get("loan_unbacked").unwrap();
+        assert_eq!(tag.outstanding_amount, 125);
+        assert_eq!(tag.holdings.get("wallet_borrower"), Some(&125));
+        assert_eq!(tag.unbacked_amount, 0);
+    }
+
     #[test]
     fn obligation_tags_follow_net_tokens_and_drain_rewards() {
         let mut state = empty_state();
