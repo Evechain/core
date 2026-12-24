@@ -1092,16 +1092,33 @@ pub fn reconcile_loan_obligation_delta(
     current: &VLoanEntity,
     timestamp_ms: u64,
 ) -> EResult<()> {
+    if current.loan_id != previous.loan_id
+        || current.token_id != previous.token_id
+        || current.borrower_wallet_id != previous.borrower_wallet_id
+    {
+        return Err(EvechainError::Validation(
+            "loan obligation identity cannot change during reconciliation".to_string(),
+        ));
+    }
     let disbursed_delta = current
         .disbursed_amount
-        .saturating_sub(previous.disbursed_amount);
+        .checked_sub(previous.disbursed_amount)
+        .ok_or_else(|| {
+            EvechainError::Validation("loan disbursed amount cannot decrease".to_string())
+        })?;
     let interest_delta = current
         .accrued_interest
-        .saturating_sub(previous.accrued_interest);
+        .checked_sub(previous.accrued_interest)
+        .ok_or_else(|| {
+            EvechainError::Validation("loan accrued interest cannot decrease".to_string())
+        })?;
     let obligation_delta = disbursed_delta
         .checked_add(interest_delta)
         .ok_or_else(|| EvechainError::Validation("loan obligation delta overflow".to_string()))?;
-    let repaid_delta = current.repaid_amount.saturating_sub(previous.repaid_amount);
+    let repaid_delta = current
+        .repaid_amount
+        .checked_sub(previous.repaid_amount)
+        .ok_or_else(|| EvechainError::Validation("loan repaid amount cannot decrease".to_string()))?;
     if obligation_delta > 0 {
         let tag = state
             .loan_obligations
@@ -1111,6 +1128,7 @@ pub fn reconcile_loan_obligation_delta(
                 token_id: current.token_id.clone(),
                 borrower_wallet_id: current.borrower_wallet_id.clone(),
                 outstanding_amount: 0,
+                unbacked_amount: 0,
                 holdings: BTreeMap::new(),
                 due_at_ms: current.maturity_at_ms,
                 status: LoanObligationStatus::Active,
@@ -1129,13 +1147,22 @@ pub fn reconcile_loan_obligation_delta(
             .ok_or_else(|| {
                 EvechainError::Validation("loan obligation amount overflow".to_string())
             })?;
+        // Only disbursed principal is represented by transferable token
+        // holdings. Accrued interest increases the debt but does not create
+        // additional tokens that could be tagged or recovered.
         let held = tag
             .holdings
             .entry(current.borrower_wallet_id.clone())
             .or_default();
-        *held = held.checked_add(obligation_delta).ok_or_else(|| {
+        *held = held.checked_add(disbursed_delta).ok_or_else(|| {
             EvechainError::Validation("loan obligation holding overflow".to_string())
         })?;
+        tag.unbacked_amount = tag
+            .unbacked_amount
+            .checked_add(interest_delta)
+            .ok_or_else(|| {
+                EvechainError::Validation("unbacked loan obligation overflow".to_string())
+            })?;
         tag.due_at_ms = current.maturity_at_ms;
         tag.status = LoanObligationStatus::Active;
         tag.version = tag.version.checked_add(1).ok_or_else(|| {
@@ -1144,7 +1171,12 @@ pub fn reconcile_loan_obligation_delta(
     }
     if repaid_delta > 0 {
         if let Some(tag) = state.loan_obligations.get_mut(&current.loan_id) {
-            let released_total = repaid_delta.min(tag.outstanding_amount);
+            if repaid_delta > tag.outstanding_amount {
+                return Err(EvechainError::Validation(
+                    "loan repayment exceeds the recorded outstanding obligation".to_string(),
+                ));
+            }
+            let released_total = repaid_delta;
             let mut remaining = released_total;
             let mut holders: Vec<String> = tag.holdings.keys().cloned().collect();
             holders.sort_by(|a, b| {
@@ -1168,6 +1200,19 @@ pub fn reconcile_loan_obligation_delta(
                 }
                 remaining = remaining.saturating_sub(released);
             }
+            let released_unbacked = remaining.min(tag.unbacked_amount);
+            tag.unbacked_amount = tag
+                .unbacked_amount
+                .checked_sub(released_unbacked)
+                .ok_or_else(|| {
+                    EvechainError::Validation("unbacked loan obligation underflow".to_string())
+                })?;
+            remaining = remaining.saturating_sub(released_unbacked);
+            if remaining > 0 {
+                return Err(EvechainError::Validation(
+                    "loan repayment exceeds tagged and unbacked outstanding exposure".to_string(),
+                ));
+            }
             tag.outstanding_amount = tag
                 .outstanding_amount
                 .checked_sub(released_total)
@@ -1177,6 +1222,7 @@ pub fn reconcile_loan_obligation_delta(
             if tag.outstanding_amount == 0 {
                 tag.status = LoanObligationStatus::Repaid;
                 tag.holdings.clear();
+                tag.unbacked_amount = 0;
             }
             tag.version = tag.version.checked_add(1).ok_or_else(|| {
                 EvechainError::Validation("loan obligation version overflow".to_string())
@@ -1290,6 +1336,15 @@ pub fn propagate_loan_obligations_for_transfer(
         let tag = state.loan_obligations.get_mut(&loan_id).ok_or_else(|| {
             EvechainError::NotFound(format!("loan obligation {loan_id} not found"))
         })?;
+        let unbacked_delta = gross_tagged.checked_sub(delivered_tagged).ok_or_else(|| {
+            EvechainError::Validation("tagged delivery exceeds the tagged source amount".to_string())
+        })?;
+        tag.unbacked_amount = tag
+            .unbacked_amount
+            .checked_add(unbacked_delta)
+            .ok_or_else(|| {
+                EvechainError::Validation("unbacked obligation amount overflow".to_string())
+            })?;
         let next_source = held.checked_sub(gross_tagged).ok_or_else(|| {
             EvechainError::Validation("source obligation holding underflow".to_string())
         })?;
