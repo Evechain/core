@@ -2530,6 +2530,37 @@ mod loan_obligation_tests {
     }
 
     #[test]
+    fn loan_obligation_invariants_reject_overencumbered_wallet_balances() {
+        let mut state = empty_state();
+        insert_balance(&mut state, "token_1", "wallet_borrower", 50);
+        state.loan_obligations.insert(
+            "loan_a".to_string(),
+            obligation_tag(
+                "loan_a",
+                "wallet_borrower",
+                40,
+                BTreeMap::from([("wallet_borrower".to_string(), 40)]),
+                10,
+            ),
+        );
+        state.loan_obligations.insert(
+            "loan_b".to_string(),
+            obligation_tag(
+                "loan_b",
+                "wallet_borrower",
+                20,
+                BTreeMap::from([("wallet_borrower".to_string(), 20)]),
+                20,
+            ),
+        );
+        assert!(verify_loan_obligation_invariants(&state).is_err());
+
+        state.loan_obligations.get_mut("loan_b").unwrap().unbacked_amount = 20;
+        state.loan_obligations.get_mut("loan_b").unwrap().holdings.clear();
+        verify_loan_obligation_invariants(&state).unwrap();
+    }
+
+    #[test]
     fn legacy_loan_replay_keeps_interest_in_historical_tagged_holdings() {
         let mut state = empty_state();
         state.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
