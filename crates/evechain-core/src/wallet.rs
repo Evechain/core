@@ -4,6 +4,75 @@ use crate::state::NetworkLedgerState;
 use evechain_types::*;
 use std::collections::BTreeMap;
 
+/// Builds the canonical public balance projection for one wallet address.
+/// Per-token holdings are keyed by TokenId; the native numeraire and shared
+/// Compute/Energy/AuthRatio resources are read from the wallet-level resource
+/// ledger. Legacy token-attached vector coordinates are returned separately so
+/// clients cannot accidentally count them as shared resource balances.
+pub fn compute_wallet_account_snapshot(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    valuation_time_ms: u64,
+) -> EResult<WalletAccountSnapshot> {
+    let wallet = verify_wallet_exists(state, wallet_ref)?;
+    let resource_balance = state.resource_balances.get(&wallet.wallet_id);
+    let mut token_balances = BTreeMap::new();
+    let mut token_balance_version = 0u64;
+
+    for token in state.tokens.values() {
+        if let Some(balance) = state.get_balance(&token.token_id, &wallet.wallet_id) {
+            token_balance_version = token_balance_version.max(balance.version);
+            token_balances.insert(
+                token.token_id.clone(),
+                WalletTokenHolding {
+                    token_id: token.token_id.clone(),
+                    symbol: token.symbol.clone(),
+                    amount: balance.vector.token.to_string(),
+                    legacy_token_components: BTreeMap::from([
+                        ("compute".to_string(), balance.vector.compute.to_string()),
+                        ("energy".to_string(), balance.vector.energy.to_string()),
+                        (
+                            "authratio".to_string(),
+                            balance.vector.auth_ratio_au.to_string(),
+                        ),
+                    ]),
+                },
+            );
+        }
+    }
+
+    let shared_resources = resource_balance
+        .map(|balance| {
+            BTreeMap::from([
+                ("compute".to_string(), balance.vector.compute.to_string()),
+                ("energy".to_string(), balance.vector.energy.to_string()),
+                ("authratio".to_string(), balance.vector.auth_ratio_au.to_string()),
+            ])
+        })
+        .unwrap_or_else(|| {
+            BTreeMap::from([
+                ("compute".to_string(), "0".to_string()),
+                ("energy".to_string(), "0".to_string()),
+                ("authratio".to_string(), "0".to_string()),
+            ])
+        });
+
+    Ok(WalletAccountSnapshot {
+        wallet_id: wallet.wallet_id.clone(),
+        token_balances,
+        native_token_balance: resource_balance
+            .map(|balance| balance.vector.token.to_string())
+            .unwrap_or_else(|| "0".to_string()),
+        shared_resources,
+        valuation_time_ms,
+        token_balance_version,
+        resource_balance_version: resource_balance.map(|balance| balance.version).unwrap_or(0),
+        resource_updated_at_ms: resource_balance
+            .map(|balance| balance.updated_at_ms)
+            .unwrap_or(0),
+    })
+}
+
 // The explicit parameters mirror the canonical signed payload fields.
 #[allow(clippy::too_many_arguments)]
 pub fn canonical_wallet_pop_bytes(
