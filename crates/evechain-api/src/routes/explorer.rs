@@ -216,7 +216,18 @@ pub async fn explorer_network(State(app): State<ApiAppState>) -> Json<serde_json
             .values()
             .filter(|coverage| {
                 !super::wallets::wallet_id_is_public(&state, &coverage.insured_wallet_id)
-                    || private_ids.contains(&coverage.pool_id)
+                    || state
+                        .insurance_pools
+                        .get(&coverage.pool_id)
+                        .is_some_and(|pool| {
+                            !super::wallets::wallet_id_is_public(&state, &pool.owner_wallet_id)
+                                || pool.provider_contributions.keys().any(|wallet_id| {
+                                    !super::wallets::wallet_id_is_public(&state, wallet_id)
+                                })
+                                || pool.provider_rewards_accrued.keys().any(|wallet_id| {
+                                    !super::wallets::wallet_id_is_public(&state, wallet_id)
+                                })
+                        })
             })
             .map(|coverage| coverage.coverage_id.clone()),
     );
