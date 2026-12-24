@@ -1147,9 +1147,7 @@ mod transfer_vector_approval_tests {
         }
     }
 
-    fn state_with_authorization_test_token(
-        approval_threshold: u16,
-    ) -> NetworkLedgerState {
+    fn state_with_authorization_test_token(approval_threshold: u16) -> NetworkLedgerState {
         let genesis = crate::state::GenesisConfig::for_profile(
             NetworkProfile::Sandbox,
             "token-authorization-test",
@@ -1212,7 +1210,11 @@ mod transfer_vector_approval_tests {
 
         assert!(matches!(result, Err(EvechainError::Authorization(_))));
         assert_eq!(
-            state.get_balance("token-1", "wallet-a").unwrap().vector.token,
+            state
+                .get_balance("token-1", "wallet-a")
+                .unwrap()
+                .vector
+                .token,
             100
         );
     }
