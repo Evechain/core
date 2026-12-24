@@ -652,19 +652,19 @@ impl ProjectionPayoutMandate {
     pub fn signing_bytes(&self, network_id: &str, protocol_version: &str) -> VResult<Vec<u8>> {
         self.validate()?;
         canonical_json_bytes(&serde_json::json!({
-            "asset": self.asset,
-            "destination_wallet_id": self.destination_wallet_id,
+            "asset": &self.asset,
+            "destination_wallet_id": &self.destination_wallet_id,
             "domain": "evechain/projection-payout-mandate/v1",
             "expires_at_ms": self.expires_at_ms,
             "max_gain": self.max_gain.to_string(),
             "max_loss_bps": self.max_loss_bps,
             "network_id": network_id,
-            "nonce": self.nonce,
+            "nonce": &self.nonce,
             "not_before_ms": self.not_before_ms,
             "principal": self.principal.to_string(),
-            "projection_id": self.projection_id,
+            "projection_id": &self.projection_id,
             "protocol_version": protocol_version,
-            "payout_wallet_id": self.payout_wallet_id,
+            "payout_wallet_id": &self.payout_wallet_id,
         }))
     }
 }
