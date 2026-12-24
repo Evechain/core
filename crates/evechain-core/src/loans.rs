@@ -1148,7 +1148,7 @@ pub fn migrate_legacy_loan_obligation_backing(
 
         let mut backed_remaining = snapshot
             .outstanding_amount
-            .checked_sub(snapshot.unbacked_amount.min(snapshot.outstanding_amount))
+            .checked_sub(snapshot.unbacked_amount)
             .ok_or_else(|| {
                 EvechainError::Validation("legacy unbacked obligation exceeds debt".to_string())
             })?;
