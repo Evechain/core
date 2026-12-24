@@ -282,7 +282,8 @@ pub fn validate_operation_preconditions_with_policy(
                 && (amount.compute > 0 || amount.auth_ratio_au > 0 || amount.energy > 0)
             {
                 return Err(EvechainError::Validation(
-                    "Compute, Energy and AuthRatio vector transfers require distinct wallets".to_string(),
+                    "Compute, Energy and AuthRatio vector transfers require distinct wallets"
+                        .to_string(),
                 ));
             }
             Ok(())
