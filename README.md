@@ -59,4 +59,4 @@ scripts/test-all-sdks.sh
 
 ## Security and contributions
 
-Read [SECURITY.md](SECURITY.md) before reporting a vulnerability and [CONTRIBUTING.md](CONTRIBUTING.md) before changing protocol or economic behavior. Protocol-affecting changes need: a canonical type, a deterministic reducer, replay handling, explicit authorization, failure-atomic tests, state/supply invariants, API/SDK parity and an upgrade note where serialized data changes.
+Read [SECURITY.md](SECURITY.md) before reporting a vulnerability, [SUPPORT.md](SUPPORT.md) for help, and [CONTRIBUTING.md](CONTRIBUTING.md) before changing protocol or economic behavior. The [documentation index](docs/README.md) links to the current engineering, SDK and operator references. Protocol-affecting changes need: a canonical type, a deterministic reducer, replay handling, explicit authorization, failure-atomic tests, state/supply invariants, API/SDK parity and an upgrade note where serialized data changes.
