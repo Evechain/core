@@ -28,6 +28,35 @@ Every user-originated debit must therefore pass wallet authorization at the econ
 - **Issuance and rewards:** resource/token issuance and token-dimension increases validate the destination receive policy. Fee/reward recipients are filtered by their current receive policy; unallocated shares remain in the reserve rather than being forced into Frozen or sender-restricted wallets.
 - **Pre-funded escrow settlement:** a reducer may release already-locked value to the committed owner/beneficiary under the original mandate; it must not treat the escrow as an arbitrary wallet debit.
 
+## Wallet reputation and public reads
+
+`GET /v1/wallets/:wallet_id`, `GET /v1/wallets/:wallet_id/vector` and
+`GET /v1/wallets/:wallet_id/reputation` are public ledger-read endpoints.
+They expose committed public wallet metadata, balances, market valuation and
+the versioned reputation calculation; they do not imply that a caller has
+`VIEW` authority over private application data. A public-chain balance is
+not confidential merely because a Wallet also has a `VIEW` permission.
+
+The `VIEW` permission is an authorization capability for private wallet-scoped
+application data. Any future endpoint that returns private metadata, identity
+attributes, off-chain documents or non-public policy material must require a
+signed read request and verify `WalletPermission::View` against the exact
+wallet and resource. A private read must never be implemented by extending the
+public wallet response. Public wallet serialization must not include private
+keys, signing material or proof-of-possession secrets.
+
+The reputation endpoint returns `WalletReputationSnapshot`, with a policy
+version, integer 0–100 score, confidence, basis-point score and component
+breakdown. The wallet score uses the minimum per-token profile so adding a
+token cannot improve trust; confidence is averaged only over profiles with
+evidence. Empty history is a neutral score with zero confidence, not proof of
+good behavior. Inbound transfers are recorded as flow but cannot create
+positive reputation activity or counterparty breadth. Token/resource transfer
+activity below the configured base-value notional floor is not reputation
+evidence. Evidence-backed stake slashes contribute a time-decaying security
+penalty. AuthRatio issuance remains a separate evidence-earned calculation;
+the reputation baseline is not itself an issuance grant.
+
 ## Explicit boundaries tracked elsewhere
 
 - Resource-specific delegated allowlists and the full wallet authorization schema are tracked in issue #27.
