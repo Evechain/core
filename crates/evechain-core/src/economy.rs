@@ -91,6 +91,33 @@ pub(crate) fn verify_wallet_receive_policy(
     recipient.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])
 }
 
+pub(crate) fn verify_wallet_permission(
+    state: &NetworkLedgerState,
+    wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    token_id: Option<&str>,
+    amount: Option<u128>,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let wallet = verify_wallet_exists(state, wallet_id)?;
+    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
+    if matches!(
+        permission,
+        WalletPermission::Send
+            | WalletPermission::Drain
+            | WalletPermission::LoanInteract
+            | WalletPermission::ManageKeys
+    ) && wallet.approval_threshold > 1
+    {
+        return Err(EvechainError::Authorization(format!(
+            "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the operation",
+            wallet.wallet_id, wallet.approval_threshold
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn verify_asset_permission(
     state: &NetworkLedgerState,
     asset: &EconomicAsset,
@@ -100,23 +127,19 @@ pub(crate) fn verify_asset_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = verify_wallet_exists(state, wallet_id)?;
     let token_id = match asset {
         EconomicAsset::Token(id) => Some(id.as_str()),
         EconomicAsset::Resource(_) => None,
     };
-    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
-    if matches!(
+    verify_wallet_permission(
+        state,
+        wallet_id,
+        actor_pubkey,
         permission,
-        WalletPermission::Send | WalletPermission::Drain | WalletPermission::LoanInteract
-    ) && wallet.approval_threshold > 1
-    {
-        return Err(EvechainError::Authorization(format!(
-            "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the debit",
-            wallet.wallet_id, wallet.approval_threshold
-        )));
-    }
-    Ok(())
+        token_id,
+        amount,
+        timestamp_ms,
+    )
 }
 
 fn balance_version_next(version: u64) -> EResult<u64> {
@@ -1080,8 +1103,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                     kind
                 )));
             }
-            let issuer = verify_wallet_exists(state, issuer_wallet_id)?;
-            issuer.verify_permission(
+            verify_wallet_permission(
+                state,
+                issuer_wallet_id,
                 actor_pubkey,
                 WalletPermission::ManageKeys,
                 None,
@@ -1123,8 +1147,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "Token is the fixed market numeraire and must remain one base unit".to_string(),
                 ));
             }
-            let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
-            issuer.verify_permission(
+            verify_wallet_permission(
+                state,
+                &dimension.issuer_wallet_id,
                 actor_pubkey,
                 WalletPermission::ManageKeys,
                 None,
@@ -1158,8 +1183,9 @@ pub(crate) fn apply_vector_economy_action_inner(
                         .to_string(),
                 ));
             }
-            let issuer = verify_wallet_exists(state, &dimension.issuer_wallet_id)?;
-            issuer.verify_permission(
+            verify_wallet_permission(
+                state,
+                &dimension.issuer_wallet_id,
                 actor_pubkey,
                 WalletPermission::ManageKeys,
                 None,
@@ -1954,14 +1980,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 )));
             }
             verify_asset_exists(state, asset)?;
-            let owner = verify_wallet_exists(state, owner_wallet_id)?;
-            owner.verify_permission(
+            verify_asset_permission(
+                state,
+                asset,
+                owner_wallet_id,
                 actor_pubkey,
                 WalletPermission::ManageKeys,
-                match asset {
-                    EconomicAsset::Token(id) => Some(id.as_str()),
-                    _ => None,
-                },
                 None,
                 timestamp_ms,
             )?;
@@ -2466,6 +2490,7 @@ mod tests {
             WalletPermission::Send,
             WalletPermission::Drain,
             WalletPermission::LoanInteract,
+            WalletPermission::ManageKeys,
         ] {
             let result = verify_asset_permission(
                 &state,

@@ -143,7 +143,9 @@ fn apply_create_token_inner(
             (tid, String::new(), String::new(), String::new(), custody_id)
         } else {
             let wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-            wallet.verify_permission(
+            crate::economy::verify_wallet_permission(
+                state,
+                &wallet.wallet_id,
                 actor_pubkey,
                 WalletPermission::ManageKeys,
                 None,
