@@ -1064,12 +1064,66 @@ fn economic_event(
 
 /// Applies a signed economic operation atomically. The action and both hashes
 /// are committed into one deterministic ledger event so every node can replay it.
+fn validate_projection_protocol_semantics(
+    protocol_version: &str,
+    action: &VectorEconomyAction,
+) -> EResult<()> {
+    match (protocol_version, action) {
+        (
+            LEGACY_PROTOCOL_VERSION,
+            VectorEconomyAction::CreateProjection {
+                payout_mandate, ..
+            },
+        ) if !payout_mandate.is_legacy() => Err(EvechainError::ProfileMismatch(
+            "projection payout mandates require protocol vector-network/2.2.0 activation"
+                .to_string(),
+        )),
+        (
+            LEGACY_PROTOCOL_VERSION,
+            VectorEconomyAction::SettleProjection {
+                evidence_ref,
+                evidence_hash,
+                ..
+            },
+        ) if !evidence_ref.is_empty() || !evidence_hash.is_empty() => {
+            Err(EvechainError::ProfileMismatch(
+                "projection settlement evidence requires protocol vector-network/2.2.0 activation"
+                    .to_string(),
+            ))
+        }
+        (
+            PROTOCOL_VERSION,
+            VectorEconomyAction::CreateProjection {
+                payout_mandate, ..
+            },
+        ) if payout_mandate.is_legacy() => Err(EvechainError::Authorization(
+            "protocol vector-network/2.2.0 requires a payout-wallet-signed projection mandate"
+                .to_string(),
+        )),
+        (
+            PROTOCOL_VERSION,
+            VectorEconomyAction::SettleProjection {
+                evidence_ref,
+                evidence_hash,
+                ..
+            },
+        ) if evidence_ref.trim().is_empty() || evidence_hash.trim().is_empty() => {
+            Err(EvechainError::Validation(
+                "protocol vector-network/2.2.0 requires committed projection outcome evidence"
+                    .to_string(),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn apply_vector_economy_action(
     state: &mut NetworkLedgerState,
     action: &VectorEconomyAction,
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<LedgerEvent> {
+    validate_projection_protocol_semantics(&state.protocol_version, action)?;
     action.validate()?;
     let mut staged = state.clone();
     let before_hash = economic_state_hash(&staged)?;
@@ -1108,6 +1162,7 @@ pub fn replay_vector_economy_event(
             "vector economy event before-state commitment mismatch".to_string(),
         ));
     }
+    validate_projection_protocol_semantics(&state.protocol_version, &action)?;
     action.validate()?;
     apply_vector_economy_action_inner(state, &action, &event.actor_pubkey, event.timestamp_ms)?;
     if economic_state_hash(state)? != event.after_hash {
@@ -1905,7 +1960,21 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             verify_wallet_exists(state, payout_wallet_id)?;
-            verify_projection_payout_mandate(state, payout_mandate, timestamp_ms)?;
+            if state.protocol_version == LEGACY_PROTOCOL_VERSION {
+                // Re-execute historic v2.1 semantics exactly until the scheduled
+                // upgrade migration refunds and closes outstanding legacy positions.
+                verify_asset_permission(
+                    state,
+                    asset,
+                    payout_wallet_id,
+                    actor_pubkey,
+                    WalletPermission::Send,
+                    Some(*amount),
+                    timestamp_ms,
+                )?;
+            } else {
+                verify_projection_payout_mandate(state, payout_mandate, timestamp_ms)?;
+            }
             let escrow = projection_escrow_wallet_id(projection_id);
             move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
             state.projections.insert(
@@ -1953,19 +2022,26 @@ pub(crate) fn apply_vector_economy_action_inner(
                         EvechainError::NotFound(format!("projection {projection_id} not found"))
                     })?;
             let mandate = &projection.payout_mandate;
+            let legacy_protocol = state.protocol_version == LEGACY_PROTOCOL_VERSION;
+            let mandate_matches = if legacy_protocol {
+                mandate.is_legacy()
+            } else {
+                !mandate.is_legacy()
+                    && timestamp_ms >= mandate.not_before_ms
+                    && timestamp_ms < mandate.expires_at_ms
+                    && mandate.projection_id == projection.projection_id
+                    && mandate.destination_wallet_id == projection.wallet_id
+                    && mandate.payout_wallet_id == projection.payout_wallet_id
+                    && mandate.asset == projection.asset
+                    && mandate.principal == projection.principal
+                    && mandate.max_loss_bps == projection.max_loss_bps
+            };
             if projection.status != ProjectionStatus::Active
                 || timestamp_ms < projection.settlement_after_ms
-                || timestamp_ms < mandate.not_before_ms
-                || timestamp_ms >= mandate.expires_at_ms
-                || mandate.projection_id != projection.projection_id
-                || mandate.destination_wallet_id != projection.wallet_id
-                || mandate.payout_wallet_id != projection.payout_wallet_id
-                || mandate.asset != projection.asset
-                || mandate.principal != projection.principal
-                || mandate.max_loss_bps != projection.max_loss_bps
+                || !mandate_matches
             {
                 return Err(EvechainError::Validation(
-                    "projection is not eligible for settlement under its committed payout mandate"
+                    "projection is not eligible for settlement under its active protocol mandate"
                         .to_string(),
                 ));
             }
@@ -1981,9 +2057,14 @@ pub(crate) fn apply_vector_economy_action_inner(
                     "projection loss exceeds its committed loss limit".to_string(),
                 ));
             }
-            if *gain > mandate.max_gain {
+            let maximum_gain = if legacy_protocol {
+                projection.principal
+            } else {
+                mandate.max_gain
+            };
+            if *gain > maximum_gain {
                 return Err(EvechainError::Validation(
-                    "projection gain exceeds the payout wallet's signed mandate".to_string(),
+                    "projection gain exceeds the payout wallet's authorized limit".to_string(),
                 ));
             }
             let payout = projection.principal.checked_sub(*loss).ok_or_else(|| {
@@ -2022,17 +2103,29 @@ pub(crate) fn apply_vector_economy_action_inner(
             projection.outcome_tag = Some(outcome_tag.clone());
             projection.outcome_evidence_ref = Some(evidence_ref.clone());
             projection.outcome_evidence_hash = Some(evidence_hash.clone());
-            projection.outcome_hash = Some(blake3_hex(&canonical_json_bytes(&(
-                projection_id,
-                projection.principal,
-                gain,
-                loss,
-                outcome_tag,
-                evidence_ref,
-                evidence_hash,
-                mandate.nonce.as_str(),
-                timestamp_ms,
-            ))?));
+            projection.outcome_hash = Some(if legacy_protocol {
+                // Preserve the v2.1 event hash byte-for-byte during historical replay.
+                blake3_hex(&canonical_json_bytes(&(
+                    projection_id,
+                    projection.principal,
+                    gain,
+                    loss,
+                    outcome_tag,
+                    timestamp_ms,
+                ))?)
+            } else {
+                blake3_hex(&canonical_json_bytes(&(
+                    projection_id,
+                    projection.principal,
+                    gain,
+                    loss,
+                    outcome_tag,
+                    evidence_ref,
+                    evidence_hash,
+                    mandate.nonce.as_str(),
+                    timestamp_ms,
+                ))?)
+            });
             projection.version = balance_version_next(projection.version)?;
             state.projections.insert(projection_id.clone(), projection);
         }
