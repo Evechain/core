@@ -52,6 +52,28 @@ pub async fn update_wallet_receive_policy(
 }
 
 /// Returns the versioned, ledger-derived trust snapshot for a wallet.
+/// Returns one wallet-address view containing every token holding and the
+/// wallet-level shared resources, with legacy token-vector coordinates kept
+/// in a separately named compatibility field.
+pub async fn get_wallet_account(
+    State(app): State<ApiAppState>,
+    Path(wallet_id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let state = app.backend.state_snapshot().await;
+    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+        &state,
+        &wallet_id,
+        evechain_types::now_ms(),
+    )?;
+    serde_json::to_value(account).map(Json).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            error.to_string(),
+        )
+    })
+}
+
 pub async fn get_wallet_reputation(
     State(app): State<ApiAppState>,
     Path(wallet_id): Path<String>,
@@ -99,8 +121,14 @@ pub async fn get_wallet(
         .filter(|b| b.wallet_id == w.wallet_id)
         .cloned()
         .collect();
+    let account = evechain_core::wallet::compute_wallet_account_snapshot(
+        &state,
+        &w.wallet_id,
+        evechain_types::now_ms(),
+    )?;
     Ok(Json(serde_json::json!({
         "wallet": w,
         "balances": balances,
+        "account": account,
     })))
 }
