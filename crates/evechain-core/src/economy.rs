@@ -1117,7 +1117,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 ResourceDimension {
                     dimension_id: dimension_id.clone(),
                     kind: *kind,
-                    issuer_wallet_id: issuer.wallet_id.clone(),
+                    issuer_wallet_id: issuer_wallet_id.clone(),
                     max_supply: *max_supply,
                     total_supply: 0,
                     total_consumed: 0,
