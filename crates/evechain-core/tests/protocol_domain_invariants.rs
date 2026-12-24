@@ -1559,7 +1559,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             &mut overflow_contract_state,
             &overflow_contract.contract_id,
             "close",
-            serde_json::json!({}),
+            serde_json::json!({ "compute_payer_wallet_id": w_a.clone() }),
             &owner_kp.public_key_hex,
             2_065,
         ),
