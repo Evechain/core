@@ -412,7 +412,10 @@ pub(crate) fn apply_protocol_upgrade_migration(
             EconomicAsset::Resource(dimension_id) => format!("RESOURCE:{dimension_id}"),
         };
         refunded_balances.insert(
-            format!("{asset_key}:{}", projection.wallet_id),
+            format!(
+                "{asset_key}:{}:{}",
+                projection.wallet_id, projection.projection_id
+            ),
             projection.principal.to_string(),
         );
 
