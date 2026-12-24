@@ -1,7 +1,7 @@
 use crate::consensus_gate::verify_quorum_certificate_strict;
 use crate::state::{NetworkLedgerState, SignerEpochTransition};
 use evechain_types::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MIN_PROTOCOL_UPGRADE_DELAY: u64 = 3;
 
