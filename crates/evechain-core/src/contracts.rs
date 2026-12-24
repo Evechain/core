@@ -243,7 +243,14 @@ pub fn apply_execute_contract(
     timestamp_ms: u64,
 ) -> EResult<(VContractEntity, LedgerEvent)> {
     let mut staged = state.clone();
-    let result = apply_execute_contract_inner(&mut staged, contract_ref, action, args, actor_pubkey, timestamp_ms)?;
+    let result = apply_execute_contract_inner(
+        &mut staged,
+        contract_ref,
+        action,
+        args,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
     *state = staged;
     Ok(result)
 }
