@@ -1711,7 +1711,13 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     let captured = engine.state.loans.get(&no_mat_loan).unwrap();
     assert_eq!(captured.repaid_amount, 99);
     assert_eq!(
-        engine.state.resource_balances.get(&w_b).unwrap().vector.get("energy"),
+        engine
+            .state
+            .resource_balances
+            .get(&w_b)
+            .unwrap()
+            .vector
+            .get("energy"),
         999,
         "automatic flow-capture repayment must charge the borrower's transport Energy"
     );
@@ -1739,7 +1745,13 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(settled.collateral_locked, 0);
     assert_eq!(settled.repayment_history.len(), 2);
     assert_eq!(
-        engine.state.resource_balances.get(&w_b).unwrap().vector.get("energy"),
+        engine
+            .state
+            .resource_balances
+            .get(&w_b)
+            .unwrap()
+            .vector
+            .get("energy"),
         998,
         "explicit loan repayment must charge the borrower's transport Energy"
     );
