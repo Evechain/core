@@ -1040,7 +1040,6 @@ pub fn apply_adjust_non_transferable_dimensions(
     Ok((after, event))
 }
 
-
 #[cfg(test)]
 mod transfer_vector_approval_tests {
     use super::*;
@@ -1069,19 +1068,31 @@ mod transfer_vector_approval_tests {
 
         assert_eq!(approval_bytes(original), original_bytes);
         assert_ne!(
-            approval_bytes(TokenVector { token: 11, ..original }),
+            approval_bytes(TokenVector {
+                token: 11,
+                ..original
+            }),
             original_bytes
         );
         assert_ne!(
-            approval_bytes(TokenVector { compute: 21, ..original }),
+            approval_bytes(TokenVector {
+                compute: 21,
+                ..original
+            }),
             original_bytes
         );
         assert_ne!(
-            approval_bytes(TokenVector { energy: 31, ..original }),
+            approval_bytes(TokenVector {
+                energy: 31,
+                ..original
+            }),
             original_bytes
         );
         assert_ne!(
-            approval_bytes(TokenVector { auth_ratio_au: 41, ..original }),
+            approval_bytes(TokenVector {
+                auth_ratio_au: 41,
+                ..original
+            }),
             original_bytes
         );
     }

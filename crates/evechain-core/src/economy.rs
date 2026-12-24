@@ -834,13 +834,7 @@ pub(crate) fn consume_resource_from_wallet(
         reason: reason.to_string(),
     };
     action.validate()?;
-    apply_vector_economy_action_inner_with_context(
-        state,
-        &action,
-        actor_pubkey,
-        timestamp_ms,
-        true,
-    )
+    apply_vector_economy_action_inner_with_context(state, &action, actor_pubkey, timestamp_ms, true)
 }
 
 /// Charges a deterministic workload cost to the first eligible wallet in
@@ -1014,13 +1008,7 @@ pub(crate) fn apply_vector_economy_action_inner(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    apply_vector_economy_action_inner_with_context(
-        state,
-        action,
-        actor_pubkey,
-        timestamp_ms,
-        false,
-    )
+    apply_vector_economy_action_inner_with_context(state, action, actor_pubkey, timestamp_ms, false)
 }
 
 fn apply_vector_economy_action_inner_with_context(
@@ -2488,7 +2476,11 @@ mod tests {
             amount: 100,
         };
         apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
-        state.wallets.get_mut("wallet_a").unwrap().approval_threshold = 2;
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .approval_threshold = 2;
 
         let transfer = VectorEconomyAction::TransferResource {
             dimension_id: "compute".to_string(),
@@ -2497,10 +2489,7 @@ mod tests {
             amount: 10,
         };
         let result = apply_vector_economy_action(&mut state, &transfer, "actor", 3);
-        assert!(matches!(
-            result,
-            Err(EvechainError::Authorization(_))
-        ));
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
         assert_eq!(
             state.resource_balances["wallet_a"].vector.get("compute"),
             100
@@ -2695,12 +2684,8 @@ mod tests {
             settlement_after_ms: 100,
             max_loss_bps: 1_000,
         };
-        let unauthorized_result = apply_vector_economy_action(
-            &mut state,
-            &unauthorized_projection,
-            "actor",
-            10,
-        );
+        let unauthorized_result =
+            apply_vector_economy_action(&mut state, &unauthorized_projection, "actor", 10);
         assert!(matches!(
             unauthorized_result,
             Err(EvechainError::Authorization(_))
@@ -2751,10 +2736,7 @@ mod tests {
             "actor",
             100,
         );
-        assert!(matches!(
-            excessive_gain,
-            Err(EvechainError::Validation(_))
-        ));
+        assert!(matches!(excessive_gain, Err(EvechainError::Validation(_))));
 
         apply_vector_economy_action(
             &mut state,
