@@ -966,7 +966,7 @@ pub fn apply_adjust_non_transferable_dimensions(
         && token.wallet_id.is_empty()
         && (wallet_ref.trim().is_empty() || wallet_ref == expected_ghost_custody)
     {
-        expected_ghost_custody
+        expected_ghost_custody.clone()
     } else {
         verify_wallet_exists(&staged, wallet_ref)?.wallet_id.clone()
     };
