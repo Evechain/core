@@ -150,6 +150,10 @@ fn build_router_with_profile(
         )
         .route("/v1/wallets/:wallet_id", get(routes::wallets::get_wallet))
         .route(
+            "/v1/wallets/:wallet_id/account",
+            get(routes::wallets::get_wallet_account),
+        )
+        .route(
             "/v1/wallets/:wallet_id/reputation",
             get(routes::wallets::get_wallet_reputation),
         )
