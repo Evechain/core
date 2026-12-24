@@ -2951,6 +2951,149 @@ async fn handle_gossip_or_relay_message(
     }
 }
 
+/// Performs the inexpensive, deterministic checks required before a signed
+/// gossip message may be forwarded. Full proposal/certificate application remains
+/// in the normal consensus handlers; this gate prevents malformed or
+/// wrong-domain messages from becoming network-wide traffic.
+fn validate_gossip_message_for_forwarding(
+    message: &P2pGossipMessage,
+    engine: &ProtocolEngine,
+    genesis: &GenesisConfig,
+    membership: &evechain_consensus::SignerMembership,
+    current_round: u64,
+    now_ms: u64,
+) -> Result<bool, EvechainError> {
+    let state = &engine.state;
+    match message {
+        P2pGossipMessage::Proposal(proposal) => {
+            if proposal.network_id != state.network_id
+                || proposal.genesis_commitment != state.genesis_commitment
+                || proposal.protocol_version != state.protocol_version
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "gossip proposal does not match local network identity".to_string(),
+                ));
+            }
+            if proposal.height <= state.height {
+                return Ok(false);
+            }
+            evechain_consensus::validate_proposal_against_state(
+                state,
+                genesis,
+                membership,
+                proposal,
+            )?;
+        }
+        P2pGossipMessage::Support(support) => {
+            if support.network_id != state.network_id
+                || support.genesis_commitment != state.genesis_commitment
+                || support.protocol_version != state.protocol_version
+                || support.height != state.height.saturating_add(1)
+                || support.signer_set_hash != membership.signer_set_hash()?
+                || support.consensus_parameters_hash != membership.consensus_parameters_hash()?
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "gossip support does not match local network, height or signer set".to_string(),
+                ));
+            }
+            if support.round < current_round {
+                return Ok(false);
+            }
+            if support.round > current_round.saturating_add(1) {
+                return Err(EvechainError::Consensus(
+                    "gossip support skips the next consensus round".to_string(),
+                ));
+            }
+            evechain_consensus::verify_consensus_support(membership, support)?;
+            if support.support_phase == SupportPhase::RoundChange {
+                let expected = RoundChangeTracker::round_change_proposal(
+                    state,
+                    membership,
+                    current_round.saturating_add(1),
+                )?;
+                if support.proposal_id != expected.proposal_id
+                    || support.proposal_digest != expected.proposal_digest
+                    || support.parent_commitment != expected.parent_commitment
+                    || support.pre_state_root != expected.pre_state_root
+                    || support.post_state_root != expected.post_state_root
+                    || support.operation_scope != expected.operation_scope
+                {
+                    return Err(EvechainError::Consensus(
+                        "round-change gossip does not match the deterministic round commitment"
+                            .to_string(),
+                    ));
+                }
+            } else if support.support_phase != SupportPhase::Commit
+                || support.round != current_round
+            {
+                return Err(EvechainError::Consensus(
+                    "gossip support has an invalid phase or round".to_string(),
+                ));
+            }
+        }
+        P2pGossipMessage::Certificate { certificate, .. } => {
+            if certificate.height <= state.height {
+                return Ok(false);
+            }
+            let context = state.consensus_context()?;
+            evechain_core::consensus_gate::verify_quorum_certificate_strict(
+                certificate,
+                &membership.all_signers(),
+                &context,
+            )?;
+        }
+        P2pGossipMessage::TokenTransportIntent(intent) => {
+            if intent.source_network_id != state.network_id
+                && intent.destination_network_id != state.network_id
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "transport intent was gossiped on an unrelated network".to_string(),
+                ));
+            }
+            intent.validate(now_ms)?;
+        }
+        P2pGossipMessage::TokenTransportCertificate(certificate) => {
+            if certificate.intent.source_network_id != state.network_id
+                && certificate.intent.destination_network_id != state.network_id
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "transport certificate was gossiped on an unrelated network".to_string(),
+                ));
+            }
+            // This is a relay gate only. A node must still perform the explicit
+            // dual-network quorum verification with trusted remote memberships
+            // before accepting a destination credit or source refund.
+            certificate.validate_bindings(now_ms)?;
+        }
+        P2pGossipMessage::Heartbeat {
+            node_id,
+            height,
+            state_root,
+            timestamp_ms,
+        } => {
+            if !state.nodes.contains_key(node_id) {
+                return Err(EvechainError::Authorization(
+                    "gossip heartbeat is not from a registered node identity".to_string(),
+                ));
+            }
+            if state_root.len() != 64
+                || !state_root.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || *timestamp_ms > now_ms.saturating_add(5_000)
+            {
+                return Err(EvechainError::Validation(
+                    "gossip heartbeat has an invalid state root or future timestamp".to_string(),
+                ));
+            }
+            if now_ms.saturating_sub(*timestamp_ms) > 120_000
+                || *height <= state.height
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn certificate_matches_proposal(proposal: &ConsensusProposal, qc: &QuorumCertificate) -> bool {
     proposal.proposal_id == qc.proposal_id
         && proposal.proposal_digest == qc.proposal_digest
