@@ -3091,39 +3091,42 @@ fn validate_gossip_message_for_forwarding(
                 return Ok(false);
             }
             evechain_consensus::verify_consensus_support(membership, support)?;
-            if support.height == state.height.saturating_add(1) {
-                if support.round < current_round {
-                    return Ok(false);
-                }
-                if support.round > current_round.saturating_add(1) {
-                    return Err(EvechainError::Consensus(
-                        "gossip support skips the next consensus round".to_string(),
-                    ));
-                }
-                if support.support_phase == SupportPhase::RoundChange {
-                    let expected = RoundChangeTracker::round_change_proposal(
-                        state,
-                        membership,
-                        current_round.saturating_add(1),
-                    )?;
-                    if support.proposal_id != expected.proposal_id
-                        || support.proposal_digest != expected.proposal_digest
-                        || support.parent_commitment != expected.parent_commitment
-                        || support.pre_state_root != expected.pre_state_root
-                        || support.post_state_root != expected.post_state_root
-                        || support.operation_scope != expected.operation_scope
-                    {
-                        return Err(EvechainError::Consensus(
-                            "round-change gossip does not match the deterministic round commitment"
-                                .to_string(),
-                        ));
+            match support.support_phase {
+                SupportPhase::RoundChange => {
+                    if support.height == state.height.saturating_add(1) {
+                        if support.round < current_round {
+                            return Ok(false);
+                        }
+                        if support.round > current_round.saturating_add(1) {
+                            return Err(EvechainError::Consensus(
+                                "gossip support skips the next consensus round".to_string(),
+                            ));
+                        }
+                        let expected = RoundChangeTracker::round_change_proposal(
+                            state,
+                            membership,
+                            current_round.saturating_add(1),
+                        )?;
+                        if support.proposal_id != expected.proposal_id
+                            || support.proposal_digest != expected.proposal_digest
+                            || support.parent_commitment != expected.parent_commitment
+                            || support.pre_state_root != expected.pre_state_root
+                            || support.post_state_root != expected.post_state_root
+                            || support.operation_scope != expected.operation_scope
+                        {
+                            return Err(EvechainError::Consensus(
+                                "round-change gossip does not match the deterministic round commitment"
+                                    .to_string(),
+                            ));
+                        }
                     }
-                } else if support.support_phase != SupportPhase::Commit
-                    || support.round != current_round
-                {
-                    return Err(EvechainError::Consensus(
-                        "gossip support has an invalid phase or round".to_string(),
-                    ));
+                }
+                SupportPhase::Prepare | SupportPhase::PreCommit | SupportPhase::Commit => {
+                    if support.height == state.height.saturating_add(1)
+                        && support.round != current_round
+                    {
+                        return Ok(false);
+                    }
                 }
             }
         }
