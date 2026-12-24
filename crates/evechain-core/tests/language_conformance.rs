@@ -327,7 +327,7 @@ fn test_rejects_module_path_traversal_and_absolute_imports() {
 }
 
 #[test]
-fn test_rejects_authratio_and_energy_direct_mutation_and_non_3d_token() {
+fn test_rejects_authratio_and_energy_direct_mutation_and_non_4d_token() {
     let vector_transfer = r#"
 transfer "TOK" from "W1" to "W2" amount [10, 5, 1];
 "#;
@@ -342,7 +342,7 @@ token create BAD in "W1" {
 }
 "#;
     let err2 = compile_vx_source(dim2_token, "bad_dim.vx", &BTreeMap::new(), None).unwrap_err();
-    assert!(err2.to_string().contains("3"));
+    assert!(err2.to_string().contains("4"));
 }
 
 #[test]
@@ -384,8 +384,8 @@ wallet create OkWalletB in "OkRegion" { name = "Wallet B"; }
 token create OKTOK in "OkWalletA" {
     name = "OK Token";
     symbol = "OKTOK";
-    dimensions = 3;
-    vector = [1000, 1000, 0];
+    dimensions = 4;
+    vector = [1000, 0, 0, 1000];
     max_supply = 1000;
     drain_bps = 100;
     purpose = "test";
@@ -877,8 +877,8 @@ ghost wallet create GhostWalNet { name = "GhostWalNet"; }
 ghost token create GhostTokNet {
     name = "Ghost Token";
     symbol = "GTOK";
-    dimensions = 3;
-    vector = [5000, 100, 10];
+    dimensions = 4;
+    vector = [5000, 0, 10, 100];
     max_supply = 5000;
 }
 certify "GhostRegNet" with ctx(op="cert", space="network");
