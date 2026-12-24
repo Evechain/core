@@ -8,6 +8,8 @@ A signed network request authenticates the actor and binds the operation payload
 
 Every user-originated debit must therefore pass wallet authorization at the economic boundary. A reducer must never infer debit authority solely from the actor being an enrolled participant, proposer, validator, contract caller, Web4 Agent, or transport peer.
 
+The same all-asset conservation guard runs after the staged economic reducer and during vector-economy event replay. Direct reducer callers use the guarded public economic-action entry point; they do not bypass the network commit boundary's checks.
+
 ## Required lifecycle
 
 1. **Authenticate and bind the operation.** Validate the signed request envelope, network, nonce, request ID, actor scope and canonical operation payload. Validators independently re-run the operation from the committed pre-state.
@@ -85,13 +87,17 @@ asset mover; any gain is debited from the committed payout wallet only after
 checking the beneficiary's receive policy. A settled projection cannot settle
 again.
 
-Every settlement also commits an evidence reference and a 32-byte digest. The
-reference identifies the report or evidence package that the active network
-signer attests to; the digest makes later substitution detectable. This is an
-auditable signer attestation to referenced evidence, **not** an assertion that
-the network has an independent oracle or has independently verified arbitrary
-off-chain data. A production oracle integration would require its own trusted
-provider registry, proof format and consensus verification path.
+Every v2.2 settlement commits an evidence reference and a canonical 32-byte
+BLAKE3 digest, and also carries fresh signatures from the payout wallet over
+the exact gain, loss, outcome tag, evidence reference and digest. These
+signatures are verified against the payout wallet's current Send permissions,
+per-operation amount limits and approval threshold at settlement time. A
+network signer therefore cannot unilaterally choose a payout result and debit
+the payout wallet using only the previously authorized maximum exposure.
+These are bilateral counterparty approvals, not an oracle proof: the digest
+makes an evidence package tamper-evident but cannot establish the truth of
+arbitrary off-chain data. A production oracle integration still needs its own
+trusted provider registry, proof format and consensus verification path.
 
 ## Metered execution payer
 

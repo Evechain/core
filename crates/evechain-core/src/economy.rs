@@ -189,6 +189,59 @@ fn verify_projection_payout_mandate(
     Ok(())
 }
 
+fn verify_projection_settlement_approvals(
+    state: &NetworkLedgerState,
+    projection: &ProjectionPosition,
+    gain: u128,
+    loss: u128,
+    outcome_tag: &str,
+    evidence_ref: &str,
+    evidence_hash: &str,
+    approvals: &[(String, String)],
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let wallet = verify_wallet_exists(state, &projection.payout_wallet_id)?;
+    let mandate = &projection.payout_mandate;
+    let signing_bytes = mandate.settlement_signing_bytes(
+        &state.network_id,
+        &state.protocol_version,
+        gain,
+        loss,
+        outcome_tag,
+        evidence_ref,
+        evidence_hash,
+    )?;
+    let token_id = match &projection.asset {
+        EconomicAsset::Token(token_id) => Some(token_id.as_str()),
+        EconomicAsset::Resource(_) => None,
+    };
+    let mut approvers = std::collections::BTreeSet::new();
+    for (public_key, signature) in approvals {
+        if !approvers.insert(public_key.as_str()) {
+            return Err(EvechainError::Authorization(
+                "projection settlement contains a duplicate payout-wallet approver".to_string(),
+            ));
+        }
+        wallet.verify_permission(
+            public_key,
+            WalletPermission::Send,
+            token_id,
+            Some(gain),
+            timestamp_ms,
+        )?;
+        verify_ed25519(public_key, &signing_bytes, signature)?;
+    }
+    if approvers.len() < wallet.approval_threshold as usize {
+        return Err(EvechainError::Authorization(format!(
+            "projection settlement has {} payout-wallet approvals; wallet {} requires {}",
+            approvers.len(),
+            wallet.wallet_id,
+            wallet.approval_threshold
+        )));
+    }
+    Ok(())
+}
+
 fn balance_version_next(version: u64) -> EResult<u64> {
     version
         .checked_add(1)
@@ -371,23 +424,13 @@ pub fn verify_resource_supply_conservation(
     state: &NetworkLedgerState,
     dimension_id: &str,
 ) -> EResult<bool> {
-    let dimension = state.resource_dimensions.get(dimension_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("resource dimension {dimension_id} not found"))
-    })?;
-    let total = state
-        .resource_balances
-        .values()
-        .try_fold(0u128, |sum, balance| {
-            sum.checked_add(balance.vector.get(dimension_id))
-                .ok_or_else(|| {
-                    EvechainError::Validation("resource supply total overflow".to_string())
-                })
-        })?;
-    if total != dimension.total_supply {
-        return Err(EvechainError::Validation(format!(
-            "resource dimension {dimension_id} supply mismatch: balances={total}, registry={}",
-            dimension.total_supply
-        )));
+    let breakdown = crate::supply::compute_resource_supply_breakdown(state, dimension_id)?;
+    if !breakdown.conserved {
+        return Err(EvechainError::Validation(
+            breakdown.verification_reason.unwrap_or_else(|| {
+                format!("resource dimension {dimension_id} supply is not conserved")
+            }),
+        ));
     }
     Ok(true)
 }
@@ -1200,9 +1243,12 @@ fn validate_projection_protocol_semantics(
             VectorEconomyAction::SettleProjection {
                 evidence_ref,
                 evidence_hash,
+                payout_approvals,
                 ..
             },
-        ) if evidence_ref.trim().is_empty() || evidence_hash.trim().is_empty() => {
+        ) if evidence_ref.trim().is_empty()
+            || evidence_hash.trim().is_empty()
+            || payout_approvals.is_empty() => {
             Err(EvechainError::Validation(
                 "protocol vector-network/2.2.0 requires committed projection outcome evidence"
                     .to_string(),
@@ -1223,6 +1269,7 @@ pub fn apply_vector_economy_action(
     let mut staged = state.clone();
     let before_hash = economic_state_hash(&staged)?;
     apply_vector_economy_action_inner(&mut staged, action, actor_pubkey, timestamp_ms)?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
     let event = economic_event(&mut staged, action, actor_pubkey, timestamp_ms, before_hash)?;
     *state = staged;
     Ok(event)
@@ -1260,6 +1307,7 @@ pub fn replay_vector_economy_event(
     validate_projection_protocol_semantics(&state.protocol_version, &action)?;
     action.validate()?;
     apply_vector_economy_action_inner(state, &action, &event.actor_pubkey, event.timestamp_ms)?;
+    crate::supply::verify_all_economic_supply_conservation(state)?;
     if economic_state_hash(state)? != event.after_hash {
         return Err(EvechainError::Validation(
             "vector economy event after-state commitment mismatch".to_string(),
@@ -1397,9 +1445,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                 .total_supply
                 .checked_add(*amount)
                 .ok_or_else(|| EvechainError::Validation("resource supply overflow".to_string()))?;
-            if next_supply > dimension.max_supply {
+            let next_issued = dimension
+                .total_issued_units()?
+                .checked_add(*amount)
+                .ok_or_else(|| EvechainError::Validation("resource lifetime issuance overflow".to_string()))?;
+            if next_issued > dimension.max_supply {
                 return Err(EvechainError::Validation(format!(
-                    "resource issuance exceeds dimension cap {}",
+                    "resource lifetime issuance exceeds dimension cap {}",
                     dimension.max_supply
                 )));
             }
@@ -1610,7 +1662,8 @@ pub(crate) fn apply_vector_economy_action_inner(
                 })?;
             let calculated_units = numerator / ACCRUAL_DENOMINATOR;
             let next_remainder = numerator % ACCRUAL_DENOMINATOR;
-            let remaining_supply = dimension.max_supply.saturating_sub(dimension.total_supply);
+            let total_issued = dimension.total_issued_units()?;
+            let remaining_supply = dimension.max_supply.saturating_sub(total_issued);
             let accrued_units = calculated_units.min(remaining_supply);
 
             if accrued_units > 0 {
@@ -2137,6 +2190,7 @@ pub(crate) fn apply_vector_economy_action_inner(
             outcome_tag,
             evidence_ref,
             evidence_hash,
+            payout_approvals,
         } => {
             if !is_active_signer(state, actor_pubkey) {
                 return Err(EvechainError::Authorization(
@@ -2202,6 +2256,19 @@ pub(crate) fn apply_vector_economy_action_inner(
                 return Err(EvechainError::Validation(
                     "projection gain exceeds the payout wallet's authorized limit".to_string(),
                 ));
+            }
+            if !legacy_protocol {
+                verify_projection_settlement_approvals(
+                    state,
+                    &projection,
+                    *gain,
+                    *loss,
+                    outcome_tag,
+                    evidence_ref,
+                    evidence_hash,
+                    payout_approvals,
+                    timestamp_ms,
+                )?;
             }
             let payout = projection.principal.checked_sub(*loss).ok_or_else(|| {
                 EvechainError::Validation("projection payout underflow".to_string())
@@ -3419,6 +3486,32 @@ mod tests {
                 ));
                 mandate
             };
+        let make_settlement_approvals =
+            |state: &NetworkLedgerState,
+             projection_id: &str,
+             gain: u128,
+             loss: u128,
+             outcome_tag: &str,
+             evidence_ref: &str,
+             evidence_hash: &str| {
+                let projection = state.projections.get(projection_id).unwrap();
+                let bytes = projection
+                    .payout_mandate
+                    .settlement_signing_bytes(
+                        &state.network_id,
+                        &state.protocol_version,
+                        gain,
+                        loss,
+                        outcome_tag,
+                        evidence_ref,
+                        evidence_hash,
+                    )
+                    .unwrap();
+                vec![(
+                    payout_key.public_key_hex.clone(),
+                    payout_key.sign(&bytes).unwrap(),
+                )]
+            };
         let mut invalid_mandate = make_mandate(&state, "projection_unauthorized", "wallet_b");
         invalid_mandate.approvals[0].1 = "00".repeat(64);
         let unauthorized_projection = VectorEconomyAction::CreateProjection {
@@ -3574,6 +3667,15 @@ mod tests {
         assert_eq!(pool.provider_rewards_accrued.get("wallet_b"), Some(&5));
         assert_eq!(state.insurance_coverages["coverage_1"].premium_paid, 10);
 
+        let excessive_gain_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            101,
+            0,
+            "over-limit-gain",
+            "report://projection-1/outcome",
+            &"a".repeat(64),
+        );
         let excessive_gain = apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::SettleProjection {
@@ -3583,12 +3685,53 @@ mod tests {
                 outcome_tag: "over-limit-gain".to_string(),
                 evidence_ref: "report://projection-1/outcome".to_string(),
                 evidence_hash: "a".repeat(64),
+                payout_approvals: excessive_gain_approvals,
             },
             "actor",
             100,
         );
         assert!(matches!(excessive_gain, Err(EvechainError::Validation(_))));
 
+        let before_tampered_settlement = state.clone();
+        let wrong_outcome_bytes = state.projections["projection_1"]
+            .payout_mandate
+            .settlement_signing_bytes(
+                &state.network_id,
+                &state.protocol_version,
+                0,
+                9,
+                "verified-loss",
+                "report://projection-1/outcome",
+                &"b".repeat(64),
+            )
+            .unwrap();
+        let wrong_outcome_approval = payout_key.sign(&wrong_outcome_bytes).unwrap();
+        let tampered_settlement = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 0,
+                loss: 10,
+                outcome_tag: "verified-loss".to_string(),
+                evidence_ref: "report://projection-1/outcome".to_string(),
+                evidence_hash: "b".repeat(64),
+                payout_approvals: vec![(payout_key.public_key_hex.clone(), wrong_outcome_approval)],
+            },
+            "actor",
+            100,
+        );
+        assert!(matches!(tampered_settlement, Err(EvechainError::Signature(_))));
+        assert_eq!(state, before_tampered_settlement);
+
+        let verified_loss_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            0,
+            10,
+            "verified-loss",
+            "report://projection-1/outcome",
+            &"b".repeat(64),
+        );
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::SettleProjection {
@@ -3598,12 +3741,22 @@ mod tests {
                 outcome_tag: "verified-loss".to_string(),
                 evidence_ref: "report://projection-1/outcome".to_string(),
                 evidence_hash: "b".repeat(64),
+                payout_approvals: verified_loss_approvals,
             },
             "actor",
             100,
         )
         .unwrap();
         let after_first_settlement = state.clone();
+        let duplicate_settlement_approvals = make_settlement_approvals(
+            &state,
+            "projection_1",
+            0,
+            1,
+            "duplicate-settlement",
+            "report://projection-1/duplicate",
+            &"c".repeat(64),
+        );
         let duplicate_settlement = apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::SettleProjection {
@@ -3613,6 +3766,7 @@ mod tests {
                 outcome_tag: "duplicate-settlement".to_string(),
                 evidence_ref: "report://projection-1/duplicate".to_string(),
                 evidence_hash: "c".repeat(64),
+                payout_approvals: duplicate_settlement_approvals,
             },
             "actor",
             100,
@@ -3698,6 +3852,15 @@ mod tests {
         )
         .unwrap();
         let before_expired_settlement = state.clone();
+        let expired_settlement_approvals = make_settlement_approvals(
+            &state,
+            "projection_expiring",
+            1,
+            0,
+            "expired-mandate",
+            "report://projection-expiring/outcome",
+            &"d".repeat(64),
+        );
         let expired_settlement = apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::SettleProjection {
@@ -3707,6 +3870,7 @@ mod tests {
                 outcome_tag: "expired-mandate".to_string(),
                 evidence_ref: "report://projection-expiring/outcome".to_string(),
                 evidence_hash: "d".repeat(64),
+                payout_approvals: expired_settlement_approvals,
             },
             "actor",
             201,

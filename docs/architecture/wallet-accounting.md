@@ -61,19 +61,21 @@ Free token/resource balances are the values in the applicable asset balance reco
 | `PROJECTION_ESCROW` | `ProjectionPosition` | Principal held for an active projection |
 | `LOAN_COLLATERAL` | `VLoanEntity` | Collateral held for the borrower’s loan |
 | `MARKET_ORDER_ESCROW` | `ResourceMarketOrder` | Sell quantity or buy-side quote reserve held for an open order |
+| `CONTRACT_ESCROW` | `VContractEntity` / contract escrow account | Token value reserved for contract execution |
+| `INSURANCE_PROVIDER_CAPITAL` | `InsurancePool.provider_contributions` | Provider capital committed to a pool |
 | `INSURANCE_PROVIDER_CAPITAL` | `InsurancePool.provider_contributions` | Provider capital committed to a pool |
 
 Loan-obligation tags are returned separately. They annotate assets as encumbered by a loan obligation but do not create a second balance or debit. A client must not subtract tagged holdings twice from the liquid amount; recovery uses the committed tag and actual balance together.
 
 Insurance coverages, claims and reward accruals are policy liabilities, not wallet balances. Contract escrow is reported by the contract API and is not attributed to a wallet unless the contract state records an unambiguous wallet owner.
 
-Consumed resource units are tracked in `ResourceDimension.total_consumed`. They are not spendable balances. Token burns, reserve allocations and escrow balances remain in the token supply accounting and must not be counted as wallet free balance.
+Consumed resource units are tracked in `ResourceDimension.total_consumed`. They are not spendable balances. Lifetime resource issuance is derived exactly as `total_supply + total_consumed`: `total_supply` is outstanding supply, while `total_consumed` is permanently retired Compute/Energy. The `max_supply` ceiling applies to this lifetime amount, so consuming units does not reopen issuance capacity. Transfers and escrow/reserve movements do not change either total. Token burns, reserve allocations and escrow balances remain in token supply accounting and must not be counted as wallet free balance.
 
 ## Supply invariants
 
 `verify_all_economic_supply_conservation` checks every registered token and resource dimension. The verifier is called at the staged network-operation boundary and during event replay.
 
-For a token asset, all user, reserve and escrow holdings are included by the token supply verifier. For a shared resource, wallet and escrow balances plus permanently consumed units must reconcile with the dimension's recorded supply. Any mismatch fails the staged transition or replay.
+For a token asset, all user, reserve and escrow holdings are included by the token supply verifier. For a shared resource, wallet, escrow, reserve and ghost-custody balances must sum to outstanding supply. Outstanding plus permanently consumed units must remain within the lifetime issuance ceiling. Unclassified system accounts, unknown balances, arithmetic overflow or a bucket mismatch fail the staged transition or replay.
 
 The account snapshot does not replace these invariants. It is an explanation/read interface over the ledger, and its locked-position annotations must never mint, debit or alter supply.
 

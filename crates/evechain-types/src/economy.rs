@@ -75,6 +75,15 @@ pub struct ResourceDimension {
 }
 
 impl ResourceDimension {
+    /// Lifetime issuance is derived from outstanding supply plus permanently
+    /// consumed units. Transfers and escrow movements conserve outstanding
+    /// supply, so this remains exact without another persisted state field.
+    pub fn total_issued_units(&self) -> VResult<u128> {
+        self.total_supply
+            .checked_add(self.total_consumed)
+            .ok_or_else(|| VNetworkError::Validation("resource issued-supply overflow".to_string()))
+    }
+
     /// Returns the latest stored market price without applying a wall-clock
     /// policy. Use `effective_unit_value_base_at` for economic decisions.
     pub fn effective_unit_value_base(&self) -> u128 {
@@ -870,6 +879,42 @@ impl ProjectionPayoutMandate {
             "payout_wallet_id": &self.payout_wallet_id,
         }))
     }
+
+    /// Signs one exact settlement result after the payout wallet reviews the
+    /// evidence reference and digest. This is counterparty approval, not an
+    /// oracle proof: the digest cannot prove arbitrary off-chain data is true.
+    pub fn settlement_signing_bytes(
+        &self,
+        network_id: &str,
+        protocol_version: &str,
+        gain: u128,
+        loss: u128,
+        outcome_tag: &str,
+        evidence_ref: &str,
+        evidence_hash: &str,
+    ) -> VResult<Vec<u8>> {
+        self.validate()?;
+        canonical_json_bytes(&serde_json::json!({
+            "asset": &self.asset,
+            "destination_wallet_id": &self.destination_wallet_id,
+            "domain": "evechain/projection-settlement-approval/v1",
+            "evidence_hash": evidence_hash,
+            "evidence_ref": evidence_ref,
+            "expires_at_ms": self.expires_at_ms,
+            "gain": gain.to_string(),
+            "loss": loss.to_string(),
+            "max_gain": self.max_gain.to_string(),
+            "max_loss_bps": self.max_loss_bps,
+            "network_id": network_id,
+            "nonce": &self.nonce,
+            "not_before_ms": self.not_before_ms,
+            "outcome_tag": outcome_tag,
+            "payout_wallet_id": &self.payout_wallet_id,
+            "principal": self.principal.to_string(),
+            "projection_id": &self.projection_id,
+            "protocol_version": protocol_version,
+        }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1123,6 +1168,9 @@ pub enum VectorEconomyAction {
         evidence_ref: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         evidence_hash: String,
+        /// Exact-outcome approvals from the payout wallet, rechecked at settlement.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        payout_approvals: Vec<(String, String)>,
     },
     CreateInsurancePool {
         pool_id: String,
@@ -1365,10 +1413,16 @@ impl VectorEconomyAction {
             Self::SettleProjection {
                 evidence_ref,
                 evidence_hash,
+                payout_approvals,
                 ..
             } if evidence_ref.trim().is_empty()
+                || evidence_ref.len() > 2_048
+                || evidence_ref.chars().any(char::is_control)
                 || evidence_hash.len() != 64
-                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+                || payout_approvals.iter().any(|(public_key, signature)| {
+                    public_key.trim().is_empty() || signature.trim().is_empty()
+                }) =>
             {
                 Err(bad(
                     "projection settlement requires a 32-byte evidence digest and reference",
