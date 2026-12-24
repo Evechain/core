@@ -409,6 +409,8 @@ pub struct WalletReputationSnapshot {
     pub early_unstake_count: u32,
     pub successful_projection_count: u32,
     pub failed_projection_count: u32,
+    pub security_incident_count: u32,
+    pub security_penalty_bps: u16,
     pub score_breakdown: BTreeMap<String, u16>,
     pub calculated_at_ms: u64,
 }
