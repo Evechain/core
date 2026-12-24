@@ -118,16 +118,18 @@ pub fn compute_wallet_auth_ratio_score_confidence(
         let profile =
             compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
         wallet_score = wallet_score.min(profile.score_bps);
-        confidence_sum = confidence_sum
-            .checked_add(profile.confidence_bps as u128)
-            .ok_or_else(|| {
-                EvechainError::Validation(
-                    "global AuthRatio confidence aggregation overflow".to_string(),
-                )
+        if profile.confidence_bps > 0 {
+            confidence_sum = confidence_sum
+                .checked_add(profile.confidence_bps as u128)
+                .ok_or_else(|| {
+                    EvechainError::Validation(
+                        "global AuthRatio confidence aggregation overflow".to_string(),
+                    )
+                })?;
+            contributing_profiles = contributing_profiles.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation("global AuthRatio profile count overflow".to_string())
             })?;
-        contributing_profiles = contributing_profiles.checked_add(1).ok_or_else(|| {
-            EvechainError::Validation("global AuthRatio profile count overflow".to_string())
-        })?;
+        }
     }
 
     if contributing_profiles == 0 {
