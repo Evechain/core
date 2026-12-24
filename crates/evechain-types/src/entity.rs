@@ -373,6 +373,11 @@ pub struct AuthRatioProfile {
     pub successful_projection_count: u32,
     #[serde(default)]
     pub failed_projection_count: u32,
+    /// Evidence-backed stake slashes against this wallet in the rolling window.
+    #[serde(default)]
+    pub security_incident_count: u32,
+    #[serde(default)]
+    pub security_penalty_bps: u16,
     /// Auditable positive components and penalties, in basis points.
     #[serde(default)]
     pub score_breakdown: BTreeMap<String, u16>,
