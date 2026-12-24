@@ -432,8 +432,8 @@ fn execute_transfer_internal_inner(
     let to_wallet = verify_wallet_exists(state, to_wallet_ref)?.clone();
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
-    let transfer_vector = extra_dimensions
-        .unwrap_or_else(|| TokenVector::new_four(amount, 0, 0, 0));
+    let transfer_vector =
+        extra_dimensions.unwrap_or_else(|| TokenVector::new_four(amount, 0, 0, 0));
     if transfer_vector.token != amount {
         return Err(EvechainError::Validation(
             "token transfer amount does not match the signed vector token component".to_string(),
