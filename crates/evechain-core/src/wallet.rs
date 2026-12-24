@@ -189,6 +189,11 @@ pub fn compute_wallet_account_snapshot(
                     token_id: tag.token_id.clone(),
                     held_amount: held_amount.to_string(),
                     total_outstanding: tag.outstanding_amount.to_string(),
+                    unbacked_amount: if tag.borrower_wallet_id == wallet.wallet_id {
+                        tag.unbacked_amount.to_string()
+                    } else {
+                        "0".to_string()
+                    },
                     due_at_ms: tag.due_at_ms,
                     status: tag.status,
                 }
