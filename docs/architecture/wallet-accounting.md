@@ -82,3 +82,26 @@ The account snapshot does not replace these invariants. It is an explanation/rea
 The token-vector wire type retains its historical Compute, Energy and AuthRatio coordinates because old token events and persisted records must remain replayable. They remain scoped to that TokenId and are never silently reinterpreted as shared wallet resources.
 
 Protocol v2.2.0 does not merge those legacy per-token coordinates into the shared resource registry. Such a merge would need an explicit, supply-preserving migration policy for issuance authority, unit valuation, max supply, transferability, existing escrows and historical event replay. Until such a migration is scheduled and tested, the compatibility coordinates must be displayed separately and must not be double-counted with wallet-shared resources.
+
+## Loan obligations and recoverable backing
+
+A loan obligation is partitioned into two distinct amounts. `holdings` are
+transferable token units currently carrying that loan's obligation and may be
+eligible for deterministic recovery. `unbacked_amount` is debt that is not
+represented by transferable units, including accrued interest and tagged
+units lost to transfer fees. The invariant is:
+
+`sum(holdings) + unbacked_amount = outstanding_amount`.
+
+Across all active loans for the same token and wallet, total tagged holdings
+must never exceed the wallet's current token balance. Repayment releases
+backed holdings first (borrower first, then deterministic wallet ordering)
+and then reduces unbacked debt. Recovery can only seize backed token holdings;
+it cannot claim that interest or burned units exist as tokens.
+
+During v2.1 historical replay, reducers retain the original tag semantics so
+legacy event state roots remain reproducible. The v2.2 activation migration
+normalizes old tags in deterministic due-date/loan-ID order against actual
+wallet balances, assigns each token unit to at most one obligation, and moves
+excess exposure into unbacked debt. The exact normalization report is included
+in the activation event.
