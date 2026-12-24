@@ -609,13 +609,14 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 
     // Authorize limited signer with PoP, max_amount_per_op=100, expiry=2_000, allowed_token=[tok]
     let signer_kp = KeypairMaterial::generate("signer");
+    let pop_nonce = format!("wallet-pop-{nonce}");
     let pop_bytes = canonical_wallet_pop_bytes(
         "vector-sandbox-invariants",
         &w_ms,
         &derive_participant_id(&owner_kp.public_key_hex),
         &signer_kp.public_key_hex,
         "wallet_key_authorization",
-        "pop-nonce-1",
+        &pop_nonce,
         Some(2_000),
         PROTOCOL_VERSION,
     )
@@ -629,7 +630,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         allowed_token_ids: vec![tok.clone()],
         max_amount_per_op: Some(100),
         expires_at_ms: Some(2_000),
-        pop_nonce: Some("pop-nonce-1".to_string()),
+        pop_nonce: Some(pop_nonce.clone()),
         pop_signature: Some(pop_sig.clone()),
         participant_identity: Some(derive_participant_id(&owner_kp.public_key_hex)),
     };
