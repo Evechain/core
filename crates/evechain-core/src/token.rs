@@ -38,10 +38,11 @@ pub fn canonical_transfer_vector_approval_bytes(
     let obj = serde_json::json!({
         "amount": {
             "token": amount.token.to_string(),
-            "auth_ratio_au": amount.auth_ratio_au.to_string(),
+            "compute": amount.compute.to_string(),
             "energy": amount.energy.to_string(),
+            "auth_ratio_au": amount.auth_ratio_au.to_string(),
         },
-        "domain": "evechain/token-vector-transfer-approval/v1",
+        "domain": "evechain/token-vector-transfer-approval/v2",
         "from_wallet_id": from_wallet_id,
         "network_id": network_id,
         "protocol_version": protocol_version,
@@ -1037,4 +1038,51 @@ pub fn apply_adjust_non_transferable_dimensions(
     )?;
     state.events.push(event.clone());
     Ok((after, event))
+}
+
+
+#[cfg(test)]
+mod transfer_vector_approval_tests {
+    use super::*;
+
+    fn approval_bytes(amount: TokenVector) -> Vec<u8> {
+        canonical_transfer_vector_approval_bytes(
+            "test-network",
+            "vector-network/2.1.0",
+            "token-1",
+            "wallet-source",
+            "wallet-destination",
+            amount,
+        )
+        .expect("approval payload should be canonical")
+    }
+
+    #[test]
+    fn vector_approval_commits_to_every_dimension() {
+        let original = TokenVector {
+            token: 10,
+            compute: 20,
+            energy: 30,
+            auth_ratio_au: 40,
+        };
+        let original_bytes = approval_bytes(original);
+
+        assert_eq!(approval_bytes(original), original_bytes);
+        assert_ne!(
+            approval_bytes(TokenVector { token: 11, ..original }),
+            original_bytes
+        );
+        assert_ne!(
+            approval_bytes(TokenVector { compute: 21, ..original }),
+            original_bytes
+        );
+        assert_ne!(
+            approval_bytes(TokenVector { energy: 31, ..original }),
+            original_bytes
+        );
+        assert_ne!(
+            approval_bytes(TokenVector { auth_ratio_au: 41, ..original }),
+            original_bytes
+        );
+    }
 }

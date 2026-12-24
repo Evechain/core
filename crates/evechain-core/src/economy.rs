@@ -95,7 +95,14 @@ fn verify_asset_permission(
         EconomicAsset::Token(id) => Some(id.as_str()),
         EconomicAsset::Resource(_) => None,
     };
-    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)
+    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
+    if permission == WalletPermission::Send && wallet.approval_threshold > 1 {
+        return Err(EvechainError::Authorization(format!(
+            "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the debit",
+            wallet.wallet_id, wallet.approval_threshold
+        )));
+    }
+    Ok(())
 }
 
 fn balance_version_next(version: u64) -> EResult<u64> {
@@ -389,10 +396,12 @@ fn apply_place_resource_order(
             })?,
         ),
     };
-    wallet.verify_permission(
+    verify_asset_permission(
+        state,
+        &asset,
+        wallet_id,
         actor_pubkey,
         WalletPermission::Send,
-        None,
         Some(reserve_amount),
         timestamp_ms,
     )?;
@@ -441,11 +450,16 @@ fn apply_cancel_resource_order(
             "only open market orders can be cancelled".to_string(),
         ));
     }
-    let wallet = verify_wallet_exists(state, &order.wallet_id)?.clone();
-    wallet.verify_permission(
+    let escrow_asset = match order.side {
+        ResourceMarketSide::Sell => EconomicAsset::Resource(order.dimension_id.clone()),
+        ResourceMarketSide::Buy => EconomicAsset::Resource(order.quote_dimension_id.clone()),
+    };
+    verify_asset_permission(
+        state,
+        &escrow_asset,
+        &order.wallet_id,
         actor_pubkey,
         WalletPermission::Send,
-        None,
         None,
         timestamp_ms,
     )?;
@@ -820,7 +834,13 @@ pub(crate) fn consume_resource_from_wallet(
         reason: reason.to_string(),
     };
     action.validate()?;
-    apply_vector_economy_action_inner(state, &action, actor_pubkey, timestamp_ms)
+    apply_vector_economy_action_inner_with_context(
+        state,
+        &action,
+        actor_pubkey,
+        timestamp_ms,
+        true,
+    )
 }
 
 /// Charges a deterministic workload cost to the first eligible wallet in
@@ -839,15 +859,16 @@ pub(crate) fn consume_resource_from_actor(
     }
     let mut payer_wallet_id = None;
     for wallet in state.wallets.values() {
-        if wallet
-            .verify_permission(
-                actor_pubkey,
-                WalletPermission::Send,
-                None,
-                Some(amount),
-                timestamp_ms,
-            )
-            .is_err()
+        if wallet.approval_threshold > 1
+            || wallet
+                .verify_permission(
+                    actor_pubkey,
+                    WalletPermission::Send,
+                    None,
+                    Some(amount),
+                    timestamp_ms,
+                )
+                .is_err()
         {
             continue;
         }
@@ -992,6 +1013,22 @@ pub(crate) fn apply_vector_economy_action_inner(
     action: &VectorEconomyAction,
     actor_pubkey: &str,
     timestamp_ms: u64,
+) -> EResult<()> {
+    apply_vector_economy_action_inner_with_context(
+        state,
+        action,
+        actor_pubkey,
+        timestamp_ms,
+        false,
+    )
+}
+
+fn apply_vector_economy_action_inner_with_context(
+    state: &mut NetworkLedgerState,
+    action: &VectorEconomyAction,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+    enclosing_debit_preapproved: bool,
 ) -> EResult<()> {
     match action {
         VectorEconomyAction::RegisterDimension {
@@ -1142,10 +1179,12 @@ pub(crate) fn apply_vector_economy_action_inner(
             })?;
             let from = verify_wallet_exists(state, from_wallet_id)?.clone();
             let to = verify_wallet_exists(state, to_wallet_id)?.clone();
-            from.verify_permission(
+            verify_asset_permission(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                from_wallet_id,
                 actor_pubkey,
                 WalletPermission::Send,
-                None,
                 Some(*amount),
                 timestamp_ms,
             )?;
@@ -1225,6 +1264,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 Some(*amount),
                 timestamp_ms,
             )?;
+            if wallet.approval_threshold > 1 && !enclosing_debit_preapproved {
+                return Err(EvechainError::Authorization(format!(
+                    "wallet {} requires {} approvals for resource consumption",
+                    wallet.wallet_id, wallet.approval_threshold
+                )));
+            }
             debit_asset(
                 state,
                 &EconomicAsset::Resource(dimension_id.clone()),
@@ -1740,11 +1785,19 @@ pub(crate) fn apply_vector_economy_action_inner(
                 )));
             }
             verify_asset_exists(state, asset)?;
-            verify_wallet_exists(state, payout_wallet_id)?;
             verify_asset_permission(
                 state,
                 asset,
                 wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(*amount),
+                timestamp_ms,
+            )?;
+            verify_asset_permission(
+                state,
+                asset,
+                payout_wallet_id,
                 actor_pubkey,
                 WalletPermission::Send,
                 Some(*amount),
@@ -1808,6 +1861,12 @@ pub(crate) fn apply_vector_economy_action_inner(
             if *loss > max_loss || *loss > projection.principal {
                 return Err(EvechainError::Validation(
                     "projection loss exceeds its committed loss limit".to_string(),
+                ));
+            }
+            if *gain > projection.principal {
+                return Err(EvechainError::Validation(
+                    "projection gain exceeds the payout wallet's consented principal limit"
+                        .to_string(),
                 ));
             }
             let payout = projection.principal.checked_sub(*loss).ok_or_else(|| {
@@ -2070,16 +2129,16 @@ pub(crate) fn apply_vector_economy_action_inner(
                     EvechainError::Validation("insurance premium rounding overflow".to_string())
                 })?
             };
+            verify_asset_permission(
+                state,
+                &pool.asset,
+                insured_wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                Some(premium),
+                timestamp_ms,
+            )?;
             if premium > 0 {
-                verify_asset_permission(
-                    state,
-                    &pool.asset,
-                    insured_wallet_id,
-                    actor_pubkey,
-                    WalletPermission::Send,
-                    Some(premium),
-                    timestamp_ms,
-                )?;
                 move_asset(
                     state,
                     &pool.asset,
@@ -2412,6 +2471,45 @@ mod tests {
     }
 
     #[test]
+    fn resource_debits_fail_closed_when_wallet_multisig_is_required() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 1_000,
+            unit_value_base: 1,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_a".to_string(),
+            amount: 100,
+        };
+        apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+        state.wallets.get_mut("wallet_a").unwrap().approval_threshold = 2;
+
+        let transfer = VectorEconomyAction::TransferResource {
+            dimension_id: "compute".to_string(),
+            from_wallet_id: "wallet_a".to_string(),
+            to_wallet_id: "wallet_b".to_string(),
+            amount: 10,
+        };
+        let result = apply_vector_economy_action(&mut state, &transfer, "actor", 3);
+        assert!(matches!(
+            result,
+            Err(EvechainError::Authorization(_))
+        ));
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            100
+        );
+        assert_eq!(state.resource_balances.get("wallet_b"), None);
+        verify_resource_supply_conservation(&state, "compute").unwrap();
+    }
+
+    #[test]
     fn resource_dimension_issuance_and_stake_exit_preserve_supply() {
         let mut state = test_state();
         let register = VectorEconomyAction::RegisterDimension {
@@ -2585,6 +2683,29 @@ mod tests {
             5,
         )
         .unwrap();
+        state
+            .wallets
+            .insert("wallet_c".to_string(), test_wallet("wallet_c", "actor"));
+        let unauthorized_projection = VectorEconomyAction::CreateProjection {
+            projection_id: "projection_unauthorized".to_string(),
+            wallet_id: "wallet_a".to_string(),
+            asset: EconomicAsset::Resource("energy".to_string()),
+            amount: 100,
+            payout_wallet_id: "wallet_b".to_string(),
+            settlement_after_ms: 100,
+            max_loss_bps: 1_000,
+        };
+        let unauthorized_result = apply_vector_economy_action(
+            &mut state,
+            &unauthorized_projection,
+            "actor",
+            10,
+        );
+        assert!(matches!(
+            unauthorized_result,
+            Err(EvechainError::Authorization(_))
+        ));
+
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::CreateProjection {
@@ -2592,7 +2713,7 @@ mod tests {
                 wallet_id: "wallet_a".to_string(),
                 asset: EconomicAsset::Resource("energy".to_string()),
                 amount: 100,
-                payout_wallet_id: "wallet_b".to_string(),
+                payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 1_000,
             },
@@ -2618,6 +2739,22 @@ mod tests {
         assert_eq!(pool.total_premiums, 10);
         assert_eq!(pool.provider_rewards_accrued.get("wallet_b"), Some(&5));
         assert_eq!(state.insurance_coverages["coverage_1"].premium_paid, 10);
+
+        let excessive_gain = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::SettleProjection {
+                projection_id: "projection_1".to_string(),
+                gain: 101,
+                loss: 0,
+                outcome_tag: "over-limit-gain".to_string(),
+            },
+            "actor",
+            100,
+        );
+        assert!(matches!(
+            excessive_gain,
+            Err(EvechainError::Validation(_))
+        ));
 
         apply_vector_economy_action(
             &mut state,

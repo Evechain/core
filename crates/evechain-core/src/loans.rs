@@ -112,40 +112,24 @@ fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
         .unwrap_or(0)
 }
 
-/// Computes a deterministic, evidence-based AuthRatio. AI may recommend risk
-/// parameters off-chain, but cannot override this consensus-visible score.
-/// Produces one wallet-wide AuthRatio issuance profile from all token contexts.
-/// Per-token profiles are confidence-weighted and then averaged, so adding more
-/// token IDs cannot multiply a wallet's daily AuthRatio emission allowance.
+/// Computes one wallet-wide trust score from token contexts.
+/// The conservative minimum prevents adding token IDs from diluting a low-trust
+/// signal. Confidence is averaged independently and remains zero until there is
+/// attributable evidence; an unproven wallet still starts at 100% trust.
 pub fn compute_wallet_auth_ratio_score_confidence(
     state: &NetworkLedgerState,
     wallet_ref: &str,
     timestamp_ms: u64,
 ) -> EResult<(u16, u16)> {
     let wallet = verify_wallet_exists(state, wallet_ref)?;
-    let mut weighted_score_sum = 0u128;
+    let mut wallet_score = 10_000u16;
     let mut confidence_sum = 0u128;
     let mut contributing_profiles = 0u128;
 
     for token in state.tokens.values() {
         let profile =
             compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
-        if profile.confidence_bps == 0 {
-            continue;
-        }
-        weighted_score_sum = weighted_score_sum
-            .checked_add(
-                (profile.score_bps as u128)
-                    .checked_mul(profile.confidence_bps as u128)
-                    .ok_or_else(|| {
-                        EvechainError::Validation(
-                            "global AuthRatio score weighting overflow".to_string(),
-                        )
-                    })?,
-            )
-            .ok_or_else(|| {
-                EvechainError::Validation("global AuthRatio score aggregation overflow".to_string())
-            })?;
+        wallet_score = wallet_score.min(profile.score_bps);
         confidence_sum = confidence_sum
             .checked_add(profile.confidence_bps as u128)
             .ok_or_else(|| {
@@ -158,12 +142,11 @@ pub fn compute_wallet_auth_ratio_score_confidence(
         })?;
     }
 
-    if contributing_profiles == 0 || confidence_sum == 0 {
-        return Ok((0, 0));
+    if contributing_profiles == 0 {
+        return Ok((10_000, 0));
     }
-    let score = weighted_score_sum / confidence_sum;
     let confidence = confidence_sum / contributing_profiles;
-    Ok((score.min(10_000) as u16, confidence.min(10_000) as u16))
+    Ok((wallet_score, confidence.min(10_000) as u16))
 }
 
 pub fn compute_auth_ratio_profile(
@@ -280,6 +263,22 @@ pub fn compute_auth_ratio_profile(
             loan.borrower_wallet_id == wallet.wallet_id && loan.token_id == token.token_id
         }) {
             let weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
+            recent_default_weights
+                .entry(loan.loan_id.clone())
+                .and_modify(|current| *current = (*current).max(weight))
+                .or_insert(weight);
+        }
+    }
+    for loan in state.loans.values().filter(|loan| {
+        loan.borrower_wallet_id == wallet.wallet_id
+            && loan.token_id == token.token_id
+            && loan.status == LoanStatus::Active
+    }) {
+        if let Some(maturity_at_ms) = loan
+            .maturity_at_ms
+            .filter(|maturity| *maturity >= cutoff && *maturity <= timestamp_ms)
+        {
+            let weight = auth_ratio_decay_weight_bps(timestamp_ms, maturity_at_ms);
             recent_default_weights
                 .entry(loan.loan_id.clone())
                 .and_modify(|current| *current = (*current).max(weight))
@@ -537,8 +536,8 @@ pub fn compute_auth_ratio_profile(
     }
 
     // The score is a 90-day rolling reliability index, not a permanent account
-    // balance. No-history wallets start unproven; confidence is calculated
-    // separately and gates all economic advantages.
+    // balance. Wallets start at full trust, while zero confidence prevents
+    // unproven wallets from receiving evidence-based economic advantages.
     let activity_weight_bps = active_day_weights
         .values()
         .copied()
@@ -587,12 +586,14 @@ pub fn compute_auth_ratio_profile(
     let penalty = default_penalty
         .saturating_add(early_unstake_penalty)
         .saturating_add(projection_penalty);
-    let score = activity_score
+    let positive_evidence_score = activity_score
         .saturating_add(breadth_score)
         .saturating_add(repayment_score)
         .saturating_add(projection_score)
-        .saturating_add(network_participation_score)
+        .saturating_add(network_participation_score);
+    let score = 10_000u128
         .saturating_sub(penalty)
+        .saturating_add(positive_evidence_score)
         .min(10_000);
 
     // Confidence rewards evidence diversity, not merely raw transaction count.
@@ -1227,6 +1228,22 @@ pub fn apply_create_loan(
         ));
     }
 
+    let borrower_ok = borrower
+        .verify_permission(
+            actor_pubkey,
+            WalletPermission::LoanInteract,
+            Some(&token.token_id),
+            Some(principal),
+            timestamp_ms,
+        )
+        .is_ok();
+    if !borrower_ok {
+        return Err(EvechainError::Authorization(
+            "loan creation requires explicit borrower wallet LoanInteract authorization; lender authorization alone cannot create borrower obligations"
+                .to_string(),
+        ));
+    }
+
     let unsecured_principal = principal.saturating_sub(collateral);
     if unsecured_principal > 0 {
         let capacity = compute_borrowing_power_with_reserved_balance(
@@ -1246,37 +1263,6 @@ pub fn apply_create_loan(
                 capacity.auth_confidence_bps
             )));
         }
-    }
-
-    let lender_ok = lender
-        .verify_permission(
-            actor_pubkey,
-            WalletPermission::LoanInteract,
-            Some(&token.token_id),
-            Some(principal),
-            timestamp_ms,
-        )
-        .is_ok();
-    let borrower_ok = borrower
-        .verify_permission(
-            actor_pubkey,
-            WalletPermission::LoanInteract,
-            Some(&token.token_id),
-            Some(collateral),
-            timestamp_ms,
-        )
-        .is_ok();
-    if !lender_ok && !borrower_ok {
-        return Err(EvechainError::Authorization(
-            "loan creation requires lender or borrower wallet LoanInteract authorization"
-                .to_string(),
-        ));
-    }
-    if collateral > 0 && !borrower_ok {
-        return Err(EvechainError::Authorization(
-            "locking borrower collateral requires borrower wallet LoanInteract authorization"
-                .to_string(),
-        ));
     }
 
     let nonce = (state.loans.len() as u64)
@@ -1979,6 +1965,147 @@ mod loan_obligation_tests {
         assert_eq!(tag.holdings.get("wallet_recipient"), Some(&150));
         assert_eq!(tag.status, LoanObligationStatus::Active);
     }
+    fn test_wallet(wallet_id: &str, owner_pubkey: &str) -> WalletEntity {
+        WalletEntity {
+            wallet_id: wallet_id.to_string(),
+            name: wallet_id.to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: owner_pubkey.to_string(),
+            authorized_keys: BTreeMap::new(),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    fn test_token() -> TokenEntity {
+        TokenEntity {
+            token_id: "token_1".to_string(),
+            name: "Test Token".to_string(),
+            symbol: "TST".to_string(),
+            wallet_id: "wallet_lender".to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            dimensions: TOKEN_VECTOR_DIMENSIONS,
+            schema_version: TOKEN_SCHEMA_VERSION,
+            initial_vector: TokenVector::zero(),
+            total_supply: 0,
+            max_supply: 1_000_000,
+            unlimited_supply: false,
+            drain_bps: 0,
+            purpose: "test".to_string(),
+            external_monetary_value: String::new(),
+            authority_pubkey: "lender".to_string(),
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn new_wallet_starts_at_full_auth_ratio_with_zero_evidence_confidence() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_new".to_string(),
+            test_wallet("wallet_new", "new-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+
+        let profile = compute_auth_ratio_profile(&state, "wallet_new", "token_1", 100).unwrap();
+        assert_eq!(profile.score_bps, 10_000);
+        assert_eq!(profile.confidence_bps, 0);
+        assert_eq!(
+            compute_wallet_auth_ratio_score_confidence(&state, "wallet_new", 100).unwrap(),
+            (10_000, 0)
+        );
+    }
+
+    #[test]
+    fn overdue_active_loan_reduces_wallet_auth_ratio_inside_the_rolling_window() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_borrower".to_string(),
+            test_wallet("wallet_borrower", "borrower"),
+        );
+        state.wallets.insert(
+            "wallet_lender".to_string(),
+            test_wallet("wallet_lender", "lender"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+        state.loans.insert(
+            "loan_overdue".to_string(),
+            VLoanEntity {
+                loan_id: "loan_overdue".to_string(),
+                name: "Overdue loan".to_string(),
+                token_id: "token_1".to_string(),
+                collateral_token_id: "token_1".to_string(),
+                lender_wallet_id: "wallet_lender".to_string(),
+                borrower_wallet_id: "wallet_borrower".to_string(),
+                lender_pubkey: "lender".to_string(),
+                borrower_pubkey: "borrower".to_string(),
+                principal: 100,
+                disbursed_amount: 100,
+                obligations_recovered: 0,
+                collateral_locked: 0,
+                repaid_amount: 0,
+                accrued_interest: 0,
+                interest_bps: 0,
+                maturity_at_ms: Some(100),
+                defaulted: false,
+                repayment_history: Vec::new(),
+                status: LoanStatus::Active,
+                creator_pubkey: "lender".to_string(),
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        let profile =
+            compute_auth_ratio_profile(&state, "wallet_borrower", "token_1", 100).unwrap();
+        assert_eq!(profile.score_bps, 7_000);
+        assert_eq!(profile.default_count, 1);
+        assert_eq!(
+            compute_wallet_auth_ratio_score_confidence(&state, "wallet_borrower", 100)
+                .unwrap()
+                .0,
+            7_000
+        );
+    }
+
+    #[test]
+    fn unsecured_loan_creation_requires_borrower_consent_even_with_lender_authority() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_lender".to_string(),
+            test_wallet("wallet_lender", "lender"),
+        );
+        state.wallets.insert(
+            "wallet_borrower".to_string(),
+            test_wallet("wallet_borrower", "borrower"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+
+        let result = apply_create_loan(
+            &mut state,
+            "Unsecured loan",
+            "token_1",
+            "wallet_lender",
+            "wallet_borrower",
+            100,
+            0,
+            500,
+            Some(10_000),
+            "lender",
+            1,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert!(state.loans.is_empty());
+    }
+
     #[test]
     fn auth_ratio_decay_is_smooth_and_reaches_zero_at_window_end() {
         let now = AUTH_RATIO_WINDOW_MS * 2;
