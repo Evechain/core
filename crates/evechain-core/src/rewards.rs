@@ -149,7 +149,6 @@ fn node_host_wallets(
     recipients
 }
 
-
 fn distribute_pool(
     state: &mut NetworkLedgerState,
     token_id: &str,
@@ -171,7 +170,13 @@ fn distribute_pool(
         if amount == 0 {
             continue;
         }
-        crate::economy::credit_token_balance_staged(state, token_id, wallet_id, amount, timestamp_ms)?;
+        crate::economy::credit_token_balance_staged(
+            state,
+            token_id,
+            wallet_id,
+            amount,
+            timestamp_ms,
+        )?;
         paid = paid
             .checked_add(amount)
             .ok_or_else(|| EvechainError::Validation("reward allocation overflow".to_string()))?;
@@ -199,15 +204,8 @@ pub fn distribute_transfer_fee(
     timestamp_ms: u64,
 ) -> EResult<Vec<ResourceRewardAllocation>> {
     let mut staged = state.clone();
-    let allocations = distribute_transfer_fee_inner(
-        &mut staged,
-        token,
-        from,
-        to,
-        scope,
-        fee,
-        timestamp_ms,
-    )?;
+    let allocations =
+        distribute_transfer_fee_inner(&mut staged, token, from, to, scope, fee, timestamp_ms)?;
     if !crate::supply::verify_token_supply_conservation(&staged, &token.token_id)? {
         return Err(EvechainError::Validation(
             "token supply conservation failed during reward distribution".to_string(),
