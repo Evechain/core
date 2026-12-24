@@ -2228,6 +2228,59 @@ mod loan_obligation_tests {
     }
 
     #[test]
+    fn loan_creation_rolls_back_collateral_when_event_commit_fails() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_lender".to_string(),
+            test_wallet("wallet_lender", "lender"),
+        );
+        state.wallets.insert(
+            "wallet_borrower".to_string(),
+            test_wallet("wallet_borrower", "borrower"),
+        );
+        let mut token = test_token();
+        token.total_supply = 100;
+        token.initial_vector = TokenVector::new_four(100, 0, 0, 0);
+        state.tokens.insert("token_1".to_string(), token);
+        let balance_key =
+            NetworkLedgerState::balance_key("token_1", "wallet_borrower");
+        state.balances.insert(
+            balance_key,
+            TokenBalanceRecord {
+                token_id: "token_1".to_string(),
+                wallet_id: "wallet_borrower".to_string(),
+                vector: TokenVector::new_four(100, 0, 0, 0),
+                updated_at_ms: 0,
+                version: 1,
+            },
+        );
+        state.logical_clock = u64::MAX;
+        let before_balances = state.balances.clone();
+        let before_events = state.events.clone();
+
+        let result = apply_create_loan(
+            &mut state,
+            "Atomic loan",
+            "token_1",
+            "wallet_lender",
+            "wallet_borrower",
+            10,
+            10,
+            0,
+            Some(1_000),
+            "borrower",
+            1,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Validation(_))));
+        assert!(state.loans.is_empty());
+        assert_eq!(state.balances, before_balances);
+        assert_eq!(state.events, before_events);
+        assert_eq!(state.logical_clock, u64::MAX);
+        verify_token_supply_conservation(&state, "token_1").unwrap();
+    }
+
+    #[test]
     fn auth_ratio_decay_is_smooth_and_reaches_zero_at_window_end() {
         let now = AUTH_RATIO_WINDOW_MS * 2;
         let halfway = AUTH_RATIO_WINDOW_MS / 2;

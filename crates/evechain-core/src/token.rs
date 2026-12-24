@@ -1264,6 +1264,33 @@ mod transfer_vector_approval_tests {
     }
 
     #[test]
+    fn token_authority_cannot_increase_holder_dimensions_when_wallet_is_frozen() {
+        let mut state = state_with_authorization_test_token(1);
+        state.wallets.get_mut("wallet-a").unwrap().receive_policy =
+            WalletReceivePolicy::Frozen;
+        let result = apply_adjust_non_transferable_dimensions(
+            &mut state,
+            "token-1",
+            "wallet-a",
+            Some(25),
+            None,
+            "authority issuance",
+            "actor",
+            1,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(
+            state
+                .get_balance("token-1", "wallet-a")
+                .unwrap()
+                .vector
+                .auth_ratio_au,
+            20
+        );
+    }
+
+    #[test]
     fn token_authority_cannot_reduce_holder_dimensions_without_wallet_consent() {
         let mut state = state_with_authorization_test_token(2);
         let result = apply_adjust_non_transferable_dimensions(
