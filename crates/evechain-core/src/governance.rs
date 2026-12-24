@@ -785,6 +785,165 @@ mod tests {
         Ok(())
     }
 
+    fn legacy_projection_migration_state(escrow_amount: u128) -> EResult<NetworkLedgerState> {
+        let mut genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "legacy-projection-migration",
+            "Legacy Projection Migration",
+            Vec::new(),
+        );
+        genesis.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
+        let mut state = NetworkLedgerState::try_new(&genesis)?;
+        state.wallets.insert(
+            "wallet_investor".to_string(),
+            WalletEntity {
+                wallet_id: "wallet_investor".to_string(),
+                name: "Investor".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "investor-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+        state.resource_dimensions.insert(
+            "energy".to_string(),
+            ResourceDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "wallet_investor".to_string(),
+                max_supply: 1_000,
+                total_supply: 100,
+                total_consumed: 0,
+                unit_value_base: 1,
+                market_price_base: None,
+                market_price_updated_at_ms: None,
+                transferable: true,
+                created_at_ms: 1,
+                created_by: "investor-owner".to_string(),
+                version: 1,
+            },
+        );
+        let escrow_wallet_id = crate::economy::projection_escrow_wallet_id("projection_legacy");
+        state.resource_balances.insert(
+            escrow_wallet_id.clone(),
+            ResourceVectorBalance {
+                wallet_id: escrow_wallet_id,
+                vector: ResourceVector::new_four(0, 0, escrow_amount, 0),
+                updated_at_ms: 100,
+                version: 1,
+            },
+        );
+        state.projections.insert(
+            "projection_legacy".to_string(),
+            ProjectionPosition {
+                projection_id: "projection_legacy".to_string(),
+                wallet_id: "wallet_investor".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                principal: 100,
+                payout_wallet_id: "legacy-payout-wallet".to_string(),
+                payout_mandate: ProjectionPayoutMandate::default(),
+                created_at_ms: 100,
+                settlement_after_ms: 500,
+                max_loss_bps: 2_000,
+                status: ProjectionStatus::Active,
+                loss_amount: 0,
+                gain_amount: 0,
+                outcome_tag: None,
+                outcome_hash: None,
+                outcome_evidence_ref: None,
+                outcome_evidence_hash: None,
+                version: 1,
+            },
+        );
+        state.insurance_coverages.insert(
+            "coverage_legacy".to_string(),
+            InsuranceCoverage {
+                coverage_id: "coverage_legacy".to_string(),
+                pool_id: "pool_legacy".to_string(),
+                insured_wallet_id: "wallet_investor".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_legacy".to_string(),
+                coverage_amount: 50,
+                premium_paid: 2,
+                claims_paid: 0,
+                active: true,
+                created_at_ms: 100,
+                version: 1,
+            },
+        );
+        Ok(state)
+    }
+
+    #[test]
+    fn v2_2_migration_refunds_legacy_projections_and_deactivates_coverage() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(100)?;
+        let report = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        )?;
+
+        assert_eq!(
+            report.cancelled_legacy_projections,
+            vec!["projection_legacy".to_string()]
+        );
+        assert_eq!(
+            report.deactivated_projection_coverages,
+            vec!["coverage_legacy".to_string()]
+        );
+        assert_eq!(
+            report.refunded_balances.get("RESOURCE:energy:wallet_investor:projection_legacy"),
+            Some(&"100".to_string())
+        );
+        assert_eq!(
+            state.projections["projection_legacy"].status,
+            ProjectionStatus::Cancelled
+        );
+        assert_eq!(
+            state.projections["projection_legacy"].outcome_tag.as_deref(),
+            Some("cancelled:legacy-payout-mandate-required")
+        );
+        assert!(!state.insurance_coverages["coverage_legacy"].active);
+        assert_eq!(
+            state
+                .resource_balances
+                .get("wallet_investor")
+                .unwrap()
+                .vector
+                .get("energy"),
+            100
+        );
+        assert_eq!(
+            crate::economy::asset_balance(
+                &state,
+                &EconomicAsset::Resource("energy".to_string()),
+                &crate::economy::projection_escrow_wallet_id("projection_legacy"),
+            ),
+            0
+        );
+        assert!(crate::economy::verify_resource_supply_conservation(&state, "energy")?);
+        Ok(())
+    }
+
+    #[test]
+    fn v2_2_migration_fails_atomically_when_legacy_escrow_is_inconsistent() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(99)?;
+        let before = state.clone();
+        let result = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        );
+        assert!(result.is_err());
+        assert_eq!(state, before);
+        Ok(())
+    }
+
     #[test]
     fn upgrade_schedule_requires_monotonic_version_hashes_and_delay() -> EResult<()> {
         let mut schedule = ProtocolUpgradeSchedule {
