@@ -149,23 +149,52 @@ fn node_host_wallets(
     recipients
 }
 
+fn eligible_reward_recipients(
+    state: &NetworkLedgerState,
+    recipients: &BTreeMap<String, String>,
+    source_wallet_id: &str,
+    actor_pubkey: &str,
+) -> BTreeMap<String, String> {
+    recipients
+        .iter()
+        .filter(|(wallet_id, _)| {
+            crate::economy::verify_wallet_receive_policy(
+                state,
+                wallet_id,
+                source_wallet_id,
+                actor_pubkey,
+            )
+            .is_ok()
+        })
+        .map(|(wallet_id, pubkey)| (wallet_id.clone(), pubkey.clone()))
+        .collect()
+}
+
 fn distribute_pool(
     state: &mut NetworkLedgerState,
     token_id: &str,
     role: &str,
     pool: u128,
     recipients: &BTreeMap<String, String>,
+    source_wallet_id: &str,
+    actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(u128, Vec<ResourceRewardAllocation>)> {
-    if pool == 0 || recipients.is_empty() {
+    let eligible = eligible_reward_recipients(
+        state,
+        recipients,
+        source_wallet_id,
+        actor_pubkey,
+    );
+    if pool == 0 || eligible.is_empty() {
         return Ok((0, Vec::new()));
     }
-    let count = recipients.len() as u128;
+    let count = eligible.len() as u128;
     let each = pool / count;
     let remainder = (pool % count) as usize;
     let mut paid = 0u128;
     let mut allocations = Vec::new();
-    for (index, (wallet_id, pubkey)) in recipients.iter().enumerate() {
+    for (index, (wallet_id, pubkey)) in eligible.iter().enumerate() {
         let amount = each + if index < remainder { 1 } else { 0 };
         if amount == 0 {
             continue;
@@ -288,6 +317,8 @@ fn distribute_transfer_fee_inner(
             role,
             pool,
             &recipients,
+            &from.wallet_id,
+            &from.owner_pubkey,
             timestamp_ms,
         )?;
         paid_total = paid_total
@@ -347,6 +378,97 @@ fn distribute_transfer_fee_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_wallet(wallet_id: &str, owner_pubkey: &str) -> WalletEntity {
+        WalletEntity {
+            wallet_id: wallet_id.to_string(),
+            name: wallet_id.to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: owner_pubkey.to_string(),
+            authorized_keys: BTreeMap::new(),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    fn test_state() -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "reward-receive-policy-test",
+            "Reward Receive Policy Test",
+            Vec::new(),
+        );
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    #[test]
+    fn reward_allocations_skip_frozen_and_unapproved_restricted_wallets() {
+        let mut state = test_state();
+        state.wallets.insert(
+            "source".to_string(),
+            test_wallet("source", "source-owner"),
+        );
+        state.wallets.insert(
+            "open".to_string(),
+            test_wallet("open", "open-owner"),
+        );
+        state.wallets.insert(
+            "frozen".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Frozen,
+                ..test_wallet("frozen", "frozen-owner")
+            },
+        );
+        state.wallets.insert(
+            "restricted-allowed".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Restricted {
+                    allowed_senders: std::collections::BTreeSet::from([
+                        "source".to_string(),
+                    ]),
+                },
+                ..test_wallet("restricted-allowed", "restricted-owner")
+            },
+        );
+        state.wallets.insert(
+            "restricted-denied".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Restricted {
+                    allowed_senders: std::collections::BTreeSet::from([
+                        "someone-else".to_string(),
+                    ]),
+                },
+                ..test_wallet("restricted-denied", "denied-owner")
+            },
+        );
+
+        let recipients = BTreeMap::from([
+            ("open".to_string(), "open-owner".to_string()),
+            ("frozen".to_string(), "frozen-owner".to_string()),
+            (
+                "restricted-allowed".to_string(),
+                "restricted-owner".to_string(),
+            ),
+            (
+                "restricted-denied".to_string(),
+                "denied-owner".to_string(),
+            ),
+        ]);
+
+        let eligible =
+            eligible_reward_recipients(&state, &recipients, "source", "source-owner");
+        assert_eq!(
+            eligible.keys().cloned().collect::<std::collections::BTreeSet<_>>(),
+            std::collections::BTreeSet::from([
+                "open".to_string(),
+                "restricted-allowed".to_string(),
+            ])
+        );
+    }
 
     #[test]
     fn scoped_reward_basis_points_sum_to_full_drain() {
