@@ -69,6 +69,33 @@ pub fn apply_create_token(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(TokenEntity, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_create_token_inner(
+        &mut staged, wallet_ref, name, symbol, dimensions, initial_vector, max_supply,
+        unlimited_supply, drain_bps, purpose, external_monetary_value, ghost, actor_pubkey,
+        timestamp_ms,
+    )?;
+    *state = staged;
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_create_token_inner(
+    state: &mut NetworkLedgerState,
+    wallet_ref: &str,
+    name: &str,
+    symbol: &str,
+    dimensions: usize,
+    initial_vector: TokenVector,
+    max_supply: u128,
+    unlimited_supply: bool,
+    drain_bps: u16,
+    purpose: &str,
+    external_monetary_value: &str,
+    ghost: bool,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(TokenEntity, LedgerEvent)> {
     if dimensions != TOKEN_VECTOR_DIMENSIONS {
         return Err(EvechainError::DimensionInvariant(format!(
             "token dimensions must be exactly 3 [token, authratio(au), energy], got {dimensions}"
@@ -161,6 +188,12 @@ pub fn apply_create_token(
                 wallet.name
             )));
             }
+            crate::economy::verify_wallet_receive_policy(
+                state,
+                &wallet.wallet_id,
+                &wallet.wallet_id,
+                actor_pubkey,
+            )?;
             let tid = derive_token_id(&wallet.wallet_id, &clean_symbol);
             (
                 tid,
@@ -995,6 +1028,17 @@ pub fn apply_adjust_non_transferable_dimensions(
     // holder's wallet consent for reductions; increases remain token-authority
     // issuance. Parentless ghost custody remains controlled by its authority.
     if target_wallet_id != expected_ghost_custody {
+        let increases_auth_ratio = new_auth_ratio_au
+            .is_some_and(|new_value| new_value > before.vector.auth_ratio_au);
+        let increases_energy = new_energy.is_some_and(|new_value| new_value > before.vector.energy);
+        if increases_auth_ratio || increases_energy {
+            crate::economy::verify_wallet_receive_policy(
+                &staged,
+                &target_wallet_id,
+                &token.wallet_id,
+                actor_pubkey,
+            )?;
+        }
         if let Some(new_value) = new_auth_ratio_au {
             if new_value < before.vector.auth_ratio_au {
                 crate::economy::verify_asset_permission(

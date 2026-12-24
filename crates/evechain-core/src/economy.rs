@@ -1166,7 +1166,12 @@ pub(crate) fn apply_vector_economy_action_inner(
                 Some(*amount),
                 timestamp_ms,
             )?;
-            verify_wallet_exists(state, to_wallet_id)?;
+            verify_wallet_receive_policy(
+                state,
+                to_wallet_id,
+                &dimension.issuer_wallet_id,
+                actor_pubkey,
+            )?;
             let next_supply = dimension
                 .total_supply
                 .checked_add(*amount)
@@ -2637,6 +2642,33 @@ mod tests {
             .wallets
             .insert("wallet_b".to_string(), test_wallet("wallet_b", "actor_b"));
         state
+    }
+
+    #[test]
+    fn resource_issuance_respects_frozen_destination_wallets() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 1_000,
+            unit_value_base: 1,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        state.wallets.get_mut("wallet_b").unwrap().receive_policy = WalletReceivePolicy::Frozen;
+
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_b".to_string(),
+            amount: 100,
+        };
+        let result = apply_vector_economy_action(&mut state, &issue, "actor", 2);
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(state.resource_balances.get("wallet_b"), None);
+        assert_eq!(state.resource_dimensions["compute"].total_supply, 0);
+        verify_resource_supply_conservation(&state, "compute").unwrap();
     }
 
     #[test]

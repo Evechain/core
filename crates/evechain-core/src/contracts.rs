@@ -242,6 +242,20 @@ pub fn apply_execute_contract(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(VContractEntity, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_execute_contract_inner(&mut staged, contract_ref, action, args, actor_pubkey, timestamp_ms)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_execute_contract_inner(
+    state: &mut NetworkLedgerState,
+    contract_ref: &str,
+    action: &str,
+    args: serde_json::Value,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(VContractEntity, LedgerEvent)> {
     require_participant_scope_at(
         state,
         actor_pubkey,

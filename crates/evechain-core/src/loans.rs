@@ -1273,6 +1273,29 @@ pub fn apply_create_loan(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(VLoanEntity, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_create_loan_inner(
+        &mut staged, name, token_ref, lender_wallet_ref, borrower_wallet_ref, principal,
+        collateral, interest_bps, maturity_at_ms, actor_pubkey, timestamp_ms,
+    )?;
+    *state = staged;
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_create_loan_inner(
+    state: &mut NetworkLedgerState,
+    name: &str,
+    token_ref: &str,
+    lender_wallet_ref: &str,
+    borrower_wallet_ref: &str,
+    principal: u128,
+    collateral: u128,
+    interest_bps: u16,
+    maturity_at_ms: Option<u64>,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(VLoanEntity, LedgerEvent)> {
     if principal == 0 {
         return Err(EvechainError::Validation(
             "loan principal must be > 0".to_string(),
@@ -1414,6 +1437,20 @@ pub fn apply_create_loan(
 }
 
 pub fn apply_execute_loan(
+    state: &mut NetworkLedgerState,
+    loan_ref: &str,
+    action: &str,
+    amount: u128,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(VLoanEntity, Vec<LedgerEvent>)> {
+    let mut staged = state.clone();
+    let result = apply_execute_loan_inner(&mut staged, loan_ref, action, amount, actor_pubkey, timestamp_ms)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_execute_loan_inner(
     state: &mut NetworkLedgerState,
     loan_ref: &str,
     action: &str,
