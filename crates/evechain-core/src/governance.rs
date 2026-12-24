@@ -525,16 +525,20 @@ pub fn apply_protocol_upgrade_activation(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<LedgerEvent> {
-    let schedule = state.pending_protocol_upgrade.clone().ok_or_else(|| {
+    // The migration, protocol switch, history record and activation event form
+    // one state transition. Do not commit any of them until the final event has
+    // been constructed successfully.
+    let mut staged = state.clone();
+    let schedule = staged.pending_protocol_upgrade.clone().ok_or_else(|| {
         EvechainError::NotFound("no pending protocol upgrade is scheduled".to_string())
     })?;
-    let activation_height = state
+    let activation_height = staged
         .height
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
     if schedule.upgrade_id != upgrade_id
         || schedule.activation_height != activation_height
-        || schedule.from_protocol_version != state.protocol_version
+        || schedule.from_protocol_version != staged.protocol_version
         || schedule.to_protocol_version != PROTOCOL_VERSION
         || !is_protocol_version_supported(&schedule.to_protocol_version)
         || schedule.release_manifest_hash != release_manifest_hash
@@ -547,36 +551,36 @@ pub fn apply_protocol_upgrade_activation(
         ));
     }
 
-    let before = state.compute_state_root()?;
+    let before = staged.compute_state_root()?;
     let migration = apply_protocol_upgrade_migration(
-        state,
+        &mut staged,
         &schedule.migration_digest,
         timestamp_ms,
     )?;
-    state.protocol_version = schedule.to_protocol_version.clone();
-    state.protocol_upgrade_history.push(ProtocolUpgradeRecord {
+    staged.protocol_version = schedule.to_protocol_version.clone();
+    staged.protocol_upgrade_history.push(ProtocolUpgradeRecord {
         schedule: schedule.clone(),
         activated_height: activation_height,
         release_manifest_hash: release_manifest_hash.to_string(),
     });
-    state.pending_protocol_upgrade = None;
-    let after = state.compute_state_root()?;
-    let sequence = (state.events.len() as u64)
+    staged.pending_protocol_upgrade = None;
+    let after = staged.compute_state_root()?;
+    let sequence = (staged.events.len() as u64)
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
-    state.logical_clock = state
+    staged.logical_clock = staged
         .logical_clock
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let event = LedgerEvent::build(
         sequence,
-        state.latest_event_hash().into_iter().collect(),
-        &state.network_id,
+        staged.latest_event_hash().into_iter().collect(),
+        &staged.network_id,
         "protocol_upgrade",
         &schedule.upgrade_id,
         "PROTOCOL_UPGRADE_ACTIVATED",
         actor_pubkey,
-        state.logical_clock,
+        staged.logical_clock,
         timestamp_ms,
         serde_json::json!({
             "activation_height": activation_height,
@@ -587,7 +591,8 @@ pub fn apply_protocol_upgrade_activation(
         before,
         after,
     )?;
-    state.events.push(event.clone());
+    staged.events.push(event.clone());
+    *state = staged;
     Ok(event)
 }
 
