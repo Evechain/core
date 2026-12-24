@@ -271,6 +271,12 @@ fn apply_execute_contract_inner(
         timestamp_ms,
     )?;
     reject_nondeterministic_keys(&args)?;
+    // Keep the explicit Compute payer in the signed operation, but remove it
+    // from the arguments consumed by contract business logic.
+    let mut action_args = args.clone();
+    if let Some(object) = action_args.as_object_mut() {
+        object.remove("compute_payer_wallet_id");
+    }
 
     let mut contract = state
         .contracts
@@ -369,7 +375,7 @@ fn apply_execute_contract_inner(
     }
 
     if let Some(rule_tok) = contract.rules.get("token").and_then(|v| v.as_str()) {
-        if let Some(arg_tok) = args
+        if let Some(arg_tok) = action_args
             .get("token")
             .or_else(|| action_args.get("token_id"))
             .and_then(|v| v.as_str())
@@ -400,12 +406,6 @@ fn apply_execute_contract_inner(
     let execution_state_backup = state.clone();
     let mut compute_units = 0u128;
     let mut compute_payer_wallet: Option<String> = None;
-    // Keep payer selection in the signed operation, but do not expose this
-    // protocol field to contract action semantics or persisted contract state.
-    let mut action_args = args.clone();
-    if let Some(object) = action_args.as_object_mut() {
-        object.remove("compute_payer_wallet_id");
-    }
     let exec_result: EResult<()> = (|| {
         let input_bytes = canonical_json_bytes(&args)?.len() as u128;
         compute_units = 3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
@@ -680,7 +680,7 @@ fn apply_execute_contract_inner(
                 }),
             );
         } else if norm_action == "increment" {
-            let key = args
+            let key = action_args
                 .get("key")
                 .and_then(|v| v.as_str())
                 .unwrap_or("counter")
