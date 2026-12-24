@@ -380,9 +380,9 @@ pub fn apply_execute_contract(
     let mut compute_payer_wallet: Option<String> = None;
     let exec_result: EResult<()> = (|| {
         let input_bytes = canonical_json_bytes(&args)?.len() as u128;
-        compute_units = 3u128
-            .checked_add(input_bytes.div_ceil(32))
-            .ok_or_else(|| EvechainError::Validation("contract Compute cost overflow".to_string()))?;
+        compute_units = 3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
+            EvechainError::Validation("contract Compute cost overflow".to_string())
+        })?;
         compute_payer_wallet = crate::economy::consume_resource_from_actor(
             state,
             "compute",
