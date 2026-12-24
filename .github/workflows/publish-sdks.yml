@@ -335,6 +335,8 @@ jobs:
           retention-days: 7
 
   build-python-native:
+    # macOS hosted runners can remain unassigned on PRs; keep the full matrix for releases.
+    if: ${{ matrix.os != 'macos-latest' || github.event_name != 'pull_request' }}
     name: Build optional Python native wheels (${{ matrix.os }})
     needs: validate
     runs-on: ${{ matrix.os }}
