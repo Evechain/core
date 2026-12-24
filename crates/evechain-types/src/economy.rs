@@ -584,15 +584,41 @@ pub struct WalletTokenHolding {
     pub legacy_token_components: BTreeMap<String, String>,
 }
 
+/// A committed position whose underlying value is not freely spendable in
+/// the wallet's liquid balance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletLockedPosition {
+    pub kind: String,
+    pub position_id: String,
+    pub asset_id: String,
+    pub amount: String,
+    pub status: String,
+}
+
+/// A transferable loan-obligation tag held by this wallet. It is a liability
+/// annotation on assets, not a second debit or a second copy of the balance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletLoanObligation {
+    pub loan_id: String,
+    pub token_id: String,
+    pub held_amount: String,
+    pub total_outstanding: String,
+    pub due_at_ms: Option<u64>,
+    pub status: LoanObligationStatus,
+}
+
 /// The canonical wallet-facing balance view. It deliberately separates
-/// per-token asset holdings, the network numeraire, shared resources and the
-/// non-transferable trust score (served by the reputation endpoint).
+/// per-token asset holdings, the network numeraire, shared resources, locked
+/// positions and loan-obligation annotations. The non-transferable trust score
+/// is served separately by the reputation endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletAccountSnapshot {
     pub wallet_id: String,
     pub token_balances: BTreeMap<String, WalletTokenHolding>,
     pub native_token_balance: String,
     pub shared_resources: BTreeMap<String, String>,
+    pub locked_positions: Vec<WalletLockedPosition>,
+    pub loan_obligations: Vec<WalletLoanObligation>,
     pub valuation_time_ms: u64,
     pub token_balance_version: u64,
     pub resource_balance_version: u64,
