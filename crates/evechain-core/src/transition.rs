@@ -1195,6 +1195,11 @@ fn apply_network_operation_inner(
         }
     }
 
+    // Every economic operation is a network-wide ledger transition. Check
+    // all registered assets, not just the token/resource touched by this
+    // operation, before the staged state can be committed.
+    crate::supply::verify_all_economic_supply_conservation(state)?;
+
     Ok(TransitionOutcome {
         events,
         created_entities,
