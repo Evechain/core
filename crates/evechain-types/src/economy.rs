@@ -1427,4 +1427,55 @@ mod unified_resource_vector_tests {
         market_registry.get_mut("energy").unwrap().market_price_base = Some(5);
         assert_eq!(vector.magnitude_base_units(&market_registry).unwrap(), 360);
     }
+
+    #[test]
+    fn stale_or_future_market_prices_fall_back_to_committed_valuation() {
+        let mut authratio = dimension("authratio", ResourceDimensionKind::AuthRatio, 4);
+        authratio.market_price_base = Some(50);
+        authratio.market_price_updated_at_ms = Some(1_000);
+        let registry = BTreeMap::from([("authratio".to_string(), authratio)]);
+        let vector = ResourceVector::new_four(0, 0, 0, 10);
+
+        assert_eq!(
+            vector
+                .magnitude_base_units_at(&registry, 1_000)
+                .unwrap(),
+            500
+        );
+        assert_eq!(
+            vector
+                .magnitude_base_units_at(
+                    &registry,
+                    1_000 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
+                )
+                .unwrap(),
+            500
+        );
+        assert_eq!(
+            vector
+                .magnitude_base_units_at(
+                    &registry,
+                    1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
+                )
+                .unwrap(),
+            40
+        );
+        assert_eq!(
+            vector
+                .direction_bps_at(
+                    &registry,
+                    1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
+                )
+                .unwrap()
+                .get("authratio"),
+            Some(&10_000)
+        );
+
+        let mut future = registry.clone();
+        future.get_mut("authratio").unwrap().market_price_updated_at_ms = Some(2_000);
+        assert_eq!(
+            vector.magnitude_base_units_at(&future, 1_999).unwrap(),
+            40
+        );
+    }
 }
