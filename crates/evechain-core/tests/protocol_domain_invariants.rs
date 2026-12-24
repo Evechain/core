@@ -1285,8 +1285,8 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         evechain_core::economy::verify_resource_supply_conservation(&engine.state, "compute")
             .unwrap()
     );
+
     commit_operation(
-        &mut engine,
         &mut engine,
         &val_kp,
         &owner_kp,
@@ -1324,8 +1324,8 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         evechain_core::economy::verify_resource_supply_conservation(&engine.state, "energy")
             .unwrap()
     );
+
     // Reject nondeterministic rules on contract creation
-    let mut bad_rules = BTreeMap::new();
     let mut bad_rules = BTreeMap::new();
     bad_rules.insert(
         "http_call".to_string(),
