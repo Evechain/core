@@ -38,9 +38,7 @@ enum TokenVectorWire {
     },
     /// Legacy extensible ResourceVector JSON. Only the four canonical
     /// coordinates survive the fixed-schema migration.
-    LegacyResourceMap {
-        dimensions: BTreeMap<String, u128>,
-    },
+    LegacyResourceMap { dimensions: BTreeMap<String, u128> },
 }
 
 impl<'de> Deserialize<'de> for TokenVector {
@@ -225,20 +223,21 @@ impl TokenVector {
         before_to: &TokenVector,
         after_to: &TokenVector,
     ) -> VResult<()> {
-        let conserve = |before_a: u128, before_b: u128, after_a: u128, after_b: u128, name: &str| {
-            let before = before_a.checked_add(before_b).ok_or_else(|| {
-                VNetworkError::Validation(format!("{name} conservation check overflow"))
-            })?;
-            let after = after_a.checked_add(after_b).ok_or_else(|| {
-                VNetworkError::Validation(format!("{name} conservation check overflow"))
-            })?;
-            if before != after {
-                return Err(VNetworkError::DimensionInvariant(format!(
-                    "{name} must be conserved across a vector transfer"
-                )));
-            }
-            Ok(())
-        };
+        let conserve =
+            |before_a: u128, before_b: u128, after_a: u128, after_b: u128, name: &str| {
+                let before = before_a.checked_add(before_b).ok_or_else(|| {
+                    VNetworkError::Validation(format!("{name} conservation check overflow"))
+                })?;
+                let after = after_a.checked_add(after_b).ok_or_else(|| {
+                    VNetworkError::Validation(format!("{name} conservation check overflow"))
+                })?;
+                if before != after {
+                    return Err(VNetworkError::DimensionInvariant(format!(
+                        "{name} must be conserved across a vector transfer"
+                    )));
+                }
+                Ok(())
+            };
         conserve(
             before_from.compute,
             before_to.compute,
@@ -425,18 +424,15 @@ mod token_vector_schema_tests {
 
     #[test]
     fn legacy_three_coordinate_token_vectors_default_compute_to_zero() {
-        let vector: TokenVector = serde_json::from_str(
-            r#"{"token":10,"auth_ratio_au":30,"energy":20}"#,
-        )
-        .unwrap();
+        let vector: TokenVector =
+            serde_json::from_str(r#"{"token":10,"auth_ratio_au":30,"energy":20}"#).unwrap();
         assert_eq!(vector, TokenVector::new_four(10, 0, 20, 30));
     }
 
     #[test]
     fn legacy_resource_dimensions_outside_the_four_category_model_are_rejected() {
-        let result = serde_json::from_str::<TokenVector>(
-            r#"{"dimensions":{"token":10,"reputation":20}}"#,
-        );
+        let result =
+            serde_json::from_str::<TokenVector>(r#"{"dimensions":{"token":10,"reputation":20}}"#);
         assert!(result.is_err());
     }
 }
