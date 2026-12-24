@@ -2970,6 +2970,57 @@ mod tests {
         state
             .wallets
             .insert("wallet_c".to_string(), test_wallet("wallet_c", "actor"));
+        let payout_key = KeypairMaterial::generate("projection-payout");
+        for wallet_id in ["wallet_b", "wallet_c"] {
+            state
+                .wallets
+                .get_mut(wallet_id)
+                .unwrap()
+                .authorized_keys
+                .insert(
+                    payout_key.public_key_hex.clone(),
+                    WalletKeyBinding {
+                        public_key_hex: payout_key.public_key_hex.clone(),
+                        role: "projection-payout".to_string(),
+                        permissions: vec![WalletPermission::Send],
+                        allowed_token_ids: Vec::new(),
+                        max_amount_per_op: Some(100),
+                        expires_at_ms: Some(10_000),
+                        revoked: false,
+                        revoked_at_ms: None,
+                        pop_nonce: Some(format!("projection-payout-{wallet_id}")),
+                        added_by: "actor".to_string(),
+                        added_at_ms: 10,
+                    },
+                );
+        }
+        let make_mandate =
+            |state: &NetworkLedgerState, projection_id: &str, payout_wallet_id: &str| {
+                let mut mandate = ProjectionPayoutMandate {
+                    projection_id: projection_id.to_string(),
+                    destination_wallet_id: "wallet_a".to_string(),
+                    payout_wallet_id: payout_wallet_id.to_string(),
+                    asset: EconomicAsset::Resource("energy".to_string()),
+                    principal: 100,
+                    max_gain: 100,
+                    max_loss_bps: 1_000,
+                    not_before_ms: 100,
+                    expires_at_ms: 1_000,
+                    nonce: format!("nonce-{projection_id}"),
+                    approvals: Vec::new(),
+                };
+                let signing_bytes = mandate
+                    .signing_bytes(&state.network_id, &state.protocol_version)
+                    .unwrap();
+                mandate.approvals.push((
+                    payout_key.public_key_hex.clone(),
+                    payout_key.sign(&signing_bytes).unwrap(),
+                ));
+                mandate
+            };
+        let mut invalid_mandate =
+            make_mandate(&state, "projection_unauthorized", "wallet_b");
+        invalid_mandate.approvals[0].1 = "00".repeat(64);
         let unauthorized_projection = VectorEconomyAction::CreateProjection {
             projection_id: "projection_unauthorized".to_string(),
             wallet_id: "wallet_a".to_string(),
@@ -2978,14 +3029,16 @@ mod tests {
             payout_wallet_id: "wallet_b".to_string(),
             settlement_after_ms: 100,
             max_loss_bps: 1_000,
+            payout_mandate: invalid_mandate,
         };
         let unauthorized_result =
             apply_vector_economy_action(&mut state, &unauthorized_projection, "actor", 10);
         assert!(matches!(
             unauthorized_result,
-            Err(EvechainError::Authorization(_))
+            Err(EvechainError::Signature(_))
         ));
 
+        let valid_mandate = make_mandate(&state, "projection_1", "wallet_c");
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::CreateProjection {
@@ -2996,6 +3049,7 @@ mod tests {
                 payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 1_000,
+                payout_mandate: valid_mandate,
             },
             "actor",
             10,
@@ -3027,6 +3081,8 @@ mod tests {
                 gain: 101,
                 loss: 0,
                 outcome_tag: "over-limit-gain".to_string(),
+                evidence_ref: "report://projection-1/outcome".to_string(),
+                evidence_hash: "a".repeat(64),
             },
             "actor",
             100,
@@ -3040,6 +3096,8 @@ mod tests {
                 gain: 0,
                 loss: 10,
                 outcome_tag: "verified-loss".to_string(),
+                evidence_ref: "report://projection-1/outcome".to_string(),
+                evidence_hash: "b".repeat(64),
             },
             "actor",
             100,
