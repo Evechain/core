@@ -2781,6 +2781,88 @@ mod loan_obligation_tests {
     }
 
     #[test]
+    fn partial_tagged_recovery_is_deterministic_and_conserves_token_supply() {
+        let mut state = empty_state();
+        for (wallet_id, owner) in [
+            ("wallet_borrower", "borrower"),
+            ("wallet_recipient", "recipient"),
+            ("wallet_lender", "lender"),
+        ] {
+            state.wallets.insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
+        }
+        let mut token = test_token();
+        token.initial_vector = TokenVector::new_four(80, 0, 0, 0);
+        token.total_supply = 80;
+        state.tokens.insert("token_1".to_string(), token);
+        insert_balance(&mut state, "token_1", "wallet_borrower", 50);
+        insert_balance(&mut state, "token_1", "wallet_recipient", 30);
+        state.loan_obligations.insert(
+            "loan_recovery".to_string(),
+            obligation_tag(
+                "loan_recovery",
+                "wallet_borrower",
+                80,
+                BTreeMap::from([
+                    ("wallet_borrower".to_string(), 50),
+                    ("wallet_recipient".to_string(), 30),
+                ]),
+                1,
+            ),
+        );
+
+        verify_loan_obligation_invariants(&state).unwrap();
+        assert!(verify_token_supply_conservation(&state, "token_1").unwrap());
+
+        let first = recover_tagged_loan_vectors(
+            &mut state,
+            "loan_recovery",
+            "wallet_lender",
+            40,
+            10,
+        )
+        .unwrap();
+        assert_eq!(first, 40);
+        assert_eq!(
+            state.get_balance("token_1", "wallet_borrower").unwrap().vector.token,
+            10
+        );
+        assert_eq!(
+            state.get_balance("token_1", "wallet_recipient").unwrap().vector.token,
+            30
+        );
+        assert_eq!(
+            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            40
+        );
+        let tag = state.loan_obligations.get("loan_recovery").unwrap();
+        assert_eq!(tag.outstanding_amount, 40);
+        assert_eq!(tag.holdings.get("wallet_borrower"), Some(&10));
+        assert_eq!(tag.holdings.get("wallet_recipient"), Some(&30));
+        verify_loan_obligation_invariants(&state).unwrap();
+        assert!(verify_token_supply_conservation(&state, "token_1").unwrap());
+
+        let second = recover_tagged_loan_vectors(
+            &mut state,
+            "loan_recovery",
+            "wallet_lender",
+            u128::MAX,
+            11,
+        )
+        .unwrap();
+        assert_eq!(second, 40);
+        let tag = state.loan_obligations.get("loan_recovery").unwrap();
+        assert_eq!(tag.outstanding_amount, 0);
+        assert!(tag.holdings.is_empty());
+        assert_eq!(tag.status, LoanObligationStatus::Recovered);
+        assert_eq!(
+            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            80
+        );
+        verify_loan_obligation_invariants(&state).unwrap();
+        assert!(verify_token_supply_conservation(&state, "token_1").unwrap());
+    }
+
+    #[test]
     fn loan_interest_is_unbacked_and_fee_loss_does_not_create_recovery_claims() {
         let mut state = empty_state();
         let previous = loan_fixture(100, 0, 0);

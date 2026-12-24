@@ -1299,20 +1299,25 @@ pub fn replay_vector_economy_event(
             "vector economy event does not match its committed action".to_string(),
         ));
     }
-    if economic_state_hash(state)? != event.before_hash {
+
+    // Replay is a state transition too. Do not publish changes until the
+    // action, all supply/loan invariants and the committed after-hash agree.
+    let mut staged = state.clone();
+    if economic_state_hash(&staged)? != event.before_hash {
         return Err(EvechainError::Validation(
             "vector economy event before-state commitment mismatch".to_string(),
         ));
     }
-    validate_projection_protocol_semantics(&state.protocol_version, &action)?;
+    validate_projection_protocol_semantics(&staged.protocol_version, &action)?;
     action.validate()?;
-    apply_vector_economy_action_inner(state, &action, &event.actor_pubkey, event.timestamp_ms)?;
-    crate::supply::verify_all_economic_supply_conservation(state)?;
-    if economic_state_hash(state)? != event.after_hash {
+    apply_vector_economy_action_inner(&mut staged, &action, &event.actor_pubkey, event.timestamp_ms)?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
+    if economic_state_hash(&staged)? != event.after_hash {
         return Err(EvechainError::Validation(
             "vector economy event after-state commitment mismatch".to_string(),
         ));
     }
+    *state = staged;
     Ok(())
 }
 
@@ -3328,6 +3333,13 @@ mod tests {
             )]);
             replay_state
         };
+        let mut rejected_replay_state = before_replay.clone();
+        let before_rejected_replay = rejected_replay_state.clone();
+        let mut forged_after_hash = event.clone();
+        forged_after_hash.after_hash = "0".repeat(64);
+        assert!(replay_vector_economy_event(&mut rejected_replay_state, &forged_after_hash).is_err());
+        assert_eq!(rejected_replay_state, before_rejected_replay);
+
         let mut replay_state = before_replay;
         replay_vector_economy_event(&mut replay_state, &event).unwrap();
         assert_eq!(

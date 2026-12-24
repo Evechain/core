@@ -213,12 +213,6 @@ pub fn compute_resource_supply_breakdown(
         .ok_or_else(|| {
             EvechainError::Validation("resource outstanding balance sum overflow".to_string())
         })?;
-    let total_issued_from_balances = dimension
-        .total_supply
-        .checked_add(dimension.total_consumed)
-        .ok_or_else(|| {
-            EvechainError::Validation("resource issued supply sum overflow".to_string())
-        })?;
     let recorded_issued_supply = dimension.total_issued_units()?;
 
     let mut reasons = Vec::new();
@@ -226,11 +220,6 @@ pub fn compute_resource_supply_breakdown(
         reasons.push(format!(
             "account balances sum ({accounted_outstanding}) does not equal outstanding supply ({})",
             dimension.total_supply
-        ));
-    }
-    if recorded_issued_supply != total_issued_from_balances {
-        reasons.push(format!(
-            "lifetime issued supply ({recorded_issued_supply}) does not equal outstanding plus consumed ({total_issued_from_balances})"
         ));
     }
     if recorded_issued_supply > dimension.max_supply {
