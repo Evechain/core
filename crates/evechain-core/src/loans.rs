@@ -126,14 +126,10 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     let mut weighted_score_sum = 0u128;
     let mut confidence_sum = 0u128;
     let mut contributing_profiles = 0u128;
-
+    let mut contributing_profiles = 0u128;
     for token in state.tokens.values() {
-        let profile = compute_auth_ratio_profile(
-            state,
-            &wallet.wallet_id,
-            &token.token_id,
-            timestamp_ms,
-        )?;
+        let profile =
+            compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
         if profile.confidence_bps == 0 {
             continue;
         }
@@ -141,18 +137,22 @@ pub fn compute_wallet_auth_ratio_score_confidence(
             .checked_add(
                 (profile.score_bps as u128)
                     .checked_mul(profile.confidence_bps as u128)
-                    .ok_or_else(|| EvechainError::Validation(
-                        "global AuthRatio score weighting overflow".to_string()
-                    ))?,
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "global AuthRatio score weighting overflow".to_string(),
+                        )
+                    })?,
             )
-            .ok_or_else(|| EvechainError::Validation(
-                "global AuthRatio score aggregation overflow".to_string()
-            ))?;
+            .ok_or_else(|| {
+                EvechainError::Validation("global AuthRatio score aggregation overflow".to_string())
+            })?;
         confidence_sum = confidence_sum
             .checked_add(profile.confidence_bps as u128)
-            .ok_or_else(|| EvechainError::Validation(
-                "global AuthRatio confidence aggregation overflow".to_string()
-            ))?;
+            .ok_or_else(|| {
+                EvechainError::Validation(
+                    "global AuthRatio confidence aggregation overflow".to_string(),
+                )
+            })?;
         contributing_profiles = contributing_profiles.checked_add(1).ok_or_else(|| {
             EvechainError::Validation("global AuthRatio profile count overflow".to_string())
         })?;
@@ -163,10 +163,7 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     }
     let score = weighted_score_sum / confidence_sum;
     let confidence = confidence_sum / contributing_profiles;
-    Ok((
-        score.min(10_000) as u16,
-        confidence.min(10_000) as u16,
-    ))
+    Ok((score.min(10_000) as u16, confidence.min(10_000) as u16))
 }
 
 pub fn compute_auth_ratio_profile(
@@ -724,11 +721,13 @@ fn compute_borrowing_power_with_reserved_balance(
     let eligible_inflow = profile
         .incoming_flow_90d
         .min(available_balance.saturating_mul(2));
-    let auth_ratio_units = state.resource_balances
+    let auth_ratio_units = state
+        .resource_balances
         .get(&wallet.wallet_id)
         .map(|balance| balance.vector.get("authratio"))
         .unwrap_or(0);
-    let auth_ratio_unit_price = state.resource_dimensions
+    let auth_ratio_unit_price = state
+        .resource_dimensions
         .get("authratio")
         .map(ResourceDimension::effective_unit_value_base)
         .unwrap_or(0);
@@ -745,8 +744,7 @@ fn compute_borrowing_power_with_reserved_balance(
     // Apply a 50% valuation haircut and cap its added borrowing base at 25% of
     // the borrower's existing balance/verified-flow base to limit reflexive
     // price-to-credit feedback and thin-market manipulation.
-    let auth_ratio_credit_value = (auth_ratio_market_value_base / 2)
-        .min(non_auth_flow_basis / 4);
+    let auth_ratio_credit_value = (auth_ratio_market_value_base / 2).min(non_auth_flow_basis / 4);
     let flow_basis = non_auth_flow_basis
         .checked_add(auth_ratio_credit_value)
         .ok_or_else(|| EvechainError::Validation("borrowing flow basis overflow".to_string()))?;
@@ -1983,20 +1981,25 @@ mod loan_obligation_tests {
     }
     #[test]
     fn auth_ratio_decay_is_smooth_and_reaches_zero_at_window_end() {
-        let now = 1_000_000_000u64;
+        let now = AUTH_RATIO_WINDOW_MS * 2;
         let halfway = AUTH_RATIO_WINDOW_MS / 2;
         assert_eq!(auth_ratio_decay_weight_bps(now, now), 10_000);
         assert_eq!(auth_ratio_decay_weight_bps(now, now - halfway), 5_000);
-        assert_eq!(auth_ratio_decay_weight_bps(now, now - AUTH_RATIO_WINDOW_MS), 0);
+        assert_eq!(
+            auth_ratio_decay_weight_bps(now, now - AUTH_RATIO_WINDOW_MS),
+            0
+        );
         assert_eq!(auth_ratio_decay_weight_bps(now, now + 1), 0);
     }
 
     #[test]
     fn auth_ratio_weighted_amount_preserves_units_and_rounds_down() {
-        assert_eq!(auth_ratio_weighted_amount(100_000, 10_000).unwrap(), 100_000);
+        assert_eq!(
+            auth_ratio_weighted_amount(100_000, 10_000).unwrap(),
+            100_000
+        );
         assert_eq!(auth_ratio_weighted_amount(100_000, 5_000).unwrap(), 50_000);
         assert_eq!(auth_ratio_weighted_amount(99, 5_000).unwrap(), 49);
         assert_eq!(auth_ratio_weighted_points(20_000, 35, 3_150), 70);
     }
-
 }
