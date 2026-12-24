@@ -1527,6 +1527,7 @@ pub fn propagate_loan_obligations_for_transfer(
         .map(|tag| (tag.due_at_ms.unwrap_or(u64::MAX), tag.loan_id.clone()))
         .collect();
     eligible.sort();
+    let is_v2_2 = state.protocol_version == PROTOCOL_VERSION;
     let mut results = Vec::new();
     let mut remaining_gross = gross_amount;
     for (_, loan_id) in eligible {
@@ -1577,7 +1578,7 @@ pub fn propagate_loan_obligations_for_transfer(
         let tag = state.loan_obligations.get_mut(&loan_id).ok_or_else(|| {
             EvechainError::NotFound(format!("loan obligation {loan_id} not found"))
         })?;
-        if state.protocol_version == PROTOCOL_VERSION {
+        if is_v2_2 {
             let unbacked_delta = gross_tagged.checked_sub(delivered_tagged).ok_or_else(|| {
                 EvechainError::Validation("tagged delivery exceeds the tagged source amount".to_string())
             })?;
