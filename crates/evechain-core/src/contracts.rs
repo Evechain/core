@@ -354,7 +354,7 @@ fn apply_execute_contract_inner(
         .and_then(|a| a.get("required_args"))
         .and_then(|v| v.as_array())
     {
-        let args_obj = args.as_object().ok_or_else(|| {
+        let args_obj = action_args.as_object().ok_or_else(|| {
             EvechainError::Validation("contract action arguments must be an object".to_string())
         })?;
         for r in req_args {
@@ -371,7 +371,7 @@ fn apply_execute_contract_inner(
     if let Some(rule_tok) = contract.rules.get("token").and_then(|v| v.as_str()) {
         if let Some(arg_tok) = args
             .get("token")
-            .or_else(|| args.get("token_id"))
+            .or_else(|| action_args.get("token_id"))
             .and_then(|v| v.as_str())
         {
             let expected = verify_token_exists(state, rule_tok)?.token_id.clone();
@@ -400,14 +400,24 @@ fn apply_execute_contract_inner(
     let execution_state_backup = state.clone();
     let mut compute_units = 0u128;
     let mut compute_payer_wallet: Option<String> = None;
+    // Keep payer selection in the signed operation, but do not expose this
+    // protocol field to contract action semantics or persisted contract state.
+    let mut action_args = args.clone();
+    if let Some(object) = action_args.as_object_mut() {
+        object.remove("compute_payer_wallet_id");
+    }
     let exec_result: EResult<()> = (|| {
         let input_bytes = canonical_json_bytes(&args)?.len() as u128;
         compute_units = 3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
             EvechainError::Validation("contract Compute cost overflow".to_string())
         })?;
-        compute_payer_wallet = crate::economy::consume_resource_from_actor(
+        let requested_compute_payer = args
+            .get("compute_payer_wallet_id")
+            .and_then(serde_json::Value::as_str);
+        compute_payer_wallet = crate::economy::consume_resource_from_explicit_wallet(
             state,
             "compute",
+            requested_compute_payer,
             compute_units,
             actor_pubkey,
             "contract_execution",
@@ -417,15 +427,15 @@ fn apply_execute_contract_inner(
         let is_deposit = matches!(
             norm_action.as_str(),
             "deposit" | "fund" | "lock" | "escrow_deposit"
-        ) || args.get("escrow_deposit").is_some_and(|v| !v.is_null());
+        ) || action_args.get("escrow_deposit").is_some_and(|v| !v.is_null());
 
         let is_release = matches!(
             norm_action.as_str(),
             "release" | "payout" | "withdraw" | "settle" | "escrow_release"
-        ) || args.get("escrow_payout").is_some_and(|v| !v.is_null());
+        ) || action_args.get("escrow_payout").is_some_and(|v| !v.is_null());
 
         if is_deposit {
-            let dep_obj = args.get("escrow_deposit").unwrap_or(&args);
+            let dep_obj = action_args.get("escrow_deposit").unwrap_or(&action_args);
             let token_ref = dep_obj
                 .get("token")
                 .or_else(|| dep_obj.get("token_id"))
@@ -528,7 +538,7 @@ fn apply_execute_contract_inner(
                 "amount": amount.to_string(),
             }));
         } else if is_release {
-            let rel_obj = args.get("escrow_payout").unwrap_or(&args);
+            let rel_obj = action_args.get("escrow_payout").unwrap_or(&action_args);
             let token_ref = rel_obj
                 .get("token")
                 .or_else(|| rel_obj.get("token_id"))
@@ -642,12 +652,12 @@ fn apply_execute_contract_inner(
         }
 
         // Apply explicit deterministic state transitions on state_data
-        if let Some(updates) = args.get("state_updates").and_then(|v| v.as_object()) {
+        if let Some(updates) = action_args.get("state_updates").and_then(|v| v.as_object()) {
             for (k, v) in updates {
                 contract.state_data.insert(k.clone(), v.clone());
             }
         } else if norm_action == "vector_economy" {
-            let payload = args.get("economic_action").cloned().ok_or_else(|| {
+            let payload = action_args.get("economic_action").cloned().ok_or_else(|| {
                 EvechainError::Validation(
                     "vector_economy contract action requires an economic_action payload"
                         .to_string(),
@@ -677,7 +687,7 @@ fn apply_execute_contract_inner(
                 .to_string();
             let delta = args
                 .get("delta")
-                .or_else(|| args.get("amount"))
+                .or_else(|| action_args.get("amount"))
                 .map(|v| parse_u128_arg(v, "delta"))
                 .transpose()?
                 .unwrap_or(1);
@@ -694,7 +704,7 @@ fn apply_execute_contract_inner(
                 .state_data
                 .insert(key, serde_json::json!(next.to_string()));
         } else if matches!(norm_action.as_str(), "set_state" | "update_state") {
-            let obj = args.as_object().ok_or_else(|| {
+            let obj = action_args.as_object().ok_or_else(|| {
                 EvechainError::Validation("set_state requires object arguments".to_string())
             })?;
             if obj.is_empty() {
@@ -705,7 +715,7 @@ fn apply_execute_contract_inner(
             for (k, v) in obj {
                 contract.state_data.insert(k.clone(), v.clone());
             }
-        } else if let Some(obj) = args.as_object() {
+        } else if let Some(obj) = action_args.as_object() {
             for (k, v) in obj {
                 if !matches!(
                     k.as_str(),
