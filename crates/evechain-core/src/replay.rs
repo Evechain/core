@@ -1798,14 +1798,19 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                 "contract execution is missing Compute payer".to_string(),
                             )
                         })?;
-                    let replay_payer = crate::economy::consume_resource_from_actor(
-                        state,
-                        "compute",
-                        expected_compute,
-                        &ev.actor_pubkey,
-                        "contract_execution",
-                        ev.timestamp_ms,
-                    )?;
+                    let requested_payer = args
+                        .get("compute_payer_wallet_id")
+                        .and_then(serde_json::Value::as_str);
+                    let replay_payer =
+                        crate::economy::consume_resource_from_explicit_wallet(
+                            state,
+                            "compute",
+                            requested_payer,
+                            expected_compute,
+                            &ev.actor_pubkey,
+                            "contract_execution",
+                            ev.timestamp_ms,
+                        )?;
                     if replay_payer.as_deref() != Some(recorded_payer) {
                         return Err(EvechainError::Validation(
                             "contract Compute payer differs from deterministic wallet selection"
