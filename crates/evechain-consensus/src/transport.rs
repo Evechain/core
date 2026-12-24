@@ -20,9 +20,14 @@ pub fn verify_token_transport_certificate(
     let digest = &certificate.intent_digest;
     let acceptance_digest = certificate.acceptance_digest()?;
     if origin_context.network_id != intent.source_network_id
+        || origin_context.protocol_version != intent.source_protocol_version
         || origin_context.genesis_commitment != intent.source_genesis_commitment
         || destination_context.network_id != intent.destination_network_id
+        || destination_context.protocol_version != intent.destination_protocol_version
         || destination_context.genesis_commitment != intent.destination_genesis_commitment
+        || certificate.origin_lock_certificate.protocol_version != intent.source_protocol_version
+        || certificate.destination_acceptance_certificate.protocol_version
+            != intent.destination_protocol_version
     {
         return Err(EvechainError::ProfileMismatch(
             "transport verification contexts do not match both intent network identities"
