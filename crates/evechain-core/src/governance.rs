@@ -351,6 +351,8 @@ pub struct ProtocolUpgradeMigrationReport {
     pub cancelled_legacy_projections: Vec<String>,
     pub deactivated_projection_coverages: Vec<String>,
     pub refunded_balances: BTreeMap<String, String>,
+    #[serde(default)]
+    pub normalized_loan_obligations: Vec<crate::loans::LoanObligationBackingMigration>,
 }
 
 /// Applies the sole v2.1.0 -> v2.2.0 state migration. Legacy projections have
@@ -466,6 +468,12 @@ pub(crate) fn apply_protocol_upgrade_migration(
         }
     }
 
+    // v2.1 tags can overstate recoverable units because interest was counted
+    // as holdings and transfer fees can destroy or redirect tagged units.
+    // Normalize them deterministically before v2.2 invariant checks activate.
+    let normalized_loan_obligations =
+        crate::loans::migrate_legacy_loan_obligation_backing(&mut staged)?;
+
     let token_ids: BTreeSet<String> = cancelled_legacy_projections
         .iter()
         .filter_map(|projection_id| {
@@ -510,6 +518,7 @@ pub(crate) fn apply_protocol_upgrade_migration(
         cancelled_legacy_projections,
         deactivated_projection_coverages,
         refunded_balances,
+        normalized_loan_obligations,
     };
     *state = staged;
     Ok(report)
