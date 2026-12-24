@@ -334,28 +334,45 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             return Err(EvechainError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
                         }
                         let input_bytes = canonical_json_bytes(&args)?.len() as u128;
-                        let compute_base = if action == "increment_counter" { 2u128 } else { 1u128 };
+                        let compute_base = if action == "increment_counter" {
+                            2u128
+                        } else {
+                            1u128
+                        };
                         let expected_compute = compute_base
                             .checked_add(input_bytes.div_ceil(64))
-                            .ok_or_else(|| EvechainError::Validation("entity replay Compute cost overflow".to_string()))?;
-                        let recorded_compute = ev.payload.get("compute_consumed")
+                            .ok_or_else(|| {
+                            EvechainError::Validation(
+                                "entity replay Compute cost overflow".to_string(),
+                            )
+                        })?;
+                        let recorded_compute = ev
+                            .payload
+                            .get("compute_consumed")
                             .and_then(|value| value.as_str())
                             .and_then(|value| value.parse::<u128>().ok())
-                            .ok_or_else(|| EvechainError::Serialization(
-                                "missing or invalid entity compute_consumed field".to_string()
-                            ))?;
+                            .ok_or_else(|| {
+                                EvechainError::Serialization(
+                                    "missing or invalid entity compute_consumed field".to_string(),
+                                )
+                            })?;
                         let compute_registered = state.resource_dimensions.contains_key("compute");
                         if compute_registered {
                             if recorded_compute != expected_compute {
                                 return Err(EvechainError::Validation(
-                                    "entity Compute charge differs from deterministic action cost".to_string()
+                                    "entity Compute charge differs from deterministic action cost"
+                                        .to_string(),
                                 ));
                             }
-                            let recorded_payer = ev.payload.get("compute_payer_wallet")
+                            let recorded_payer = ev
+                                .payload
+                                .get("compute_payer_wallet")
                                 .and_then(|value| value.as_str())
-                                .ok_or_else(|| EvechainError::Serialization(
-                                    "entity action is missing Compute payer".to_string()
-                                ))?;
+                                .ok_or_else(|| {
+                                    EvechainError::Serialization(
+                                        "entity action is missing Compute payer".to_string(),
+                                    )
+                                })?;
                             let replay_payer = crate::economy::consume_resource_from_actor(
                                 state,
                                 "compute",
@@ -1259,8 +1276,12 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
 
                 let transfer_vector =
                     TokenVector::new_four(amount, compute_amount, energy_amount, auth_ratio_amount);
-                let received_vector =
-                    TokenVector::new_four(net_received, compute_amount, energy_amount, auth_ratio_amount);
+                let received_vector = TokenVector::new_four(
+                    net_received,
+                    compute_amount,
+                    energy_amount,
+                    auth_ratio_amount,
+                );
                 from_bal.vector = from_bal.vector.checked_sub_vector(transfer_vector)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
@@ -1540,23 +1561,33 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 let recorded_cost = recorded_value
                     .as_str()
                     .and_then(|value| value.parse::<u128>().ok())
-                    .ok_or_else(|| EvechainError::Serialization(
-                        "invalid transport_energy_cost in TOKEN_TRANSFER".to_string()
-                    ))?;
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "invalid transport_energy_cost in TOKEN_TRANSFER".to_string(),
+                        )
+                    })?;
                 let energy_registered = state.resource_dimensions.contains_key("energy");
                 if energy_registered {
-                    if ev.payload.get("transport_energy_dimension").and_then(|v| v.as_str())
+                    if ev
+                        .payload
+                        .get("transport_energy_dimension")
+                        .and_then(|v| v.as_str())
                         != Some("energy")
                     {
                         return Err(EvechainError::Validation(
-                            "transfer Energy dimension does not match the registered resource".to_string()
+                            "transfer Energy dimension does not match the registered resource"
+                                .to_string(),
                         ));
                     }
                     let from_wallet = state.wallets.get(from_wallet_id).ok_or_else(|| {
-                        EvechainError::NotFound(format!("source wallet {from_wallet_id} missing during Energy replay"))
+                        EvechainError::NotFound(format!(
+                            "source wallet {from_wallet_id} missing during Energy replay"
+                        ))
                     })?;
                     let to_wallet = state.wallets.get(to_wallet_id).ok_or_else(|| {
-                        EvechainError::NotFound(format!("destination wallet {to_wallet_id} missing during Energy replay"))
+                        EvechainError::NotFound(format!(
+                            "destination wallet {to_wallet_id} missing during Energy replay"
+                        ))
                     })?;
                     let scope = crate::drain::derive_transfer_scope(from_wallet, to_wallet);
                     let transport_amount = if amount == 0
@@ -1566,21 +1597,27 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     } else {
                         amount
                     };
-                    let expected_cost = crate::economy::transport_energy_cost(transport_amount, scope)?;
+                    let expected_cost =
+                        crate::economy::transport_energy_cost(transport_amount, scope)?;
                     if recorded_cost != expected_cost {
                         return Err(EvechainError::Validation(
                             "recorded transport Energy cost does not match deterministic network scope".to_string()
                         ));
                     }
                     if expected_cost > 0 {
-                        let payer = ev.payload.get("transport_energy_payer")
+                        let payer = ev
+                            .payload
+                            .get("transport_energy_payer")
                             .and_then(|v| v.as_str())
-                            .ok_or_else(|| EvechainError::Serialization(
-                                "missing transport Energy payer".to_string()
-                            ))?;
+                            .ok_or_else(|| {
+                                EvechainError::Serialization(
+                                    "missing transport Energy payer".to_string(),
+                                )
+                            })?;
                         if payer != from_wallet_id {
                             return Err(EvechainError::Validation(
-                                "transport Energy payer must be the transfer source wallet".to_string()
+                                "transport Energy payer must be the transfer source wallet"
+                                    .to_string(),
                             ));
                         }
                         crate::economy::consume_resource_from_wallet(
@@ -1594,14 +1631,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         )?;
                     }
                 } else if recorded_cost != 0
-                    || ev.payload.get("transport_energy_dimension").and_then(|v| v.as_str()).is_some()
+                    || ev
+                        .payload
+                        .get("transport_energy_dimension")
+                        .and_then(|v| v.as_str())
+                        .is_some()
                 {
                     return Err(EvechainError::Validation(
-                        "transfer event consumes Energy but no Energy resource is registered".to_string()
+                        "transfer event consumes Energy but no Energy resource is registered"
+                            .to_string(),
                     ));
                 }
             }
-
         }
         "TOKEN_DRAIN" => {
             let token_id = ev
@@ -1714,27 +1755,39 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 let recorded_compute = recorded_value
                     .as_str()
                     .and_then(|value| value.parse::<u128>().ok())
-                    .ok_or_else(|| EvechainError::Serialization(
-                        "invalid contract compute_consumed field".to_string()
-                    ))?;
-                let args = ev.payload.get("args").ok_or_else(|| EvechainError::Serialization(
-                    "contract execution is missing args during Compute replay".to_string()
-                ))?;
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "invalid contract compute_consumed field".to_string(),
+                        )
+                    })?;
+                let args = ev.payload.get("args").ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "contract execution is missing args during Compute replay".to_string(),
+                    )
+                })?;
                 let input_bytes = canonical_json_bytes(args)?.len() as u128;
-                let expected_compute = 3u128
-                    .checked_add(input_bytes.div_ceil(32))
-                    .ok_or_else(|| EvechainError::Validation("contract replay Compute cost overflow".to_string()))?;
+                let expected_compute =
+                    3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "contract replay Compute cost overflow".to_string(),
+                        )
+                    })?;
                 if state.resource_dimensions.contains_key("compute") {
                     if recorded_compute != expected_compute {
                         return Err(EvechainError::Validation(
-                            "contract Compute charge differs from deterministic execution cost".to_string()
+                            "contract Compute charge differs from deterministic execution cost"
+                                .to_string(),
                         ));
                     }
-                    let recorded_payer = ev.payload.get("compute_payer_wallet")
+                    let recorded_payer = ev
+                        .payload
+                        .get("compute_payer_wallet")
                         .and_then(|value| value.as_str())
-                        .ok_or_else(|| EvechainError::Serialization(
-                            "contract execution is missing Compute payer".to_string()
-                        ))?;
+                        .ok_or_else(|| {
+                            EvechainError::Serialization(
+                                "contract execution is missing Compute payer".to_string(),
+                            )
+                        })?;
                     let replay_payer = crate::economy::consume_resource_from_actor(
                         state,
                         "compute",
@@ -1745,7 +1798,8 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     )?;
                     if replay_payer.as_deref() != Some(recorded_payer) {
                         return Err(EvechainError::Validation(
-                            "contract Compute payer differs from deterministic wallet selection".to_string()
+                            "contract Compute payer differs from deterministic wallet selection"
+                                .to_string(),
                         ));
                     }
                 } else if recorded_compute != 0 {
