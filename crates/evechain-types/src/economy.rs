@@ -957,7 +957,7 @@ pub struct LoanObligationTag {
     /// The portion of outstanding debt that is not represented by tagged
     /// transferable token units (for example accrued interest or fees burned
     /// while tagged value moved between wallets).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_u128")]
     pub unbacked_amount: u128,
     /// Current holders of units carrying this obligation.
     #[serde(default)]
@@ -966,6 +966,43 @@ pub struct LoanObligationTag {
     pub status: LoanObligationStatus,
     pub created_at_ms: u64,
     pub version: u64,
+}
+
+#[cfg(test)]
+mod loan_obligation_wire_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn zero_unbacked_amount_preserves_legacy_loan_tag_wire_shape() {
+        let tag = LoanObligationTag {
+            loan_id: "loan-legacy".to_string(),
+            token_id: "token".to_string(),
+            borrower_wallet_id: "borrower".to_string(),
+            outstanding_amount: 100,
+            unbacked_amount: 0,
+            holdings: BTreeMap::from([("borrower".to_string(), 100)]),
+            due_at_ms: Some(10),
+            status: LoanObligationStatus::Active,
+            created_at_ms: 1,
+            version: 1,
+        };
+        let value = serde_json::to_value(tag).unwrap();
+        assert!(value.get("unbacked_amount").is_none());
+
+        let decoded: LoanObligationTag = serde_json::from_value(serde_json::json!({
+            "loan_id": "loan-legacy",
+            "token_id": "token",
+            "borrower_wallet_id": "borrower",
+            "outstanding_amount": 100,
+            "holdings": {"borrower": 100},
+            "due_at_ms": 10,
+            "status": "ACTIVE",
+            "created_at_ms": 1,
+            "version": 1
+        }))
+        .unwrap();
+        assert_eq!(decoded.unbacked_amount, 0);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
