@@ -1,0 +1,35 @@
+# Security Policy
+
+Evechain Core handles signed operations, wallet authorization, economic balances and consensus messages. Treat changes to these paths as security-sensitive even when the code change appears local.
+
+## Reporting a vulnerability
+
+Do not publish an exploit, private key, seed phrase, wallet proof, production endpoint credential or other sensitive material in a public issue.
+
+Use the repository's private GitHub Security Advisory reporting flow (Security → Advisories → Report a vulnerability) so maintainers can coordinate triage and a fix without exposing details. Include the affected commit or release, the affected component, the preconditions needed to reproduce the behavior, and a minimal non-destructive reproduction. Do not include real user secrets or production funds.
+
+If private advisory reporting is unavailable, contact a repository maintainer through an existing trusted channel and request a private reporting route. Do not invent or assume a security contact address.
+
+## Security invariants
+
+- An operation signature authenticates the actor and payload; it does not automatically authorize every wallet named by the operation.
+- Wallet permission, expiry, amount limits, receive policies and approval thresholds are checked by deterministic reducers.
+- A multisig wallet must fail closed when the operation type cannot carry and verify the required approvals. It must never silently downgrade to one key.
+- Contract and Web4 Compute charges name the payer in the signed operation. The reducer must not choose a wallet based on iteration order.
+- Economic transitions are staged and must preserve token and resource supply. Replay must apply the same authorization and conservation rules.
+- Projection payouts require a mandate from the payout wallet and a bounded destination/asset/amount/time window.
+- Stake slashing requires a reason and an evidence reference with a committed digest.
+- Gossip delivery is not authorization and must not itself trigger an economic state change.
+- The public wallet endpoints expose public on-ledger data. Private wallet-scoped application data needs a separate signed read path checked against View permission.
+
+## Production configuration
+
+Do not expose administrative or signing credentials through public routes, logs, metrics or example configuration. Keep validator and wallet signing material outside the repository and deployment images. Use a TLS-terminating, access-controlled production ingress; bind node administration to a private network; restrict upload and diagnostic endpoints; rotate credentials; and apply rate limits at both ingress and application layers.
+
+A deployment must explicitly configure its network identity, genesis commitment, protocol version, signer set, peer allowlist or discovery policy, persistent storage and backup/recovery process. Do not reuse sandbox keys or genesis data in a live network.
+
+## Verification
+
+Security-sensitive changes require regression tests for unauthorized actors, revoked/expired keys, duplicate requests, replay, threshold failure, boundary amounts, malformed payloads, event tampering and conservation. Multi-node changes additionally require restart, retry, peer-isolation and malicious-message tests.
+
+A passing static-analysis or CI run is useful evidence, not a claim that the whole protocol has been independently audited. No audit or certification is implied by this policy.
