@@ -959,7 +959,8 @@ pub fn apply_adjust_non_transferable_dimensions(
         ));
     }
 
-    let token = verify_token_exists(state, token_ref)?.clone();
+    let mut staged = state.clone();
+    let token = verify_token_exists(&staged, token_ref)?.clone();
     let expected_ghost_custody = format!("ghost_custody::{}", token.token_id);
     let target_wallet_id = if token.ghost
         && token.wallet_id.is_empty()
@@ -967,7 +968,7 @@ pub fn apply_adjust_non_transferable_dimensions(
     {
         expected_ghost_custody
     } else {
-        verify_wallet_exists(state, wallet_ref)?.wallet_id.clone()
+        verify_wallet_exists(&staged, wallet_ref)?.wallet_id.clone()
     };
 
     if actor_pubkey != token.authority_pubkey {
@@ -977,7 +978,7 @@ pub fn apply_adjust_non_transferable_dimensions(
     }
 
     let key = NetworkLedgerState::balance_key(&token.token_id, &target_wallet_id);
-    let before = state
+    let before = staged
         .balances
         .get(&key)
         .cloned()
@@ -997,7 +998,7 @@ pub fn apply_adjust_non_transferable_dimensions(
         if let Some(new_value) = new_auth_ratio_au {
             if new_value < before.vector.auth_ratio_au {
                 crate::economy::verify_asset_permission(
-                    state,
+                    &staged,
                     &EconomicAsset::Token(token.token_id.clone()),
                     &target_wallet_id,
                     actor_pubkey,
@@ -1010,7 +1011,7 @@ pub fn apply_adjust_non_transferable_dimensions(
         if let Some(new_value) = new_energy {
             if new_value < before.vector.energy {
                 crate::economy::verify_asset_permission(
-                    state,
+                    &staged,
                     &EconomicAsset::Token(token.token_id.clone()),
                     &target_wallet_id,
                     actor_pubkey,
@@ -1069,29 +1070,29 @@ pub fn apply_adjust_non_transferable_dimensions(
         .version
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("token version overflow".to_string()))?;
-    state.balances.insert(key, after.clone());
-    state
+    staged.balances.insert(key, after.clone());
+    staged
         .tokens
         .insert(token.token_id.clone(), updated_token.clone());
 
-    state.logical_clock = state
+    staged.logical_clock = staged
         .logical_clock
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
-    let sequence = (state.events.len() as u64)
+    let sequence = (staged.events.len() as u64)
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
-    let parents = state.latest_event_hash().into_iter().collect();
+    let parents = staged.latest_event_hash().into_iter().collect();
     let after_hash = blake3_hex(&canonical_json_bytes(&(&after, &updated_token))?);
     let event = LedgerEvent::build(
         sequence,
         parents,
-        &state.network_id,
+        &staged.network_id,
         "token_dimensions",
         &token.token_id,
         "TOKEN_DIMENSIONS_ADJUST",
         actor_pubkey,
-        state.logical_clock,
+        staged.logical_clock,
         timestamp_ms,
         serde_json::json!({
             "token_id": token.token_id,
@@ -1105,7 +1106,8 @@ pub fn apply_adjust_non_transferable_dimensions(
         before_hash,
         after_hash,
     )?;
-    state.events.push(event.clone());
+    staged.events.push(event.clone());
+    *state = staged;
     Ok((after, event))
 }
 
@@ -1302,6 +1304,34 @@ mod transfer_vector_approval_tests {
             1,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn dimension_adjustment_rolls_back_when_event_clock_overflows() {
+        let mut state = state_with_authorization_test_token(1);
+        state.logical_clock = u64::MAX;
+        let before_balance = state.get_balance("token-1", "wallet-a").unwrap().clone();
+        let before_token = state.tokens.get("token-1").unwrap().clone();
+
+        let result = apply_adjust_non_transferable_dimensions(
+            &mut state,
+            "token-1",
+            "wallet-a",
+            Some(25),
+            None,
+            "authorized increase",
+            "actor",
+            1,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Validation(_))));
+        assert_eq!(
+            state.get_balance("token-1", "wallet-a"),
+            Some(&before_balance)
+        );
+        assert_eq!(state.tokens.get("token-1"), Some(&before_token));
+        assert_eq!(state.logical_clock, u64::MAX);
+        assert!(state.events.is_empty());
     }
 
     #[test]

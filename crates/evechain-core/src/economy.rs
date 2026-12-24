@@ -245,11 +245,13 @@ pub(crate) fn move_asset(
             "economic asset movement requires distinct wallets".to_string(),
         ));
     }
-    debit_asset(state, asset, from_wallet_id, amount, timestamp_ms)?;
-    credit_asset(state, asset, to_wallet_id, amount, timestamp_ms)?;
+    let mut staged = state.clone();
+    debit_asset(&mut staged, asset, from_wallet_id, amount, timestamp_ms)?;
+    credit_asset(&mut staged, asset, to_wallet_id, amount, timestamp_ms)?;
     if let EconomicAsset::Resource(dimension_id) = asset {
-        verify_resource_supply_conservation(state, dimension_id)?;
+        verify_resource_supply_conservation(&staged, dimension_id)?;
     }
+    *state = staged;
     Ok(())
 }
 
@@ -2457,6 +2459,54 @@ mod tests {
             100
         );
         verify_resource_supply_conservation(&state, "compute").unwrap();
+    }
+
+    #[test]
+    fn shared_asset_move_rolls_back_source_debit_when_destination_credit_fails() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: u128::MAX,
+            unit_value_base: 1,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_a".to_string(),
+            amount: 10,
+        };
+        apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+
+        let source_before = state.resource_balances["wallet_a"].clone();
+        let mut destination_before = ResourceVectorBalance {
+            wallet_id: "wallet_b".to_string(),
+            vector: ResourceVector::default(),
+            updated_at_ms: 0,
+            version: 0,
+        };
+        destination_before
+            .vector
+            .checked_add("compute", u128::MAX)
+            .unwrap();
+        state
+            .resource_balances
+            .insert("wallet_b".to_string(), destination_before.clone());
+
+        let result = move_asset(
+            &mut state,
+            &EconomicAsset::Resource("compute".to_string()),
+            "wallet_a",
+            "wallet_b",
+            1,
+            3,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Validation(_))));
+        assert_eq!(state.resource_balances["wallet_a"], source_before);
+        assert_eq!(state.resource_balances["wallet_b"], destination_before);
     }
 
     #[test]
