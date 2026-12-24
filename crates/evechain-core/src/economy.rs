@@ -2929,16 +2929,20 @@ mod tests {
     }
 
     #[test]
-    fn stake_slashing_records_reason_and_verifiable_evidence() {
+    fn stake_slashing_requires_cryptographic_equivocation_proof() {
         let mut state = test_state();
+        let validator_key = KeypairMaterial::generate("slash-validator");
+        let validator_pubkey = validator_key.public_key_hex.clone();
+        state.wallets.get_mut("wallet_a").unwrap().owner_pubkey = validator_pubkey.clone();
         state.signers.push(ConsensusSigner {
             signer_id: "slash-validator".to_string(),
             node_id: "slash-node".to_string(),
-            signer_pubkey_hex: "actor".to_string(),
+            signer_pubkey_hex: validator_pubkey.clone(),
             weight: 100,
             active: true,
-            joined_epoch: 1,
+            joined_epoch: state.signer_epoch,
         });
+
         apply_vector_economy_action(
             &mut state,
             &VectorEconomyAction::RegisterDimension {
@@ -2949,7 +2953,7 @@ mod tests {
                 unit_value_base: 1,
                 transferable: true,
             },
-            "actor",
+            &validator_pubkey,
             1,
         )
         .unwrap();
@@ -2960,7 +2964,7 @@ mod tests {
                 to_wallet_id: "wallet_a".to_string(),
                 amount: 100,
             },
-            "actor",
+            &validator_pubkey,
             2,
         )
         .unwrap();
@@ -2974,19 +2978,74 @@ mod tests {
                 risk_class: StakeRiskClass::Validator,
                 lock_duration_ms: 10_000,
             },
-            "actor",
+            &validator_pubkey,
             3,
         )
         .unwrap();
+
+        let mut first_support = ConsensusSupport {
+            proposal_id: "proposal-a".to_string(),
+            proposal_digest: "a".repeat(64),
+            network_id: state.network_id.clone(),
+            genesis_commitment: state.genesis_commitment.clone(),
+            protocol_version: state.protocol_version.clone(),
+            height: 1,
+            round: 0,
+            epoch: state.signer_epoch,
+            signer_set_hash: "b".repeat(64),
+            consensus_parameters_hash: state.consensus_parameters_hash.clone(),
+            parent_commitment: "c".repeat(64),
+            pre_state_root: "d".repeat(64),
+            post_state_root: "e".repeat(64),
+            operation_scope: "TEST_PROPOSAL".to_string(),
+            support_phase: SupportPhase::Commit,
+            signer_id: "slash-validator".to_string(),
+            signer_pubkey_hex: validator_pubkey.clone(),
+            approve: true,
+            timestamp_ms: 1,
+            signature: String::new(),
+        };
+        first_support.signature = validator_key
+            .sign(&first_support.canonical_signing_bytes().unwrap())
+            .unwrap();
+
+        let mut conflicting_support = first_support.clone();
+        conflicting_support.proposal_id = "proposal-b".to_string();
+        conflicting_support.proposal_digest = "f".repeat(64);
+        conflicting_support.post_state_root = "1".repeat(64);
+        conflicting_support.timestamp_ms = 2;
+        conflicting_support.signature = validator_key
+            .sign(&conflicting_support.canonical_signing_bytes().unwrap())
+            .unwrap();
+
+        let evidence = EquivocationEvidence {
+            network_id: state.network_id.clone(),
+            genesis_commitment: state.genesis_commitment.clone(),
+            protocol_version: state.protocol_version.clone(),
+            signer_id: "slash-validator".to_string(),
+            pubkey_fingerprint: pubkey_fingerprint(&validator_pubkey).unwrap(),
+            epoch: state.signer_epoch,
+            height: 1,
+            round: 0,
+            support_phase: SupportPhase::Commit,
+            reason: "two conflicting signed supports in one commit slot".to_string(),
+            support_a: first_support,
+            support_b: conflicting_support,
+            detected_at_ms: 3,
+        };
+        let evidence_hash = blake3_hex(&canonical_json_bytes(&evidence).unwrap());
+        let evidence_ref = format!("equivocation://{evidence_hash}");
+        evidence.verify_cryptographic_conflict().unwrap();
 
         let slash = VectorEconomyAction::SlashStake {
             stake_id: "stake_evidence".to_string(),
             amount: 25,
             reason: "confirmed double-signing".to_string(),
-            evidence_ref: "evidence://incident/consensus-17".to_string(),
-            evidence_hash: "a".repeat(64),
+            evidence_ref: evidence_ref.clone(),
+            evidence_hash: evidence_hash.clone(),
+            evidence: Some(evidence.clone()),
         };
-        apply_vector_economy_action(&mut state, &slash, "actor", 4).unwrap();
+        apply_vector_economy_action(&mut state, &slash, &validator_pubkey, 4).unwrap();
 
         let stake = state.stakes.get("stake_evidence").unwrap();
         assert_eq!(stake.amount, 75);
@@ -2994,23 +3053,45 @@ mod tests {
         assert_eq!(stake.slash_history.len(), 1);
         assert_eq!(stake.slash_history[0].amount, 25);
         assert_eq!(stake.slash_history[0].reason, "confirmed double-signing");
-        assert_eq!(
-            stake.slash_history[0].evidence_ref,
-            "evidence://incident/consensus-17"
-        );
-        assert_eq!(stake.slash_history[0].evidence_hash, "a".repeat(64));
-        assert_eq!(stake.slash_history[0].actor_pubkey, "actor");
+        assert_eq!(stake.slash_history[0].evidence_ref, evidence_ref);
+        assert_eq!(stake.slash_history[0].evidence_hash, evidence_hash);
+        assert_eq!(stake.slash_history[0].actor_pubkey, validator_pubkey);
         assert_eq!(stake.slash_history[0].timestamp_ms, 4);
         assert!(verify_resource_supply_conservation(&state, "compute").unwrap());
 
+        let mut tampered_evidence = evidence;
+        tampered_evidence.support_b.proposal_id = "forged-proposal".to_string();
+        let tampered_hash = blake3_hex(&canonical_json_bytes(&tampered_evidence).unwrap());
+        let tampered_ref = format!("equivocation://{tampered_hash}");
+        let before_tampered_slash = state.clone();
         let invalid = VectorEconomyAction::SlashStake {
             stake_id: "stake_evidence".to_string(),
             amount: 1,
-            reason: "unproven incident".to_string(),
-            evidence_ref: "evidence://incident/empty".to_string(),
-            evidence_hash: "not-a-digest".to_string(),
+            reason: "forged incident".to_string(),
+            evidence_ref: tampered_ref,
+            evidence_hash: tampered_hash,
+            evidence: Some(tampered_evidence),
         };
-        assert!(invalid.validate().is_err());
+        assert!(apply_vector_economy_action(
+            &mut state,
+            &invalid,
+            &state.wallets["wallet_a"].owner_pubkey.clone(),
+            5,
+        )
+        .is_err());
+        assert_eq!(state, before_tampered_slash);
+
+        let malformed = VectorEconomyAction::SlashStake {
+            stake_id: "stake_evidence".to_string(),
+            amount: 1,
+            reason: "unproven incident".to_string(),
+            evidence_ref: "equivocation://invalid".to_string(),
+            evidence_hash: "not-a-digest".to_string(),
+            evidence: None,
+        };
+        assert!(malformed.validate().is_err());
+        assert!(apply_vector_economy_action(&mut state, &malformed, "actor", 6).is_err());
+        assert_eq!(state, before_tampered_slash);
     }
 
     #[test]
