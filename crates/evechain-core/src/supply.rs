@@ -344,7 +344,6 @@ pub fn verify_token_supply_conservation(
     Ok(compute_token_supply_breakdown(state, token_id)?.conserved)
 }
 
-
 /// Verifies every registered economic asset at once. This is the commit-boundary
 /// invariant: token balances include user, reserve and escrow accounts, while
 /// shared resources include wallet and escrow balances plus permanently
