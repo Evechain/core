@@ -28,12 +28,18 @@ impl TokenTransportIntent {
     pub fn validate(&self, now_ms: u64) -> VResult<()> {
         for (field, value) in [
             ("source_network_id", self.source_network_id.as_str()),
-            ("source_protocol_version", self.source_protocol_version.as_str()),
+            (
+                "source_protocol_version",
+                self.source_protocol_version.as_str(),
+            ),
             (
                 "source_genesis_commitment",
                 self.source_genesis_commitment.as_str(),
             ),
-            ("source_authority_pubkey", self.source_authority_pubkey.as_str()),
+            (
+                "source_authority_pubkey",
+                self.source_authority_pubkey.as_str(),
+            ),
             (
                 "source_authority_signature",
                 self.source_authority_signature.as_str(),
@@ -62,11 +68,11 @@ impl TokenTransportIntent {
                 )));
             }
         }
-        if !crate::protocol_version::is_protocol_version_supported(
-            &self.source_protocol_version,
-        ) || !crate::protocol_version::is_protocol_version_supported(
-            &self.destination_protocol_version,
-        ) {
+        if !crate::protocol_version::is_protocol_version_supported(&self.source_protocol_version)
+            || !crate::protocol_version::is_protocol_version_supported(
+                &self.destination_protocol_version,
+            )
+        {
             return Err(VNetworkError::ProfileMismatch(
                 "transport intent uses an unsupported source or destination protocol version"
                     .to_string(),
@@ -436,8 +442,9 @@ mod tests {
             );
             certificate
         };
-        certificate.destination_acceptance_certificate.protocol_version =
-            "vector-network/2.1.0".to_string();
+        certificate
+            .destination_acceptance_certificate
+            .protocol_version = "vector-network/2.1.0".to_string();
         certificate
             .destination_acceptance_certificate
             .finalize_certificate_id()

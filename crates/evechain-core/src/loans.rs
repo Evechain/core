@@ -173,8 +173,7 @@ pub fn compute_wallet_reputation_snapshot(
             compute_auth_ratio_profile(state, &wallet.wallet_id, &token.token_id, timestamp_ms)?;
         profile_count = profile_count.saturating_add(1);
         active_days_90d = active_days_90d.max(profile.active_days_90d);
-        distinct_operations_90d =
-            distinct_operations_90d.max(profile.distinct_operations_90d);
+        distinct_operations_90d = distinct_operations_90d.max(profile.distinct_operations_90d);
         independent_counterparties_90d =
             independent_counterparties_90d.max(profile.external_counterparties_90d);
         successful_repayment_count =
@@ -183,8 +182,7 @@ pub fn compute_wallet_reputation_snapshot(
         early_unstake_count = early_unstake_count.max(profile.early_unstake_count);
         successful_projection_count =
             successful_projection_count.max(profile.successful_projection_count);
-        failed_projection_count =
-            failed_projection_count.max(profile.failed_projection_count);
+        failed_projection_count = failed_projection_count.max(profile.failed_projection_count);
         security_incident_count = security_incident_count.max(profile.security_incident_count);
         security_penalty_bps = security_penalty_bps.max(profile.security_penalty_bps);
 
@@ -343,20 +341,28 @@ pub fn compute_auth_ratio_profile(
     // evidence. Old stakes without slash history remain replay-compatible.
     let mut security_incident_count = 0u32;
     let mut security_incident_weight_bps = 0u128;
-    for stake in state.stakes.values().filter(|stake| stake.wallet_id == wallet.wallet_id) {
+    for stake in state
+        .stakes
+        .values()
+        .filter(|stake| stake.wallet_id == wallet.wallet_id)
+    {
         for incident in &stake.slash_history {
             if incident.timestamp_ms < cutoff
                 || incident.timestamp_ms > timestamp_ms
                 || incident.reason.trim().is_empty()
                 || incident.evidence_ref.trim().is_empty()
                 || incident.evidence_hash.len() != 64
-                || !incident.evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || !incident
+                    .evidence_hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
             {
                 continue;
             }
             security_incident_count = security_incident_count.saturating_add(1);
-            security_incident_weight_bps = security_incident_weight_bps
-                .saturating_add(auth_ratio_decay_weight_bps(timestamp_ms, incident.timestamp_ms));
+            security_incident_weight_bps = security_incident_weight_bps.saturating_add(
+                auth_ratio_decay_weight_bps(timestamp_ms, incident.timestamp_ms),
+            );
         }
     }
 
@@ -543,8 +549,8 @@ pub fn compute_auth_ratio_profile(
         // Receiving value is not evidence of the receiver's conduct. Inbound
         // transfers still contribute to transparent flow accounting below, but
         // cannot increase reputation, active days or counterparty breadth.
-        let inbound_transfer = (token_transfer || resource_transfer)
-            && to == Some(wallet.wallet_id.as_str());
+        let inbound_transfer =
+            (token_transfer || resource_transfer) && to == Some(wallet.wallet_id.as_str());
         let positive_transfer_evidence = !token_transfer && !resource_transfer
             || (!inbound_transfer
                 && transfer_notional_base >= AUTH_RATIO_MIN_ACTIVITY_NOTIONAL_BASE);
@@ -610,7 +616,9 @@ pub fn compute_auth_ratio_profile(
                                 external_counterparties.insert(recipient.owner_pubkey.clone());
                                 counterparty_weights
                                     .entry(recipient.owner_pubkey.clone())
-                                    .and_modify(|current| *current = (*current).max(evidence_weight))
+                                    .and_modify(|current| {
+                                        *current = (*current).max(evidence_weight)
+                                    })
                                     .or_insert(evidence_weight);
                             }
                         }
@@ -768,8 +776,7 @@ pub fn compute_auth_ratio_profile(
 
     let default_penalty = auth_ratio_weighted_points(default_weight_bps, 3_000, 10_000);
     let early_unstake_penalty = auth_ratio_weighted_points(early_unstake_weight_bps, 500, 10_000);
-    let security_penalty =
-        auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
+    let security_penalty = auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
     let penalty = default_penalty
         .saturating_add(early_unstake_penalty)
         .saturating_add(projection_penalty)
@@ -2418,8 +2425,7 @@ mod loan_obligation_tests {
         assert_eq!(profile.incoming_flow_90d, 1_000);
         assert_eq!(profile.outgoing_flow_90d, 50);
 
-        let snapshot =
-            compute_wallet_reputation_snapshot(&state, "wallet_new", 101).unwrap();
+        let snapshot = compute_wallet_reputation_snapshot(&state, "wallet_new", 101).unwrap();
         assert_eq!(snapshot.score_percent, 100);
         assert_eq!(snapshot.score_bps, 10_000);
         assert_eq!(snapshot.confidence_bps, 0);
@@ -2481,7 +2487,10 @@ mod loan_obligation_tests {
         let profile = compute_auth_ratio_profile(&state, "wallet_new", "token_1", now).unwrap();
         assert_eq!(profile.security_incident_count, 1);
         assert_eq!(profile.security_penalty_bps, 2_500);
-        assert_eq!(profile.score_breakdown.get("security_penalty"), Some(&2_500));
+        assert_eq!(
+            profile.score_breakdown.get("security_penalty"),
+            Some(&2_500)
+        );
         assert_eq!(profile.score_bps, 7_500);
         assert!(profile.confidence_bps > 0);
 
@@ -2490,13 +2499,9 @@ mod loan_obligation_tests {
         assert_eq!(snapshot.security_incident_count, 1);
         assert_eq!(snapshot.security_penalty_bps, 2_500);
 
-        let decayed = compute_auth_ratio_profile(
-            &state,
-            "wallet_new",
-            "token_1",
-            now + AUTH_RATIO_WINDOW_MS,
-        )
-        .unwrap();
+        let decayed =
+            compute_auth_ratio_profile(&state, "wallet_new", "token_1", now + AUTH_RATIO_WINDOW_MS)
+                .unwrap();
         assert_eq!(decayed.security_incident_count, 0);
         assert_eq!(decayed.security_penalty_bps, 0);
         assert_eq!(decayed.score_bps, 10_000);

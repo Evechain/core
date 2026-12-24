@@ -24,7 +24,11 @@ use tracing_subscriber::EnvFilter;
     about = "Evechain standalone Language & Health API service (attach evechain-node for full ledger consensus)"
 )]
 struct Args {
-    #[arg(long, env = "NETWORK_API_LISTEN_ADDR", default_value = "127.0.0.1:8080")]
+    #[arg(
+        long,
+        env = "NETWORK_API_LISTEN_ADDR",
+        default_value = "127.0.0.1:8080"
+    )]
     bind: String,
 
     #[arg(long, env = "NETWORK_ID", default_value = "vector-sandbox-1")]
@@ -36,7 +40,9 @@ struct Args {
 
 fn validate_standalone_bind(profile: NetworkProfile, bind: &str) -> Result<(), EvechainError> {
     let address = bind.parse::<SocketAddr>().map_err(|error| {
-        EvechainError::Validation(format!("invalid standalone API bind address `{bind}`: {error}"))
+        EvechainError::Validation(format!(
+            "invalid standalone API bind address `{bind}`: {error}"
+        ))
     })?;
     if profile == NetworkProfile::Live && !address.ip().is_loopback() {
         return Err(EvechainError::Authorization(

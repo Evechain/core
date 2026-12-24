@@ -26,7 +26,9 @@ pub fn verify_token_transport_certificate(
         || destination_context.protocol_version != intent.destination_protocol_version
         || destination_context.genesis_commitment != intent.destination_genesis_commitment
         || certificate.origin_lock_certificate.protocol_version != intent.source_protocol_version
-        || certificate.destination_acceptance_certificate.protocol_version
+        || certificate
+            .destination_acceptance_certificate
+            .protocol_version
             != intent.destination_protocol_version
     {
         return Err(EvechainError::ProfileMismatch(

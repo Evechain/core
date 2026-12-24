@@ -345,10 +345,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         let expected_compute = compute_base
                             .checked_add(input_bytes.div_ceil(64))
                             .ok_or_else(|| {
-                                EvechainError::Validation(
-                                    "entity replay Compute cost overflow".to_string(),
-                                )
-                            })?;
+                            EvechainError::Validation(
+                                "entity replay Compute cost overflow".to_string(),
+                            )
+                        })?;
                         let recorded_compute = ev
                             .payload
                             .get("compute_consumed")
@@ -376,15 +376,16 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                                         "entity action is missing Compute payer".to_string(),
                                     )
                                 })?;
-                            let replay_payer = crate::economy::consume_resource_from_explicit_wallet(
-                                state,
-                                "compute",
-                                requested_compute_payer.as_deref(),
-                                expected_compute,
-                                &ev.actor_pubkey,
-                                "entity_action_execution",
-                                ev.timestamp_ms,
-                            )?;
+                            let replay_payer =
+                                crate::economy::consume_resource_from_explicit_wallet(
+                                    state,
+                                    "compute",
+                                    requested_compute_payer.as_deref(),
+                                    expected_compute,
+                                    &ev.actor_pubkey,
+                                    "entity_action_execution",
+                                    ev.timestamp_ms,
+                                )?;
                             if replay_payer.as_deref() != Some(recorded_payer) {
                                 return Err(EvechainError::Validation(
                                     "entity Compute payer differs from deterministic wallet selection".to_string()

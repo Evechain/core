@@ -1073,15 +1073,14 @@ fn validate_projection_protocol_semantics(
     action: &VectorEconomyAction,
 ) -> EResult<()> {
     match (protocol_version, action) {
-        (
-            LEGACY_PROTOCOL_VERSION,
-            VectorEconomyAction::CreateProjection {
-                payout_mandate, ..
-            },
-        ) if !payout_mandate.is_legacy() => Err(EvechainError::ProfileMismatch(
-            "projection payout mandates require protocol vector-network/2.2.0 activation"
-                .to_string(),
-        )),
+        (LEGACY_PROTOCOL_VERSION, VectorEconomyAction::CreateProjection { payout_mandate, .. })
+            if !payout_mandate.is_legacy() =>
+        {
+            Err(EvechainError::ProfileMismatch(
+                "projection payout mandates require protocol vector-network/2.2.0 activation"
+                    .to_string(),
+            ))
+        }
         (
             LEGACY_PROTOCOL_VERSION,
             VectorEconomyAction::SettleProjection {
@@ -1095,15 +1094,14 @@ fn validate_projection_protocol_semantics(
                     .to_string(),
             ))
         }
-        (
-            PROTOCOL_VERSION,
-            VectorEconomyAction::CreateProjection {
-                payout_mandate, ..
-            },
-        ) if payout_mandate.is_legacy() => Err(EvechainError::Authorization(
-            "protocol vector-network/2.2.0 requires a payout-wallet-signed projection mandate"
-                .to_string(),
-        )),
+        (PROTOCOL_VERSION, VectorEconomyAction::CreateProjection { payout_mandate, .. })
+            if payout_mandate.is_legacy() =>
+        {
+            Err(EvechainError::Authorization(
+                "protocol vector-network/2.2.0 requires a payout-wallet-signed projection mandate"
+                    .to_string(),
+            ))
+        }
         (
             PROTOCOL_VERSION,
             VectorEconomyAction::SettleProjection {
@@ -1956,7 +1954,8 @@ pub(crate) fn apply_vector_economy_action_inner(
             if !payout_mandate.is_legacy()
                 && state.projections.values().any(|existing| {
                     !existing.payout_mandate.is_legacy()
-                        && existing.payout_mandate.payout_wallet_id == payout_mandate.payout_wallet_id
+                        && existing.payout_mandate.payout_wallet_id
+                            == payout_mandate.payout_wallet_id
                         && existing.payout_mandate.nonce == payout_mandate.nonce
                 })
             {
@@ -2878,10 +2877,7 @@ mod tests {
         assert_eq!(stake.slashed_total, 25);
         assert_eq!(stake.slash_history.len(), 1);
         assert_eq!(stake.slash_history[0].amount, 25);
-        assert_eq!(
-            stake.slash_history[0].reason,
-            "confirmed double-signing"
-        );
+        assert_eq!(stake.slash_history[0].reason, "confirmed double-signing");
         assert_eq!(
             stake.slash_history[0].evidence_ref,
             "evidence://incident/consensus-17"
@@ -3233,8 +3229,7 @@ mod tests {
                 ));
                 mandate
             };
-        let mut invalid_mandate =
-            make_mandate(&state, "projection_unauthorized", "wallet_b");
+        let mut invalid_mandate = make_mandate(&state, "projection_unauthorized", "wallet_b");
         invalid_mandate.approvals[0].1 = "00".repeat(64);
         let unauthorized_projection = VectorEconomyAction::CreateProjection {
             projection_id: "projection_unauthorized".to_string(),
@@ -3301,7 +3296,10 @@ mod tests {
             "actor",
             10,
         );
-        assert!(matches!(replayed_result, Err(EvechainError::ReplayRejected(_))));
+        assert!(matches!(
+            replayed_result,
+            Err(EvechainError::ReplayRejected(_))
+        ));
         assert_eq!(state, before_replayed_mandate);
 
         // A zero-premium policy is still an economic commitment by the
@@ -4458,10 +4456,7 @@ mod resource_market_tests {
                 3,
             );
         }
-        for (wallet_id, owner) in [
-            ("buyer_a", "buyer_owner_a"),
-            ("buyer_b", "buyer_owner_b"),
-        ] {
+        for (wallet_id, owner) in [("buyer_a", "buyer_owner_a"), ("buyer_b", "buyer_owner_b")] {
             execute(
                 &mut state,
                 VectorEconomyAction::IssueResource {

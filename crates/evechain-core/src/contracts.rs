@@ -427,12 +427,16 @@ fn apply_execute_contract_inner(
         let is_deposit = matches!(
             norm_action.as_str(),
             "deposit" | "fund" | "lock" | "escrow_deposit"
-        ) || action_args.get("escrow_deposit").is_some_and(|v| !v.is_null());
+        ) || action_args
+            .get("escrow_deposit")
+            .is_some_and(|v| !v.is_null());
 
         let is_release = matches!(
             norm_action.as_str(),
             "release" | "payout" | "withdraw" | "settle" | "escrow_release"
-        ) || action_args.get("escrow_payout").is_some_and(|v| !v.is_null());
+        ) || action_args
+            .get("escrow_payout")
+            .is_some_and(|v| !v.is_null());
 
         if is_deposit {
             let dep_obj = action_args.get("escrow_deposit").unwrap_or(&action_args);

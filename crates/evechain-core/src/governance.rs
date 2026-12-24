@@ -379,16 +379,14 @@ pub(crate) fn apply_protocol_upgrade_migration(
         .projections
         .values()
         .filter(|projection| {
-            projection.status == ProjectionStatus::Active
-                && projection.payout_mandate.is_legacy()
+            projection.status == ProjectionStatus::Active && projection.payout_mandate.is_legacy()
         })
         .cloned()
         .collect();
 
     for mut projection in legacy_projections {
-        let escrow_wallet_id = crate::economy::projection_escrow_wallet_id(
-            &projection.projection_id,
-        );
+        let escrow_wallet_id =
+            crate::economy::projection_escrow_wallet_id(&projection.projection_id);
         let escrow_balance =
             crate::economy::asset_balance(&staged, &projection.asset, &escrow_wallet_id);
         if escrow_balance != projection.principal {
@@ -420,8 +418,7 @@ pub(crate) fn apply_protocol_upgrade_migration(
         );
 
         projection.status = ProjectionStatus::Cancelled;
-        projection.outcome_tag =
-            Some("cancelled:legacy-payout-mandate-required".to_string());
+        projection.outcome_tag = Some("cancelled:legacy-payout-mandate-required".to_string());
         projection.outcome_evidence_ref = Some(format!(
             "protocol-migration://{LEGACY_PROTOCOL_VERSION}-to-{PROTOCOL_VERSION}/{}",
             projection.projection_id
@@ -552,11 +549,8 @@ pub fn apply_protocol_upgrade_activation(
     }
 
     let before = staged.compute_state_root()?;
-    let migration = apply_protocol_upgrade_migration(
-        &mut staged,
-        &schedule.migration_digest,
-        timestamp_ms,
-    )?;
+    let migration =
+        apply_protocol_upgrade_migration(&mut staged, &schedule.migration_digest, timestamp_ms)?;
     staged.protocol_version = schedule.to_protocol_version.clone();
     staged.protocol_upgrade_history.push(ProtocolUpgradeRecord {
         schedule: schedule.clone(),
@@ -902,7 +896,9 @@ mod tests {
             vec!["coverage_legacy".to_string()]
         );
         assert_eq!(
-            report.refunded_balances.get("RESOURCE:energy:wallet_investor:projection_legacy"),
+            report
+                .refunded_balances
+                .get("RESOURCE:energy:wallet_investor:projection_legacy"),
             Some(&"100".to_string())
         );
         assert_eq!(
@@ -910,7 +906,9 @@ mod tests {
             ProjectionStatus::Cancelled
         );
         assert_eq!(
-            state.projections["projection_legacy"].outcome_tag.as_deref(),
+            state.projections["projection_legacy"]
+                .outcome_tag
+                .as_deref(),
             Some("cancelled:legacy-payout-mandate-required")
         );
         assert!(!state.insurance_coverages["coverage_legacy"].active);
@@ -931,7 +929,9 @@ mod tests {
             ),
             0
         );
-        assert!(crate::economy::verify_resource_supply_conservation(&state, "energy")?);
+        assert!(crate::economy::verify_resource_supply_conservation(
+            &state, "energy"
+        )?);
         Ok(())
     }
 

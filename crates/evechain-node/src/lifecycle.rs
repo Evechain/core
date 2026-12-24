@@ -3041,10 +3041,7 @@ fn validate_gossip_message_for_forwarding(
             }
             if proposal.height == state.height.saturating_add(1) {
                 evechain_consensus::validate_proposal_against_state(
-                    state,
-                    genesis,
-                    membership,
-                    proposal,
+                    state, genesis, membership, proposal,
                 )?;
             } else {
                 // A peer may be several commits ahead. Validate the signed
@@ -3057,7 +3054,8 @@ fn validate_gossip_message_for_forwarding(
                     || *membership.consensus_parameters() != genesis.consensus_parameters
                 {
                     return Err(EvechainError::Consensus(
-                        "future gossip proposal does not match the active signer policy".to_string(),
+                        "future gossip proposal does not match the active signer policy"
+                            .to_string(),
                     ));
                 }
                 let proposer = evechain_consensus::eligibility::verify_proposer_eligibility(
@@ -3186,9 +3184,7 @@ fn validate_gossip_message_for_forwarding(
                     "gossip heartbeat has an invalid state root or future timestamp".to_string(),
                 ));
             }
-            if now_ms.saturating_sub(*timestamp_ms) > 120_000
-                || *height <= state.height
-            {
+            if now_ms.saturating_sub(*timestamp_ms) > 120_000 || *height <= state.height {
                 return Ok(false);
             }
         }
@@ -3493,7 +3489,6 @@ mod shared_genesis_policy_tests {
     }
 }
 
-
 #[cfg(test)]
 mod gossip_validation_tests {
     use super::*;
@@ -3540,9 +3535,7 @@ mod gossip_validation_tests {
             nonce: "transport-nonce-1".to_string(),
             expires_at_ms: 10_000,
         };
-        intent.source_authority_signature = source
-            .sign(&intent.signing_bytes().unwrap())
-            .unwrap();
+        intent.source_authority_signature = source.sign(&intent.signing_bytes().unwrap()).unwrap();
         intent
     }
 
@@ -3583,8 +3576,7 @@ mod gossip_validation_tests {
         unrelated.source_authority_signature = unrelated_key
             .sign(&unrelated.signing_bytes().unwrap())
             .unwrap();
-        let unrelated_message =
-            P2pGossipMessage::TokenTransportIntent(Box::new(unrelated));
+        let unrelated_message = P2pGossipMessage::TokenTransportIntent(Box::new(unrelated));
         assert!(validate_gossip_message_for_forwarding(
             &unrelated_message,
             &engine,

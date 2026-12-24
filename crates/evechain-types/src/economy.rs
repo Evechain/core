@@ -404,7 +404,8 @@ impl ResourceVector {
         now_ms: u64,
     ) -> VResult<u128> {
         let canonical_registry = Self::canonical_registry(registry);
-        self.inner.magnitude_base_units_at(&canonical_registry, now_ms)
+        self.inner
+            .magnitude_base_units_at(&canonical_registry, now_ms)
     }
 
     pub fn direction_bps(
@@ -875,10 +876,7 @@ pub struct ProjectionPosition {
     pub asset: EconomicAsset,
     pub principal: u128,
     pub payout_wallet_id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "ProjectionPayoutMandate::is_legacy"
-    )]
+    #[serde(default, skip_serializing_if = "ProjectionPayoutMandate::is_legacy")]
     pub payout_mandate: ProjectionPayoutMandate,
     pub created_at_ms: u64,
     pub settlement_after_ms: u64,
@@ -1066,10 +1064,7 @@ pub enum VectorEconomyAction {
         payout_wallet_id: String,
         settlement_after_ms: u64,
         max_loss_bps: u16,
-        #[serde(
-            default,
-            skip_serializing_if = "ProjectionPayoutMandate::is_legacy"
-        )]
+        #[serde(default, skip_serializing_if = "ProjectionPayoutMandate::is_legacy")]
         payout_mandate: ProjectionPayoutMandate,
     },
     SettleProjection {
@@ -1563,45 +1558,34 @@ mod unified_resource_vector_tests {
         let vector = ResourceVector::new_four(0, 0, 0, 10);
 
         assert_eq!(
+            vector.magnitude_base_units_at(&registry, 1_000).unwrap(),
+            500
+        );
+        assert_eq!(
             vector
-                .magnitude_base_units_at(&registry, 1_000)
+                .magnitude_base_units_at(&registry, 1_000 + RESOURCE_MARKET_PRICE_MAX_AGE_MS)
                 .unwrap(),
             500
         );
         assert_eq!(
             vector
-                .magnitude_base_units_at(
-                    &registry,
-                    1_000 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
-                )
-                .unwrap(),
-            500
-        );
-        assert_eq!(
-            vector
-                .magnitude_base_units_at(
-                    &registry,
-                    1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
-                )
+                .magnitude_base_units_at(&registry, 1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS)
                 .unwrap(),
             40
         );
         assert_eq!(
             vector
-                .direction_bps_at(
-                    &registry,
-                    1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS
-                )
+                .direction_bps_at(&registry, 1_001 + RESOURCE_MARKET_PRICE_MAX_AGE_MS)
                 .unwrap()
                 .get("authratio"),
             Some(&10_000)
         );
 
         let mut future = registry.clone();
-        future.get_mut("authratio").unwrap().market_price_updated_at_ms = Some(2_000);
-        assert_eq!(
-            vector.magnitude_base_units_at(&future, 1_999).unwrap(),
-            40
-        );
+        future
+            .get_mut("authratio")
+            .unwrap()
+            .market_price_updated_at_ms = Some(2_000);
+        assert_eq!(vector.magnitude_base_units_at(&future, 1_999).unwrap(), 40);
     }
 }

@@ -93,8 +93,7 @@ pub struct ProtocolCompatibility {
 // A release must explicitly retain compatible historic protocol versions.
 // When publishing a new protocol version, keep the previous version here so
 // upgraded nodes can replay the old ledger through the on-ledger activation.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
-    &[PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION];
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION];
 
 pub fn is_protocol_version_supported(value: &str) -> bool {
     SUPPORTED_PROTOCOL_VERSIONS.contains(&value)
@@ -191,8 +190,10 @@ mod release_manifest_tests {
     fn supported_protocol_versions_include_the_replay_compatible_legacy_version() {
         assert!(is_protocol_version_supported(PROTOCOL_VERSION));
         assert!(is_protocol_version_supported(LEGACY_PROTOCOL_VERSION));
-        assert!(compare_protocol_versions(PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION)
-            == Some(std::cmp::Ordering::Greater));
+        assert!(
+            compare_protocol_versions(PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION)
+                == Some(std::cmp::Ordering::Greater)
+        );
     }
 
     #[test]

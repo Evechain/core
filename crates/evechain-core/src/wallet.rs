@@ -29,8 +29,14 @@ pub fn compute_wallet_account_snapshot(
                     symbol: token.symbol.clone(),
                     amount: balance.vector.get("token").to_string(),
                     legacy_token_components: BTreeMap::from([
-                        ("compute".to_string(), balance.vector.get("compute").to_string()),
-                        ("energy".to_string(), balance.vector.get("energy").to_string()),
+                        (
+                            "compute".to_string(),
+                            balance.vector.get("compute").to_string(),
+                        ),
+                        (
+                            "energy".to_string(),
+                            balance.vector.get("energy").to_string(),
+                        ),
                         (
                             "authratio".to_string(),
                             balance.vector.get("authratio").to_string(),
@@ -44,9 +50,18 @@ pub fn compute_wallet_account_snapshot(
     let shared_resources = resource_balance
         .map(|balance| {
             BTreeMap::from([
-                ("compute".to_string(), balance.vector.get("compute").to_string()),
-                ("energy".to_string(), balance.vector.get("energy").to_string()),
-                ("authratio".to_string(), balance.vector.get("authratio").to_string()),
+                (
+                    "compute".to_string(),
+                    balance.vector.get("compute").to_string(),
+                ),
+                (
+                    "energy".to_string(),
+                    balance.vector.get("energy").to_string(),
+                ),
+                (
+                    "authratio".to_string(),
+                    balance.vector.get("authratio").to_string(),
+                ),
             ])
         })
         .unwrap_or_else(|| {
@@ -92,9 +107,11 @@ pub fn compute_wallet_account_snapshot(
         });
     }
 
-    for loan in state.loans.values().filter(|loan| {
-        loan.borrower_wallet_id == wallet.wallet_id && loan.collateral_locked > 0
-    }) {
+    for loan in state
+        .loans
+        .values()
+        .filter(|loan| loan.borrower_wallet_id == wallet.wallet_id && loan.collateral_locked > 0)
+    {
         let collateral_token = if loan.collateral_token_id.is_empty() {
             &loan.token_id
         } else {
@@ -876,7 +893,6 @@ pub fn apply_update_wallet_receive_policy(
     Ok((wallet, event))
 }
 
-
 #[cfg(test)]
 mod wallet_account_snapshot_tests {
     use super::*;
@@ -934,7 +950,9 @@ mod wallet_account_snapshot_tests {
                 version: 1,
             },
         );
-        state.tokens.insert("token-a".to_string(), token("token-a", "AAA"));
+        state
+            .tokens
+            .insert("token-a".to_string(), token("token-a", "AAA"));
         state.balances.insert(
             NetworkLedgerState::balance_key("token-a", "wallet-one"),
             TokenBalanceRecord {
@@ -1073,8 +1091,12 @@ mod wallet_account_snapshot_tests {
                 version: 1,
             },
         );
-        state.tokens.insert("token-a".to_string(), token("token-a", "AAA"));
-        state.tokens.insert("token-b".to_string(), token("token-b", "BBB"));
+        state
+            .tokens
+            .insert("token-a".to_string(), token("token-a", "AAA"));
+        state
+            .tokens
+            .insert("token-b".to_string(), token("token-b", "BBB"));
         state.balances.insert(
             NetworkLedgerState::balance_key("token-a", "wallet-one"),
             TokenBalanceRecord {
@@ -1118,8 +1140,14 @@ mod wallet_account_snapshot_tests {
         );
         assert_eq!(account.token_balances["token-b"].amount, "900");
         assert_eq!(account.native_token_balance, "50");
-        assert_eq!(account.shared_resources.get("compute"), Some(&"40".to_string()));
-        assert_eq!(account.shared_resources.get("energy"), Some(&"30".to_string()));
+        assert_eq!(
+            account.shared_resources.get("compute"),
+            Some(&"40".to_string())
+        );
+        assert_eq!(
+            account.shared_resources.get("energy"),
+            Some(&"30".to_string())
+        );
         assert_eq!(
             account.shared_resources.get("authratio"),
             Some(&"20".to_string())
@@ -1136,7 +1164,9 @@ mod wallet_account_snapshot_tests {
             Some(&"40".to_string())
         );
         assert_ne!(
-            account.token_balances["token-a"].legacy_token_components.get("compute"),
+            account.token_balances["token-a"]
+                .legacy_token_components
+                .get("compute"),
             account.shared_resources.get("compute")
         );
     }
