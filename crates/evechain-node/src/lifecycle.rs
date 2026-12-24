@@ -3492,3 +3492,107 @@ mod shared_genesis_policy_tests {
         assert!(!requires_shared_genesis(NetworkProfile::Sandbox));
     }
 }
+
+
+#[cfg(test)]
+mod gossip_validation_tests {
+    use super::*;
+
+    fn test_engine() -> (ProtocolEngine, evechain_consensus::SignerMembership) {
+        let validator = KeypairMaterial::generate("gossip-validator");
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "gossip-validation-test",
+            "Gossip Validation Test",
+            vec![ConsensusSigner {
+                signer_id: "validator-1".to_string(),
+                node_id: "node-1".to_string(),
+                signer_pubkey_hex: validator.public_key_hex,
+                weight: 100,
+                active: true,
+                joined_epoch: 1,
+            }],
+        );
+        let membership = evechain_consensus::SignerMembership::try_new(
+            genesis.initial_signers.clone(),
+            genesis.consensus_parameters.quorum_threshold_bps,
+        )
+        .unwrap();
+        (ProtocolEngine::new(genesis), membership)
+    }
+
+    fn signed_transport_intent(engine: &ProtocolEngine) -> TokenTransportIntent {
+        let source = KeypairMaterial::generate("transport-source-wallet");
+        let mut intent = TokenTransportIntent {
+            source_network_id: engine.state.network_id.clone(),
+            source_protocol_version: engine.state.protocol_version.clone(),
+            source_genesis_commitment: engine.state.genesis_commitment.clone(),
+            source_token_id: "token-source".to_string(),
+            source_wallet_id: "wallet-source".to_string(),
+            source_authority_pubkey: source.public_key_hex.clone(),
+            source_authority_signature: String::new(),
+            destination_network_id: "destination-network".to_string(),
+            destination_protocol_version: engine.state.protocol_version.clone(),
+            destination_genesis_commitment: "b".repeat(64),
+            destination_token_id: "token-wrapped".to_string(),
+            destination_wallet_id: "wallet-destination".to_string(),
+            amount: 10,
+            nonce: "transport-nonce-1".to_string(),
+            expires_at_ms: 10_000,
+        };
+        intent.source_authority_signature = source
+            .sign(&intent.signing_bytes().unwrap())
+            .unwrap();
+        intent
+    }
+
+    #[test]
+    fn signed_transport_intents_pass_relay_gate_only_on_their_networks() {
+        let (engine, membership) = test_engine();
+        let intent = signed_transport_intent(&engine);
+        let message = P2pGossipMessage::TokenTransportIntent(Box::new(intent));
+        assert!(validate_gossip_message_for_forwarding(
+            &message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .unwrap());
+
+        let mut altered = signed_transport_intent(&engine);
+        altered.destination_wallet_id = "attacker-wallet".to_string();
+        let altered_message = P2pGossipMessage::TokenTransportIntent(Box::new(altered));
+        assert!(validate_gossip_message_for_forwarding(
+            &altered_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .is_err());
+
+        let mut unrelated = signed_transport_intent(&engine);
+        unrelated.source_network_id = "unrelated-network".to_string();
+        unrelated.source_genesis_commitment = "c".repeat(64);
+        unrelated.source_authority_signature.clear();
+        let unrelated_key = KeypairMaterial::generate("unrelated-source");
+        unrelated.source_authority_pubkey = unrelated_key.public_key_hex.clone();
+        unrelated.source_authority_signature = unrelated_key
+            .sign(&unrelated.signing_bytes().unwrap())
+            .unwrap();
+        let unrelated_message =
+            P2pGossipMessage::TokenTransportIntent(Box::new(unrelated));
+        assert!(validate_gossip_message_for_forwarding(
+            &unrelated_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .is_err());
+    }
+}
