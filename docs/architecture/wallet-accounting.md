@@ -1,0 +1,63 @@
+# Wallet and asset accounting
+
+This document is the canonical description of the wallet-facing balance model in protocol v2.2.0.
+
+## Address and asset identity
+
+A wallet ID identifies one address. It is not a token ID and it is not a resource-dimension ID. One wallet can hold any number of fungible token assets and the shared network resources registered for that network.
+
+A token asset is identified by its `TokenEntity.token_id`. Its holding is keyed by the pair `(token_id, wallet_id)`. A shared resource is identified by its `ResourceDimension.dimension_id`; its holding is keyed by `wallet_id`.
+
+The native `token` resource dimension is the network numeraire used to quote resource markets. It is not an alias for all `TokenEntity` assets. Token-ID holdings and the native numeraire are therefore separate asset namespaces.
+
+## Canonical wallet read model
+
+`WalletAccountSnapshot` is the wallet-address projection exposed by:
+
+- `GET /v1/wallets/:wallet_id/account`
+- `GET /v1/wallets/:wallet_id` (the legacy response includes the same `account` projection)
+- `GET /v1/wallets/:wallet_id/vector` (legacy vector-oriented response)
+
+The snapshot contains:
+- `token_balances`: map from TokenId to symbol and exact decimal-string amount;
+- `native_token_balance`: the network numeraire held in the shared resource ledger;
+- `shared_resources`: wallet-wide Compute, Energy and AuthRatio quantities;
+- `locked_positions`: positions in stake, projection, loan-collateral, market-order and insurance-provider escrows;
+- `loan_obligations`: tagged obligations carried by assets held by the wallet; and
+- source versions and valuation time.
+
+All u128 amounts in the public snapshot are decimal strings so JavaScript clients do not lose integer precision.
+
+The snapshot is a read model, not a second mutable balance store. Reducers continue to write the ledger's asset-specific maps, and the snapshot combines those namespaces without adding them together. In particular, the old non-token coordinates of a per-token `TokenVector` are exposed only as `legacy_token_components`; they are not included in `shared_resources`.
+
+## Free, locked, reserved and consumed value
+
+Free token/resource balances are the values in the applicable asset balance record. Value moved to an escrow wallet is no longer free in the source wallet. The wallet snapshot identifies the corresponding committed position where the owning position record provides an unambiguous owner:
+
+| Position kind | Source record | Meaning |
+|---|---|---|
+| `STAKE` | `StakePosition` | Asset committed to a stake while Active or Unstaking |
+| `PROJECTION_ESCROW` | `ProjectionPosition` | Principal held for an active projection |
+| `LOAN_COLLATERAL` | `VLoanEntity` | Collateral held for the borrower’s loan |
+| `MARKET_ORDER_ESCROW` | `ResourceMarketOrder` | Sell quantity or buy-side quote reserve held for an open order |
+| `INSURANCE_PROVIDER_CAPITAL` | `InsurancePool.provider_contributions` | Provider capital committed to a pool |
+
+Loan-obligation tags are returned separately. They annotate assets as encumbered by a loan obligation but do not create a second balance or debit. A client must not subtract tagged holdings twice from the liquid amount; recovery uses the committed tag and actual balance together.
+
+Insurance coverages, claims and reward accruals are policy liabilities, not wallet balances. Contract escrow is reported by the contract API and is not attributed to a wallet unless the contract state records an unambiguous wallet owner.
+
+Consumed resource units are tracked in `ResourceDimension.total_consumed`. They are not spendable balances. Token burns, reserve allocations and escrow balances remain in the token supply accounting and must not be counted as wallet free balance.
+
+## Supply invariants
+
+`verify_all_economic_supply_conservation` checks every registered token and resource dimension. The verifier is called at the staged network-operation boundary and during event replay.
+
+For a token asset, all user, reserve and escrow holdings are included by the token supply verifier. For a shared resource, wallet and escrow balances plus permanently consumed units must reconcile with the dimension's recorded supply. Any mismatch fails the staged transition or replay.
+
+The account snapshot does not replace these invariants. It is an explanation/read interface over the ledger, and its locked-position annotations must never mint, debit or alter supply.
+
+## Legacy token-vector coordinates
+
+The token-vector wire type retains its historical Compute, Energy and AuthRatio coordinates because old token events and persisted records must remain replayable. They remain scoped to that TokenId and are never silently reinterpreted as shared wallet resources.
+
+Protocol v2.2.0 does not merge those legacy per-token coordinates into the shared resource registry. Such a merge would need an explicit, supply-preserving migration policy for issuance authority, unit valuation, max supply, transferability, existing escrows and historical event replay. Until such a migration is scheduled and tested, the compatibility coordinates must be displayed separately and must not be double-counted with wallet-shared resources.
