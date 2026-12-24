@@ -2167,6 +2167,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
 
     state.logical_clock = ev.logical_clock;
     state.events.push(ev.clone());
+    crate::supply::verify_all_economic_supply_conservation(state)?;
     Ok(())
 }
 
