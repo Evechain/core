@@ -570,6 +570,35 @@ impl EconomicAsset {
     }
 }
 
+/// A single token-asset holding under a wallet address. Token IDs identify
+/// assets; they never identify or create wallet addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletTokenHolding {
+    pub token_id: String,
+    pub symbol: String,
+    /// Decimal string keeps u128 amounts exact in JavaScript and JSON clients.
+    pub amount: String,
+    /// Read-only compatibility view of the former token-attached vector.
+    /// New shared resources are represented only in `shared_resources`.
+    #[serde(default)]
+    pub legacy_token_components: BTreeMap<String, String>,
+}
+
+/// The canonical wallet-facing balance view. It deliberately separates
+/// per-token asset holdings, the network numeraire, shared resources and the
+/// non-transferable trust score (served by the reputation endpoint).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletAccountSnapshot {
+    pub wallet_id: String,
+    pub token_balances: BTreeMap<String, WalletTokenHolding>,
+    pub native_token_balance: String,
+    pub shared_resources: BTreeMap<String, String>,
+    pub valuation_time_ms: u64,
+    pub token_balance_version: u64,
+    pub resource_balance_version: u64,
+    pub resource_updated_at_ms: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ResourceMarketSide {
