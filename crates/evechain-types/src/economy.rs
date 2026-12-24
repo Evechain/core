@@ -301,7 +301,13 @@ impl crate::token::TokenVector {
 }
 
 /// ResourceVector stores the same fixed four-coordinate value as TokenVector.
-/// It retains the legacy `dimensions` wire envelope so existing persisted
+/// Wallet-scoped shared resource vector, independent of any one TokenEntity.
+/// `token` is the network numeraire used to quote resource markets; it is not
+/// a TokenEntity token ID. Compute, Energy and AuthRatio here are shared
+/// wallet resources. Do not combine them with the legacy per-token coordinates
+/// stored in `TokenBalanceRecord`.
+///
+/// The legacy `dimensions` wire envelope is retained so existing persisted
 /// resource balances and historical state commitments remain readable.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResourceVector {
