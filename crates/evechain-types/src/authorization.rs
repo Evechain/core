@@ -65,7 +65,7 @@ pub struct SignedWalletViewRequest {
     pub request_id: String,
     pub network_id: String,
     pub wallet_id: String,
-    /// One of DETAILS, ACCOUNT, REPUTATION or VECTOR.
+    /// The route-specific projection name, for example ACCOUNT or LOAN_DETAILS.
     pub resource: String,
     pub actor_pubkey: String,
     pub nonce: u64,
