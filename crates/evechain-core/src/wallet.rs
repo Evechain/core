@@ -183,7 +183,14 @@ pub fn compute_wallet_account_snapshot(
         .values()
         .filter_map(|tag| {
             let held_amount = tag.holdings.get(&wallet.wallet_id).copied().unwrap_or(0);
-            (tag.status == LoanObligationStatus::Active && held_amount > 0).then(|| {
+            let borrower_unbacked = if tag.borrower_wallet_id == wallet.wallet_id {
+                tag.unbacked_amount
+            } else {
+                0
+            };
+            (tag.status == LoanObligationStatus::Active
+                && (held_amount > 0 || borrower_unbacked > 0))
+            .then(|| {
                 WalletLoanObligation {
                     loan_id: tag.loan_id.clone(),
                     token_id: tag.token_id.clone(),
