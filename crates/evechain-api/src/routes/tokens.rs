@@ -27,10 +27,18 @@ pub async fn get_token(
         .ok_or_else(|| {
             ApiError::new(StatusCode::NOT_FOUND, "TOKEN_NOT_FOUND", "token not found")
         })?;
+    // Token detail is public metadata; individual holdings are disclosed
+    // only for wallets whose region is explicitly public.
     let balances: Vec<_> = state
         .balances
         .values()
-        .filter(|b| b.token_id == t.token_id)
+        .filter(|balance| {
+            balance.token_id == t.token_id
+                && state
+                    .wallets
+                    .get(&balance.wallet_id)
+                    .is_some_and(|wallet| super::wallets::wallet_is_public(&state, wallet))
+        })
         .cloned()
         .collect();
     let supply_breakdown = app.backend.verify_token_supply(&t.token_id).await?;
