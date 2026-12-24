@@ -1,3 +1,4 @@
+use crate::canonical::canonical_json_bytes;
 use crate::error::{VNetworkError, VResult};
 use serde::de::Error as DeError;
 use serde::ser::SerializeStruct;
