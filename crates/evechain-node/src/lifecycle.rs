@@ -3036,62 +3036,102 @@ fn validate_gossip_message_for_forwarding(
             if proposal.height <= state.height {
                 return Ok(false);
             }
-            evechain_consensus::validate_proposal_against_state(
-                state,
-                genesis,
-                membership,
-                proposal,
-            )?;
+            if proposal.epoch != state.signer_epoch {
+                return Ok(false);
+            }
+            if proposal.height == state.height.saturating_add(1) {
+                evechain_consensus::validate_proposal_against_state(
+                    state,
+                    genesis,
+                    membership,
+                    proposal,
+                )?;
+            } else {
+                // A peer may be several commits ahead. Validate the signed
+                // envelope and active signer schedule before relaying it, but
+                // defer pre-state checks until this node catches up.
+                proposal.verify_digest_and_metadata()?;
+                if proposal.consensus_parameters_hash
+                    != genesis.consensus_parameters.parameters_hash()?
+                    || proposal.signer_set_hash != membership.signer_set_hash()?
+                    || *membership.consensus_parameters() != genesis.consensus_parameters
+                {
+                    return Err(EvechainError::Consensus(
+                        "future gossip proposal does not match the active signer policy".to_string(),
+                    ));
+                }
+                let proposer = evechain_consensus::eligibility::verify_proposer_eligibility(
+                    membership,
+                    &proposal.proposer_signer_id,
+                )?;
+                let scheduled = evechain_consensus::eligibility::proposer_for_round(
+                    membership,
+                    proposal.round,
+                )?;
+                if proposer.signer_id != scheduled.signer_id {
+                    return Err(EvechainError::Consensus(
+                        "future gossip proposal has an unscheduled proposer".to_string(),
+                    ));
+                }
+                proposal.verify_proposer_signature(&proposer)?;
+            }
         }
         P2pGossipMessage::Support(support) => {
             if support.network_id != state.network_id
                 || support.genesis_commitment != state.genesis_commitment
                 || support.protocol_version != state.protocol_version
-                || support.height != state.height.saturating_add(1)
                 || support.signer_set_hash != membership.signer_set_hash()?
                 || support.consensus_parameters_hash != membership.consensus_parameters_hash()?
             {
                 return Err(EvechainError::ProfileMismatch(
-                    "gossip support does not match local network, height or signer set".to_string(),
+                    "gossip support does not match local network or signer set".to_string(),
                 ));
             }
-            if support.round < current_round {
+            if support.height <= state.height || support.epoch != state.signer_epoch {
                 return Ok(false);
             }
-            if support.round > current_round.saturating_add(1) {
-                return Err(EvechainError::Consensus(
-                    "gossip support skips the next consensus round".to_string(),
-                ));
-            }
             evechain_consensus::verify_consensus_support(membership, support)?;
-            if support.support_phase == SupportPhase::RoundChange {
-                let expected = RoundChangeTracker::round_change_proposal(
-                    state,
-                    membership,
-                    current_round.saturating_add(1),
-                )?;
-                if support.proposal_id != expected.proposal_id
-                    || support.proposal_digest != expected.proposal_digest
-                    || support.parent_commitment != expected.parent_commitment
-                    || support.pre_state_root != expected.pre_state_root
-                    || support.post_state_root != expected.post_state_root
-                    || support.operation_scope != expected.operation_scope
-                {
+            if support.height == state.height.saturating_add(1) {
+                if support.round < current_round {
+                    return Ok(false);
+                }
+                if support.round > current_round.saturating_add(1) {
                     return Err(EvechainError::Consensus(
-                        "round-change gossip does not match the deterministic round commitment"
-                            .to_string(),
+                        "gossip support skips the next consensus round".to_string(),
                     ));
                 }
-            } else if support.support_phase != SupportPhase::Commit
-                || support.round != current_round
-            {
-                return Err(EvechainError::Consensus(
-                    "gossip support has an invalid phase or round".to_string(),
-                ));
+                if support.support_phase == SupportPhase::RoundChange {
+                    let expected = RoundChangeTracker::round_change_proposal(
+                        state,
+                        membership,
+                        current_round.saturating_add(1),
+                    )?;
+                    if support.proposal_id != expected.proposal_id
+                        || support.proposal_digest != expected.proposal_digest
+                        || support.parent_commitment != expected.parent_commitment
+                        || support.pre_state_root != expected.pre_state_root
+                        || support.post_state_root != expected.post_state_root
+                        || support.operation_scope != expected.operation_scope
+                    {
+                        return Err(EvechainError::Consensus(
+                            "round-change gossip does not match the deterministic round commitment"
+                                .to_string(),
+                        ));
+                    }
+                } else if support.support_phase != SupportPhase::Commit
+                    || support.round != current_round
+                {
+                    return Err(EvechainError::Consensus(
+                        "gossip support has an invalid phase or round".to_string(),
+                    ));
+                }
             }
         }
         P2pGossipMessage::Certificate { certificate, .. } => {
             if certificate.height <= state.height {
+                return Ok(false);
+            }
+            if certificate.epoch != state.signer_epoch {
                 return Ok(false);
             }
             let context = state.consensus_context()?;
