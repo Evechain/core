@@ -71,3 +71,12 @@ outputs, validation errors, event IDs, quorum certificates and the serialized
 operation are not exposed by a public identifier lookup. Full program or
 transaction records require a fresh Ed25519 request signed by the original
 submitter/actor and bound to the current network and exact record ID.
+
+
+## Administrative and upload token boundaries
+
+The administrative token is read from `EVECHAIN_ADMIN_TOKEN` and must contain at least 32 bytes after trimming. It currently protects the node-connect administrative route; it is not a general substitute for participant, Wallet or Agent signatures. IPFS upload uses a separate `EVECHAIN_IPFS_UPLOAD_TOKEN` with the same minimum length and constant-time comparison. Do not reuse either credential for another purpose.
+
+There is no in-API token-management or overlapping-key rotation endpoint. Rotate a token through the deployment secret manager: generate a new random value, update the secret, restart/redeploy the API with the new value, and verify the protected route before removing the old secret from the secret manager. The process accepts one configured value at a time, so plan a coordinated restart rather than assuming dual-token overlap.
+
+The node's LIVE configuration rejects plaintext public API binds unless TLS is enabled or an explicit TLS-terminating reverse proxy is declared. The standalone API executable rejects a public plaintext bind in LIVE profile. Keep the default API bind loopback, allowlist CORS origins, trust forwarded client IPs only from configured proxy CIDRs, and retain application plus ingress rate limiting. IPFS uploads require the bearer token, `application/octet-stream`, a non-empty body and the configured content-size cap; non-local Kubo RPC endpoints require HTTPS.
