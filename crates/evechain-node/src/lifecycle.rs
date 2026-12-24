@@ -2051,6 +2051,22 @@ async fn run_node_loop(
                             }
                         };
 
+                        let validation_recorded = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .report_message_validation_result(
+                                &message_id,
+                                &propagation_source,
+                                decision,
+                            );
+                        if !validation_recorded {
+                            tracing::debug!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                "gossipsub message aged out before validation result was recorded"
+                            );
+                        }
+
                         if decision == gossipsub::MessageAcceptance::Accept {
                             if let Ok(gossip) = decoded {
                                 handle_gossip_or_relay_message(
@@ -2082,22 +2098,6 @@ async fn run_node_loop(
                                 )
                                 .await;
                             }
-                        }
-
-                        let validation_recorded = swarm
-                            .behaviour_mut()
-                            .gossipsub
-                            .report_message_validation_result(
-                                &message_id,
-                                &propagation_source,
-                                decision,
-                            );
-                        if !validation_recorded {
-                            tracing::debug!(
-                                %propagation_source,
-                                message_id = %message_id,
-                                "gossipsub message aged out before validation result was recorded"
-                            );
                         }
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
