@@ -2010,35 +2010,94 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
-                        if let Ok(msg) = serde_json::from_slice::<P2pGossipMessage>(&message.data) {
-                            handle_gossip_or_relay_message(
-                                msg,
-                                &cfg,
-                                &identity,
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(
+                        gossipsub::Event::Message {
+                            propagation_source,
+                            message_id,
+                            message,
+                            ..
+                        },
+                    )) => {
+                        let decoded =
+                            serde_json::from_slice::<P2pGossipMessage>(&message.data);
+                        let membership = shared_membership.read().await.clone();
+                        let decision = match decoded.as_ref() {
+                            Ok(gossip) => match validate_gossip_message_for_forwarding(
+                                gossip,
+                                &engine,
                                 &genesis,
-                                &mut engine,
-                                &storage,
-                                &mut equivocation_store,
-                                &storage_healthy,
-                                &equivocation_store_healthy,
-                                &shared_state,
-                                &shared_membership,
-                                &shared_equivocations,
-                                &metrics,
-                                &ws_tx,
-                                &mut swarm,
-                                &consensus_topic,
-                                &connected_peer_ids,
-                                &mut quorum_tracker,
-                                &mut pending_proposals,
-                                &mut pending_waiters,
-                                &mut buffered_commits,
-                                &mut round_tracker,
-                                &current_round,
-                                &mut round_deadline_ms,
+                                &membership,
+                                current_round,
                                 now,
-                            ).await;
+                            ) {
+                                Ok(true) => gossipsub::MessageAcceptance::Accept,
+                                Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                Err(error) => {
+                                    tracing::warn!(
+                                        %propagation_source,
+                                        error = %error,
+                                        "rejected invalid gossip before propagation"
+                                    );
+                                    gossipsub::MessageAcceptance::Reject
+                                }
+                            },
+                            Err(error) => {
+                                tracing::warn!(
+                                    %propagation_source,
+                                    error = %error,
+                                    "rejected malformed gossip payload"
+                                );
+                                gossipsub::MessageAcceptance::Reject
+                            }
+                        };
+
+                        if decision == gossipsub::MessageAcceptance::Accept {
+                            if let Ok(gossip) = decoded {
+                                handle_gossip_or_relay_message(
+                                    gossip,
+                                    &cfg,
+                                    &identity,
+                                    &genesis,
+                                    &mut engine,
+                                    &storage,
+                                    &mut equivocation_store,
+                                    &storage_healthy,
+                                    &equivocation_store_healthy,
+                                    &shared_state,
+                                    &shared_membership,
+                                    &shared_equivocations,
+                                    &metrics,
+                                    &ws_tx,
+                                    &mut swarm,
+                                    &consensus_topic,
+                                    &connected_peer_ids,
+                                    &mut quorum_tracker,
+                                    &mut pending_proposals,
+                                    &mut pending_waiters,
+                                    &mut buffered_commits,
+                                    &mut round_tracker,
+                                    &current_round,
+                                    &mut round_deadline_ms,
+                                    now,
+                                )
+                                .await;
+                            }
+                        }
+
+                        if let Err(error) = swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .report_message_validation_result(
+                                &message_id,
+                                &propagation_source,
+                                decision,
+                            )
+                        {
+                            tracing::debug!(
+                                %propagation_source,
+                                error = %error,
+                                "gossipsub message aged out before validation result was recorded"
+                            );
                         }
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
