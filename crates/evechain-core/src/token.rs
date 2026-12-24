@@ -1098,7 +1098,7 @@ mod transfer_vector_approval_tests {
             space_id: String::new(),
             ghost: false,
             owner_pubkey: "owner".to_string(),
-            authorized_keys: BTreeMap::from([(
+            authorized_keys: std::collections::BTreeMap::from([(
                 "delegate".to_string(),
                 WalletKeyBinding {
                     public_key_hex: "delegate".to_string(),
