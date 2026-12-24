@@ -854,10 +854,12 @@ pub fn apply_drain_token(
         expected_ghost_custody
     } else {
         let wallet = verify_wallet_exists(&staged, wallet_ref)?.clone();
-        wallet.verify_permission(
+        crate::economy::verify_asset_permission(
+            &staged,
+            &EconomicAsset::Token(token.token_id.clone()),
+            &wallet.wallet_id,
             actor_pubkey,
             WalletPermission::Drain,
-            Some(&token.token_id),
             Some(amount),
             timestamp_ms,
         )?;
@@ -988,6 +990,38 @@ pub fn apply_adjust_non_transferable_dimensions(
         });
     let before_hash = blake3_hex(&canonical_json_bytes(&(&before, &token))?);
 
+    // Token-authority decreases change a holder's actual balance. Require the
+    // holder's wallet consent for reductions; increases remain token-authority
+    // issuance. Parentless ghost custody remains controlled by its authority.
+    if target_wallet_id != expected_ghost_custody {
+        if let Some(new_value) = new_auth_ratio_au {
+            if new_value < before.vector.auth_ratio_au {
+                crate::economy::verify_asset_permission(
+                    state,
+                    &EconomicAsset::Token(token.token_id.clone()),
+                    &target_wallet_id,
+                    actor_pubkey,
+                    WalletPermission::Send,
+                    Some(before.vector.auth_ratio_au - new_value),
+                    timestamp_ms,
+                )?;
+            }
+        }
+        if let Some(new_value) = new_energy {
+            if new_value < before.vector.energy {
+                crate::economy::verify_asset_permission(
+                    state,
+                    &EconomicAsset::Token(token.token_id.clone()),
+                    &target_wallet_id,
+                    actor_pubkey,
+                    WalletPermission::Send,
+                    Some(before.vector.energy - new_value),
+                    timestamp_ms,
+                )?;
+            }
+        }
+    }
+
     let mut after = before.clone();
     let mut updated_token = token.clone();
     if let Some(au) = new_auth_ratio_au {
@@ -1089,6 +1123,122 @@ mod transfer_vector_approval_tests {
             amount,
         )
         .expect("approval payload should be canonical")
+    }
+
+
+    fn wallet_for_authorization_test(
+        wallet_id: &str,
+        owner_pubkey: &str,
+        approval_threshold: u16,
+    ) -> WalletEntity {
+        WalletEntity {
+            wallet_id: wallet_id.to_string(),
+            name: wallet_id.to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: owner_pubkey.to_string(),
+            authorized_keys: std::collections::BTreeMap::new(),
+            approval_threshold,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    fn state_with_authorization_test_token(
+        approval_threshold: u16,
+    ) -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "token-authorization-test",
+            "Token Authorization Test",
+            Vec::new(),
+        );
+        let mut state = NetworkLedgerState::try_new(&genesis).unwrap();
+        state.wallets.insert(
+            "wallet-a".to_string(),
+            wallet_for_authorization_test("wallet-a", "actor", approval_threshold),
+        );
+        let vector = TokenVector {
+            token: 100,
+            compute: 0,
+            energy: 10,
+            auth_ratio_au: 20,
+        };
+        state.tokens.insert(
+            "token-1".to_string(),
+            TokenEntity {
+                token_id: "token-1".to_string(),
+                name: "Test Token".to_string(),
+                symbol: "TST".to_string(),
+                wallet_id: "wallet-a".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                dimensions: TOKEN_VECTOR_DIMENSIONS,
+                schema_version: TOKEN_SCHEMA_VERSION,
+                initial_vector: vector,
+                total_supply: 100,
+                max_supply: 1_000,
+                unlimited_supply: false,
+                drain_bps: 0,
+                purpose: "test".to_string(),
+                external_monetary_value: String::new(),
+                authority_pubkey: "actor".to_string(),
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        let key = NetworkLedgerState::balance_key("token-1", "wallet-a");
+        state.balances.insert(
+            key,
+            TokenBalanceRecord {
+                token_id: "token-1".to_string(),
+                wallet_id: "wallet-a".to_string(),
+                vector,
+                updated_at_ms: 0,
+                version: 1,
+            },
+        );
+        state
+    }
+
+    #[test]
+    fn drain_token_respects_wallet_multisig_threshold() {
+        let mut state = state_with_authorization_test_token(2);
+        let result = apply_drain_token(&mut state, "token-1", "wallet-a", 10, "actor", 1);
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(
+            state.get_balance("token-1", "wallet-a").unwrap().vector.token,
+            100
+        );
+    }
+
+    #[test]
+    fn token_authority_cannot_reduce_holder_dimensions_without_wallet_consent() {
+        let mut state = state_with_authorization_test_token(2);
+        let result = apply_adjust_non_transferable_dimensions(
+            &mut state,
+            "token-1",
+            "wallet-a",
+            Some(5),
+            None,
+            "authority adjustment",
+            "actor",
+            1,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(
+            state
+                .get_balance("token-1", "wallet-a")
+                .unwrap()
+                .vector
+                .auth_ratio_au,
+            20
+        );
     }
 
     fn delegated_wallet(max_amount_per_op: u128) -> WalletEntity {

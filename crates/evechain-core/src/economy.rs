@@ -98,7 +98,7 @@ pub(crate) fn verify_asset_permission(
     wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
     if matches!(
         permission,
-        WalletPermission::Send | WalletPermission::LoanInteract
+        WalletPermission::Send | WalletPermission::Drain | WalletPermission::LoanInteract
     ) && wallet.approval_threshold > 1
     {
         return Err(EvechainError::Authorization(format!(
