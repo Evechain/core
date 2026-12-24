@@ -105,3 +105,15 @@ normalizes old tags in deterministic due-date/loan-ID order against actual
 wallet balances, assigns each token unit to at most one obligation, and moves
 excess exposure into unbacked debt. The exact normalization report is included
 in the activation event.
+
+## Program and transaction projections
+
+Public program lookup exposes source and compiled hashes plus lifecycle
+metadata, not source bytes, imported module source, execution parameters,
+outputs or certificates. The original submitter can retrieve the complete
+program record using a short-lived signature over the network and exact
+program ID. Public transaction lookup similarly returns receipt metadata
+only; operation JSON, event references and validation errors require a
+short-lived signature from the transaction's original actor. This keeps
+private operation details out of public indexes without preventing the
+submitter from retrieving their own complete record.
