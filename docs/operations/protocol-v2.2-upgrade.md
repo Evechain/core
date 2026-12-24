@@ -4,8 +4,8 @@
 
 - From: `vector-network/2.1.0`
 - To: `vector-network/2.2.0`
-- Migration descriptor: `evechain/protocol-migration/vector-network/2.1.0-to-2.2.0/cancel-legacy-active-projections-without-payout-mandate/v1`
-- Migration digest: `db541350580bf11c6269d532539f4e41378ea48fd4a86b83058e1d9ae9d5e969`
+- Migration descriptor: `evechain/protocol-migration/vector-network/2.1.0-to-2.2.0/refund-legacy-projections-without-payout-mandate-and-normalize-loan-obligation-backed-holdings/v2`
+- Migration digest: `ff16c7b1a337481329ac682974f394c6b64021a38ae8ed35df952bc86c8c174d`
 - Digest: BLAKE3-256 of the exact UTF-8 descriptor.
 - Manifest: `crates/evechain-types/protocol-release-manifest.json`
 
@@ -21,9 +21,20 @@ For each such projection it:
 3. returns that principal to the projection's recorded owner using the shared asset mover;
 4. marks the projection Cancelled and commits a deterministic migration evidence reference and digest;
 5. deactivates any active projection-loss insurance coverage for that projection; and
-6. records the projection and exact refund in the migration report.
+6. normalizes legacy loan-obligation tags in deterministic due-date/loan-ID
+   order, ensuring no token unit backs more than one loan obligation;
+7. moves interest and any transfer-fee-lost tagged exposure into the
+   unbacked-debt field, rather than presenting it as recoverable token value;
+8. records every normalized loan tag, its previous backing, resulting backing,
+   unbacked debt and new version in the migration report; and
+9. records the projection and exact refund in the migration report.
 
-The migration runs on a clone. If escrow is missing, excessive, or inconsistent, or if supply conservation fails, the entire migration fails without changing the original state.
+The migration runs on a clone. If escrow is missing, excessive, or inconsistent,
+if legacy loan tags cannot be reconciled to actual token holdings, or if any
+token, resource or loan-obligation invariant fails, the entire migration fails
+without changing the original state. The v2.1 reducer semantics remain in force
+during historical replay; the backing normalization occurs only as part of the
+committed v2.2 activation.
 
 ## Activation and replay
 
@@ -48,7 +59,10 @@ During activation:
 - verify the migration report is present and identical on every validator;
 - verify each legacy projection is Cancelled and its principal was returned exactly once;
 - verify linked projection-loss coverage is inactive; and
-- verify replay equivalence and all economic supply invariants.
+- verify replay equivalence, all economic supply invariants, and the loan
+  obligation partition invariant: backed holdings plus unbacked debt equals
+  outstanding debt, while aggregate backed holdings do not exceed each
+  wallet's token balance.
 
 After activation:
 - reject legacy projection creation or settlement;
@@ -64,7 +78,7 @@ Do not manually edit ledger state or delete an activation event. Once the protoc
 
 ## Migration scope and compatibility notes
 
-This migration handles active legacy projections without payout mandates. It does not merge the historical non-token coordinates stored inside per-token TokenVectors into the wallet-wide ResourceVector registry. Those coordinates remain scoped to their TokenId and are returned separately as legacy compatibility fields. A future consolidation requires its own descriptor, supply-preserving migration, unit/issuer policy and replay tests.
+This migration handles active legacy projections without payout mandates and normalizes legacy loan-obligation backing. It does not merge the historical non-token coordinates stored inside per-token TokenVectors into the wallet-wide ResourceVector registry. Those coordinates remain scoped to their TokenId and are returned separately as legacy compatibility fields. A future consolidation requires its own descriptor, supply-preserving migration, unit/issuer policy and replay tests.
 
 ## Validator slashing compatibility
 
