@@ -1275,8 +1275,17 @@ pub fn apply_create_loan(
 ) -> EResult<(VLoanEntity, LedgerEvent)> {
     let mut staged = state.clone();
     let result = apply_create_loan_inner(
-        &mut staged, name, token_ref, lender_wallet_ref, borrower_wallet_ref, principal,
-        collateral, interest_bps, maturity_at_ms, actor_pubkey, timestamp_ms,
+        &mut staged,
+        name,
+        token_ref,
+        lender_wallet_ref,
+        borrower_wallet_ref,
+        principal,
+        collateral,
+        interest_bps,
+        maturity_at_ms,
+        actor_pubkey,
+        timestamp_ms,
     )?;
     *state = staged;
     Ok(result)
@@ -1445,7 +1454,14 @@ pub fn apply_execute_loan(
     timestamp_ms: u64,
 ) -> EResult<(VLoanEntity, Vec<LedgerEvent>)> {
     let mut staged = state.clone();
-    let result = apply_execute_loan_inner(&mut staged, loan_ref, action, amount, actor_pubkey, timestamp_ms)?;
+    let result = apply_execute_loan_inner(
+        &mut staged,
+        loan_ref,
+        action,
+        amount,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
     *state = staged;
     Ok(result)
 }
@@ -2242,8 +2258,7 @@ mod loan_obligation_tests {
         token.total_supply = 100;
         token.initial_vector = TokenVector::new_four(100, 0, 0, 0);
         state.tokens.insert("token_1".to_string(), token);
-        let balance_key =
-            NetworkLedgerState::balance_key("token_1", "wallet_borrower");
+        let balance_key = NetworkLedgerState::balance_key("token_1", "wallet_borrower");
         state.balances.insert(
             balance_key,
             TokenBalanceRecord {
