@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: &str = "vector-network/2.1.0";
+pub const LEGACY_PROTOCOL_VERSION: &str = "vector-network/2.1.0";
+pub const PROTOCOL_VERSION: &str = "vector-network/2.2.0";
+/// Exact migration policy committed in the v2.2.0 release manifest.
+pub const LEGACY_PROJECTION_MANDATE_MIGRATION_DESCRIPTOR: &str =
+    "evechain/protocol-migration/vector-network/2.1.0-to-2.2.0/cancel-legacy-active-projections-without-payout-mandate/v1";
+pub const LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST: &str =
+    "db541350580bf11c6269d532539f4e41378ea48fd4a86b83058e1d9ae9d5e969";
 pub const LANGUAGE_VERSION: &str = "v-langx/1.2.0";
 pub const COMPILER_VERSION: &str = "vectorspace-compiler/1.2.0";
 // Version 2 requires every program proposal to carry an actor-authenticated submitter signature.
@@ -87,7 +93,8 @@ pub struct ProtocolCompatibility {
 // A release must explicitly retain compatible historic protocol versions.
 // When publishing a new protocol version, keep the previous version here so
 // upgraded nodes can replay the old ledger through the on-ledger activation.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
+    &[PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION];
 
 pub fn is_protocol_version_supported(value: &str) -> bool {
     SUPPORTED_PROTOCOL_VERSIONS.contains(&value)
@@ -178,6 +185,27 @@ mod release_manifest_tests {
         let digest = compiled_release_manifest_hash();
         assert_eq!(digest.len(), 64);
         assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn supported_protocol_versions_include_the_replay_compatible_legacy_version() {
+        assert!(is_protocol_version_supported(PROTOCOL_VERSION));
+        assert!(is_protocol_version_supported(LEGACY_PROTOCOL_VERSION));
+        assert!(compare_protocol_versions(PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION)
+            == Some(std::cmp::Ordering::Greater));
+    }
+
+    #[test]
+    fn v2_2_release_manifest_contains_the_exact_legacy_projection_migration() {
+        assert_eq!(
+            blake3::hash(LEGACY_PROJECTION_MANDATE_MIGRATION_DESCRIPTOR.as_bytes())
+                .to_hex()
+                .to_string(),
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST
+        );
+        assert!(compiled_migration_digest_supported(
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST
+        ));
     }
 
     #[test]
