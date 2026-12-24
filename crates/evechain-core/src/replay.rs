@@ -2116,6 +2116,25 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .to_string(),
                 ));
             }
+            let migration = crate::governance::apply_protocol_upgrade_migration(
+                state,
+                &schedule.migration_digest,
+                ev.timestamp_ms,
+            )?;
+            let recorded_migration =
+                ev.payload.get("migration").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "missing protocol upgrade migration report".to_string(),
+                    )
+                })?;
+            let actual_migration = serde_json::to_value(&migration)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            if actual_migration != recorded_migration {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade migration result differs from the committed activation report"
+                        .to_string(),
+                ));
+            }
             state.protocol_version = schedule.to_protocol_version.clone();
             state.protocol_upgrade_history.push(ProtocolUpgradeRecord {
                 schedule,
