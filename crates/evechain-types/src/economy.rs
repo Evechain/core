@@ -9,6 +9,14 @@ fn is_zero_u128(value: &u128) -> bool {
     *value == 0
 }
 
+/// A cleared market price is usable for valuation for one rolling day. Beyond
+/// this window, credit and display calculations fall back to the issuer's
+/// committed base valuation rather than trusting stale liquidity.
+pub const RESOURCE_MARKET_PRICE_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1_000;
+/// A price cannot become authoritative until the rolling market has enough
+/// independent counterparties and at least this much quote-side notional.
+pub const RESOURCE_MARKET_MIN_NOTIONAL_BASE: u128 = 100;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ResourceDimensionKind {
@@ -66,8 +74,34 @@ pub struct ResourceDimension {
 }
 
 impl ResourceDimension {
+    /// Returns the latest stored market price without applying a wall-clock
+    /// policy. Use `effective_unit_value_base_at` for economic decisions.
     pub fn effective_unit_value_base(&self) -> u128 {
         self.market_price_base.unwrap_or(self.unit_value_base)
+    }
+
+    pub fn market_price_is_fresh_at(&self, now_ms: u64) -> bool {
+        match (self.market_price_base, self.market_price_updated_at_ms) {
+            (Some(_), Some(updated_at_ms)) => {
+                updated_at_ms <= now_ms
+                    && now_ms.saturating_sub(updated_at_ms) <= RESOURCE_MARKET_PRICE_MAX_AGE_MS
+            }
+            _ => false,
+        }
+    }
+
+    pub fn effective_unit_value_base_at(&self, now_ms: u64) -> u128 {
+        if self.market_price_is_fresh_at(now_ms) {
+            self.market_price_base.unwrap_or(self.unit_value_base)
+        } else {
+            self.unit_value_base
+        }
+    }
+
+    pub fn market_price_age_ms(&self, now_ms: u64) -> Option<u64> {
+        self.market_price_updated_at_ms
+            .filter(|updated_at_ms| *updated_at_ms <= now_ms)
+            .map(|updated_at_ms| now_ms.saturating_sub(updated_at_ms))
     }
 }
 
@@ -138,27 +172,82 @@ impl crate::token::TokenVector {
                     ))
                 })?;
                 let unit_value = dimension.effective_unit_value_base();
-                if unit_value == 0 {
-                    return Err(VNetworkError::Validation(format!(
-                        "resource dimension {dimension_id} has no canonical valuation"
-                    )));
-                }
-                let value = amount.checked_mul(unit_value).ok_or_else(|| {
-                    VNetworkError::Validation(
-                        "resource vector magnitude multiplication overflow".to_string(),
-                    )
-                })?;
-                total.checked_add(value).ok_or_else(|| {
-                    VNetworkError::Validation("resource vector magnitude overflow".to_string())
-                })
+                Self::accumulate_magnitude(total, amount, unit_value, dimension_id)
             })
+    }
+
+    pub fn magnitude_base_units_at(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+        now_ms: u64,
+    ) -> VResult<u128> {
+        ResourceDimensionKind::ALL
+            .into_iter()
+            .try_fold(0u128, |total, kind| {
+                let dimension_id = kind.canonical_id();
+                let amount = self.get(dimension_id);
+                if amount == 0 {
+                    return Ok(total);
+                }
+                let dimension = registry.get(dimension_id).ok_or_else(|| {
+                    VNetworkError::Validation(format!(
+                        "resource vector references unregistered dimension {dimension_id}"
+                    ))
+                })?;
+                Self::accumulate_magnitude(
+                    total,
+                    amount,
+                    dimension.effective_unit_value_base_at(now_ms),
+                    dimension_id,
+                )
+            })
+    }
+
+    fn accumulate_magnitude(
+        total: u128,
+        amount: u128,
+        unit_value: u128,
+        dimension_id: &str,
+    ) -> VResult<u128> {
+        if unit_value == 0 {
+            return Err(VNetworkError::Validation(format!(
+                "resource dimension {dimension_id} has no canonical valuation"
+            )));
+        }
+        let value = amount.checked_mul(unit_value).ok_or_else(|| {
+            VNetworkError::Validation(
+                "resource vector magnitude multiplication overflow".to_string(),
+            )
+        })?;
+        total.checked_add(value).ok_or_else(|| {
+            VNetworkError::Validation("resource vector magnitude overflow".to_string())
+        })
     }
 
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<BTreeMap<String, u16>> {
-        let magnitude = self.magnitude_base_units(registry)?;
+        self.direction_bps_with(registry, None)
+    }
+
+    pub fn direction_bps_at(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+        now_ms: u64,
+    ) -> VResult<BTreeMap<String, u16>> {
+        self.direction_bps_with(registry, Some(now_ms))
+    }
+
+    fn direction_bps_with(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+        now_ms: Option<u64>,
+    ) -> VResult<BTreeMap<String, u16>> {
+        let magnitude = match now_ms {
+            Some(now_ms) => self.magnitude_base_units_at(registry, now_ms)?,
+            None => self.magnitude_base_units(registry)?,
+        };
         if magnitude == 0 {
             return Ok(BTreeMap::new());
         }
@@ -174,11 +263,12 @@ impl crate::token::TokenVector {
                     "resource vector references unregistered dimension {dimension_id}"
                 ))
             })?;
-            let value = amount
-                .checked_mul(dimension.effective_unit_value_base())
-                .ok_or_else(|| {
-                    VNetworkError::Validation("resource vector direction overflow".to_string())
-                })?;
+            let unit_value = now_ms
+                .map(|now| dimension.effective_unit_value_base_at(now))
+                .unwrap_or_else(|| dimension.effective_unit_value_base());
+            let value = amount.checked_mul(unit_value).ok_or_else(|| {
+                VNetworkError::Validation("resource vector direction overflow".to_string())
+            })?;
             entries.push((dimension_id.to_string(), value));
         }
 
@@ -298,21 +388,39 @@ impl ResourceVector {
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<u128> {
-        let mut canonical_registry = registry.clone();
-        if !canonical_registry.contains_key("token") {
-            if let Some(legacy_token) = canonical_registry.get("currency").cloned() {
-                let mut migrated = legacy_token;
-                migrated.dimension_id = "token".to_string();
-                canonical_registry.insert("token".to_string(), migrated);
-            }
-        }
+        let canonical_registry = Self::canonical_registry(registry);
         self.inner.magnitude_base_units(&canonical_registry)
+    }
+
+    pub fn magnitude_base_units_at(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+        now_ms: u64,
+    ) -> VResult<u128> {
+        let canonical_registry = Self::canonical_registry(registry);
+        self.inner.magnitude_base_units_at(&canonical_registry, now_ms)
     }
 
     pub fn direction_bps(
         &self,
         registry: &BTreeMap<String, ResourceDimension>,
     ) -> VResult<BTreeMap<String, u16>> {
+        let canonical_registry = Self::canonical_registry(registry);
+        self.inner.direction_bps(&canonical_registry)
+    }
+
+    pub fn direction_bps_at(
+        &self,
+        registry: &BTreeMap<String, ResourceDimension>,
+        now_ms: u64,
+    ) -> VResult<BTreeMap<String, u16>> {
+        let canonical_registry = Self::canonical_registry(registry);
+        self.inner.direction_bps_at(&canonical_registry, now_ms)
+    }
+
+    fn canonical_registry(
+        registry: &BTreeMap<String, ResourceDimension>,
+    ) -> BTreeMap<String, ResourceDimension> {
         let mut canonical_registry = registry.clone();
         if !canonical_registry.contains_key("token") {
             if let Some(legacy_token) = canonical_registry.get("currency").cloned() {
@@ -321,7 +429,7 @@ impl ResourceVector {
                 canonical_registry.insert("token".to_string(), migrated);
             }
         }
-        self.inner.direction_bps(&canonical_registry)
+        canonical_registry
     }
 }
 
