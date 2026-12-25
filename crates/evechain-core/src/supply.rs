@@ -897,12 +897,20 @@ mod resource_supply_accounting_tests {
         assert_eq!(token_report.compute_balances_total, 7);
         assert_eq!(token_report.energy_balances_total, 8);
         assert_eq!(token_report.auth_ratio_balances_total, 9);
-        assert!(token_report.conserved, "{:?}", token_report.verification_reason);
+        assert!(
+            token_report.conserved,
+            "{:?}",
+            token_report.verification_reason
+        );
 
         let resource_report = compute_resource_supply_breakdown(&state, "energy").unwrap();
         assert_eq!(resource_report.wallet_balances_total, 40);
         assert_eq!(resource_report.recorded_outstanding_supply, 40);
-        assert!(resource_report.conserved, "{:?}", resource_report.verification_reason);
+        assert!(
+            resource_report.conserved,
+            "{:?}",
+            resource_report.verification_reason
+        );
 
         // The legacy eight Energy units belong to token-a's historical vector;
         // the forty shared Energy units belong to the wallet resource ledger.
