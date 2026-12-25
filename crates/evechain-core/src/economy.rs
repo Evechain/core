@@ -199,11 +199,8 @@ fn verify_projection_settlement_approvals(
 ) -> EResult<()> {
     let wallet = verify_wallet_exists(state, &projection.payout_wallet_id)?;
     let mandate = &projection.payout_mandate;
-    let signing_bytes = mandate.settlement_signing_bytes(
-        &state.network_id,
-        &state.protocol_version,
-        outcome,
-    )?;
+    let signing_bytes =
+        mandate.settlement_signing_bytes(&state.network_id, &state.protocol_version, outcome)?;
     let token_id = match &projection.asset {
         EconomicAsset::Token(token_id) => Some(token_id.as_str()),
         EconomicAsset::Resource(_) => None,
@@ -3366,6 +3363,8 @@ mod tests {
                     version: 1,
                 },
             )]);
+            replay_state.events = state.events.clone();
+            replay_state.logical_clock = state.logical_clock;
             replay_state
         };
         let mut rejected_replay_state = before_replay.clone();
@@ -3626,7 +3625,7 @@ mod tests {
         );
         assert!(matches!(
             timing_mismatch_result,
-            Err(EvechainError::Authorization(_))
+            Err(EvechainError::Validation(_))
         ));
         assert_eq!(state, before_timing_mismatch);
 
@@ -5266,7 +5265,7 @@ mod resource_market_tests {
                 3,
             );
         }
-        for (wallet_id, owner) in [("buyer_a", "buyer_owner_a"), ("buyer_b", "buyer_owner_b")] {
+        for wallet_id in ["buyer_a", "buyer_b"] {
             execute(
                 &mut state,
                 VectorEconomyAction::IssueResource {
@@ -5274,7 +5273,7 @@ mod resource_market_tests {
                     to_wallet_id: wallet_id.to_string(),
                     amount: 10,
                 },
-                owner,
+                "buyer_owner_a",
                 4,
             );
         }

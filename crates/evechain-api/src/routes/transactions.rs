@@ -5,7 +5,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use evechain_core::state::TransactionReceipt;
-use evechain_types::{canonical_json_bytes, now_ms, verify_ed25519, KeypairMaterial};
+use evechain_types::{canonical_json_bytes, now_ms, verify_ed25519};
 use serde::{Deserialize, Serialize};
 
 const TRANSACTION_READ_WINDOW_MS: u64 = 5 * 60 * 1_000;
@@ -117,6 +117,7 @@ pub async fn get_transaction_authorized(
 #[cfg(test)]
 mod transaction_read_privacy_tests {
     use super::*;
+    use evechain_types::KeypairMaterial;
 
     fn transaction(actor_pubkey: String) -> TransactionReceipt {
         TransactionReceipt {

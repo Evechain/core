@@ -79,11 +79,11 @@ pub(crate) fn contract_is_public(
         && contract
             .region_id
             .as_deref()
-            .map_or(true, |region_id| region_is_public(state, region_id))
+            .is_none_or(|region_id| region_is_public(state, region_id))
         && contract
             .space_id
             .as_deref()
-            .map_or(true, |space_id| space_is_public(state, space_id))
+            .is_none_or(|space_id| space_is_public(state, space_id))
 }
 
 pub(crate) fn loan_is_public(

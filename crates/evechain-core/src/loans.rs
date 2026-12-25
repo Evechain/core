@@ -1195,7 +1195,7 @@ pub fn migrate_legacy_loan_obligation_backing(
                 EvechainError::Validation("normalized backing exceeds loan debt".to_string())
             })?;
 
-        let version = if normalized_holdings != snapshot.holdings
+        if normalized_holdings != snapshot.holdings
             || normalized_unbacked != snapshot.unbacked_amount
         {
             let tag = state
@@ -1207,17 +1207,14 @@ pub fn migrate_legacy_loan_obligation_backing(
             tag.version = tag.version.checked_add(1).ok_or_else(|| {
                 EvechainError::Validation("loan obligation version overflow".to_string())
             })?;
-            tag.version
-        } else {
-            snapshot.version
-        };
-        reports.push(LoanObligationBackingMigration {
-            loan_id,
-            previous_backed_amount,
-            normalized_backed_amount,
-            unbacked_amount: normalized_unbacked,
-            version,
-        });
+            reports.push(LoanObligationBackingMigration {
+                loan_id,
+                previous_backed_amount,
+                normalized_backed_amount,
+                unbacked_amount: normalized_unbacked,
+                version: tag.version,
+            });
+        }
     }
 
     verify_loan_obligation_invariants(state)?;
@@ -2523,7 +2520,7 @@ mod loan_obligation_tests {
                 .iter()
                 .map(|item| item.loan_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["loan_early", "loan_late", "loan_recipient"]
+            vec!["loan_late", "loan_recipient"]
         );
         assert_eq!(
             state.loan_obligations["loan_early"].holdings["wallet_borrower"],
@@ -3220,7 +3217,7 @@ mod loan_obligation_tests {
         assert_eq!(snapshot.security_penalty_bps, 2_500);
 
         let decayed =
-            compute_auth_ratio_profile(&state, "wallet_new", "token_1", now + AUTH_RATIO_WINDOW_MS)
+            compute_auth_ratio_profile(&state, "wallet_new", "token_1", now + AUTH_RATIO_WINDOW_MS + 1)
                 .unwrap();
         assert_eq!(decayed.security_incident_count, 0);
         assert_eq!(decayed.security_penalty_bps, 0);

@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use evechain_core::language::SubmitProgramRequest;
 use evechain_types::{
-    canonical_json_bytes, now_ms, verify_ed25519, KeypairMaterial, ProgramSubmission,
+    canonical_json_bytes, now_ms, verify_ed25519, ProgramSubmission,
 };
 use serde::{Deserialize, Serialize};
 
@@ -154,6 +154,7 @@ pub async fn get_program_authorized(
 #[cfg(test)]
 mod program_read_privacy_tests {
     use super::*;
+    use evechain_types::KeypairMaterial;
 
     #[test]
     fn signed_program_read_is_bound_to_submitter_network_and_program() {
