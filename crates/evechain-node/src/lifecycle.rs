@@ -242,6 +242,8 @@ const PEER_GOSSIP_RATE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW: usize = 256;
 const MAX_TRACKED_GOSSIP_PEERS: usize = 4_096;
 const MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW: usize = 8_192;
+const PEER_GOSSIP_ABUSE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW: usize = 8;
 
 fn record_peer_gossip_message(
     windows: &mut HashMap<PeerId, VecDeque<Instant>>,
@@ -273,6 +275,36 @@ fn record_peer_gossip_message(
     }
     recent.push_back(now);
     true
+}
+
+/// Count objectively invalid ingress from an authenticated transport peer.
+/// This counter is transport-level only and never changes wallet reputation.
+fn record_peer_gossip_violation(
+    windows: &mut HashMap<PeerId, VecDeque<Instant>>,
+    peer_id: PeerId,
+    now: Instant,
+) -> bool {
+    if !windows.contains_key(&peer_id) && windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+        windows.retain(|_, recent| {
+            recent.back().is_some_and(|timestamp| {
+                now.saturating_duration_since(*timestamp) < PEER_GOSSIP_ABUSE_WINDOW
+            })
+        });
+        if windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+            return false;
+        }
+    }
+
+    let recent = windows.entry(peer_id).or_default();
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_ABUSE_WINDOW
+    }) {
+        recent.pop_front();
+    }
+    if recent.len() < MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW {
+        recent.push_back(now);
+    }
+    recent.len() >= MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW
 }
 
 fn record_global_gossip_message(recent: &mut VecDeque<Instant>, now: Instant) -> bool {
@@ -1306,6 +1338,7 @@ async fn run_node_loop(
         HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
     let mut peer_gossip_windows: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
+    let mut peer_gossip_violations: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
     let mut global_gossip_window: VecDeque<Instant> = VecDeque::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
@@ -2098,6 +2131,7 @@ async fn run_node_loop(
                     SwarmEvent::ConnectionClosed { peer_id, .. } => {
                         connected_peer_ids.remove(&peer_id);
                         peer_gossip_windows.remove(&peer_id);
+                        peer_gossip_violations.remove(&peer_id);
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
@@ -2237,6 +2271,9 @@ async fn run_node_loop(
                             metrics.gossip_messages_rejected.fetch_add(1, Ordering::Relaxed);
                         }
 
+                        let objectively_invalid =
+                            matches!(&decision, gossipsub::MessageAcceptance::Reject);
+
                         // Strict validation is fail-closed: a message is only
                         // dispatched after libp2p confirms that its validation
                         // result was recorded for this message ID.
@@ -2265,6 +2302,29 @@ async fn run_node_loop(
                                 message_id = %message_id,
                                 "gossipsub message aged out before validation result was recorded"
                             );
+                        }
+
+                        if !validation_recorded {
+                            tracing::debug!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                "gossipsub message aged out before validation result was recorded"
+                            );
+                        } else if objectively_invalid
+                            && record_peer_gossip_violation(
+                                &mut peer_gossip_violations,
+                                propagation_source,
+                                Instant::now(),
+                            )
+                        {
+                            tracing::warn!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                violations = MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW,
+                                window_secs = PEER_GOSSIP_ABUSE_WINDOW.as_secs(),
+                                "disconnecting peer after repeated invalid gossip messages"
+                            );
+                            let _ = swarm.disconnect_peer_id(propagation_source);
                         }
 
                         if validation_recorded {
@@ -3908,6 +3968,37 @@ mod gossip_validation_tests {
 #[cfg(test)]
 mod gossip_rate_limit_tests {
     use super::*;
+
+    #[test]
+    fn repeated_invalid_gossip_disconnect_threshold_is_peer_scoped_and_expires() {
+        let peer = PeerId::random();
+        let other_peer = PeerId::random();
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+
+        for index in 0..MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW - 1 {
+            assert!(!record_peer_gossip_violation(
+                &mut windows,
+                peer,
+                start + Duration::from_secs(index as u64),
+            ));
+        }
+        assert!(record_peer_gossip_violation(
+            &mut windows,
+            peer,
+            start + Duration::from_secs(8),
+        ));
+        assert!(!record_peer_gossip_violation(
+            &mut windows,
+            other_peer,
+            start + Duration::from_secs(8),
+        ));
+        assert!(!record_peer_gossip_violation(
+            &mut windows,
+            peer,
+            start + PEER_GOSSIP_ABUSE_WINDOW + Duration::from_secs(1),
+        ));
+    }
 
     #[test]
     fn pending_node_work_admission_is_bounded() {

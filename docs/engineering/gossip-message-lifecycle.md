@@ -10,7 +10,8 @@ The libp2p Gossipsub behaviour uses signed messages, strict validation, a 1 MiB 
 - a hard cap of 4,096 tracked peer-rate windows; inactive windows expire after one second, while active windows are not evicted to reset an existing peer's budget;
 - bounded downstream admission: at most 256 in-flight consensus proposals, 256 client waiters and 256 proposer-forwarded API requests per node. Local API calls receive HTTP 429 at capacity; inbound gossip is ignored and direct proposal relays receive a negative acknowledgement until capacity is available.
 - an aggregate cap of 8,192 messages per second across the node;
-- rejection of oversized frames and malformed or wrong-domain messages.
+- rejection of oversized frames and malformed or wrong-domain messages;
+- peer-level abuse isolation: eight objectively rejected payloads from one authenticated transport peer inside a rolling 60-second window disconnect that peer. The abuse bucket is cardinality-bounded and expires independently; it does not touch wallet reputation.
 
 The event loop processes accepted gossip serially. This is deliberate backpressure: a message is not copied into an unbounded application work queue. When the global admission ceiling is reached, further messages are ignored for the remainder of the rolling window. Downstream maps have independent hard limits, so traffic already admitted by the wire-level limiter cannot grow proposal, waiter or forwarded-request state without bound.
 
@@ -29,3 +30,6 @@ Gossip delivery itself is not persisted as an authority-bearing action. Only val
 ## Metrics
 
 Prometheus exposes `evechain_gossip_messages_received`, `evechain_gossip_messages_rate_limited` and `evechain_gossip_messages_rejected`, labelled by network and node. These counters distinguish inbound volume, ingress throttling and malformed/oversized/wrong-domain rejections. Structured logs include the authenticated peer and Gossipsub message ID where available; no wallet secrets or private authorization payloads are logged.
+
+
+Repeated objectively invalid messages are counted against the authenticated libp2p peer, not any wallet. Eight malformed, oversized or wrong-domain rejections inside 60 seconds disconnect that peer; rate-limited messages are ignored and do not count as invalid-message evidence.
