@@ -3,7 +3,7 @@ use crate::config::NodeConfig;
 use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
-use crate::metrics::NodeMetrics;
+use crate::metrics::{NodeMetrics, PendingGossipDelivery};
 use crate::networking::{
     build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES,
 };
@@ -219,6 +219,10 @@ const MAX_API_FORWARD_HOPS: u8 = 2;
 const MAX_PENDING_PROPOSALS: usize = 256;
 const MAX_PENDING_WAITERS: usize = 256;
 const MAX_PENDING_API_FORWARDS: usize = 256;
+const MAX_PENDING_GOSSIP_DELIVERIES: usize = 2_048;
+const MAX_GOSSIP_DIRECT_RETRIES: u8 = 3;
+const GOSSIP_DIRECT_TTL: Duration = Duration::from_secs(15);
+const GOSSIP_DIRECT_RETRY_BASE: Duration = Duration::from_millis(500);
 
 fn pending_capacity_error(queue: &str, limit: usize) -> ApiError {
     ApiError::new(
@@ -1354,6 +1358,7 @@ async fn run_node_loop(
                 }
             }
             _ = tick.tick() => {
+                retry_due_gossip_deliveries(&mut swarm, metrics.as_ref(), Instant::now());
                 let now = now_ms();
                 // Timeout any pending consensus rounds that failed to reach quorum
                 let expired_ids: Vec<String> = pending_waiters
@@ -1446,6 +1451,7 @@ async fn run_node_loop(
                             Ok((support, advanced_round)) => {
                                 equivocation_store_healthy.store(true, Ordering::Relaxed);
                                 broadcast_gossip_and_direct(
+                                    metrics.as_ref(),
                                     &cfg,
                                     &mut swarm,
                                     &consensus_topic,
@@ -2786,6 +2792,27 @@ async fn run_node_loop(
                                 }
                             }
                             request_response::Message::Response { request_id, response } => {
+                                if let P2pSyncResponse::Ack { accepted, message } = &response {
+                                    let mut pending = metrics
+                                        .pending_gossip_deliveries
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    if *accepted {
+                                        pending.remove(&request_id);
+                                    } else if message.contains("queue is full") {
+                                        if let Some(delivery) = pending.get_mut(&request_id) {
+                                            delivery.next_retry_at = Instant::now()
+                                                + gossip_direct_retry_delay(delivery.attempts);
+                                        }
+                                    } else if message.contains("stale") {
+                                        pending.remove(&request_id);
+                                    } else if pending.remove(&request_id).is_some() {
+                                        metrics
+                                            .gossip_messages_dead_lettered
+                                            .fetch_add(1, Ordering::Relaxed);
+                                        tracing::warn!(%peer, %message, "direct gossip relay was rejected");
+                                    }
+                                }
                                 if let P2pSyncResponse::ForwardedApiResult { kind, result } = response {
                                     if let Some(pending) = pending_api_forwards.remove(&request_id) {
                                         pending.complete(kind, result);
@@ -2861,6 +2888,15 @@ async fn run_node_loop(
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(
                         request_response::Event::OutboundFailure { request_id, error, .. }
                     )) => {
+                        if let Some(delivery) = metrics
+                            .pending_gossip_deliveries
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .get_mut(&request_id)
+                        {
+                            delivery.next_retry_at =
+                                Instant::now() + gossip_direct_retry_delay(delivery.attempts);
+                        }
                         if let Some(pending) = pending_api_forwards.remove(&request_id) {
                             pending.fail(ApiError::new(
                                 StatusCode::SERVICE_UNAVAILABLE,
@@ -2910,6 +2946,7 @@ async fn process_new_proposal(
     round_deadline_ms.get_or_insert(now + consensus_timeout_ms());
     metrics.proposals_proposed.fetch_add(1, Ordering::Relaxed);
     broadcast_gossip_and_direct(
+        metrics.as_ref(),
         cfg,
         swarm,
         topic,
@@ -2939,6 +2976,7 @@ async fn process_new_proposal(
                 equivocation_store_healthy.store(true, Ordering::Relaxed);
                 metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                 broadcast_gossip_and_direct(
+                    metrics.as_ref(),
                     cfg,
                     swarm,
                     topic,
@@ -3088,6 +3126,7 @@ async fn handle_gossip_or_relay_message(
                         equivocation_store_healthy.store(true, Ordering::Relaxed);
                         metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                         broadcast_gossip_and_direct(
+                            metrics.as_ref(),
                             cfg,
                             swarm,
                             topic,
@@ -3672,6 +3711,7 @@ async fn finalize_proposal_everywhere(
             metrics.proposals_committed.fetch_add(1, Ordering::Relaxed);
 
             broadcast_gossip_and_direct(
+                metrics.as_ref(),
                 cfg,
                 swarm,
                 topic,
@@ -3789,7 +3829,72 @@ async fn finalize_proposal_everywhere(
     }
 }
 
+fn gossip_direct_retry_delay(attempts: u8) -> Duration {
+    let multiplier = 1u64 << u32::from(attempts.min(2));
+    Duration::from_millis(GOSSIP_DIRECT_RETRY_BASE.as_millis() as u64 * multiplier)
+}
+
+/// Retries direct proposal/support/certificate delivery under a strict cap and TTL.
+/// Gossipsub fanout remains independent, and receivers deduplicate by protocol identity.
+fn retry_due_gossip_deliveries(
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    metrics: &NodeMetrics,
+    now: Instant,
+) {
+    let due_ids = {
+        let pending = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending
+            .iter()
+            .filter(|(_, delivery)| delivery.next_retry_at <= now)
+            .map(|(request_id, _)| request_id.clone())
+            .collect::<Vec<_>>()
+    };
+
+    for request_id in due_ids {
+        let Some(mut delivery) = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&request_id)
+        else {
+            continue;
+        };
+
+        if now >= delivery.expires_at || delivery.attempts >= MAX_GOSSIP_DIRECT_RETRIES {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                peer = %delivery.peer_id,
+                attempts = delivery.attempts,
+                expired = now >= delivery.expires_at,
+                "direct gossip delivery exhausted its retry policy"
+            );
+            continue;
+        }
+
+        delivery.attempts += 1;
+        delivery.next_retry_at = now + gossip_direct_retry_delay(delivery.attempts);
+        let new_request_id = swarm
+            .behaviour_mut()
+            .sync
+            .send_request(&delivery.peer_id, delivery.request.clone());
+        metrics
+            .gossip_messages_retried
+            .fetch_add(1, Ordering::Relaxed);
+        metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(new_request_id, delivery);
+    }
+}
+
 fn broadcast_gossip_and_direct(
+    metrics: &NodeMetrics,
     cfg: &NodeConfig,
     swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
@@ -3807,10 +3912,36 @@ fn broadcast_gossip_and_direct(
             .publish(topic.clone(), bytes);
     }
     for peer in connected_peers {
-        swarm
+        let request_id = swarm
             .behaviour_mut()
             .sync
             .send_request(peer, direct_req.clone());
+        let now = Instant::now();
+        let mut pending = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending.len() >= MAX_PENDING_GOSSIP_DELIVERIES {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                %peer,
+                limit = MAX_PENDING_GOSSIP_DELIVERIES,
+                "direct gossip outbox is full; Gossipsub remains the fallback"
+            );
+            continue;
+        }
+        pending.insert(
+            request_id,
+            PendingGossipDelivery {
+                peer_id: peer.clone(),
+                request: direct_req.clone(),
+                attempts: 0,
+                next_retry_at: now + GOSSIP_DIRECT_RETRY_BASE,
+                expires_at: now + GOSSIP_DIRECT_TTL,
+            },
+        );
     }
 }
 
