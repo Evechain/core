@@ -106,9 +106,7 @@ impl NodeMetrics {
             self.gossip_messages_rate_limited.load(Ordering::Relaxed),
             self.gossip_messages_rejected.load(Ordering::Relaxed),
         );
-        let delivery = format!(
-            "# HELP evechain_gossip_messages_retried Direct gossip delivery attempts retried after timeout or temporary overload\n",
-        );
+        let delivery = "# HELP evechain_gossip_messages_retried Direct gossip delivery attempts retried after timeout or temporary overload\n".to_string();
         let delivery = format!("{delivery}# TYPE evechain_gossip_messages_retried counter\n");
         let delivery = format!(
             "{delivery}evechain_gossip_messages_retried{{network_id=\"{network_id}\",node_id=\"{node_id}\"}} {}\n",

@@ -3,7 +3,7 @@ use crate::config::NodeConfig;
 use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
-use crate::metrics::{GossipDeliveryPriority, NodeMetrics, PendingGossipDelivery};
+use crate::metrics::{NodeMetrics, PendingGossipDelivery};
 use crate::networking::{
     build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES,
 };
@@ -46,6 +46,7 @@ use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 fn consensus_timeout_ms() -> u64 {
     std::env::var("NETWORK_CONSENSUS_TIMEOUT_MS")
+        .or_else(|_| std::env::var("EVECHAIN_CONSENSUS_TIMEOUT_MS"))
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&ms| ms >= 500)
@@ -3854,7 +3855,7 @@ fn retry_due_gossip_deliveries(
                 (
                     delivery.priority(),
                     delivery.next_retry_at,
-                    request_id.clone(),
+                    *request_id,
                 )
             })
             .collect::<Vec<_>>();
@@ -3976,7 +3977,7 @@ fn broadcast_gossip_and_direct(
         pending.insert(
             request_id,
             PendingGossipDelivery {
-                peer_id: peer.clone(),
+                peer_id: *peer,
                 request: direct_req.clone(),
                 attempts: 0,
                 bytes: direct_bytes,
@@ -4141,6 +4142,7 @@ mod gossip_validation_tests {
 #[cfg(test)]
 mod gossip_rate_limit_tests {
     use super::*;
+    use crate::metrics::GossipDeliveryPriority;
 
     #[test]
     fn repeated_invalid_gossip_disconnect_threshold_is_peer_scoped_and_expires() {
