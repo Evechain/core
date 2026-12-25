@@ -85,6 +85,66 @@ fn public_ledger_events(
 const DEFAULT_EVENT_PAGE_SIZE: usize = 100;
 const MAX_EVENT_PAGE_SIZE: usize = 1_000;
 
+/// Returns a bounded page of the append-only ledger event history.
+/// Use ?limit=100&offset=0 and advance offset by next_offset.
+pub async fn list_events(
+    State(app): State<ApiAppState>,
+    Query(query): Query<EventListQuery>,
+) -> Result<Json<LedgerEventPage>, ApiError> {
+    let limit = query.limit.unwrap_or(DEFAULT_EVENT_PAGE_SIZE);
+    let offset = query.offset.unwrap_or(0);
+    if limit == 0 || limit > MAX_EVENT_PAGE_SIZE {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_EVENT_PAGE_SIZE",
+            format!("limit must be between 1 and {MAX_EVENT_PAGE_SIZE}"),
+        ));
+    }
+
+    let state = app.backend.state_snapshot().await;
+    let events = public_ledger_events(&state);
+    let total = events.len();
+    let page_events: Vec<_> = events.into_iter().skip(offset).take(limit).collect();
+    let count = page_events.len();
+    let next_offset = offset.checked_add(count).filter(|next| *next < total);
+    let page = LedgerEventPage {
+        network_id: state.network_id,
+        height: state.height,
+        count,
+        total,
+        offset,
+        limit,
+        has_more: next_offset.is_some(),
+        next_offset,
+        event_history_root: state.event_history_root,
+        events: page_events,
+    };
+    Ok(Json(page))
+}
+
+pub async fn ledger_proofs(State(app): State<ApiAppState>) -> ApiResult<Json<serde_json::Value>> {
+    let report = app.backend.verify_ledger_proofs().await?;
+    serde_json::to_value(report).map(Json).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            e.to_string(),
+        )
+    })
+}
+
+pub async fn verify_replay(State(app): State<ApiAppState>) -> ApiResult<Json<serde_json::Value>> {
+    let report = app.backend.verify_replay().await?;
+    serde_json::to_value(report).map(Json).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "SERIALIZATION_ERROR",
+            e.to_string(),
+        )
+    })
+}
+
+
 #[cfg(test)]
 mod public_event_visibility_tests {
     use super::*;
@@ -202,63 +262,4 @@ mod public_event_visibility_tests {
         assert_eq!(visible[0].entity_id, "public-wallet");
         assert_eq!(visible[0].payload["amount"], 456);
     }
-}
-
-/// Returns a bounded page of the append-only ledger event history.
-/// Use ?limit=100&offset=0 and advance offset by next_offset.
-pub async fn list_events(
-    State(app): State<ApiAppState>,
-    Query(query): Query<EventListQuery>,
-) -> Result<Json<LedgerEventPage>, ApiError> {
-    let limit = query.limit.unwrap_or(DEFAULT_EVENT_PAGE_SIZE);
-    let offset = query.offset.unwrap_or(0);
-    if limit == 0 || limit > MAX_EVENT_PAGE_SIZE {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "INVALID_EVENT_PAGE_SIZE",
-            format!("limit must be between 1 and {MAX_EVENT_PAGE_SIZE}"),
-        ));
-    }
-
-    let state = app.backend.state_snapshot().await;
-    let events = public_ledger_events(&state);
-    let total = events.len();
-    let page_events: Vec<_> = events.into_iter().skip(offset).take(limit).collect();
-    let count = page_events.len();
-    let next_offset = offset.checked_add(count).filter(|next| *next < total);
-    let page = LedgerEventPage {
-        network_id: state.network_id,
-        height: state.height,
-        count,
-        total,
-        offset,
-        limit,
-        has_more: next_offset.is_some(),
-        next_offset,
-        event_history_root: state.event_history_root,
-        events: page_events,
-    };
-    Ok(Json(page))
-}
-
-pub async fn ledger_proofs(State(app): State<ApiAppState>) -> ApiResult<Json<serde_json::Value>> {
-    let report = app.backend.verify_ledger_proofs().await?;
-    serde_json::to_value(report).map(Json).map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "SERIALIZATION_ERROR",
-            e.to_string(),
-        )
-    })
-}
-
-pub async fn verify_replay(State(app): State<ApiAppState>) -> ApiResult<Json<serde_json::Value>> {
-    let report = app.backend.verify_replay().await?;
-    serde_json::to_value(report).map(Json).map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "SERIALIZATION_ERROR",
-            e.to_string(),
-        )
-    })
 }
