@@ -4171,7 +4171,7 @@ mod gossip_rate_limit_tests {
         assert_eq!(gossip_direct_retry_delay(3), Duration::from_millis(2_000));
         assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
         assert_eq!(GOSSIP_DIRECT_TTL, Duration::from_secs(15));
-        assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 2_048);
+        assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 256);
     }
 
     #[test]
