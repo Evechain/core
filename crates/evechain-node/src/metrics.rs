@@ -10,6 +10,7 @@ pub struct PendingGossipDelivery {
     pub peer_id: PeerId,
     pub request: P2pSyncRequest,
     pub attempts: u8,
+    pub bytes: usize,
     pub next_retry_at: Instant,
     pub expires_at: Instant,
 }

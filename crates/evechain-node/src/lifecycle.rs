@@ -219,7 +219,8 @@ const MAX_API_FORWARD_HOPS: u8 = 2;
 const MAX_PENDING_PROPOSALS: usize = 256;
 const MAX_PENDING_WAITERS: usize = 256;
 const MAX_PENDING_API_FORWARDS: usize = 256;
-const MAX_PENDING_GOSSIP_DELIVERIES: usize = 2_048;
+const MAX_PENDING_GOSSIP_DELIVERIES: usize = 256;
+const MAX_PENDING_GOSSIP_DELIVERY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_GOSSIP_DIRECT_RETRIES: u8 = 3;
 const GOSSIP_DIRECT_TTL: Duration = Duration::from_secs(15);
 const GOSSIP_DIRECT_RETRY_BASE: Duration = Duration::from_millis(500);
@@ -3911,33 +3912,64 @@ fn broadcast_gossip_and_direct(
             .gossipsub
             .publish(topic.clone(), bytes);
     }
+    let direct_bytes = match serde_json::to_vec(&direct_req) {
+        Ok(bytes) if bytes.len() <= MAX_GOSSIP_MESSAGE_BYTES => bytes.len(),
+        Ok(bytes) => {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(connected_peers.len() as u64, Ordering::Relaxed);
+            tracing::warn!(
+                bytes = bytes.len(),
+                max_bytes = MAX_GOSSIP_MESSAGE_BYTES,
+                "skipping oversized direct gossip relay"
+            );
+            return;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "failed to serialize direct gossip relay");
+            return;
+        }
+    };
+
     for peer in connected_peers {
-        let request_id = swarm
-            .behaviour_mut()
-            .sync
-            .send_request(peer, direct_req.clone());
         let now = Instant::now();
         let mut pending = metrics
             .pending_gossip_deliveries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending.len() >= MAX_PENDING_GOSSIP_DELIVERIES {
+        let pending_bytes = pending
+            .values()
+            .map(|delivery| delivery.bytes)
+            .sum::<usize>();
+        if pending.len() >= MAX_PENDING_GOSSIP_DELIVERIES
+            || pending_bytes
+                .checked_add(direct_bytes)
+                .is_none_or(|total| total > MAX_PENDING_GOSSIP_DELIVERY_BYTES)
+        {
             metrics
                 .gossip_messages_dead_lettered
                 .fetch_add(1, Ordering::Relaxed);
             tracing::warn!(
                 %peer,
-                limit = MAX_PENDING_GOSSIP_DELIVERIES,
+                pending_count = pending.len(),
+                pending_bytes,
+                limit_count = MAX_PENDING_GOSSIP_DELIVERIES,
+                limit_bytes = MAX_PENDING_GOSSIP_DELIVERY_BYTES,
                 "direct gossip outbox is full; Gossipsub remains the fallback"
             );
             continue;
         }
+        let request_id = swarm
+            .behaviour_mut()
+            .sync
+            .send_request(peer, direct_req.clone());
         pending.insert(
             request_id,
             PendingGossipDelivery {
                 peer_id: peer.clone(),
                 request: direct_req.clone(),
                 attempts: 0,
+                bytes: direct_bytes,
                 next_retry_at: now + GOSSIP_DIRECT_TTL,
                 expires_at: now + GOSSIP_DIRECT_TTL,
             },
