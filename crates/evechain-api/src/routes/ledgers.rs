@@ -144,7 +144,6 @@ pub async fn verify_replay(State(app): State<ApiAppState>) -> ApiResult<Json<ser
     })
 }
 
-
 #[cfg(test)]
 mod public_event_visibility_tests {
     use super::*;
