@@ -2073,6 +2073,7 @@ async fn run_node_loop(
                             ..
                         },
                     )) => {
+                        metrics.gossip_messages_received.fetch_add(1, Ordering::Relaxed);
                         let received_at = Instant::now();
                         let peer_rate_allowed = record_peer_gossip_message(
                             &mut peer_gossip_windows,
@@ -2137,6 +2138,13 @@ async fn run_node_loop(
                                 }
                             }
                         };
+
+                        if !rate_allowed {
+                            metrics.gossip_messages_rate_limited.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if matches!(&decision, gossipsub::MessageAcceptance::Reject) {
+                            metrics.gossip_messages_rejected.fetch_add(1, Ordering::Relaxed);
+                        }
 
                         // Strict validation is fail-closed: a message is only
                         // dispatched after libp2p confirms that its validation

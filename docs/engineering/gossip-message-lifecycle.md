@@ -24,3 +24,7 @@ Transport intents and certificates are validated for signature/binding and netwo
 Consensus proposals and supports are broadcast through Gossipsub and also sent through the direct request/response sync protocol to connected peers. The quorum tracker deduplicates signer supports and the durable equivocation store prevents conflicting signing across restart. Finalized commits are persisted before state publication; peers request missing commits by height and replay the committed event history after restart. The four-node acceptance workflow exercises fanout, state convergence, quorum rejection, process restart/WAL recovery and proposer failover.
 
 Gossip delivery itself is not persisted as an authority-bearing action. Only validated consensus commits survive restart. A transport intent or heartbeat that has not reached its own committed state machine is not treated as a durable economic transition.
+
+## Metrics
+
+Prometheus exposes `evechain_gossip_messages_received`, `evechain_gossip_messages_rate_limited` and `evechain_gossip_messages_rejected`, labelled by network and node. These counters distinguish inbound volume, ingress throttling and malformed/oversized/wrong-domain rejections. Structured logs include the authenticated peer and Gossipsub message ID where available; no wallet secrets or private authorization payloads are logged.
