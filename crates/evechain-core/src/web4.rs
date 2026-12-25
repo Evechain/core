@@ -164,6 +164,28 @@ pub fn apply_execute_entity_action(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(EntityRecord, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_execute_entity_action_inner(
+        &mut staged,
+        entity_id,
+        action,
+        args,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_execute_entity_action_inner(
+    state: &mut NetworkLedgerState,
+    entity_id: &str,
+    action: &str,
+    args: &BTreeMap<String, String>,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
     // The payer is protocol metadata carried by the signed operation, not an

@@ -7,7 +7,8 @@ use evechain_core::identity::{
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_core::transition::apply_network_operation_with_genesis;
 use evechain_core::web4::{
-    agent_key_enrollment_signing_bytes, authorize_actor, resolve_actor, AuthorizationRequest,
+    agent_key_enrollment_signing_bytes, apply_execute_entity_action, authorize_actor, resolve_actor,
+    AuthorizationRequest,
 };
 use evechain_types::*;
 
@@ -286,6 +287,96 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         }
     )
     .expect("rotated key retains only the existing bounded capability"));
+
+    // The public core action function also owns its failure-atomic boundary.
+    // A valid ACT grant and valid Compute payer are used; the entity update then
+    // overflows after the Compute debit would have occurred.
+    let compute_payer_wallet = "wallet_web4_compute_payer";
+    state.wallets.insert(
+        compute_payer_wallet.to_string(),
+        WalletEntity {
+            wallet_id: compute_payer_wallet.to_string(),
+            name: "Web4 Compute Payer".to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: person_key.public_key_hex.clone(),
+            authorized_keys: BTreeMap::from([(
+                rotated_agent_key.public_key_hex.clone(),
+                WalletKeyBinding {
+                    public_key_hex: rotated_agent_key.public_key_hex.clone(),
+                    role: "sender".to_string(),
+                    permissions: vec![WalletPermission::Send],
+                    allowed_token_ids: Vec::new(),
+                    max_amount_per_op: None,
+                    expires_at_ms: None,
+                    revoked: false,
+                    revoked_at_ms: None,
+                    pop_nonce: None,
+                    added_by: person_key.public_key_hex.clone(),
+                    added_at_ms: 250,
+                },
+            )]),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 250,
+            version: 1,
+        },
+    );
+    state.resource_dimensions.insert(
+        "compute".to_string(),
+        ResourceDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: compute_payer_wallet.to_string(),
+            max_supply: 1_000,
+            total_supply: 100,
+            total_consumed: 0,
+            unit_value_base: 1,
+            market_price_base: None,
+            market_price_updated_at_ms: None,
+            transferable: true,
+            created_at_ms: 250,
+            created_by: person_key.public_key_hex.clone(),
+            version: 1,
+        },
+    );
+    state.resource_balances.insert(
+        compute_payer_wallet.to_string(),
+        ResourceVectorBalance {
+            wallet_id: compute_payer_wallet.to_string(),
+            vector: ResourceVector::new_four(0, 100, 0, 0),
+            updated_at_ms: 250,
+            version: 1,
+        },
+    );
+    state
+        .entities
+        .get_mut(organization_id)
+        .expect("organization")
+        .metadata
+        .insert("agent_tasks".to_string(), u128::MAX.to_string());
+    let before_direct_web4_failure = state.clone();
+    let direct_web4_failure = apply_execute_entity_action(
+        &mut state,
+        organization_id,
+        "increment_counter",
+        &BTreeMap::from([
+            ("key".to_string(), "agent_tasks".to_string()),
+            ("delta".to_string(), "1".to_string()),
+            (
+                "compute_payer_wallet_id".to_string(),
+                compute_payer_wallet.to_string(),
+            ),
+        ]),
+        &rotated_agent_key.public_key_hex,
+        257,
+    );
+    assert!(matches!(
+        direct_web4_failure,
+        Err(EvechainError::Validation(_))
+    ));
+    assert_eq!(state, before_direct_web4_failure);
 
     apply_network_operation_with_genesis(
         &mut state,
