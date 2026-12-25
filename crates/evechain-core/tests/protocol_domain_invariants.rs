@@ -697,12 +697,8 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     // Cosign with signer_kp -> succeeds when within limit and expiry.
     // The issuer retains a small base-unit remainder after funding the multisig;
     // assert the signed transfer's delta rather than assuming a zero starting balance.
-    let destination_before_first_cosigned_transfer = engine
-        .state
-        .get_balance(&tok, &w_dst)
-        .unwrap()
-        .vector
-        .token;
+    let destination_before_first_cosigned_transfer =
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token;
     let approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
@@ -736,12 +732,8 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 
     // Give the borrower a distinct, approved 100-unit transfer so the
     // later 100-unit collateral position is fully funded.
-    let destination_before_additional_transfer = engine
-        .state
-        .get_balance(&tok, &w_dst)
-        .unwrap()
-        .vector
-        .token;
+    let destination_before_additional_transfer =
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token;
     let additional_approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
@@ -1807,9 +1799,9 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             )
         })
         .collect();
-    let replay = engine
-        .verify_replay()
-        .unwrap_or_else(|error| panic!("ledger replay failed: {error}; event trace: {event_trace:?}"));
+    let replay = engine.verify_replay().unwrap_or_else(|error| {
+        panic!("ledger replay failed: {error}; event trace: {event_trace:?}")
+    });
     assert!(replay.valid);
 
     // Proof report includes hierarchical commitments & ghost inspection
