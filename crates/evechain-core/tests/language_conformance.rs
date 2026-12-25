@@ -776,13 +776,16 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         .commit_proposal_with_qc(&b7.proposal, &qc7, 4_017)
         .unwrap();
 
-    // Non-transferable dimensions stay [5000, 0, 0] on recipient
-    let recipient_vec = engine
+    // Legacy Token-only transfers leave the issuer's initial Energy and AuthRatio untouched.
+    let borrower_vector = engine
         .state
         .get_balance(&token_id, &borrower_id)
         .unwrap()
         .vector;
-    assert_eq!(recipient_vec, TokenVector::new(5_000, 0, 0));
+    assert_eq!(
+        borrower_vector,
+        TokenVector::new_four(5_000, 0, 5, 1_000)
+    );
 
     // 5. Collateralized loan create -> escrow locks collateral -> repay -> escrow releases -> replay verifies!
     let loan_op = NetworkOperation::CreateLoan {
