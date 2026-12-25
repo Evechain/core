@@ -467,9 +467,7 @@ pub fn validate_operation_preconditions_with_policy(
                 {
                     Ok(())
                 }
-                "remove_metadata"
-                    if action_argument_count == 1 && args.contains_key("key") =>
-                {
+                "remove_metadata" if action_argument_count == 1 && args.contains_key("key") => {
                     Ok(())
                 }
                 "increment_counter"
