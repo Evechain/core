@@ -852,7 +852,7 @@ impl ProjectionPayoutMandate {
             && self.approvals.is_empty()
     }
 
-    pub fn is_legacy_box(value: &Box<Self>) -> bool {
+    pub fn is_legacy_box(value: &Self) -> bool {
         value.is_legacy()
     }
 
@@ -1173,7 +1173,10 @@ pub enum VectorEconomyAction {
         payout_wallet_id: String,
         settlement_after_ms: u64,
         max_loss_bps: u16,
-        #[serde(default, skip_serializing_if = "ProjectionPayoutMandate::is_legacy_box")]
+        #[serde(
+            default,
+            skip_serializing_if = "ProjectionPayoutMandate::is_legacy_box"
+        )]
         payout_mandate: Box<ProjectionPayoutMandate>,
     },
     SettleProjection {

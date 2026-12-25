@@ -204,16 +204,16 @@ fn verify_projection_settlement_approvals(
     let wallet = verify_wallet_exists(state, &projection.payout_wallet_id)?;
     let mandate = &projection.payout_mandate;
     let signing_bytes = mandate.settlement_signing_bytes(
-                &state.network_id,
-                &state.protocol_version,
-                &ProjectionSettlementOutcome {
-                    gain: gain,
-                    loss: loss,
-                    outcome_tag: outcome_tag,
-                    evidence_ref: evidence_ref,
-                    evidence_hash: evidence_hash,
-                },
-            )?;
+        &state.network_id,
+        &state.protocol_version,
+        &ProjectionSettlementOutcome {
+            gain,
+            loss,
+            outcome_tag,
+            evidence_ref,
+            evidence_hash,
+        },
+    )?;
     let token_id = match &projection.asset {
         EconomicAsset::Token(token_id) => Some(token_id.as_str()),
         EconomicAsset::Resource(_) => None,
@@ -3537,16 +3537,16 @@ mod tests {
                 let bytes = projection
                     .payout_mandate
                     .settlement_signing_bytes(
-                &state.network_id,
-                &state.protocol_version,
-                &ProjectionSettlementOutcome {
-                    gain: gain,
-                    loss: loss,
-                    outcome_tag: outcome_tag,
-                    evidence_ref: evidence_ref,
-                    evidence_hash: evidence_hash,
-                },
-            )
+                        &state.network_id,
+                        &state.protocol_version,
+                        &ProjectionSettlementOutcome {
+                            gain,
+                            loss,
+                            outcome_tag,
+                            evidence_ref,
+                            evidence_hash,
+                        },
+                    )
                     .unwrap();
                 vec![(
                     payout_key.public_key_hex.clone(),
@@ -5401,8 +5401,8 @@ mod resource_market_tests {
         )
         .unwrap();
 
-        let sell_order = state.resource_market_orders.get("sell-partial").unwrap();
-        let buy_order = state.resource_market_orders.get("buy-partial").unwrap();
+        let sell_order = state.resource_market_orders.get("sell-partial").cloned().unwrap();
+        let buy_order = state.resource_market_orders.get("buy-partial").cloned().unwrap();
         assert_eq!(sell_order.original_amount, 50);
         assert_eq!(sell_order.remaining_amount, 30);
         assert_eq!(sell_order.status, ResourceMarketOrderStatus::Open);
