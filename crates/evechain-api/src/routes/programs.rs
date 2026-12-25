@@ -235,7 +235,7 @@ mod program_read_privacy_tests {
             protocol_version: "vector-network/2.2.0".to_string(),
             network_id: "network-a".to_string(),
             submitter_participant_id: "participant-a".to_string(),
-            submitter_pubkey: key.public_key_hex,
+            submitter_pubkey: key.public_key_hex.clone(),
             request_id: "submit-1".to_string(),
             nonce: 1,
             signature: String::new(),

@@ -88,10 +88,9 @@ const MAX_EVENT_PAGE_SIZE: usize = 1_000;
 #[cfg(test)]
 mod public_event_visibility_tests {
     use super::*;
-    use evechain_core::state::NetworkLedgerState;
+    use evechain_core::state::{GenesisConfig, NetworkLedgerState};
     use evechain_types::{
-        GenesisConfig, NetworkProfile, RegionEntity, SpaceEntity, Visibility, WalletEntity,
-        WalletReceivePolicy,
+        NetworkProfile, RegionEntity, SpaceEntity, Visibility, WalletEntity, WalletReceivePolicy,
     };
     use std::collections::BTreeMap;
 

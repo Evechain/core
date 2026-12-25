@@ -461,7 +461,7 @@ mod wallet_read_authorization_tests {
 
     #[test]
     fn wallet_visibility_requires_an_explicit_public_region() {
-        let genesis = evechain_types::GenesisConfig::for_profile(
+        let genesis = evechain_core::state::GenesisConfig::for_profile(
             evechain_types::NetworkProfile::Sandbox,
             "wallet-read-test",
             "Wallet Read Test",
@@ -523,7 +523,7 @@ mod wallet_read_authorization_tests {
 
     #[test]
     fn private_wallet_reads_require_a_fresh_signed_view_permission() {
-        let genesis = evechain_types::GenesisConfig::for_profile(
+        let genesis = evechain_core::state::GenesisConfig::for_profile(
             evechain_types::NetworkProfile::Sandbox,
             "wallet-view-auth-test",
             "Wallet View Auth Test",
@@ -596,7 +596,7 @@ mod public_wallet_projection_tests {
 
     #[test]
     fn public_wallet_account_fails_closed_for_unregistered_private_assets() {
-        let genesis = evechain_types::GenesisConfig::for_profile(
+        let genesis = evechain_core::state::GenesisConfig::for_profile(
             evechain_types::NetworkProfile::Sandbox,
             "wallet-projection-test",
             "Wallet Projection Test",
