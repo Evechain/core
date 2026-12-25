@@ -42,6 +42,9 @@ fn web4_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -
 }
 
 pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) -> EResult<()> {
+    // Some domain-specific replayers validate and append their own event
+    // atomically. The generic replay epilogue must not append those events again.
+    let mut event_appended_by_domain_replayer = false;
     match ev.operation.as_str() {
         "PARTICIPANT_JOIN_INTENT" => {
             if ev.network_id != state.network_id || ev.entity_kind != "request" {
@@ -2149,6 +2152,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         }
         operation if operation.starts_with("VEC_ECONOMY_") => {
             crate::economy::replay_vector_economy_event(state, ev)?;
+            event_appended_by_domain_replayer = true;
         }
         "CONSENSUS_HEIGHT_COMMIT" => {
             if let Some(h) = ev.payload.get("height").and_then(|v| v.as_u64()) {
@@ -2164,7 +2168,9 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
     }
 
     state.logical_clock = ev.logical_clock;
-    state.events.push(ev.clone());
+    if !event_appended_by_domain_replayer {
+        state.events.push(ev.clone());
+    }
     crate::supply::verify_all_economic_supply_conservation(state)?;
     Ok(())
 }
