@@ -2171,6 +2171,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     || payout_mandate.asset != *asset
                     || payout_mandate.principal != *amount
                     || payout_mandate.max_loss_bps != *max_loss_bps
+                    || payout_mandate.not_before_ms != *settlement_after_ms
                 {
                     return Err(EvechainError::Authorization(
                         "projection payout mandate does not bind the requested funding wallet, asset or terms".to_string(),
@@ -3559,6 +3560,52 @@ mod tests {
             unauthorized_result,
             Err(EvechainError::Signature(_))
         ));
+
+        let mut widened_mandate =
+            make_mandate(&state, "projection_widened_mandate", "wallet_b");
+        widened_mandate.max_loss_bps = 2_000;
+        let before_widened_mandate = state.clone();
+        let widened_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_widened_mandate".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_b".to_string(),
+                settlement_after_ms: 100,
+                max_loss_bps: 2_000,
+                payout_mandate: widened_mandate,
+            },
+            "actor",
+            10,
+        );
+        assert!(matches!(widened_result, Err(EvechainError::Signature(_))));
+        assert_eq!(state, before_widened_mandate);
+
+        let timing_mismatch_mandate =
+            make_mandate(&state, "projection_timing_mismatch", "wallet_b");
+        let before_timing_mismatch = state.clone();
+        let timing_mismatch_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_timing_mismatch".to_string(),
+                wallet_id: "wallet_a".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_b".to_string(),
+                settlement_after_ms: 150,
+                max_loss_bps: 1_000,
+                payout_mandate: timing_mismatch_mandate,
+            },
+            "actor",
+            10,
+        );
+        assert!(matches!(
+            timing_mismatch_result,
+            Err(EvechainError::Authorization(_))
+        ));
+        assert_eq!(state, before_timing_mismatch);
 
         let mut source_wallet_transplant =
             make_mandate(&state, "projection_source_transplant", "wallet_c");
