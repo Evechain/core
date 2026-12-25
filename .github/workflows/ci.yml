@@ -84,23 +84,23 @@ jobs:
       # Evebook is pinned vendored source and intentionally excluded from
       # workspace formatting; validate its own targets/tests explicitly.
       - name: Check pinned Evebook
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
 
       - name: Test pinned Evebook
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo test --manifest-path vendor/evebook/Cargo.toml
 
       - name: Test Rust workspace
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --all-features
 
       - name: Build release workspace
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo build --workspace --release
 
       - name: Lint Rust workspace
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   cross-sdk-and-scripts:
@@ -133,78 +133,78 @@ jobs:
           cd ..
           ln -s app/node_modules node_modules
       - name: Verify JavaScript cross-language parity
-        if: always()
+        if: ${{ !cancelled() }}
         run: node tests/cross_language/verify_parity.mjs
 
       - name: Verify JavaScript network discovery module syntax
-        if: always()
+        if: ${{ !cancelled() }}
         run: node --check sdks/javascript/network-discovery.js
 
       - name: Verify TypeScript cross-language parity
-        if: always()
+        if: ${{ !cancelled() }}
         run: bun tests/cross_language/verify_parity.ts
 
       - name: Verify Python cross-language parity and discovery syntax
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           python3 tests/cross_language/verify_parity.py
           python3 -m py_compile sdks/python/evechain_sdk/network_discovery.py
 
       - name: Verify Go cross-language parity
-        if: always()
+        if: ${{ !cancelled() }}
         run: go -C tests/cross_language run .
 
       - name: Test Go SDK
-        if: always()
+        if: ${{ !cancelled() }}
         run: go -C sdks/go test ./...
 
       - name: Build Go SDK
-        if: always()
+        if: ${{ !cancelled() }}
         run: go -C sdks/go build ./...
 
       - name: Build Go examples
-        if: always()
+        if: ${{ !cancelled() }}
         run: go -C examples/go build ./...
 
       - name: Type-check TypeScript SDK and discovery API
-        if: always()
+        if: ${{ !cancelled() }}
         run: ./node_modules/.bin/tsc -p sdks/typescript/tsconfig.json --noEmit
 
       - name: Run JavaScript SDK and Explorer integrity tests
-        if: always()
+        if: ${{ !cancelled() }}
         run: node --conditions=react-server --test tests/cross_language/sdk_parity.test.mjs tests/explorer/integrity_and_crypto.test.mjs
 
       - name: Run Python SDK tests
-        if: always()
+        if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s tests/cross_language -p "test_*.py"
 
       - name: Type-check Explorer
-        if: always()
+        if: ${{ !cancelled() }}
         working-directory: app
         run: npm run typecheck
 
       - name: Lint Explorer
-        if: always()
+        if: ${{ !cancelled() }}
         working-directory: app
         run: npm run lint
 
       - name: Validate Evebook source parity
-        if: always()
+        if: ${{ !cancelled() }}
         run: bash scripts/sync-evebook.sh --check
 
       - name: Validate shell script syntax
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           while IFS= read -r -d '' script; do
             bash -n "$script"
           done < <(find scripts tests -type f -name '*.sh' -print0)
 
       - name: Run shell script safety tests
-        if: always()
+        if: ${{ !cancelled() }}
         run: bash tests/e2e/script_safety.test.sh
 
       - name: Validate config TOML manifests
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
           import pathlib
