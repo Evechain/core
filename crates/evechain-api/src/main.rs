@@ -278,7 +278,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     .await
 }
 
-
 #[cfg(test)]
 mod standalone_bind_tests {
     use super::*;
