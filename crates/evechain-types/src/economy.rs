@@ -824,6 +824,15 @@ impl Default for ProjectionPayoutMandate {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionSettlementOutcome<'a> {
+    pub gain: u128,
+    pub loss: u128,
+    pub outcome_tag: &'a str,
+    pub evidence_ref: &'a str,
+    pub evidence_hash: &'a str,
+}
+
 impl ProjectionPayoutMandate {
     /// Empty mandates are the on-wire representation of projections created
     /// before the v2.2.0 activation. They may be replayed under v2.1.0, but are
@@ -841,6 +850,10 @@ impl ProjectionPayoutMandate {
             && self.expires_at_ms == 0
             && self.nonce.is_empty()
             && self.approvals.is_empty()
+    }
+
+    pub fn is_legacy_box(value: &Box<Self>) -> bool {
+        value.is_legacy()
     }
 
     pub fn validate(&self) -> VResult<()> {
@@ -894,28 +907,24 @@ impl ProjectionPayoutMandate {
         &self,
         network_id: &str,
         protocol_version: &str,
-        gain: u128,
-        loss: u128,
-        outcome_tag: &str,
-        evidence_ref: &str,
-        evidence_hash: &str,
+        outcome: &ProjectionSettlementOutcome<'_>,
     ) -> VResult<Vec<u8>> {
         self.validate()?;
         canonical_json_bytes(&serde_json::json!({
             "asset": &self.asset,
             "destination_wallet_id": &self.destination_wallet_id,
             "domain": "evechain/projection-settlement-approval/v2",
-            "evidence_hash": evidence_hash,
-            "evidence_ref": evidence_ref,
+            "evidence_hash": outcome.evidence_hash,
+            "evidence_ref": outcome.evidence_ref,
             "expires_at_ms": self.expires_at_ms,
-            "gain": gain.to_string(),
-            "loss": loss.to_string(),
+            "gain": outcome.gain.to_string(),
+            "loss": outcome.loss.to_string(),
             "max_gain": self.max_gain.to_string(),
             "max_loss_bps": self.max_loss_bps,
             "network_id": network_id,
             "nonce": &self.nonce,
             "not_before_ms": self.not_before_ms,
-            "outcome_tag": outcome_tag,
+            "outcome_tag": outcome.outcome_tag,
             "payout_wallet_id": &self.payout_wallet_id,
             "principal": self.principal.to_string(),
             "projection_id": &self.projection_id,
@@ -1164,8 +1173,8 @@ pub enum VectorEconomyAction {
         payout_wallet_id: String,
         settlement_after_ms: u64,
         max_loss_bps: u16,
-        #[serde(default, skip_serializing_if = "ProjectionPayoutMandate::is_legacy")]
-        payout_mandate: ProjectionPayoutMandate,
+        #[serde(default, skip_serializing_if = "ProjectionPayoutMandate::is_legacy_box")]
+        payout_mandate: Box<ProjectionPayoutMandate>,
     },
     SettleProjection {
         projection_id: String,

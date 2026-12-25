@@ -204,14 +204,16 @@ fn verify_projection_settlement_approvals(
     let wallet = verify_wallet_exists(state, &projection.payout_wallet_id)?;
     let mandate = &projection.payout_mandate;
     let signing_bytes = mandate.settlement_signing_bytes(
-        &state.network_id,
-        &state.protocol_version,
-        gain,
-        loss,
-        outcome_tag,
-        evidence_ref,
-        evidence_hash,
-    )?;
+                &state.network_id,
+                &state.protocol_version,
+                &ProjectionSettlementOutcome {
+                    gain: gain,
+                    loss: loss,
+                    outcome_tag: outcome_tag,
+                    evidence_ref: evidence_ref,
+                    evidence_hash: evidence_hash,
+                },
+            )?;
     let token_id = match &projection.asset {
         EconomicAsset::Token(token_id) => Some(token_id.as_str()),
         EconomicAsset::Resource(_) => None,
@@ -2194,7 +2196,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     asset: asset.clone(),
                     principal: *amount,
                     payout_wallet_id: payout_wallet_id.clone(),
-                    payout_mandate: payout_mandate.clone(),
+                    payout_mandate: payout_mandate.as_ref().clone(),
                     created_at_ms: timestamp_ms,
                     settlement_after_ms: *settlement_after_ms,
                     max_loss_bps: *max_loss_bps,
@@ -3535,14 +3537,16 @@ mod tests {
                 let bytes = projection
                     .payout_mandate
                     .settlement_signing_bytes(
-                        &state.network_id,
-                        &state.protocol_version,
-                        gain,
-                        loss,
-                        outcome_tag,
-                        evidence_ref,
-                        evidence_hash,
-                    )
+                &state.network_id,
+                &state.protocol_version,
+                &ProjectionSettlementOutcome {
+                    gain: gain,
+                    loss: loss,
+                    outcome_tag: outcome_tag,
+                    evidence_ref: evidence_ref,
+                    evidence_hash: evidence_hash,
+                },
+            )
                     .unwrap();
                 vec![(
                     payout_key.public_key_hex.clone(),
@@ -3559,7 +3563,7 @@ mod tests {
             payout_wallet_id: "wallet_b".to_string(),
             settlement_after_ms: 100,
             max_loss_bps: 1_000,
-            payout_mandate: invalid_mandate,
+            payout_mandate: Box::new(invalid_mandate),
         };
         let unauthorized_result =
             apply_vector_economy_action(&mut state, &unauthorized_projection, "actor", 10);
@@ -3581,7 +3585,7 @@ mod tests {
                 payout_wallet_id: "wallet_b".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 2_000,
-                payout_mandate: widened_mandate,
+                payout_mandate: Box::new(widened_mandate),
             },
             "actor",
             10,
@@ -3602,7 +3606,7 @@ mod tests {
                 payout_wallet_id: "wallet_b".to_string(),
                 settlement_after_ms: 150,
                 max_loss_bps: 1_000,
-                payout_mandate: timing_mismatch_mandate,
+                payout_mandate: Box::new(timing_mismatch_mandate),
             },
             "actor",
             10,
@@ -3628,7 +3632,7 @@ mod tests {
                 payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 1_000,
-                payout_mandate: source_wallet_transplant,
+                payout_mandate: Box::new(source_wallet_transplant),
             },
             "actor_b",
             10,
@@ -3650,7 +3654,7 @@ mod tests {
                 payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 1_000,
-                payout_mandate: valid_mandate,
+                payout_mandate: Box::new(valid_mandate),
             },
             "actor",
             10,
@@ -3682,7 +3686,7 @@ mod tests {
                 payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 100,
                 max_loss_bps: 1_000,
-                payout_mandate: replayed_mandate,
+                payout_mandate: Box::new(replayed_mandate),
             },
             "actor",
             10,
@@ -3807,11 +3811,13 @@ mod tests {
             .settlement_signing_bytes(
                 &state.network_id,
                 &state.protocol_version,
-                10,
-                0,
-                "unauthorized-approver",
-                "report://projection-1/unauthorized",
-                &unauthorized_outcome_hash,
+                &ProjectionSettlementOutcome {
+                    gain: 10,
+                    loss: 0,
+                    outcome_tag: "unauthorized-approver",
+                    evidence_ref: "report://projection-1/unauthorized",
+                    evidence_hash: &unauthorized_outcome_hash,
+                },
             )
             .unwrap();
         let unauthorized_approval = unauthorized_payout_key
@@ -3961,11 +3967,13 @@ mod tests {
             .settlement_signing_bytes(
                 &state.network_id,
                 &state.protocol_version,
-                10,
-                0,
-                "unauthorized-approver",
-                "report://projection-1/unauthorized",
-                &unauthorized_hash,
+                &ProjectionSettlementOutcome {
+                    gain: 10,
+                    loss: 0,
+                    outcome_tag: "unauthorized-approver",
+                    evidence_ref: "report://projection-1/unauthorized",
+                    evidence_hash: &unauthorized_hash,
+                },
             )
             .unwrap();
         let unauthorized_approval = unauthorized_payout_key.sign(&unauthorized_bytes).unwrap();
@@ -4103,11 +4111,13 @@ mod tests {
             .settlement_signing_bytes(
                 &state.network_id,
                 &state.protocol_version,
-                0,
-                9,
-                "verified-loss",
-                "report://projection-1/outcome",
-                &"b".repeat(64),
+                &ProjectionSettlementOutcome {
+                    gain: 0,
+                    loss: 9,
+                    outcome_tag: "verified-loss",
+                    evidence_ref: "report://projection-1/outcome",
+                    evidence_hash: &"b".repeat(64),
+                },
             )
             .unwrap();
         let wrong_outcome_approval = payout_key.sign(&wrong_outcome_bytes).unwrap();
@@ -4258,7 +4268,7 @@ mod tests {
                 payout_wallet_id: "wallet_c".to_string(),
                 settlement_after_ms: 200,
                 max_loss_bps: 1_000,
-                payout_mandate: expiring_mandate,
+                payout_mandate: Box::new(expiring_mandate),
             },
             "actor",
             103,

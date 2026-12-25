@@ -7,8 +7,8 @@ use evechain_core::identity::{
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_core::transition::apply_network_operation_with_genesis;
 use evechain_core::web4::{
-    agent_key_enrollment_signing_bytes, apply_execute_entity_action, authorize_actor, resolve_actor,
-    AuthorizationRequest,
+    agent_key_enrollment_signing_bytes, apply_execute_entity_action, authorize_actor,
+    resolve_actor, AuthorizationRequest,
 };
 use evechain_types::*;
 
