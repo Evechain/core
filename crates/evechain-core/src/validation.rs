@@ -442,7 +442,7 @@ pub fn validate_operation_preconditions_with_policy(
             // layer removes it before dispatching the entity action, so it must
             // not consume one of the action's two argument slots here.
             let has_compute_payer = args.contains_key("compute_payer_wallet_id");
-            let action_argument_count = args.len().saturating_sub(usize::from(has_compute_payer));
+            let action_argument_count = args.len().saturating_sub(if has_compute_payer { 1 } else { 0 });
             let compute_payer_is_valid = args
                 .get("compute_payer_wallet_id")
                 .is_none_or(|wallet_id| !wallet_id.trim().is_empty());
