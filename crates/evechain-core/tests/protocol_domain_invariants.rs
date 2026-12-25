@@ -591,7 +591,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         &mut ts,
         "req",
         NetworkOperation::CreateToken {
-            wallet_id: w_ms.clone(),
+            wallet_id: w_dst.clone(),
             name: "SecToken".to_string(),
             symbol: "SEC".to_string(),
             initial_supply: 10_000,
@@ -604,6 +604,23 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             purpose: "sec".to_string(),
             external_monetary_value: "None".to_string(),
             ghost: false,
+        },
+    );
+    // CreateToken does not carry wallet cosignatures. Issue from the
+    // single-approval issuer wallet, then fund the multisig holder normally.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_dst.clone(),
+            to_wallet_id: w_ms.clone(),
+            amount: 10_000,
+            cosignatures: vec![],
         },
     );
 
@@ -1726,7 +1743,8 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(captured.repayment_history.len(), 1);
     let obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
     assert_eq!(obligation.outstanding_amount, 341);
-    assert_eq!(obligation.holdings.get(&w_b), Some(&341));
+    assert_eq!(obligation.holdings.get(&w_b), Some(&301));
+    assert_eq!(obligation.unbacked_amount, 40);
 
     // The manual repayment settles the remaining 341 and releases collateral.
     commit_operation(
