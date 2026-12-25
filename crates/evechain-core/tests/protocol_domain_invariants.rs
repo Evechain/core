@@ -694,7 +694,15 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         .stage_signed_operation(&env_no_cosig, &xfer_small, "val_1", |b| val_kp.sign(b), ts)
         .is_err());
 
-    // Cosign with signer_kp -> succeeds when within limit and expiry
+    // Cosign with signer_kp -> succeeds when within limit and expiry.
+    // The issuer retains a small base-unit remainder after funding the multisig;
+    // assert the signed transfer's delta rather than assuming a zero starting balance.
+    let destination_before_first_cosigned_transfer = engine
+        .state
+        .get_balance(&tok, &w_dst)
+        .unwrap()
+        .vector
+        .token;
     let approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
@@ -723,11 +731,17 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
-        50
+        destination_before_first_cosigned_transfer + 50
     );
 
     // Give the borrower a distinct, approved 100-unit transfer so the
     // later 100-unit collateral position is fully funded.
+    let destination_before_additional_transfer = engine
+        .state
+        .get_balance(&tok, &w_dst)
+        .unwrap()
+        .vector
+        .token;
     let additional_approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
@@ -755,7 +769,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
-        150
+        destination_before_additional_transfer + 100
     );
 
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
@@ -1779,7 +1793,24 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     assert_eq!(settled_obligation.outstanding_amount, 0);
     assert_eq!(settled_obligation.status, LoanObligationStatus::Repaid);
     assert!(settled_obligation.holdings.is_empty());
-    assert!(engine.verify_replay().unwrap().valid);
+    let event_trace: Vec<_> = engine
+        .state
+        .events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| {
+            (
+                index,
+                event.sequence,
+                event.operation.as_str(),
+                event.entity_id.as_str(),
+            )
+        })
+        .collect();
+    let replay = engine
+        .verify_replay()
+        .unwrap_or_else(|error| panic!("ledger replay failed: {error}; event trace: {event_trace:?}"));
+    assert!(replay.valid);
 
     // Proof report includes hierarchical commitments & ghost inspection
     let report = build_ledger_proof_report(&engine.state).unwrap();
