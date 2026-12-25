@@ -8,10 +8,11 @@ The libp2p Gossipsub behaviour uses signed messages, strict validation, a 1 MiB 
 
 - a rolling per-peer limit of 256 messages per second;
 - a hard cap of 4,096 tracked peer-rate windows; inactive windows expire after one second, while active windows are not evicted to reset an existing peer's budget;
+- bounded downstream admission: at most 256 in-flight consensus proposals, 256 client waiters and 256 proposer-forwarded API requests per node. Local API calls receive HTTP 429 at capacity; inbound gossip is ignored and direct proposal relays receive a negative acknowledgement until capacity is available.
 - an aggregate cap of 8,192 messages per second across the node;
 - rejection of oversized frames and malformed or wrong-domain messages.
 
-The event loop processes accepted gossip serially. This is deliberate backpressure: a message is not copied into an unbounded application work queue. When the global admission ceiling is reached, further messages are ignored for the remainder of the rolling window.
+The event loop processes accepted gossip serially. This is deliberate backpressure: a message is not copied into an unbounded application work queue. When the global admission ceiling is reached, further messages are ignored for the remainder of the rolling window. Downstream maps have independent hard limits, so traffic already admitted by the wire-level limiter cannot grow proposal, waiter or forwarded-request state without bound.
 
 ## Validation and duplicate handling
 

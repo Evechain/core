@@ -216,6 +216,25 @@ enum PendingKind {
 }
 
 const MAX_API_FORWARD_HOPS: u8 = 2;
+const MAX_PENDING_PROPOSALS: usize = 256;
+const MAX_PENDING_WAITERS: usize = 256;
+const MAX_PENDING_API_FORWARDS: usize = 256;
+
+fn pending_capacity_error(queue: &str, limit: usize) -> ApiError {
+    ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "NODE_PENDING_CAPACITY_REACHED",
+        format!("node {queue} is at its configured pending limit ({limit}); retry after work completes"),
+    )
+}
+
+fn node_proposal_capacity_available(proposals: usize, waiters: usize) -> bool {
+    proposals < MAX_PENDING_PROPOSALS && waiters < MAX_PENDING_WAITERS
+}
+
+fn api_forward_capacity_available(pending_forwards: usize) -> bool {
+    pending_forwards < MAX_PENDING_API_FORWARDS
+}
 
 const PEER_GOSSIP_RATE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW: usize = 256;
@@ -1510,6 +1529,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1570,6 +1596,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let error = ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1614,6 +1647,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -1697,6 +1740,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if let Err(error) =
                                 evechain_api::authentication::verify_program_submission_auth(&req)
                             {
@@ -1756,6 +1806,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -1861,6 +1921,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1909,6 +1976,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -2263,14 +2340,24 @@ async fn run_node_loop(
                                     P2pSyncRequest::RelayProposal(proposal) => {
                                         let message = P2pGossipMessage::Proposal(proposal);
                                         let membership = shared_membership.read().await.clone();
-                                        let ack = relay_message_validation_ack(
-                                            &message,
-                                            &engine,
-                                            &genesis,
-                                            &membership,
-                                            current_round.load(Ordering::Relaxed),
-                                            now,
-                                        );
+                                        let ack = if pending_proposals.len() >= MAX_PENDING_PROPOSALS {
+                                            P2pSyncResponse::Ack {
+                                                accepted: false,
+                                                message: format!(
+                                                    "pending consensus proposal queue is full (limit {})",
+                                                    MAX_PENDING_PROPOSALS
+                                                ),
+                                            }
+                                        } else {
+                                            relay_message_validation_ack(
+                                                &message,
+                                                &engine,
+                                                &genesis,
+                                                &membership,
+                                                current_round.load(Ordering::Relaxed),
+                                                now,
+                                            )
+                                        };
                                         let accepted = matches!(
                                             &ack,
                                             P2pSyncResponse::Ack { accepted: true, .. }
@@ -2881,6 +2968,15 @@ async fn handle_gossip_or_relay_message(
             }
             round_deadline_ms.get_or_insert(now + consensus_timeout_ms());
             if pending_proposals.contains_key(&proposal.proposal_id) {
+                return;
+            }
+            if pending_proposals.len() >= MAX_PENDING_PROPOSALS {
+                tracing::warn!(
+                    proposal_id = %proposal.proposal_id,
+                    pending = pending_proposals.len(),
+                    limit = MAX_PENDING_PROPOSALS,
+                    "ignored inbound proposal because the pending consensus queue is full"
+                );
                 return;
             }
             let membership = shared_membership.read().await.clone();
@@ -3798,6 +3894,20 @@ mod gossip_validation_tests {
 #[cfg(test)]
 mod gossip_rate_limit_tests {
     use super::*;
+
+    #[test]
+    fn pending_node_work_admission_is_bounded() {
+        assert!(node_proposal_capacity_available(0, 0));
+        assert!(node_proposal_capacity_available(
+            MAX_PENDING_PROPOSALS - 1,
+            MAX_PENDING_WAITERS - 1,
+        ));
+        assert!(!node_proposal_capacity_available(MAX_PENDING_PROPOSALS, 0));
+        assert!(!node_proposal_capacity_available(0, MAX_PENDING_WAITERS));
+        assert!(api_forward_capacity_available(0));
+        assert!(api_forward_capacity_available(MAX_PENDING_API_FORWARDS - 1));
+        assert!(!api_forward_capacity_available(MAX_PENDING_API_FORWARDS));
+    }
 
     #[test]
     fn per_peer_gossip_rate_window_is_bounded_and_expires() {
