@@ -2261,12 +2261,24 @@ async fn run_node_loop(
                                         );
                                     }
                                     P2pSyncRequest::RelayProposal(proposal) => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Proposal(proposal);
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = relay_message_validation_ack(
+                                            &message,
+                                            &engine,
+                                            &genesis,
+                                            &membership,
+                                            current_round.load(Ordering::Relaxed),
+                                            now,
                                         );
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
+                                        );
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Proposal(proposal),
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2292,14 +2304,27 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelaySupport(support) => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Support(support);
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = relay_message_validation_ack(
+                                            &message,
+                                            &engine,
+                                            &genesis,
+                                            &membership,
+                                            current_round.load(Ordering::Relaxed),
+                                            now,
                                         );
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
+                                        );
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Support(support),
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2325,14 +2350,27 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelayCertificate { proposal_id, certificate } => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Certificate { proposal_id, certificate };
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = relay_message_validation_ack(
+                                            &message,
+                                            &engine,
+                                            &genesis,
+                                            &membership,
+                                            current_round.load(Ordering::Relaxed),
+                                            now,
                                         );
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
+                                        );
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Certificate { proposal_id, certificate },
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2358,6 +2396,7 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelayIssueChallenge {
                                         network_id,
@@ -3237,7 +3276,12 @@ fn validate_gossip_message_for_forwarding(
                 }
             }
         }
-        P2pGossipMessage::Certificate { certificate, .. } => {
+        P2pGossipMessage::Certificate { proposal_id, certificate } => {
+            if certificate.proposal_id != *proposal_id {
+                return Err(EvechainError::Consensus(
+                    "gossip certificate ID does not match its relay envelope".to_string(),
+                ));
+            }
             if certificate.height <= state.height {
                 return Ok(false);
             }
@@ -3299,6 +3343,37 @@ fn validate_gossip_message_for_forwarding(
         }
     }
     Ok(true)
+}
+
+fn relay_message_validation_ack(
+    message: &P2pGossipMessage,
+    engine: &ProtocolEngine,
+    genesis: &GenesisConfig,
+    membership: &SignerMembership,
+    current_round: u64,
+    now_ms: u64,
+) -> P2pSyncResponse {
+    match validate_gossip_message_for_forwarding(
+        message,
+        engine,
+        genesis,
+        membership,
+        current_round,
+        now_ms,
+    ) {
+        Ok(true) => P2pSyncResponse::Ack {
+            accepted: true,
+            message: "message passed network, protocol and signature validation".to_string(),
+        },
+        Ok(false) => P2pSyncResponse::Ack {
+            accepted: false,
+            message: "message is stale or not applicable to the current consensus state".to_string(),
+        },
+        Err(error) => P2pSyncResponse::Ack {
+            accepted: false,
+            message: format!("message rejected by relay validation: {error}"),
+        },
+    }
 }
 
 fn certificate_matches_proposal(proposal: &ConsensusProposal, qc: &QuorumCertificate) -> bool {
@@ -3662,6 +3737,17 @@ mod gossip_validation_tests {
             1_000,
         )
         .unwrap());
+        assert!(matches!(
+            relay_message_validation_ack(
+                &message,
+                &engine,
+                &engine.genesis,
+                &membership,
+                0,
+                1_000,
+            ),
+            P2pSyncResponse::Ack { accepted: true, .. }
+        ));
 
         let mut altered = signed_transport_intent(&engine);
         altered.destination_wallet_id = "attacker-wallet".to_string();
@@ -3675,6 +3761,18 @@ mod gossip_validation_tests {
             1_000,
         )
         .is_err());
+        let rejected_ack = relay_message_validation_ack(
+            &altered_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        );
+        assert!(matches!(
+            rejected_ack,
+            P2pSyncResponse::Ack { accepted: false, .. }
+        ));
 
         let mut unrelated = signed_transport_intent(&engine);
         unrelated.source_network_id = "unrelated-network".to_string();
