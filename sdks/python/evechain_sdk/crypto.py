@@ -68,7 +68,7 @@ class NetworkOperationSigner(Protocol):
         ...
 
 
-PROTOCOL_VERSION = "vector-network/2.1.0"
+PROTOCOL_VERSION = "vector-network/2.2.0"
 LANGUAGE_VERSION = "evebook/1.2.0"
 COMPILER_VERSION = "evebook-compiler/1.2.0"
 DOM_TRANSFER_APPROVAL_V1 = "vnetwork/transfer-approval/v1"
