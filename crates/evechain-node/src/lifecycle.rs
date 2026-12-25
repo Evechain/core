@@ -3852,11 +3852,7 @@ fn retry_due_gossip_deliveries(
             .iter()
             .filter(|(_, delivery)| delivery.next_retry_at <= now)
             .map(|(request_id, delivery)| {
-                (
-                    delivery.priority(),
-                    delivery.next_retry_at,
-                    *request_id,
-                )
+                (delivery.priority(), delivery.next_retry_at, *request_id)
             })
             .collect::<Vec<_>>();
         // Lower enum ordering is higher protocol priority: finality
