@@ -89,9 +89,7 @@ impl NodeMetrics {
         let delivery = format!(
             "# HELP evechain_gossip_messages_retried Direct gossip delivery attempts retried after timeout or temporary overload\n",
         );
-        let delivery = format!(
-            "{delivery}# TYPE evechain_gossip_messages_retried counter\n",
-        );
+        let delivery = format!("{delivery}# TYPE evechain_gossip_messages_retried counter\n");
         let delivery = format!(
             "{delivery}evechain_gossip_messages_retried{{network_id=\"{network_id}\",node_id=\"{node_id}\"}} {}\n",
             self.gossip_messages_retried.load(Ordering::Relaxed),
@@ -99,9 +97,7 @@ impl NodeMetrics {
         let delivery = format!(
             "{delivery}# HELP evechain_gossip_messages_dead_lettered Direct gossip deliveries abandoned after rejection, TTL or retry exhaustion\n",
         );
-        let delivery = format!(
-            "{delivery}# TYPE evechain_gossip_messages_dead_lettered counter\n",
-        );
+        let delivery = format!("{delivery}# TYPE evechain_gossip_messages_dead_lettered counter\n");
         let delivery = format!(
             "{delivery}evechain_gossip_messages_dead_lettered{{network_id=\"{network_id}\",node_id=\"{node_id}\"}} {}\n",
             self.gossip_messages_dead_lettered.load(Ordering::Relaxed),
@@ -125,7 +121,9 @@ mod tests {
             .store(3, Ordering::Relaxed);
         metrics.gossip_messages_rejected.store(2, Ordering::Relaxed);
         metrics.gossip_messages_retried.store(4, Ordering::Relaxed);
-        metrics.gossip_messages_dead_lettered.store(1, Ordering::Relaxed);
+        metrics
+            .gossip_messages_dead_lettered
+            .store(1, Ordering::Relaxed);
 
         let rendered = metrics.render_prometheus("network-a", "node-a", 7, 5, 2, 1);
         assert!(rendered.contains("evechain_gossip_messages_received"));
