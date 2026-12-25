@@ -392,7 +392,11 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     let replay_seed_entity = state.entities.get(organization_id).unwrap().clone();
     let replay_seed_wallet = state.wallets.get(compute_payer_wallet).unwrap().clone();
     let replay_seed_dimension = state.resource_dimensions.get("compute").unwrap().clone();
-    let replay_seed_balance = state.resource_balances.get(compute_payer_wallet).unwrap().clone();
+    let replay_seed_balance = state
+        .resource_balances
+        .get(compute_payer_wallet)
+        .unwrap()
+        .clone();
 
     apply_network_operation_with_genesis(
         &mut state,
@@ -519,17 +523,15 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     replayed
         .entities
         .insert(organization_id.to_string(), replay_seed_entity);
-    replayed.wallets.insert(
-        compute_payer_wallet.to_string(),
-        replay_seed_wallet,
-    );
+    replayed
+        .wallets
+        .insert(compute_payer_wallet.to_string(), replay_seed_wallet);
     replayed
         .resource_dimensions
         .insert("compute".to_string(), replay_seed_dimension);
-    replayed.resource_balances.insert(
-        compute_payer_wallet.to_string(),
-        replay_seed_balance,
-    );
+    replayed
+        .resource_balances
+        .insert(compute_payer_wallet.to_string(), replay_seed_balance);
     for event in state.events.iter().skip(replay_prefix_event_count) {
         evechain_core::replay::apply_event_to_state(&mut replayed, event)
             .expect("Web4 event replay from fixture checkpoint");
