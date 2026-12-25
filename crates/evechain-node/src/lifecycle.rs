@@ -3,7 +3,7 @@ use crate::config::NodeConfig;
 use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
-use crate::metrics::{NodeMetrics, PendingGossipDelivery};
+use crate::metrics::{GossipDeliveryPriority, NodeMetrics, PendingGossipDelivery};
 use crate::networking::{
     build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES,
 };
@@ -3847,14 +3847,24 @@ fn retry_due_gossip_deliveries(
             .pending_gossip_deliveries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        pending
+        let mut due = pending
             .iter()
             .filter(|(_, delivery)| delivery.next_retry_at <= now)
-            .map(|(request_id, _)| request_id.clone())
-            .collect::<Vec<_>>()
+            .map(|(request_id, delivery)| {
+                (
+                    delivery.priority(),
+                    delivery.next_retry_at,
+                    request_id.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        // Lower enum ordering is higher protocol priority: finality
+        // certificates, then signer supports, then proposals.
+        due.sort_by_key(|(priority, retry_at, _)| (*priority, *retry_at));
+        due
     };
 
-    for request_id in due_ids {
+    for (_, _, request_id) in due_ids {
         let Some(mut delivery) = metrics
             .pending_gossip_deliveries
             .lock()
@@ -4161,6 +4171,13 @@ mod gossip_rate_limit_tests {
             peer,
             start + PEER_GOSSIP_ABUSE_WINDOW + Duration::from_secs(1),
         ));
+    }
+
+    #[test]
+    fn gossip_delivery_priority_orders_finality_before_votes_and_proposals() {
+        assert!(GossipDeliveryPriority::Finality < GossipDeliveryPriority::Support);
+        assert!(GossipDeliveryPriority::Support < GossipDeliveryPriority::Proposal);
+        assert!(GossipDeliveryPriority::Proposal < GossipDeliveryPriority::Background);
     }
 
     #[test]

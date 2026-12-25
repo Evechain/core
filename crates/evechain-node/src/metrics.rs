@@ -5,6 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GossipDeliveryPriority {
+    Finality,
+    Support,
+    Proposal,
+    Background,
+}
+
 #[derive(Debug, Clone)]
 pub struct PendingGossipDelivery {
     pub peer_id: PeerId,
@@ -13,6 +21,17 @@ pub struct PendingGossipDelivery {
     pub bytes: usize,
     pub next_retry_at: Instant,
     pub expires_at: Instant,
+}
+
+impl PendingGossipDelivery {
+    pub fn priority(&self) -> GossipDeliveryPriority {
+        match &self.request {
+            P2pSyncRequest::RelayCertificate { .. } => GossipDeliveryPriority::Finality,
+            P2pSyncRequest::RelaySupport(_) => GossipDeliveryPriority::Support,
+            P2pSyncRequest::RelayProposal(_) => GossipDeliveryPriority::Proposal,
+            _ => GossipDeliveryPriority::Background,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
