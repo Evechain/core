@@ -5318,6 +5318,42 @@ mod resource_market_tests {
     }
 
     #[test]
+    fn market_price_falls_back_to_issuer_valuation_when_stale_or_future_dated() {
+        let dimension = ResourceDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "issuer".to_string(),
+            max_supply: 1_000,
+            total_supply: 100,
+            total_consumed: 0,
+            unit_value_base: 7,
+            market_price_base: Some(13),
+            market_price_updated_at_ms: Some(100),
+            transferable: true,
+            created_at_ms: 1,
+            created_by: "issuer".to_string(),
+            version: 1,
+        };
+
+        let last_fresh_timestamp = 100 + RESOURCE_MARKET_PRICE_MAX_AGE_MS;
+        assert!(dimension.market_price_is_fresh_at(last_fresh_timestamp));
+        assert_eq!(
+            dimension.effective_unit_value_base_at(last_fresh_timestamp),
+            13
+        );
+
+        assert!(!dimension.market_price_is_fresh_at(last_fresh_timestamp + 1));
+        assert_eq!(
+            dimension.effective_unit_value_base_at(last_fresh_timestamp + 1),
+            7
+        );
+
+        // A market observation from the future is never used for valuation.
+        assert!(!dimension.market_price_is_fresh_at(99));
+        assert_eq!(dimension.effective_unit_value_base_at(99), 7);
+    }
+
+    #[test]
     fn partial_market_fill_keeps_remainder_reserved_and_replays_atomically() {
         let mut state = empty_state();
         add_wallet(&mut state, "seller", "seller-owner");
