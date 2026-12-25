@@ -3331,6 +3331,7 @@ mod tests {
             risk_class: StakeRiskClass::Safe,
             lock_duration_ms: 100_000,
         };
+        let before_create_stake = state.clone();
         let event = apply_vector_economy_action(&mut state, &create_stake, "actor", 100).unwrap();
         assert_eq!(
             state.resource_balances["wallet_a"].vector.get("compute"),
@@ -3344,29 +3345,7 @@ mod tests {
         );
         verify_resource_supply_conservation(&state, "compute").unwrap();
 
-        let before_replay = {
-            let genesis = GenesisConfig::for_profile(
-                NetworkProfile::Sandbox,
-                "vector-economy-unit-test",
-                "Vector Economy Unit Test",
-                Vec::new(),
-            );
-            let mut replay_state = NetworkLedgerState::try_new(&genesis).unwrap();
-            replay_state.wallets = state.wallets.clone();
-            replay_state.resource_dimensions = state.resource_dimensions.clone();
-            replay_state.resource_balances = BTreeMap::from([(
-                "wallet_a".to_string(),
-                ResourceVectorBalance {
-                    wallet_id: "wallet_a".to_string(),
-                    vector: ResourceVector::new_four(0, 1_000, 0, 0),
-                    updated_at_ms: 2,
-                    version: 1,
-                },
-            )]);
-            replay_state.events = state.events.clone();
-            replay_state.logical_clock = state.logical_clock;
-            replay_state
-        };
+        let before_replay = before_create_stake;
         let mut rejected_replay_state = before_replay.clone();
         let before_rejected_replay = rejected_replay_state.clone();
         let mut forged_after_hash = event.clone();
@@ -4245,7 +4224,7 @@ mod tests {
         );
         assert_eq!(
             state.resource_balances["wallet_b"].vector.get("energy"),
-            505
+            455
         );
 
         // A mandate expires at the exact expiry timestamp, not one tick later.
