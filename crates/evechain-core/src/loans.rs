@@ -3216,9 +3216,13 @@ mod loan_obligation_tests {
         assert_eq!(snapshot.security_incident_count, 1);
         assert_eq!(snapshot.security_penalty_bps, 2_500);
 
-        let decayed =
-            compute_auth_ratio_profile(&state, "wallet_new", "token_1", now + AUTH_RATIO_WINDOW_MS + 1)
-                .unwrap();
+        let decayed = compute_auth_ratio_profile(
+            &state,
+            "wallet_new",
+            "token_1",
+            now + AUTH_RATIO_WINDOW_MS + 1,
+        )
+        .unwrap();
         assert_eq!(decayed.security_incident_count, 0);
         assert_eq!(decayed.security_penalty_bps, 0);
         assert_eq!(decayed.score_bps, 10_000);
