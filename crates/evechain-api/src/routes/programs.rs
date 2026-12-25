@@ -5,9 +5,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use evechain_core::language::SubmitProgramRequest;
-use evechain_types::{
-    canonical_json_bytes, now_ms, verify_ed25519, ProgramSubmission,
-};
+use evechain_types::{canonical_json_bytes, now_ms, verify_ed25519, ProgramSubmission};
 use serde::{Deserialize, Serialize};
 
 const PROGRAM_READ_WINDOW_MS: u64 = 5 * 60 * 1_000;
