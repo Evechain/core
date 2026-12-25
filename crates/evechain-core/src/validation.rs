@@ -438,10 +438,19 @@ pub fn validate_operation_preconditions_with_policy(
             action,
             args,
         } => {
+            // Compute payer selection is signed protocol metadata. The execution
+            // layer removes it before dispatching the entity action, so it must
+            // not consume one of the action's two argument slots here.
+            let has_compute_payer = args.contains_key("compute_payer_wallet_id");
+            let action_argument_count = args.len().saturating_sub(usize::from(has_compute_payer));
+            let compute_payer_is_valid = args
+                .get("compute_payer_wallet_id")
+                .is_none_or(|wallet_id| !wallet_id.trim().is_empty());
             if !state.web4_enabled
                 || entity_id.trim().is_empty()
                 || action.trim().is_empty()
-                || args.len() > 2
+                || action_argument_count > 2
+                || !compute_payer_is_valid
                 || args.iter().any(|(key, value)| {
                     key.trim().is_empty() || key.len() > 128 || value.len() > 4096
                 })
@@ -452,15 +461,19 @@ pub fn validate_operation_preconditions_with_policy(
             }
             match action.as_str() {
                 "set_metadata"
-                    if args.len() == 2
+                    if action_argument_count == 2
                         && args.contains_key("key")
                         && args.contains_key("value") =>
                 {
                     Ok(())
                 }
-                "remove_metadata" if args.len() == 1 && args.contains_key("key") => Ok(()),
+                "remove_metadata"
+                    if action_argument_count == 1 && args.contains_key("key") =>
+                {
+                    Ok(())
+                }
                 "increment_counter"
-                    if args.len() == 2
+                    if action_argument_count == 2
                         && args.contains_key("key")
                         && args.contains_key("delta") =>
                 {
