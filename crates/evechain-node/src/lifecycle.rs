@@ -224,7 +224,9 @@ fn pending_capacity_error(queue: &str, limit: usize) -> ApiError {
     ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
         "NODE_PENDING_CAPACITY_REACHED",
-        format!("node {queue} is at its configured pending limit ({limit}); retry after work completes"),
+        format!(
+            "node {queue} is at its configured pending limit ({limit}); retry after work completes"
+        ),
     )
 }
 
@@ -3384,7 +3386,10 @@ fn validate_gossip_message_for_forwarding(
                 }
             }
         }
-        P2pGossipMessage::Certificate { proposal_id, certificate } => {
+        P2pGossipMessage::Certificate {
+            proposal_id,
+            certificate,
+        } => {
             if certificate.proposal_id != *proposal_id {
                 return Err(EvechainError::Consensus(
                     "gossip certificate ID does not match its relay envelope".to_string(),
@@ -3475,7 +3480,8 @@ fn relay_message_validation_ack(
         },
         Ok(false) => P2pSyncResponse::Ack {
             accepted: false,
-            message: "message is stale or not applicable to the current consensus state".to_string(),
+            message: "message is stale or not applicable to the current consensus state"
+                .to_string(),
         },
         Err(error) => P2pSyncResponse::Ack {
             accepted: false,
@@ -3846,14 +3852,7 @@ mod gossip_validation_tests {
         )
         .unwrap());
         assert!(matches!(
-            relay_message_validation_ack(
-                &message,
-                &engine,
-                &engine.genesis,
-                &membership,
-                0,
-                1_000,
-            ),
+            relay_message_validation_ack(&message, &engine, &engine.genesis, &membership, 0, 1_000,),
             P2pSyncResponse::Ack { accepted: true, .. }
         ));
 
@@ -3879,7 +3878,10 @@ mod gossip_validation_tests {
         );
         assert!(matches!(
             rejected_ack,
-            P2pSyncResponse::Ack { accepted: false, .. }
+            P2pSyncResponse::Ack {
+                accepted: false,
+                ..
+            }
         ));
 
         let mut unrelated = signed_transport_intent(&engine);
