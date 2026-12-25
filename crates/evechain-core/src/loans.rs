@@ -1195,7 +1195,7 @@ pub fn migrate_legacy_loan_obligation_backing(
                 EvechainError::Validation("normalized backing exceeds loan debt".to_string())
             })?;
 
-        if normalized_holdings != snapshot.holdings
+        let version = if normalized_holdings != snapshot.holdings
             || normalized_unbacked != snapshot.unbacked_amount
         {
             let tag = state
@@ -1207,14 +1207,17 @@ pub fn migrate_legacy_loan_obligation_backing(
             tag.version = tag.version.checked_add(1).ok_or_else(|| {
                 EvechainError::Validation("loan obligation version overflow".to_string())
             })?;
-            reports.push(LoanObligationBackingMigration {
-                loan_id,
-                previous_backed_amount,
-                normalized_backed_amount,
-                unbacked_amount: normalized_unbacked,
-                version: tag.version,
-            });
-        }
+            tag.version
+        } else {
+            snapshot.version
+        };
+        reports.push(LoanObligationBackingMigration {
+            loan_id,
+            previous_backed_amount,
+            normalized_backed_amount,
+            unbacked_amount: normalized_unbacked,
+            version,
+        });
     }
 
     verify_loan_obligation_invariants(state)?;
@@ -2581,7 +2584,7 @@ mod loan_obligation_tests {
     fn legacy_loan_replay_keeps_interest_in_historical_tagged_holdings() {
         let mut state = empty_state();
         state.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
-        let previous = loan_fixture(100, 0, 0);
+        let previous = loan_fixture(0, 0, 0);
         let current = loan_fixture(100, 25, 0);
         reconcile_loan_obligation_delta(&mut state, &previous, &current, 2).unwrap();
         let tag = state.loan_obligations.get("loan_unbacked").unwrap();
@@ -2941,7 +2944,7 @@ mod loan_obligation_tests {
     #[test]
     fn loan_interest_is_unbacked_and_fee_loss_does_not_create_recovery_claims() {
         let mut state = empty_state();
-        let previous = loan_fixture(100, 0, 0);
+        let previous = loan_fixture(0, 0, 0);
         let with_interest = loan_fixture(100, 25, 0);
         reconcile_loan_obligation_delta(&mut state, &previous, &with_interest, 2).unwrap();
 
@@ -3184,7 +3187,7 @@ mod loan_obligation_tests {
                         evidence_ref: "evidence://incident/current".to_string(),
                         evidence_hash: "a".repeat(64),
                         actor_pubkey: "network-validator".to_string(),
-                        timestamp_ms: 100,
+                        timestamp_ms: AUTH_RATIO_WINDOW_MS + 90_000_000,
                     },
                     StakeSlashRecord {
                         amount: 10,
@@ -3192,7 +3195,7 @@ mod loan_obligation_tests {
                         evidence_ref: "evidence://incident/expired".to_string(),
                         evidence_hash: "b".repeat(64),
                         actor_pubkey: "network-validator".to_string(),
-                        timestamp_ms: 99,
+                        timestamp_ms: 89_999_999,
                     },
                 ],
                 early_exit_count: 0,
@@ -3200,7 +3203,7 @@ mod loan_obligation_tests {
             },
         );
 
-        let now = AUTH_RATIO_WINDOW_MS + 100;
+        let now = AUTH_RATIO_WINDOW_MS + 90_000_000;
         let profile = compute_auth_ratio_profile(&state, "wallet_new", "token_1", now).unwrap();
         assert_eq!(profile.security_incident_count, 1);
         assert_eq!(profile.security_penalty_bps, 2_500);

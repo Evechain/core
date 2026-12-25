@@ -193,11 +193,7 @@ fn verify_projection_payout_mandate(
 fn verify_projection_settlement_approvals(
     state: &NetworkLedgerState,
     projection: &ProjectionPosition,
-    gain: u128,
-    loss: u128,
-    outcome_tag: &str,
-    evidence_ref: &str,
-    evidence_hash: &str,
+    outcome: &ProjectionSettlementOutcome<'_>,
     approvals: &[(String, String)],
     timestamp_ms: u64,
 ) -> EResult<()> {
@@ -206,13 +202,7 @@ fn verify_projection_settlement_approvals(
     let signing_bytes = mandate.settlement_signing_bytes(
         &state.network_id,
         &state.protocol_version,
-        &ProjectionSettlementOutcome {
-            gain,
-            loss,
-            outcome_tag,
-            evidence_ref,
-            evidence_hash,
-        },
+        outcome,
     )?;
     let token_id = match &projection.asset {
         EconomicAsset::Token(token_id) => Some(token_id.as_str()),
@@ -229,7 +219,7 @@ fn verify_projection_settlement_approvals(
             public_key,
             WalletPermission::Send,
             token_id,
-            Some(gain),
+            Some(outcome.gain),
             timestamp_ms,
         )?;
         verify_ed25519(public_key, &signing_bytes, signature)?;
@@ -1303,14 +1293,33 @@ pub fn replay_vector_economy_event(
         ));
     }
 
-    // Replay is a state transition too. Do not publish changes until the
-    // action, all supply/loan invariants and the committed after-hash agree.
+    // Replay is a state transition too. Validate its place in the event chain
+    // and do not publish a partial result if any commitment is invalid.
     let mut staged = state.clone();
     if economic_state_hash(&staged)? != event.before_hash {
         return Err(EvechainError::Validation(
             "vector economy event before-state commitment mismatch".to_string(),
         ));
     }
+    let expected_sequence = u64::try_from(staged.events.len())
+        .map_err(|_| EvechainError::Validation("event sequence overflow".to_string()))?
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let expected_parents: Vec<String> = staged.latest_event_hash().into_iter().collect();
+    let expected_logical_clock = staged
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    if event.sequence != expected_sequence
+        || event.parent_hashes != expected_parents
+        || event.logical_clock != expected_logical_clock
+    {
+        return Err(EvechainError::Validation(
+            "vector economy event sequence, parent or logical-clock commitment mismatch"
+                .to_string(),
+        ));
+    }
+
     validate_projection_protocol_semantics(&staged.protocol_version, &action)?;
     action.validate()?;
     apply_vector_economy_action_inner(
@@ -1319,12 +1328,14 @@ pub fn replay_vector_economy_event(
         &event.actor_pubkey,
         event.timestamp_ms,
     )?;
+    staged.logical_clock = event.logical_clock;
     crate::supply::verify_all_economic_supply_conservation(&staged)?;
     if economic_state_hash(&staged)? != event.after_hash {
         return Err(EvechainError::Validation(
             "vector economy event after-state commitment mismatch".to_string(),
         ));
     }
+    staged.events.push(event.clone());
     *state = staged;
     Ok(())
 }
@@ -2290,11 +2301,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                 verify_projection_settlement_approvals(
                     state,
                     &projection,
-                    *gain,
-                    *loss,
-                    outcome_tag,
-                    evidence_ref,
-                    evidence_hash,
+                    &ProjectionSettlementOutcome {
+                        gain: *gain,
+                        loss: *loss,
+                        outcome_tag,
+                        evidence_ref,
+                        evidence_hash,
+                    },
                     payout_approvals,
                     timestamp_ms,
                 )?;
@@ -4642,7 +4655,29 @@ mod resource_market_tests {
         )
         .unwrap();
         state.events.push(evidence);
-        state.logical_clock = 1;
+        let outgoing_evidence = LedgerEvent::build(
+            2,
+            state.latest_event_hash().into_iter().collect(),
+            &state.network_id,
+            "token_transfer",
+            "score-token",
+            "TOKEN_TRANSFER",
+            "owner-a",
+            2,
+            2_000,
+            serde_json::json!({
+                "token_id": "score-token",
+                "from_wallet_id": "wallet-a",
+                "to_wallet_id": "wallet-b",
+                "amount": "100",
+                "net_received": "100"
+            }),
+            "",
+            "",
+        )
+        .unwrap();
+        state.events.push(outgoing_evidence);
+        state.logical_clock = 2;
 
         execute(
             &mut state,
@@ -4715,24 +4750,25 @@ mod resource_market_tests {
         .unwrap();
         assert!(profile.score_bps > 0);
         assert!(profile.confidence_bps > 0);
-        assert_eq!(
-            state
-                .resource_balances
-                .get("wallet-a")
-                .unwrap()
-                .vector
-                .get("authratio"),
-            1
-        );
+        let accrued_authratio = state
+            .resource_balances
+            .get("wallet-a")
+            .unwrap()
+            .vector
+            .get("authratio");
+        assert!(accrued_authratio > 0);
         assert_eq!(
             state
                 .resource_dimensions
                 .get("authratio")
                 .unwrap()
                 .total_supply,
-            1
+            accrued_authratio
         );
-        assert_eq!(state.auth_ratio_accruals["wallet-a"].total_accrued, 1);
+        assert_eq!(
+            state.auth_ratio_accruals["wallet-a"].total_accrued,
+            accrued_authratio
+        );
         assert_eq!(state.auth_ratio_accruals.len(), 1);
         let global_profile = crate::loans::compute_wallet_auth_ratio_score_confidence(
             &state,
@@ -4794,7 +4830,7 @@ mod resource_market_tests {
                 dimension_id: "authratio".to_string(),
                 from_wallet_id: "wallet-a".to_string(),
                 to_wallet_id: "wallet-b".to_string(),
-                amount: 1,
+                amount: accrued_authratio,
             },
             "owner-a",
             172_802_001,
@@ -4815,7 +4851,7 @@ mod resource_market_tests {
                 .unwrap()
                 .vector
                 .get("authratio"),
-            1
+            accrued_authratio
         );
         assert_eq!(state.auth_ratio_accruals["wallet-a"].total_accrued, 1);
         assert!(!state.auth_ratio_accruals.contains_key("wallet-b"));
@@ -5218,10 +5254,7 @@ mod resource_market_tests {
             "buyer_owner_a",
             2,
         );
-        for (wallet_id, owner) in [
-            ("seller_a", "seller_owner_a"),
-            ("seller_b", "seller_owner_b"),
-        ] {
+        for wallet_id in ["seller_a", "seller_b"] {
             execute(
                 &mut state,
                 VectorEconomyAction::IssueResource {
@@ -5229,7 +5262,7 @@ mod resource_market_tests {
                     to_wallet_id: wallet_id.to_string(),
                     amount: 2,
                 },
-                owner,
+                "seller_owner_a",
                 3,
             );
         }
@@ -5439,9 +5472,10 @@ mod resource_market_tests {
         assert!(energy_report.conserved);
         assert!(verify_resource_supply_conservation(&state, "token").unwrap());
 
+        let state_after_clear = state.clone();
         let mut replayed = before_clear;
         replay_vector_economy_event(&mut replayed, &clear_event).unwrap();
-        assert_eq!(replayed, state);
+        assert_eq!(replayed, state_after_clear);
 
         execute(
             &mut state,

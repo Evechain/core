@@ -856,7 +856,9 @@ impl ProjectionPayoutMandate {
         value.is_legacy()
     }
 
-    pub fn validate(&self) -> VResult<()> {
+    /// Validates mandate terms before the payout wallet signs them.
+    /// The approval list is intentionally allowed to be empty at this stage.
+    pub fn validate_terms(&self) -> VResult<()> {
         let valid = !self.projection_id.trim().is_empty()
             && !self.source_wallet_id.trim().is_empty()
             && !self.destination_wallet_id.trim().is_empty()
@@ -867,11 +869,7 @@ impl ProjectionPayoutMandate {
             && self.max_loss_bps <= 10_000
             && self.not_before_ms > 0
             && self.expires_at_ms > self.not_before_ms
-            && !self.nonce.trim().is_empty()
-            && !self.approvals.is_empty()
-            && self.approvals.iter().all(|(public_key, signature)| {
-                !public_key.trim().is_empty() && !signature.trim().is_empty()
-            });
+            && !self.nonce.trim().is_empty();
         if !valid {
             return Err(VNetworkError::Validation(
                 "projection payout mandate is incomplete or has unsafe limits".to_string(),
@@ -880,8 +878,23 @@ impl ProjectionPayoutMandate {
         Ok(())
     }
 
+    /// Validates a complete, persisted mandate including payout-wallet approvals.
+    pub fn validate(&self) -> VResult<()> {
+        self.validate_terms()?;
+        if self.approvals.is_empty()
+            || self.approvals.iter().any(|(public_key, signature)| {
+                public_key.trim().is_empty() || signature.trim().is_empty()
+            })
+        {
+            return Err(VNetworkError::Validation(
+                "projection payout mandate has no valid payout-wallet approvals".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn signing_bytes(&self, network_id: &str, protocol_version: &str) -> VResult<Vec<u8>> {
-        self.validate()?;
+        self.validate_terms()?;
         canonical_json_bytes(&serde_json::json!({
             "asset": &self.asset,
             "destination_wallet_id": &self.destination_wallet_id,
