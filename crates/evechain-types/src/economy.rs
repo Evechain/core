@@ -790,6 +790,8 @@ pub enum ProjectionStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectionPayoutMandate {
     pub projection_id: String,
+    /// Wallet whose principal funds the projection and whose liability is being settled.
+    pub source_wallet_id: String,
     pub destination_wallet_id: String,
     pub payout_wallet_id: String,
     pub asset: EconomicAsset,
@@ -806,6 +808,7 @@ impl Default for ProjectionPayoutMandate {
     fn default() -> Self {
         Self {
             projection_id: String::new(),
+            source_wallet_id: String::new(),
             destination_wallet_id: String::new(),
             payout_wallet_id: String::new(),
             asset: EconomicAsset::Token(String::new()),
@@ -826,6 +829,7 @@ impl ProjectionPayoutMandate {
     /// cancelled by the activation migration and are never accepted afterwards.
     pub fn is_legacy(&self) -> bool {
         self.projection_id.is_empty()
+            && self.source_wallet_id.is_empty()
             && self.destination_wallet_id.is_empty()
             && self.payout_wallet_id.is_empty()
             && self.asset == EconomicAsset::Token(String::new())
@@ -840,6 +844,7 @@ impl ProjectionPayoutMandate {
 
     pub fn validate(&self) -> VResult<()> {
         let valid = !self.projection_id.trim().is_empty()
+            && !self.source_wallet_id.trim().is_empty()
             && !self.destination_wallet_id.trim().is_empty()
             && !self.payout_wallet_id.trim().is_empty()
             && !self.asset.id().trim().is_empty()
@@ -876,6 +881,7 @@ impl ProjectionPayoutMandate {
             "principal": self.principal.to_string(),
             "projection_id": &self.projection_id,
             "protocol_version": protocol_version,
+            "source_wallet_id": &self.source_wallet_id,
             "payout_wallet_id": &self.payout_wallet_id,
         }))
     }
@@ -913,6 +919,7 @@ impl ProjectionPayoutMandate {
             "principal": self.principal.to_string(),
             "projection_id": &self.projection_id,
             "protocol_version": protocol_version,
+            "source_wallet_id": &self.source_wallet_id,
         }))
     }
 }

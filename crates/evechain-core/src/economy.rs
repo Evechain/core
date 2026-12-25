@@ -151,6 +151,7 @@ fn verify_projection_payout_mandate(
     timestamp_ms: u64,
 ) -> EResult<()> {
     mandate.validate()?;
+    verify_wallet_exists(state, &mandate.source_wallet_id)?;
     if timestamp_ms >= mandate.expires_at_ms {
         return Err(EvechainError::Authorization(
             "projection payout mandate has expired".to_string(),
@@ -2163,6 +2164,18 @@ pub(crate) fn apply_vector_economy_action_inner(
                     timestamp_ms,
                 )?;
             } else {
+                if payout_mandate.projection_id != *projection_id
+                    || payout_mandate.source_wallet_id != *wallet_id
+                    || payout_mandate.destination_wallet_id != *wallet_id
+                    || payout_mandate.payout_wallet_id != *payout_wallet_id
+                    || payout_mandate.asset != *asset
+                    || payout_mandate.principal != *amount
+                    || payout_mandate.max_loss_bps != *max_loss_bps
+                {
+                    return Err(EvechainError::Authorization(
+                        "projection payout mandate does not bind the requested funding wallet, asset or terms".to_string(),
+                    ));
+                }
                 verify_projection_payout_mandate(state, payout_mandate, timestamp_ms)?;
             }
             let escrow = projection_escrow_wallet_id(projection_id);
@@ -2221,6 +2234,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                     && timestamp_ms >= mandate.not_before_ms
                     && timestamp_ms < mandate.expires_at_ms
                     && mandate.projection_id == projection.projection_id
+                    && mandate.source_wallet_id == projection.wallet_id
                     && mandate.destination_wallet_id == projection.wallet_id
                     && mandate.payout_wallet_id == projection.payout_wallet_id
                     && mandate.asset == projection.asset
@@ -3480,6 +3494,7 @@ mod tests {
             |state: &NetworkLedgerState, projection_id: &str, payout_wallet_id: &str| {
                 let mut mandate = ProjectionPayoutMandate {
                     projection_id: projection_id.to_string(),
+                    source_wallet_id: "wallet_a".to_string(),
                     destination_wallet_id: "wallet_a".to_string(),
                     payout_wallet_id: payout_wallet_id.to_string(),
                     asset: EconomicAsset::Resource("energy".to_string()),
@@ -3544,6 +3559,32 @@ mod tests {
             unauthorized_result,
             Err(EvechainError::Signature(_))
         ));
+
+        let mut source_wallet_transplant =
+            make_mandate(&state, "projection_source_transplant", "wallet_c");
+        source_wallet_transplant.source_wallet_id = "wallet_b".to_string();
+        source_wallet_transplant.destination_wallet_id = "wallet_b".to_string();
+        let before_source_wallet_transplant = state.clone();
+        let source_wallet_transplant_result = apply_vector_economy_action(
+            &mut state,
+            &VectorEconomyAction::CreateProjection {
+                projection_id: "projection_source_transplant".to_string(),
+                wallet_id: "wallet_b".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                amount: 100,
+                payout_wallet_id: "wallet_c".to_string(),
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+                payout_mandate: source_wallet_transplant,
+            },
+            "actor_b",
+            10,
+        );
+        assert!(matches!(
+            source_wallet_transplant_result,
+            Err(EvechainError::Signature(_))
+        ));
+        assert_eq!(state, before_source_wallet_transplant);
 
         let valid_mandate = make_mandate(&state, "projection_1", "wallet_c");
         apply_vector_economy_action(
@@ -4113,6 +4154,7 @@ mod tests {
         // A mandate expires at the exact expiry timestamp, not one tick later.
         let mut expiring_mandate = ProjectionPayoutMandate {
             projection_id: "projection_expiring".to_string(),
+            source_wallet_id: "wallet_a".to_string(),
             destination_wallet_id: "wallet_a".to_string(),
             payout_wallet_id: "wallet_c".to_string(),
             asset: EconomicAsset::Resource("energy".to_string()),
