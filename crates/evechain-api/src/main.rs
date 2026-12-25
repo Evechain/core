@@ -53,22 +53,6 @@ fn validate_standalone_bind(profile: NetworkProfile, bind: &str) -> Result<(), E
     Ok(())
 }
 
-#[cfg(test)]
-mod standalone_bind_tests {
-    use super::*;
-
-    #[test]
-    fn live_standalone_api_rejects_plaintext_public_bind() {
-        assert!(validate_standalone_bind(NetworkProfile::Live, "0.0.0.0:8080").is_err());
-        assert!(validate_standalone_bind(NetworkProfile::Live, "[::]:8080").is_err());
-        assert!(validate_standalone_bind(NetworkProfile::Live, "127.0.0.1:8080").is_ok());
-    }
-
-    #[test]
-    fn standalone_api_rejects_invalid_bind_addresses() {
-        assert!(validate_standalone_bind(NetworkProfile::Sandbox, "not-an-address").is_err());
-    }
-}
 struct DetachedApiBackend {
     network_id: String,
     profile: NetworkProfile,
@@ -292,4 +276,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         },
     )
     .await
+}
+
+
+#[cfg(test)]
+mod standalone_bind_tests {
+    use super::*;
+
+    #[test]
+    fn live_standalone_api_rejects_plaintext_public_bind() {
+        assert!(validate_standalone_bind(NetworkProfile::Live, "0.0.0.0:8080").is_err());
+        assert!(validate_standalone_bind(NetworkProfile::Live, "[::]:8080").is_err());
+        assert!(validate_standalone_bind(NetworkProfile::Live, "127.0.0.1:8080").is_ok());
+    }
+
+    #[test]
+    fn standalone_api_rejects_invalid_bind_addresses() {
+        assert!(validate_standalone_bind(NetworkProfile::Sandbox, "not-an-address").is_err());
+    }
 }
