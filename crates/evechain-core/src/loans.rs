@@ -2790,7 +2790,9 @@ mod loan_obligation_tests {
             ("wallet_recipient", "recipient"),
             ("wallet_lender", "lender"),
         ] {
-            state.wallets.insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
+            state
+                .wallets
+                .insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
         }
         let mut token = test_token();
         token.initial_vector = TokenVector::new_four(80, 0, 0, 0);
@@ -2815,25 +2817,32 @@ mod loan_obligation_tests {
         verify_loan_obligation_invariants(&state).unwrap();
         assert!(verify_token_supply_conservation(&state, "token_1").unwrap());
 
-        let first = recover_tagged_loan_vectors(
-            &mut state,
-            "loan_recovery",
-            "wallet_lender",
-            40,
-            10,
-        )
-        .unwrap();
+        let first =
+            recover_tagged_loan_vectors(&mut state, "loan_recovery", "wallet_lender", 40, 10)
+                .unwrap();
         assert_eq!(first, 40);
         assert_eq!(
-            state.get_balance("token_1", "wallet_borrower").unwrap().vector.token,
+            state
+                .get_balance("token_1", "wallet_borrower")
+                .unwrap()
+                .vector
+                .token,
             10
         );
         assert_eq!(
-            state.get_balance("token_1", "wallet_recipient").unwrap().vector.token,
+            state
+                .get_balance("token_1", "wallet_recipient")
+                .unwrap()
+                .vector
+                .token,
             30
         );
         assert_eq!(
-            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            state
+                .get_balance("token_1", "wallet_lender")
+                .unwrap()
+                .vector
+                .token,
             40
         );
         let tag = state.loan_obligations.get("loan_recovery").unwrap();
@@ -2857,7 +2866,11 @@ mod loan_obligation_tests {
         assert!(tag.holdings.is_empty());
         assert_eq!(tag.status, LoanObligationStatus::Recovered);
         assert_eq!(
-            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            state
+                .get_balance("token_1", "wallet_lender")
+                .unwrap()
+                .vector
+                .token,
             80
         );
         verify_loan_obligation_invariants(&state).unwrap();
@@ -2872,7 +2885,9 @@ mod loan_obligation_tests {
             ("wallet_recipient", "recipient"),
             ("wallet_lender", "lender"),
         ] {
-            state.wallets.insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
+            state
+                .wallets
+                .insert(wallet_id.to_string(), test_wallet(wallet_id, owner));
         }
         let mut token = test_token();
         token.initial_vector = TokenVector::new_four(80, 0, 0, 0);

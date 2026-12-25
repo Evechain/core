@@ -1311,7 +1311,12 @@ pub fn replay_vector_economy_event(
     }
     validate_projection_protocol_semantics(&staged.protocol_version, &action)?;
     action.validate()?;
-    apply_vector_economy_action_inner(&mut staged, &action, &event.actor_pubkey, event.timestamp_ms)?;
+    apply_vector_economy_action_inner(
+        &mut staged,
+        &action,
+        &event.actor_pubkey,
+        event.timestamp_ms,
+    )?;
     crate::supply::verify_all_economic_supply_conservation(&staged)?;
     if economic_state_hash(&staged)? != event.after_hash {
         return Err(EvechainError::Validation(
@@ -3352,7 +3357,9 @@ mod tests {
         let before_rejected_replay = rejected_replay_state.clone();
         let mut forged_after_hash = event.clone();
         forged_after_hash.after_hash = "0".repeat(64);
-        assert!(replay_vector_economy_event(&mut rejected_replay_state, &forged_after_hash).is_err());
+        assert!(
+            replay_vector_economy_event(&mut rejected_replay_state, &forged_after_hash).is_err()
+        );
         assert_eq!(rejected_replay_state, before_rejected_replay);
 
         let mut replay_state = before_replay;
@@ -3561,8 +3568,7 @@ mod tests {
             Err(EvechainError::Signature(_))
         ));
 
-        let mut widened_mandate =
-            make_mandate(&state, "projection_widened_mandate", "wallet_b");
+        let mut widened_mandate = make_mandate(&state, "projection_widened_mandate", "wallet_b");
         widened_mandate.max_loss_bps = 2_000;
         let before_widened_mandate = state.clone();
         let widened_result = apply_vector_economy_action(
@@ -3835,7 +3841,11 @@ mod tests {
         ));
         assert_eq!(state, before_unauthorized_approver);
 
-        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 2;
+        state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .approval_threshold = 2;
         let threshold_approvals = make_settlement_approvals(
             &state,
             "projection_1",
@@ -3860,9 +3870,16 @@ mod tests {
             "actor",
             100,
         );
-        assert!(matches!(threshold_result, Err(EvechainError::Authorization(_))));
+        assert!(matches!(
+            threshold_result,
+            Err(EvechainError::Authorization(_))
+        ));
         assert_eq!(state, before_threshold_failure);
-        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 1;
+        state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .approval_threshold = 1;
 
         let payout_binding = state
             .wallets
@@ -3896,7 +3913,10 @@ mod tests {
             "actor",
             100,
         );
-        assert!(matches!(revoked_key_result, Err(EvechainError::Authorization(_))));
+        assert!(matches!(
+            revoked_key_result,
+            Err(EvechainError::Authorization(_))
+        ));
         assert_eq!(state, before_revoked_key_failure);
         state
             .wallets
@@ -3970,7 +3990,11 @@ mod tests {
         assert!(unauthorized_approver_result.is_err());
         assert_eq!(state, before_unauthorized_approver);
 
-        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 2;
+        state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .approval_threshold = 2;
         let threshold_approvals = make_settlement_approvals(
             &state,
             "projection_1",
@@ -3997,7 +4021,11 @@ mod tests {
         );
         assert!(threshold_result.is_err());
         assert_eq!(state, before_threshold_failure);
-        state.wallets.get_mut("wallet_c").unwrap().approval_threshold = 1;
+        state
+            .wallets
+            .get_mut("wallet_c")
+            .unwrap()
+            .approval_threshold = 1;
 
         let payout_binding = state
             .wallets
@@ -5376,26 +5404,17 @@ mod resource_market_tests {
                 .get("energy"),
             30
         );
-        assert_eq!(
-            state.resource_balances["buyer"].vector.get("energy"),
-            20
-        );
-        assert_eq!(
-            state.resource_balances["seller"].vector.get("token"),
-            60
-        );
-        assert_eq!(
-            state.resource_balances["buyer"].vector.get("token"),
-            40
-        );
+        assert_eq!(state.resource_balances["buyer"].vector.get("energy"), 20);
+        assert_eq!(state.resource_balances["seller"].vector.get("token"), 60);
+        assert_eq!(state.resource_balances["buyer"].vector.get("token"), 40);
         assert_eq!(state.resource_market_trades.len(), 1);
         let trade = state.resource_market_trades.values().next().unwrap();
         assert_eq!(trade.amount, 20);
         assert_eq!(trade.price_base, 3);
         assert_eq!(trade.quote_amount, 60);
 
-        let energy_report = crate::supply::compute_resource_supply_breakdown(&state, "energy")
-            .unwrap();
+        let energy_report =
+            crate::supply::compute_resource_supply_breakdown(&state, "energy").unwrap();
         assert_eq!(energy_report.wallet_balances_total, 20);
         assert_eq!(energy_report.reserved_balances_total, 30);
         assert_eq!(energy_report.recorded_outstanding_supply, 50);
@@ -5422,10 +5441,7 @@ mod resource_market_tests {
             state.resource_market_orders["sell-partial"].remaining_amount,
             0
         );
-        assert_eq!(
-            state.resource_balances["seller"].vector.get("energy"),
-            30
-        );
+        assert_eq!(state.resource_balances["seller"].vector.get("energy"), 30);
         assert_eq!(
             state.resource_balances[&sell_order.escrow_wallet_id]
                 .vector

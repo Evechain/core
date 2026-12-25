@@ -166,39 +166,60 @@ pub fn compute_resource_supply_breakdown(
 
         match classify_resource_supply_account(state.wallets.contains_key(account_id), account_id) {
             ResourceSupplyAccountBucket::Wallet => {
-                wallet_balances_total = wallet_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource wallet balance total overflow".to_string())
-                })?;
+                wallet_balances_total =
+                    wallet_balances_total.checked_add(amount).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource wallet balance total overflow".to_string(),
+                        )
+                    })?;
             }
             ResourceSupplyAccountBucket::LockedPosition => {
-                locked_positions_total = locked_positions_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource locked-position total overflow".to_string())
-                })?;
+                locked_positions_total =
+                    locked_positions_total.checked_add(amount).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource locked-position total overflow".to_string(),
+                        )
+                    })?;
             }
             ResourceSupplyAccountBucket::Reserved => {
-                reserved_balances_total = reserved_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource reservation total overflow".to_string())
-                })?;
+                reserved_balances_total =
+                    reserved_balances_total.checked_add(amount).ok_or_else(|| {
+                        EvechainError::Validation("resource reservation total overflow".to_string())
+                    })?;
             }
             ResourceSupplyAccountBucket::Escrow => {
-                escrow_balances_total = escrow_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource escrow balance total overflow".to_string())
-                })?;
+                escrow_balances_total =
+                    escrow_balances_total.checked_add(amount).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource escrow balance total overflow".to_string(),
+                        )
+                    })?;
             }
             ResourceSupplyAccountBucket::Reserve => {
-                reserve_balances_total = reserve_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource reserve balance total overflow".to_string())
-                })?;
+                reserve_balances_total =
+                    reserve_balances_total.checked_add(amount).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource reserve balance total overflow".to_string(),
+                        )
+                    })?;
             }
             ResourceSupplyAccountBucket::GhostCustody => {
-                ghost_custody_balances_total = ghost_custody_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource ghost custody total overflow".to_string())
-                })?;
+                ghost_custody_balances_total = ghost_custody_balances_total
+                    .checked_add(amount)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource ghost custody total overflow".to_string(),
+                        )
+                    })?;
             }
             ResourceSupplyAccountBucket::Unknown => {
-                unknown_account_balances_total = unknown_account_balances_total.checked_add(amount).ok_or_else(|| {
-                    EvechainError::Validation("resource unknown account total overflow".to_string())
-                })?;
+                unknown_account_balances_total = unknown_account_balances_total
+                    .checked_add(amount)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "resource unknown account total overflow".to_string(),
+                        )
+                    })?;
             }
         }
     }
@@ -306,12 +327,18 @@ pub fn compute_token_supply_breakdown(
             TokenSupplyAccountBucket::LockedPosition => {
                 locked_positions_total = locked_positions_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("locked position supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation("locked position supply sum overflow".to_string())
+                    })?;
             }
             TokenSupplyAccountBucket::Reserved => {
                 reserved_balances_total = reserved_balances_total
                     .checked_add(bal.vector.token)
-                    .ok_or_else(|| EvechainError::Validation("reserved balance supply sum overflow".to_string()))?;
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "reserved balance supply sum overflow".to_string(),
+                        )
+                    })?;
             }
             TokenSupplyAccountBucket::Escrow => {
                 escrow_balances_total = escrow_balances_total
