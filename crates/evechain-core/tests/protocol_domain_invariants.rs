@@ -619,7 +619,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             token_id: tok.clone(),
             from_wallet_id: w_dst.clone(),
             to_wallet_id: w_ms.clone(),
-            amount: 10_000,
+            amount: 9_000,
             cosignatures: vec![],
         },
     );
@@ -853,6 +853,39 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         .stage_signed_operation(&env_ghost, &ghost_op, "val_1", |b| val_kp.sign(b), 602)
         .is_err());
 
+    // ExecuteLoan has no wallet-cosignature field. Use a dedicated
+    // single-approval lender for the maturity tests instead of bypassing
+    // the multisig requirement on w_ms.
+    let w_loan = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::CreateWallet {
+            region_id: engine.state.wallets.get(&w_dst).unwrap().region_id.clone(),
+            name: "LoanLender".to_string(),
+            ghost: false,
+            approval_threshold: Some(1),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_dst.clone(),
+            to_wallet_id: w_loan.clone(),
+            amount: 300,
+            cosignatures: vec![],
+        },
+    );
+
     // A loan that has already matured cannot be funded retroactively.
     let expired_loan_id = commit_operation(
         &mut engine,
@@ -909,7 +942,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         NetworkOperation::CreateLoan {
             name: "TimedLoan".to_string(),
             token_id: tok.clone(),
-            lender_wallet_id: w_ms.clone(),
+            lender_wallet_id: w_loan.clone(),
             borrower_wallet_id: w_dst.clone(),
             principal: 100,
             collateral: 100,
