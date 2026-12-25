@@ -2180,6 +2180,18 @@ async fn run_node_loop(
                             gossipsub::MessageAcceptance::Ignore
                         } else {
                             match serde_json::from_slice::<P2pGossipMessage>(&message.data) {
+                                Ok(gossip)
+                                    if matches!(&gossip, P2pGossipMessage::Proposal(_))
+                                        && pending_proposals.len() >= MAX_PENDING_PROPOSALS =>
+                                {
+                                    tracing::debug!(
+                                        %propagation_source,
+                                        pending = pending_proposals.len(),
+                                        limit = MAX_PENDING_PROPOSALS,
+                                        "ignored gossip proposal because the pending consensus queue is full"
+                                    );
+                                    gossipsub::MessageAcceptance::Ignore
+                                }
                                 Ok(gossip) => {
                                     let membership = shared_membership.read().await.clone();
                                     match validate_gossip_message_for_forwarding(
