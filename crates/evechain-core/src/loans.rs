@@ -2922,7 +2922,11 @@ mod loan_obligation_tests {
         assert_eq!(updated.status, LoanStatus::Repaid);
         assert_eq!(events.len(), 1);
         assert_eq!(
-            state.get_balance("token_1", "wallet_lender").unwrap().vector.token,
+            state
+                .get_balance("token_1", "wallet_lender")
+                .unwrap()
+                .vector
+                .token,
             80
         );
         assert_eq!(
