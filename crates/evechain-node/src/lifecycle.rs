@@ -3938,7 +3938,7 @@ fn broadcast_gossip_and_direct(
                 peer_id: peer.clone(),
                 request: direct_req.clone(),
                 attempts: 0,
-                next_retry_at: now + GOSSIP_DIRECT_RETRY_BASE,
+                next_retry_at: now + GOSSIP_DIRECT_TTL,
                 expires_at: now + GOSSIP_DIRECT_TTL,
             },
         );
@@ -4129,6 +4129,17 @@ mod gossip_rate_limit_tests {
             peer,
             start + PEER_GOSSIP_ABUSE_WINDOW + Duration::from_secs(1),
         ));
+    }
+
+    #[test]
+    fn direct_gossip_delivery_retry_policy_has_bounded_exponential_backoff_and_ttl() {
+        assert_eq!(gossip_direct_retry_delay(0), Duration::from_millis(500));
+        assert_eq!(gossip_direct_retry_delay(1), Duration::from_millis(1_000));
+        assert_eq!(gossip_direct_retry_delay(2), Duration::from_millis(2_000));
+        assert_eq!(gossip_direct_retry_delay(3), Duration::from_millis(2_000));
+        assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
+        assert_eq!(GOSSIP_DIRECT_TTL, Duration::from_secs(15));
+        assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 2_048);
     }
 
     #[test]

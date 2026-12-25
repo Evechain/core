@@ -23,13 +23,16 @@ Transport intents and certificates are validated for signature/binding and netwo
 
 ## Delivery, acknowledgement and recovery
 
+The direct request/response path keeps a bounded outbox of at most 2,048 in-flight deliveries per node. A request is retried only after a transport timeout/failure or an explicit temporary queue-full acknowledgement. Retry backoff is 500 ms, 1 s, then 2 s, with at most three retries and a 15-second total message TTL. A positive ACK means the remote node passed protocol/signature validation and admitted the message for normal consensus handling; it does not mean the operation is finalized. A queue-full ACK is retryable, a stale ACK is treated as already superseded, and invalid/rejected messages are dead-lettered and not retried. Retry exhaustion, TTL expiry and outbox overflow increment the dead-letter counter.
+
+
 Consensus proposals and supports are broadcast through Gossipsub and also sent through the direct request/response sync protocol to connected peers. The quorum tracker deduplicates signer supports and the durable equivocation store prevents conflicting signing across restart. Finalized commits are persisted before state publication; peers request missing commits by height and replay the committed event history after restart. The four-node acceptance workflow exercises fanout, state convergence, quorum rejection, process restart/WAL recovery and proposer failover.
 
 Gossip delivery itself is not persisted as an authority-bearing action. Only validated consensus commits survive restart. A transport intent or heartbeat that has not reached its own committed state machine is not treated as a durable economic transition.
 
 ## Metrics
 
-Prometheus exposes `evechain_gossip_messages_received`, `evechain_gossip_messages_rate_limited` and `evechain_gossip_messages_rejected`, labelled by network and node. These counters distinguish inbound volume, ingress throttling and malformed/oversized/wrong-domain rejections. Structured logs include the authenticated peer and Gossipsub message ID where available; no wallet secrets or private authorization payloads are logged.
+Prometheus exposes `evechain_gossip_messages_received`, `evechain_gossip_messages_rate_limited`, `evechain_gossip_messages_rejected`, `evechain_gossip_messages_retried` and `evechain_gossip_messages_dead_lettered`, labelled by network and node. These counters distinguish inbound volume, ingress throttling and malformed/oversized/wrong-domain rejections. Structured logs include the authenticated peer and Gossipsub message ID where available; no wallet secrets or private authorization payloads are logged.
 
 
 Repeated objectively invalid messages are counted against the authenticated libp2p peer, not any wallet. Eight malformed, oversized or wrong-domain rejections inside 60 seconds disconnect that peer; rate-limited messages are ignored and do not count as invalid-message evidence.
