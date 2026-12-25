@@ -71,7 +71,7 @@ Any new economic action must follow this lifecycle and add unauthorized, thresho
 ## Projection payout consent and evidence
 
 A projection that may pay gains from a second wallet must carry a
-`ProjectionPayoutMandate` signed by the payout wallet's authorized Send keys.
+`ProjectionPayoutMandate` signed by the payout wallet's authorized Send keys. The canonical mandate domain v2 binds the funding/source wallet as well as the payout and destination wallets.
 The canonical signing payload is domain-separated and binds the network and
 protocol versions, projection ID, source/funding wallet, beneficiary wallet, payout wallet, asset,
 principal, maximum gain, maximum loss basis points, settlement start, expiry

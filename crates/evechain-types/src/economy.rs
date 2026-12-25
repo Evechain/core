@@ -791,6 +791,7 @@ pub enum ProjectionStatus {
 pub struct ProjectionPayoutMandate {
     pub projection_id: String,
     /// Wallet whose principal funds the projection and whose liability is being settled.
+    #[serde(default)]
     pub source_wallet_id: String,
     pub destination_wallet_id: String,
     pub payout_wallet_id: String,
@@ -871,7 +872,7 @@ impl ProjectionPayoutMandate {
         canonical_json_bytes(&serde_json::json!({
             "asset": &self.asset,
             "destination_wallet_id": &self.destination_wallet_id,
-            "domain": "evechain/projection-payout-mandate/v1",
+            "domain": "evechain/projection-payout-mandate/v2",
             "expires_at_ms": self.expires_at_ms,
             "max_gain": self.max_gain.to_string(),
             "max_loss_bps": self.max_loss_bps,
@@ -903,7 +904,7 @@ impl ProjectionPayoutMandate {
         canonical_json_bytes(&serde_json::json!({
             "asset": &self.asset,
             "destination_wallet_id": &self.destination_wallet_id,
-            "domain": "evechain/projection-settlement-approval/v1",
+            "domain": "evechain/projection-settlement-approval/v2",
             "evidence_hash": evidence_hash,
             "evidence_ref": evidence_ref,
             "expires_at_ms": self.expires_at_ms,
