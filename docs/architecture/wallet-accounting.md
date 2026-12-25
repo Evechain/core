@@ -86,6 +86,12 @@ The account snapshot does not replace these invariants. It is an explanation/rea
 
 The token-vector wire type retains its historical Compute, Energy and AuthRatio coordinates because old token events and persisted records must remain replayable. They remain scoped to that TokenId and are never silently reinterpreted as shared wallet resources.
 
+The mutable accounting source is keyed by the asset namespace, not just by the displayed dimension name:
+- `TokenBalanceRecord` at `(TokenId, WalletId)` is authoritative for that token's four legacy vector coordinates. Its Token coordinate is reconciled with `TokenEntity.total_supply`; its legacy Compute, Energy and AuthRatio coordinates are reconciled with that token's recorded initial vector.
+- `ResourceVectorBalance` at `WalletId` is authoritative for wallet-wide registered resource dimensions. Each dimension is reconciled with its own `ResourceDimension.total_supply` and consumed-supply record.
+
+Consequently, an Energy coordinate in a token-scoped legacy vector and the wallet's shared Energy resource are distinct balances with distinct issuance records. The same applies to Compute and AuthRatio. Supply verification checks both namespaces independently and the network-wide verifier requires both to pass; a wallet snapshot exposes the legacy coordinates separately rather than summing them into shared resources.
+
 Protocol v2.2.0 does not merge those legacy per-token coordinates into the shared resource registry. Such a merge would need an explicit, supply-preserving migration policy for issuance authority, unit valuation, max supply, transferability, existing escrows and historical event replay. Until such a migration is scheduled and tested, the compatibility coordinates must be displayed separately and must not be double-counted with wallet-shared resources.
 
 ## Loan obligations and recoverable backing

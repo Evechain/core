@@ -854,6 +854,63 @@ mod resource_supply_accounting_tests {
     }
 
     #[test]
+    fn token_and_resource_supply_namespaces_do_not_cross_count_legacy_vector_coordinates() {
+        let mut state = state_with_resource_supply(40, 0, 0);
+        let legacy_vector = TokenVector::new_four(100, 7, 8, 9);
+        state.tokens.insert(
+            "token-a".to_string(),
+            TokenEntity {
+                token_id: "token-a".to_string(),
+                name: "Token A".to_string(),
+                symbol: "TKA".to_string(),
+                wallet_id: "issuer".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                dimensions: TOKEN_VECTOR_DIMENSIONS,
+                schema_version: TOKEN_SCHEMA_VERSION,
+                initial_vector: legacy_vector,
+                total_supply: 100,
+                max_supply: 1_000,
+                unlimited_supply: false,
+                drain_bps: 0,
+                purpose: "supply namespace regression".to_string(),
+                external_monetary_value: String::new(),
+                authority_pubkey: "issuer-owner".to_string(),
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-a", "issuer"),
+            TokenBalanceRecord {
+                token_id: "token-a".to_string(),
+                wallet_id: "issuer".to_string(),
+                vector: legacy_vector,
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        let token_report = compute_token_supply_breakdown(&state, "token-a").unwrap();
+        assert_eq!(token_report.wallet_balances_total, 100);
+        assert_eq!(token_report.compute_balances_total, 7);
+        assert_eq!(token_report.energy_balances_total, 8);
+        assert_eq!(token_report.auth_ratio_balances_total, 9);
+        assert!(token_report.conserved, "{:?}", token_report.verification_reason);
+
+        let resource_report = compute_resource_supply_breakdown(&state, "energy").unwrap();
+        assert_eq!(resource_report.wallet_balances_total, 40);
+        assert_eq!(resource_report.recorded_outstanding_supply, 40);
+        assert!(resource_report.conserved, "{:?}", resource_report.verification_reason);
+
+        // The legacy eight Energy units belong to token-a's historical vector;
+        // the forty shared Energy units belong to the wallet resource ledger.
+        // Neither balance store is allowed to count the other's units.
+        verify_all_economic_supply_conservation(&state).unwrap();
+    }
+
+    #[test]
     fn unclassified_resource_accounts_fail_supply_verification() {
         let mut state = state_with_resource_supply(19, 0, 0);
         state.resource_balances.insert(
