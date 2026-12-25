@@ -856,6 +856,13 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     // ExecuteLoan has no wallet-cosignature field. Use a dedicated
     // single-approval lender for the maturity tests instead of bypassing
     // the multisig requirement on w_ms.
+    let loan_region_id = engine
+        .state
+        .wallets
+        .get(&w_dst)
+        .unwrap()
+        .region_id
+        .clone();
     let w_loan = commit_operation(
         &mut engine,
         &val_kp,
@@ -864,7 +871,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         &mut ts,
         "req",
         NetworkOperation::CreateWallet {
-            region_id: engine.state.wallets.get(&w_dst).unwrap().region_id.clone(),
+            region_id: loan_region_id,
             name: "LoanLender".to_string(),
             ghost: false,
             approval_threshold: Some(1),
