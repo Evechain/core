@@ -377,6 +377,12 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         Err(EvechainError::Validation(_))
     ));
     assert_eq!(state, before_direct_web4_failure);
+    state
+        .entities
+        .get_mut(organization_id)
+        .expect("organization")
+        .metadata
+        .insert("agent_tasks".to_string(), "0".to_string());
 
     apply_network_operation_with_genesis(
         &mut state,
@@ -387,6 +393,10 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
             args: BTreeMap::from([
                 ("key".to_string(), "agent_tasks".to_string()),
                 ("delta".to_string(), "5".to_string()),
+                (
+                    "compute_payer_wallet_id".to_string(),
+                    compute_payer_wallet.to_string(),
+                ),
             ]),
         },
         &rotated_agent_key.public_key_hex,
