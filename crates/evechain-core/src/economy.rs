@@ -5401,8 +5401,16 @@ mod resource_market_tests {
         )
         .unwrap();
 
-        let sell_order = state.resource_market_orders.get("sell-partial").cloned().unwrap();
-        let buy_order = state.resource_market_orders.get("buy-partial").cloned().unwrap();
+        let sell_order = state
+            .resource_market_orders
+            .get("sell-partial")
+            .cloned()
+            .unwrap();
+        let buy_order = state
+            .resource_market_orders
+            .get("buy-partial")
+            .cloned()
+            .unwrap();
         assert_eq!(sell_order.original_amount, 50);
         assert_eq!(sell_order.remaining_amount, 30);
         assert_eq!(sell_order.status, ResourceMarketOrderStatus::Open);
