@@ -288,6 +288,11 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("rotated key retains only the existing bounded capability"));
 
+    // This fixture seeds a synthetic wallet and Compute resource below. Preserve
+    // the real event history prefix so replay can resume from this deliberate
+    // checkpoint without pretending those fixture records came from genesis.
+    let replay_prefix_event_count = state.events.len();
+
     // The public core action function also owns its failure-atomic boundary.
     // A valid ACT grant and valid Compute payer are used; the entity update then
     // overflows after the Compute debit would have occurred.
@@ -383,6 +388,11 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         .expect("organization")
         .metadata
         .insert("agent_tasks".to_string(), "0".to_string());
+
+    let replay_seed_entity = state.entities.get(organization_id).unwrap().clone();
+    let replay_seed_wallet = state.wallets.get(compute_payer_wallet).unwrap().clone();
+    let replay_seed_dimension = state.resource_dimensions.get("compute").unwrap().clone();
+    let replay_seed_balance = state.resource_balances.get(compute_payer_wallet).unwrap().clone();
 
     apply_network_operation_with_genesis(
         &mut state,
@@ -501,8 +511,29 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     )
     .expect("revoked capability denial"));
 
-    let replayed = evechain_core::replay::replay_from_events(&genesis, &state.events)
-        .expect("Web4 event replay");
+    let mut replayed = evechain_core::replay::replay_from_events(
+        &genesis,
+        &state.events[..replay_prefix_event_count],
+    )
+    .expect("Web4 event-prefix replay");
+    replayed
+        .entities
+        .insert(organization_id.to_string(), replay_seed_entity);
+    replayed.wallets.insert(
+        compute_payer_wallet.to_string(),
+        replay_seed_wallet,
+    );
+    replayed
+        .resource_dimensions
+        .insert("compute".to_string(), replay_seed_dimension);
+    replayed.resource_balances.insert(
+        compute_payer_wallet.to_string(),
+        replay_seed_balance,
+    );
+    for event in state.events.iter().skip(replay_prefix_event_count) {
+        evechain_core::replay::apply_event_to_state(&mut replayed, event)
+            .expect("Web4 event replay from fixture checkpoint");
+    }
     assert_eq!(
         replayed.compute_state_root().expect("replayed root"),
         state.compute_state_root().expect("live root")
