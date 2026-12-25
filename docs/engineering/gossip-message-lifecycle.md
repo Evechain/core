@@ -1,0 +1,26 @@
+# Gossip message lifecycle
+
+This note describes the node's current consensus-gossip boundary. Gossip transports signed protocol messages; it never grants wallet permission or independently commits an economic action.
+
+## Ingress and admission
+
+The libp2p Gossipsub behaviour uses signed messages, strict validation, a 1 MiB transmit ceiling and a consensus topic scoped to profile plus genesis commitment. Before deserialization or consensus validation, the receive loop applies:
+
+- a rolling per-peer limit of 256 messages per second;
+- a hard cap of 4,096 tracked peer-rate windows; inactive windows expire after one second, while active windows are not evicted to reset an existing peer's budget;
+- an aggregate cap of 8,192 messages per second across the node;
+- rejection of oversized frames and malformed or wrong-domain messages.
+
+The event loop processes accepted gossip serially. This is deliberate backpressure: a message is not copied into an unbounded application work queue. When the global admission ceiling is reached, further messages are ignored for the remainder of the rolling window.
+
+## Validation and duplicate handling
+
+The receiver records the Gossipsub validation result before dispatch. A message whose validation result cannot be recorded is not handled locally. Proposals are bound to the local network ID, genesis commitment, protocol version, height, signer epoch, active signer set, proposal digest and signature. Supports and certificates are independently checked against the current membership, height, round and quorum rules. Invalid messages are rejected before propagation; valid consensus messages use libp2p's message-ID duplicate suppression and the consensus trackers' proposal/support identity checks.
+
+Transport intents and certificates are validated for signature/binding and network scope before relay/observation. The transport state machine remains a separate incomplete capability tracked by issue #34; gossip receipt is not bridge acceptance.
+
+## Delivery, acknowledgement and recovery
+
+Consensus proposals and supports are broadcast through Gossipsub and also sent through the direct request/response sync protocol to connected peers. The quorum tracker deduplicates signer supports and the durable equivocation store prevents conflicting signing across restart. Finalized commits are persisted before state publication; peers request missing commits by height and replay the committed event history after restart. The four-node acceptance workflow exercises fanout, state convergence, quorum rejection, process restart/WAL recovery and proposer failover.
+
+Gossip delivery itself is not persisted as an authority-bearing action. Only validated consensus commits survive restart. A transport intent or heartbeat that has not reached its own committed state machine is not treated as a durable economic transition.

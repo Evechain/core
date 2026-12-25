@@ -219,12 +219,28 @@ const MAX_API_FORWARD_HOPS: u8 = 2;
 
 const PEER_GOSSIP_RATE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW: usize = 256;
+const MAX_TRACKED_GOSSIP_PEERS: usize = 4_096;
+const MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW: usize = 8_192;
 
 fn record_peer_gossip_message(
     windows: &mut HashMap<PeerId, VecDeque<Instant>>,
     peer_id: PeerId,
     now: Instant,
 ) -> bool {
+    if !windows.contains_key(&peer_id) && windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+        // Buckets are useful only for the current rolling window. Prune idle
+        // peers before admitting another identity; never evict a peer that is
+        // still inside the window because that would reset its rate budget.
+        windows.retain(|_, recent| {
+            recent.back().is_some_and(|timestamp| {
+                now.saturating_duration_since(*timestamp) < PEER_GOSSIP_RATE_WINDOW
+            })
+        });
+        if windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+            return false;
+        }
+    }
+
     let recent = windows.entry(peer_id).or_default();
     while recent.front().is_some_and(|timestamp| {
         now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW
@@ -232,6 +248,19 @@ fn record_peer_gossip_message(
         recent.pop_front();
     }
     if recent.len() >= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+        return false;
+    }
+    recent.push_back(now);
+    true
+}
+
+fn record_global_gossip_message(recent: &mut VecDeque<Instant>, now: Instant) -> bool {
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW
+    }) {
+        recent.pop_front();
+    }
+    if recent.len() >= MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW {
         return false;
     }
     recent.push_back(now);
@@ -1256,6 +1285,7 @@ async fn run_node_loop(
         HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
     let mut peer_gossip_windows: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
+    let mut global_gossip_window: VecDeque<Instant> = VecDeque::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
     let mut shutdown_rx = shutdown.subscribe();
@@ -2043,11 +2073,18 @@ async fn run_node_loop(
                             ..
                         },
                     )) => {
-                        let rate_allowed = record_peer_gossip_message(
+                        let received_at = Instant::now();
+                        let peer_rate_allowed = record_peer_gossip_message(
                             &mut peer_gossip_windows,
                             propagation_source,
-                            Instant::now(),
+                            received_at,
                         );
+                        // A global ceiling complements per-peer isolation: a
+                        // swarm of fresh PeerIds cannot multiply total message
+                        // parsing/validation work without bound.
+                        let global_rate_allowed =
+                            record_global_gossip_message(&mut global_gossip_window, received_at);
+                        let rate_allowed = peer_rate_allowed && global_rate_allowed;
                         let mut accepted_gossip = None;
                         let decision = if message.data.len() > MAX_GOSSIP_MESSAGE_BYTES {
                             tracing::warn!(
@@ -3679,5 +3716,74 @@ mod gossip_rate_limit_tests {
             start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
         ));
         assert!(windows[&peer].len() <= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW);
+    }
+
+    #[test]
+    fn peer_gossip_tracking_has_a_hard_cardinality_bound_and_prunes_idle_peers() {
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        for _ in 0..MAX_TRACKED_GOSSIP_PEERS {
+            let peer = PeerId::random();
+            assert!(record_peer_gossip_message(&mut windows, peer, start));
+        }
+        assert_eq!(windows.len(), MAX_TRACKED_GOSSIP_PEERS);
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            PeerId::random(),
+            start,
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            PeerId::random(),
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(windows.len() <= MAX_TRACKED_GOSSIP_PEERS);
+    }
+
+    #[test]
+    fn global_gossip_window_caps_aggregate_load_and_expires() {
+        let start = Instant::now();
+        let mut recent = VecDeque::new();
+        for index in 0..MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_global_gossip_message(
+                &mut recent,
+                start + Duration::from_nanos(index as u64),
+            ));
+        }
+        assert_eq!(recent.len(), MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW);
+        assert!(!record_global_gossip_message(
+            &mut recent,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_global_gossip_message(
+            &mut recent,
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(recent.len() <= MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW);
+    }
+
+    #[test]
+    fn per_peer_gossip_limits_remain_isolated() {
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        let first = PeerId::random();
+        let second = PeerId::random();
+        for index in 0..MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_peer_gossip_message(
+                &mut windows,
+                first,
+                start + Duration::from_nanos(index as u64),
+            ));
+        }
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            first,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            second,
+            start + Duration::from_millis(500),
+        ));
     }
 }

@@ -9,6 +9,7 @@ This index points to documents retained for the current repository layout. Histo
 - [Support](../SUPPORT.md) — where to ask questions and report defects.
 - [Economic action lifecycle](engineering/economic-action-lifecycle.md) — debit/credit, authorization and replay responsibilities.
 - [Wallet accounting](architecture/wallet-accounting.md) — the current wallet snapshot and accounting stores.
+- [Gossip message lifecycle](engineering/gossip-message-lifecycle.md) — ingress bounds, peer isolation, validation and consensus/recovery semantics.
 
 ## SDKs and API
 - [SDK overview](sdk/README.md) — package selection, install and runtime boundaries.
