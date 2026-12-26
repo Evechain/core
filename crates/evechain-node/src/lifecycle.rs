@@ -2244,7 +2244,7 @@ async fn run_node_loop(
                                         let peers = shared_peers.read().await;
                                         validate_gossip_sender_binding(
                                             &gossip,
-                                            &propagation_source,
+                                            message.source.as_ref(),
                                             &peers,
                                         )
                                     };
@@ -3409,15 +3409,18 @@ async fn handle_gossip_or_relay_message(
 /// rejected and counted as an invalid message.
 fn validate_gossip_sender_binding(
     message: &P2pGossipMessage,
-    propagation_source: &PeerId,
+    message_source: Option<&PeerId>,
     peers: &PeerRegistry,
 ) -> Result<bool, EvechainError> {
     let P2pGossipMessage::Heartbeat { node_id, .. } = message else {
         return Ok(true);
     };
+    let Some(message_source) = message_source else {
+        return Ok(false);
+    };
     let Some(peer) = peers
         .peers
-        .get(&propagation_source.to_string())
+        .get(&message_source.to_string())
         .filter(|peer| peer.connected)
     else {
         return Ok(false);
@@ -3425,7 +3428,7 @@ fn validate_gossip_sender_binding(
     let Some(authenticated_node_id) = peer.node_id.as_deref() else {
         return Ok(false);
     };
-    if authenticated_node_id != node_id {
+    if authenticated_node_id != node_id.as_str() {
         return Err(EvechainError::Authorization(
             "gossip heartbeat node ID does not match the Identify-authenticated peer".to_string(),
         ));
@@ -4157,7 +4160,7 @@ mod gossip_validation_tests {
             1_000,
         );
 
-        assert!(validate_gossip_sender_binding(&heartbeat, &peer_id, &peers).unwrap());
+        assert!(validate_gossip_sender_binding(&heartbeat, Some(&peer_id), &peers).unwrap());
         assert!(validate_gossip_message_for_forwarding(
             &heartbeat,
             &engine,
@@ -4175,10 +4178,16 @@ mod gossip_validation_tests {
             Vec::new(),
             1_001,
         );
-        assert!(validate_gossip_sender_binding(&heartbeat, &peer_id, &peers).is_err());
+        assert!(validate_gossip_sender_binding(&heartbeat, Some(&peer_id), &peers).is_err());
 
         let unidentified_peer = PeerId::random();
-        assert!(!validate_gossip_sender_binding(&heartbeat, &unidentified_peer, &peers).unwrap());
+        assert!(!validate_gossip_sender_binding(
+            &heartbeat,
+            Some(&unidentified_peer),
+            &peers,
+        )
+        .unwrap());
+        assert!(!validate_gossip_sender_binding(&heartbeat, None, &peers).unwrap());
     }
 
     #[test]
