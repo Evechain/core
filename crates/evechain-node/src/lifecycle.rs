@@ -3438,6 +3438,7 @@ fn validate_gossip_sender_binding(
 /// in the normal consensus handlers; this gate prevents malformed or
 /// wrong-domain messages from becoming network-wide traffic. Heartbeats have
 /// already passed the authenticated PeerId-to-node-ID binding check.
+fn validate_gossip_message_for_forwarding(
     message: &P2pGossipMessage,
     engine: &ProtocolEngine,
     genesis: &GenesisConfig,
