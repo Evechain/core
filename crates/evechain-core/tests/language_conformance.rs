@@ -565,7 +565,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         visibility: "public".to_string(),
         ghost: false,
     };
-    let env1 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_1", 4_000, &space_op);
+    let env1 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_1",
+        4_000,
+        &space_op,
+    );
     let b1 = engine
         .stage_signed_operation(&env1, &space_op, "val_1", |b| val_kp.sign(b), 4_000)
         .unwrap();
@@ -584,7 +591,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         section: 1,
         ghost: false,
     };
-    let env2 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_2", 4_002, &reg_op);
+    let env2 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_2",
+        4_002,
+        &reg_op,
+    );
     let b2 = engine
         .stage_signed_operation(&env2, &reg_op, "val_1", |b| val_kp.sign(b), 4_002)
         .unwrap();
@@ -601,7 +615,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         ghost: false,
         approval_threshold: Some(2),
     };
-    let env3 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_3", 4_004, &w_a);
+    let env3 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_3",
+        4_004,
+        &w_a,
+    );
     let b3 = engine
         .stage_signed_operation(&env3, &w_a, "val_1", |b| val_kp.sign(b), 4_004)
         .unwrap();
@@ -617,7 +638,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         ghost: false,
         approval_threshold: Some(1),
     };
-    let env4 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_4", 4_006, &w_b);
+    let env4 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_4",
+        4_006,
+        &w_b,
+    );
     let b4 = engine
         .stage_signed_operation(&env4, &w_b, "val_1", |b| val_kp.sign(b), 4_006)
         .unwrap();
@@ -677,7 +705,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         pop_signature: Some(pop_sig),
         participant_identity: Some(p_id),
     };
-    let env5 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_5", 4_009, &good_auth);
+    let env5 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_5",
+        4_009,
+        &good_auth,
+    );
     let b5 = engine
         .stage_signed_operation(&env5, &good_auth, "val_1", |b| val_kp.sign(b), 4_009)
         .unwrap();
@@ -702,7 +737,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         external_monetary_value: "None".to_string(),
         ghost: false,
     };
-    let env6 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_6", 4_011, &tok_op);
+    let env6 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_6",
+        4_011,
+        &tok_op,
+    );
     let b6 = engine
         .stage_signed_operation(&env6, &tok_op, "val_1", |b| val_kp.sign(b), 4_011)
         .unwrap();
@@ -772,7 +814,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         amount: 5_000,
         cosignatures: vec![(cosigner_kp.public_key_hex.clone(), cosig)],
     };
-    let env7 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_8", 4_016, &multi_xfer);
+    let env7 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_8",
+        4_016,
+        &multi_xfer,
+    );
     let b7 = engine
         .stage_signed_operation(&env7, &multi_xfer, "val_1", |b| val_kp.sign(b), 4_016)
         .unwrap();
@@ -800,7 +849,14 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
         interest_bps: 0,
         maturity_at_ms: None,
     };
-    let env8 = sign_operation(&actor_kp, "vector-sandbox-1", fresh_test_nonce(), "op_9", 4_018, &loan_op);
+    let env8 = sign_operation(
+        &actor_kp,
+        "vector-sandbox-1",
+        fresh_test_nonce(),
+        "op_9",
+        4_018,
+        &loan_op,
+    );
     let b8 = engine
         .stage_signed_operation(&env8, &loan_op, "val_1", |b| val_kp.sign(b), 4_018)
         .unwrap();
