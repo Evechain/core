@@ -4181,12 +4181,9 @@ mod gossip_validation_tests {
         assert!(validate_gossip_sender_binding(&heartbeat, Some(&peer_id), &peers).is_err());
 
         let unidentified_peer = PeerId::random();
-        assert!(!validate_gossip_sender_binding(
-            &heartbeat,
-            Some(&unidentified_peer),
-            &peers,
-        )
-        .unwrap());
+        assert!(
+            !validate_gossip_sender_binding(&heartbeat, Some(&unidentified_peer), &peers,).unwrap()
+        );
         assert!(!validate_gossip_sender_binding(&heartbeat, None, &peers).unwrap());
     }
 
