@@ -143,6 +143,11 @@ mod wallet_view_request_tests {
     use super::*;
     use crate::identity::KeypairMaterial;
 
+    fn fresh_test_nonce() -> u64 {
+        let mut rng = rand_core::OsRng;
+        rand_core::RngCore::next_u32(&mut rng) as u64 + 1
+    }
+
     #[test]
     fn signed_wallet_view_binds_network_wallet_resource_and_nonce() {
         let actor = KeypairMaterial::generate("wallet-view-test");
@@ -152,7 +157,7 @@ mod wallet_view_request_tests {
             wallet_id: "wallet-a".to_string(),
             resource: "ACCOUNT".to_string(),
             actor_pubkey: actor.public_key_hex.clone(),
-            nonce: 1,
+            nonce: fresh_test_nonce(),
             timestamp_ms: 100,
             signature: String::new(),
         };

@@ -568,7 +568,7 @@ mod wallet_read_authorization_tests {
             wallet_id: "private-wallet".to_string(),
             resource: "ACCOUNT".to_string(),
             actor_pubkey: viewer.public_key_hex.clone(),
-            nonce: 1,
+            nonce: timestamp_ms.max(1),
             timestamp_ms,
             signature: String::new(),
         };

@@ -16,6 +16,11 @@ use evechain_core::wallet::canonical_wallet_pop_bytes;
 use evechain_types::*;
 use std::collections::BTreeMap;
 
+fn fresh_test_nonce() -> u64 {
+    let mut rng = rand_core::OsRng;
+    rand_core::RngCore::next_u32(&mut rng) as u64 + 1
+}
+
 fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> QuorumCertificate {
     let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
@@ -318,7 +323,7 @@ fn test_genesis_commitment_covers_all_consensus_critical_fields() {
 #[test]
 fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 201u64;
 
     let s1 = commit_operation(
@@ -521,7 +526,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 #[test]
 fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 500u64;
 
     let s = commit_operation(
@@ -1015,7 +1020,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 #[test]
 fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 1_000u64;
 
     let s = commit_operation(
@@ -1129,7 +1134,7 @@ fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
 #[test]
 fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 2_000u64;
 
     let s = commit_operation(
@@ -1858,7 +1863,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
 #[test]
 fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 1_000u64;
 
     let space = commit_operation(
