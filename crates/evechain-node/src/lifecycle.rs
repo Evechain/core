@@ -2237,27 +2237,51 @@ async fn run_node_loop(
                                     gossipsub::MessageAcceptance::Ignore
                                 }
                                 Ok(gossip) => {
-                                    let membership = shared_membership.read().await.clone();
-                                    match validate_gossip_message_for_forwarding(
-                                        &gossip,
-                                        &engine,
-                                        &genesis,
-                                        &membership,
-                                        current_round.load(Ordering::Relaxed),
-                                        now,
-                                    ) {
-                                        Ok(true) => {
-                                            accepted_gossip = Some(gossip);
-                                            gossipsub::MessageAcceptance::Accept
-                                        }
+                                    // Heartbeats are useful only after Identify authenticates
+                                    // and binds the sender's transport key to its node ID.
+                                    // Ignore the initial delivery race; reject an actual mismatch.
+                                    let peer_identity = {
+                                        let peers = shared_peers.read().await;
+                                        validate_gossip_sender_binding(
+                                            &gossip,
+                                            &propagation_source,
+                                            &peers,
+                                        )
+                                    };
+                                    match peer_identity {
                                         Ok(false) => gossipsub::MessageAcceptance::Ignore,
                                         Err(error) => {
                                             tracing::warn!(
                                                 %propagation_source,
                                                 error = %error,
-                                                "rejected invalid gossip before propagation"
+                                                "rejected gossip from an unbound peer identity"
                                             );
                                             gossipsub::MessageAcceptance::Reject
+                                        }
+                                        Ok(true) => {
+                                            let membership = shared_membership.read().await.clone();
+                                            match validate_gossip_message_for_forwarding(
+                                                &gossip,
+                                                &engine,
+                                                &genesis,
+                                                &membership,
+                                                current_round.load(Ordering::Relaxed),
+                                                now,
+                                            ) {
+                                                Ok(true) => {
+                                                    accepted_gossip = Some(gossip);
+                                                    gossipsub::MessageAcceptance::Accept
+                                                }
+                                                Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                                Err(error) => {
+                                                    tracing::warn!(
+                                                        %propagation_source,
+                                                        error = %error,
+                                                        "rejected invalid gossip before propagation"
+                                                    );
+                                                    gossipsub::MessageAcceptance::Reject
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2444,6 +2468,17 @@ async fn run_node_loop(
                                             &ack,
                                             P2pSyncResponse::Ack { accepted: true, .. }
                                         );
+                                        if let P2pSyncResponse::Ack {
+                                            accepted: false,
+                                            message: detail,
+                                        } = &ack
+                                        {
+                                            tracing::warn!(
+                                                %peer,
+                                                detail = %detail,
+                                                "rejected direct proposal relay before dispatch"
+                                            );
+                                        }
                                         let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
                                         if accepted {
                                         handle_gossip_or_relay_message(
@@ -3369,11 +3404,40 @@ async fn handle_gossip_or_relay_message(
     }
 }
 
+/// Binds heartbeat node metadata to the authenticated libp2p peer. A heartbeat
+/// arriving before Identify completes is ignored; a post-Identify mismatch is
+/// rejected and counted as an invalid message.
+fn validate_gossip_sender_binding(
+    message: &P2pGossipMessage,
+    propagation_source: &PeerId,
+    peers: &PeerRegistry,
+) -> Result<bool, EvechainError> {
+    let P2pGossipMessage::Heartbeat { node_id, .. } = message else {
+        return Ok(true);
+    };
+    let Some(peer) = peers
+        .peers
+        .get(&propagation_source.to_string())
+        .filter(|peer| peer.connected)
+    else {
+        return Ok(false);
+    };
+    let Some(authenticated_node_id) = peer.node_id.as_deref() else {
+        return Ok(false);
+    };
+    if authenticated_node_id != node_id {
+        return Err(EvechainError::Authorization(
+            "gossip heartbeat node ID does not match the Identify-authenticated peer".to_string(),
+        ));
+    }
+    Ok(true)
+}
+
 /// Performs the inexpensive, deterministic checks required before a signed
 /// gossip message may be forwarded. Full proposal/certificate application remains
 /// in the normal consensus handlers; this gate prevents malformed or
-/// wrong-domain messages from becoming network-wide traffic.
-fn validate_gossip_message_for_forwarding(
+/// wrong-domain messages from becoming network-wide traffic. Heartbeats have
+/// already passed the authenticated PeerId-to-node-ID binding check.
     message: &P2pGossipMessage,
     engine: &ProtocolEngine,
     genesis: &GenesisConfig,
@@ -3538,9 +3602,14 @@ fn validate_gossip_message_for_forwarding(
             state_root,
             timestamp_ms,
         } => {
-            if !state.nodes.contains_key(node_id) {
+            let is_genesis_signer = membership
+                .active_signers()
+                .iter()
+                .any(|signer| signer.node_id == *node_id);
+            if !state.nodes.contains_key(node_id) && !is_genesis_signer {
                 return Err(EvechainError::Authorization(
-                    "gossip heartbeat is not from a registered node identity".to_string(),
+                    "gossip heartbeat is not from a registered node or active genesis signer"
+                        .to_string(),
                 ));
             }
             if state_root.len() != 64
@@ -4065,6 +4134,49 @@ mod gossip_validation_tests {
         };
         intent.source_authority_signature = source.sign(&intent.signing_bytes().unwrap()).unwrap();
         intent
+    }
+
+    #[test]
+    fn genesis_signer_heartbeats_require_an_identify_bound_peer() {
+        let (engine, membership) = test_engine();
+        let heartbeat = P2pGossipMessage::Heartbeat {
+            node_id: "node-1".to_string(),
+            height: 1,
+            state_root: "a".repeat(64),
+            timestamp_ms: 1_000,
+        };
+        let peer_id = PeerId::random();
+        let mut peers = PeerRegistry::default();
+        peers.update_identify(
+            peer_id.to_string(),
+            Some("node-1".to_string()),
+            "authenticated-test-agent".to_string(),
+            Vec::new(),
+            1_000,
+        );
+
+        assert!(validate_gossip_sender_binding(&heartbeat, &peer_id, &peers).unwrap());
+        assert!(validate_gossip_message_for_forwarding(
+            &heartbeat,
+            &engine,
+            &engine.genesis,
+            &membership,
+            1,
+            1_000,
+        )
+        .unwrap());
+
+        peers.update_identify(
+            peer_id.to_string(),
+            Some("different-node".to_string()),
+            "authenticated-test-agent".to_string(),
+            Vec::new(),
+            1_001,
+        );
+        assert!(validate_gossip_sender_binding(&heartbeat, &peer_id, &peers).is_err());
+
+        let unidentified_peer = PeerId::random();
+        assert!(!validate_gossip_sender_binding(&heartbeat, &unidentified_peer, &peers).unwrap());
     }
 
     #[test]

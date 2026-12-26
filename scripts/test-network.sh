@@ -60,7 +60,7 @@ cleanup() {
       local node_log="$SANDBOX_DIR/node$i/node.log"
       if [[ -f "$node_log" ]]; then
         echo "----- node $i consensus/gossip diagnostics -----" >&2
-        grep -E "rejected invalid proposal|rejected proposal registration|failed or refused self-support|rejected incoming support|rejected invalid gossip before propagation|rejected malformed gossip|direct gossip outbox is full|failed to create or broadcast round-change Support|consensus round advanced" "$node_log" | tail -n 80 >&2 || true
+        grep -E "rejected invalid proposal|rejected proposal registration|failed or refused self-support|rejected incoming support|rejected invalid gossip before propagation|rejected malformed gossip|unbound peer identity|rejected direct proposal relay|direct gossip relay was rejected|disconnecting peer|direct gossip outbox is full|failed to create or broadcast round-change Support|consensus round advanced" "$node_log" | tail -n 80 >&2 || true
       fi
     done
   fi
