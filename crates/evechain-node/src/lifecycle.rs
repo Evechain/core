@@ -4147,9 +4147,10 @@ mod gossip_validation_tests {
             timestamp_ms: 1_000,
         };
         let peer_id = PeerId::random();
+        let peer_id_string = peer_id.to_string();
         let mut peers = PeerRegistry::default();
         peers.update_identify(
-            peer_id.to_string(),
+            &peer_id_string,
             Some("node-1".to_string()),
             "authenticated-test-agent".to_string(),
             Vec::new(),
@@ -4168,7 +4169,7 @@ mod gossip_validation_tests {
         .unwrap());
 
         peers.update_identify(
-            peer_id.to_string(),
+            &peer_id_string,
             Some("different-node".to_string()),
             "authenticated-test-agent".to_string(),
             Vec::new(),
