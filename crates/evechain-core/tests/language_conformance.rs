@@ -15,6 +15,11 @@ fn fresh_test_nonce() -> u64 {
     rand_core::RngCore::next_u32(&mut rng) as u64 + 1
 }
 
+fn next_test_nonce(nonce: &mut u64) -> u64 {
+    *nonce = nonce.checked_add(1).expect("test nonce overflow");
+    *nonce
+}
+
 fn single_val_qc(
     prop: &ConsensusProposal,
     val_kp: &KeypairMaterial,
@@ -558,6 +563,7 @@ fn test_open_join_cannot_self_escalate_scope() {
 fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let (mut engine, val_kp, actor_kp, _) = make_dev_engine();
     let cosigner_kp = KeypairMaterial::generate("cosigner");
+    let mut nonce = fresh_test_nonce();
 
     // 1. Setup Space + Region
     let space_op = NetworkOperation::CreateSpace {
@@ -568,7 +574,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env1 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_1",
         4_000,
         &space_op,
@@ -594,7 +600,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env2 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_2",
         4_002,
         &reg_op,
@@ -618,7 +624,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env3 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_3",
         4_004,
         &w_a,
@@ -641,7 +647,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env4 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_4",
         4_006,
         &w_b,
@@ -671,7 +677,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env_bad = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_5_bad",
         4_008,
         &bad_auth,
@@ -708,7 +714,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env5 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_5",
         4_009,
         &good_auth,
@@ -740,7 +746,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env6 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_6",
         4_011,
         &tok_op,
@@ -765,7 +771,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env_seed = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_7_seed",
         4_013,
         &seed_vault,
@@ -788,7 +794,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env_solo = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_8_solo",
         4_015,
         &solo_xfer,
@@ -817,7 +823,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env7 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_8",
         4_016,
         &multi_xfer,
@@ -852,7 +858,7 @@ fn test_wallet_pop_multisig_and_loan_collateral_escrow_conservation() {
     let env8 = sign_operation(
         &actor_kp,
         "vector-sandbox-1",
-        fresh_test_nonce(),
+        next_test_nonce(&mut nonce),
         "op_9",
         4_018,
         &loan_op,
