@@ -1,3 +1,4 @@
+use crate::economy::verify_asset_permission;
 use crate::hierarchy::{verify_region_exists, verify_token_exists, verify_wallet_exists};
 use crate::identity::require_participant_scope_at;
 use crate::loans::move_loan_escrow_balance;
@@ -241,6 +242,27 @@ pub fn apply_execute_contract(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(VContractEntity, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_execute_contract_inner(
+        &mut staged,
+        contract_ref,
+        action,
+        args,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_execute_contract_inner(
+    state: &mut NetworkLedgerState,
+    contract_ref: &str,
+    action: &str,
+    args: serde_json::Value,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(VContractEntity, LedgerEvent)> {
     require_participant_scope_at(
         state,
         actor_pubkey,
@@ -249,6 +271,12 @@ pub fn apply_execute_contract(
         timestamp_ms,
     )?;
     reject_nondeterministic_keys(&args)?;
+    // Keep the explicit Compute payer in the signed operation, but remove it
+    // from the arguments consumed by contract business logic.
+    let mut action_args = args.clone();
+    if let Some(object) = action_args.as_object_mut() {
+        object.remove("compute_payer_wallet_id");
+    }
 
     let mut contract = state
         .contracts
@@ -332,7 +360,7 @@ pub fn apply_execute_contract(
         .and_then(|a| a.get("required_args"))
         .and_then(|v| v.as_array())
     {
-        let args_obj = args.as_object().ok_or_else(|| {
+        let args_obj = action_args.as_object().ok_or_else(|| {
             EvechainError::Validation("contract action arguments must be an object".to_string())
         })?;
         for r in req_args {
@@ -347,9 +375,9 @@ pub fn apply_execute_contract(
     }
 
     if let Some(rule_tok) = contract.rules.get("token").and_then(|v| v.as_str()) {
-        if let Some(arg_tok) = args
+        if let Some(arg_tok) = action_args
             .get("token")
-            .or_else(|| args.get("token_id"))
+            .or_else(|| action_args.get("token_id"))
             .and_then(|v| v.as_str())
         {
             let expected = verify_token_exists(state, rule_tok)?.token_id.clone();
@@ -375,20 +403,43 @@ pub fn apply_execute_contract(
     let mut touched_tokens: Vec<String> = Vec::new();
 
     // Work on cloned snapshot of balances to preserve strict atomicity on any failure
-    let balances_backup = state.balances.clone();
+    let execution_state_backup = state.clone();
+    let mut compute_units = 0u128;
+    let mut compute_payer_wallet: Option<String> = None;
     let exec_result: EResult<()> = (|| {
+        let input_bytes = canonical_json_bytes(&args)?.len() as u128;
+        compute_units = 3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
+            EvechainError::Validation("contract Compute cost overflow".to_string())
+        })?;
+        let requested_compute_payer = args
+            .get("compute_payer_wallet_id")
+            .and_then(serde_json::Value::as_str);
+        compute_payer_wallet = crate::economy::consume_resource_from_explicit_wallet(
+            state,
+            "compute",
+            requested_compute_payer,
+            compute_units,
+            actor_pubkey,
+            "contract_execution",
+            timestamp_ms,
+        )?;
+
         let is_deposit = matches!(
             norm_action.as_str(),
             "deposit" | "fund" | "lock" | "escrow_deposit"
-        ) || args.get("escrow_deposit").is_some_and(|v| !v.is_null());
+        ) || action_args
+            .get("escrow_deposit")
+            .is_some_and(|v| !v.is_null());
 
         let is_release = matches!(
             norm_action.as_str(),
             "release" | "payout" | "withdraw" | "settle" | "escrow_release"
-        ) || args.get("escrow_payout").is_some_and(|v| !v.is_null());
+        ) || action_args
+            .get("escrow_payout")
+            .is_some_and(|v| !v.is_null());
 
         if is_deposit {
-            let dep_obj = args.get("escrow_deposit").unwrap_or(&args);
+            let dep_obj = action_args.get("escrow_deposit").unwrap_or(&action_args);
             let token_ref = dep_obj
                 .get("token")
                 .or_else(|| dep_obj.get("token_id"))
@@ -454,10 +505,12 @@ pub fn apply_execute_contract(
                 Some(amount),
                 timestamp_ms,
             )?;
-            from_wallet.verify_permission(
+            verify_asset_permission(
+                state,
+                &EconomicAsset::Token(token.token_id.clone()),
+                &from_wallet.wallet_id,
                 actor_pubkey,
                 WalletPermission::Send,
-                Some(&token.token_id),
                 Some(amount),
                 timestamp_ms,
             )?;
@@ -489,7 +542,7 @@ pub fn apply_execute_contract(
                 "amount": amount.to_string(),
             }));
         } else if is_release {
-            let rel_obj = args.get("escrow_payout").unwrap_or(&args);
+            let rel_obj = action_args.get("escrow_payout").unwrap_or(&action_args);
             let token_ref = rel_obj
                 .get("token")
                 .or_else(|| rel_obj.get("token_id"))
@@ -603,19 +656,42 @@ pub fn apply_execute_contract(
         }
 
         // Apply explicit deterministic state transitions on state_data
-        if let Some(updates) = args.get("state_updates").and_then(|v| v.as_object()) {
+        if let Some(updates) = action_args.get("state_updates").and_then(|v| v.as_object()) {
             for (k, v) in updates {
                 contract.state_data.insert(k.clone(), v.clone());
             }
+        } else if norm_action == "vector_economy" {
+            let payload = action_args.get("economic_action").cloned().ok_or_else(|| {
+                EvechainError::Validation(
+                    "vector_economy contract action requires an economic_action payload"
+                        .to_string(),
+                )
+            })?;
+            let economic_action: VectorEconomyAction = serde_json::from_value(payload)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            economic_action.validate()?;
+            crate::economy::apply_vector_economy_action_inner(
+                state,
+                &economic_action,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            contract.state_data.insert(
+                "last_economic_action".to_string(),
+                serde_json::json!({
+                    "operation": economic_action.operation_name(),
+                    "entity_id": economic_action.entity_id()
+                }),
+            );
         } else if norm_action == "increment" {
-            let key = args
+            let key = action_args
                 .get("key")
                 .and_then(|v| v.as_str())
                 .unwrap_or("counter")
                 .to_string();
             let delta = args
                 .get("delta")
-                .or_else(|| args.get("amount"))
+                .or_else(|| action_args.get("amount"))
                 .map(|v| parse_u128_arg(v, "delta"))
                 .transpose()?
                 .unwrap_or(1);
@@ -632,7 +708,7 @@ pub fn apply_execute_contract(
                 .state_data
                 .insert(key, serde_json::json!(next.to_string()));
         } else if matches!(norm_action.as_str(), "set_state" | "update_state") {
-            let obj = args.as_object().ok_or_else(|| {
+            let obj = action_args.as_object().ok_or_else(|| {
                 EvechainError::Validation("set_state requires object arguments".to_string())
             })?;
             if obj.is_empty() {
@@ -643,7 +719,7 @@ pub fn apply_execute_contract(
             for (k, v) in obj {
                 contract.state_data.insert(k.clone(), v.clone());
             }
-        } else if let Some(obj) = args.as_object() {
+        } else if let Some(obj) = action_args.as_object() {
             for (k, v) in obj {
                 if !matches!(
                     k.as_str(),
@@ -673,7 +749,7 @@ pub fn apply_execute_contract(
     })();
 
     if let Err(err) = exec_result {
-        state.balances = balances_backup;
+        *state = execution_state_backup;
         return Err(err);
     }
 
@@ -716,6 +792,8 @@ pub fn apply_execute_contract(
             "action": action,
             "args": args,
             "escrow_moves": escrow_moves,
+            "compute_consumed": if compute_payer_wallet.is_some() { compute_units.to_string() } else { "0".to_string() },
+            "compute_payer_wallet": compute_payer_wallet,
             "execution_count": contract.execution_count,
             "contract": contract,
         }),

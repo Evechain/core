@@ -79,7 +79,7 @@ func (k KeypairMaterial) Sign(message []byte) (string, error) {
 }
 
 const (
-	ProtocolVersion       = "vector-network/2.1.0"
+	ProtocolVersion       = "vector-network/2.2.0"
 	LanguageVersion       = "evebook/1.2.0"
 	CompilerVersion       = "evebook-compiler/1.2.0"
 	DomTransferApprovalV1 = "vnetwork/transfer-approval/v1"

@@ -1,127 +1,62 @@
 # Evechain Core
 
-[![CI](https://github.com/Evechain/core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/ci.yml)  
-[![SDK package validation](https://github.com/Evechain/core/actions/workflows/publish-sdks.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/publish-sdks.yml)  
-[![Release](https://github.com/Evechain/core/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/Evechain/core/actions/workflows/release.yml)  
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
+Evechain Core is the Rust implementation of the Evechain deterministic network state machine. It contains the ledger, consensus verification, wallet and identity authorization, token and shared-resource accounting, contracts, loans, Web4 capabilities, node networking, APIs and language bindings.
 
-Evechain is a Web4 network: a shared protocol for identity, ownership, authority, economic state and network coordination. **Evechain Core is the reference implementation of that protocol.** It contains the Rust state machine, weighted BFT consensus, durable ledger storage, P2P node runtime, HTTP/WebSocket API and developer CLI, together with the SDKs and Explorer used to interact with a running network.
+This repository is an implementation workspace. A successful local build or a passing unit test is not, by itself, a production-network readiness claim. Protocol upgrades, economic changes and network transport must be validated against the compatibility, replay and multi-node checks described below.
 
-The codebase is intended to be read as a working network implementation, not as a collection of independent product demos. Protocol types, state transitions, signer verification and recovery logic define what the network accepts. Client libraries and interfaces provide access to that implementation; they do not create a separate source of truth.
+## Architecture
 
-## Start with the task
-
-| I need to… | Start here |
+| Component | Responsibility |
 |---|---|
-| Connect an application to an existing network | [Developer quickstart](docs/developers/QUICKSTART.md) |
-| Choose an SDK | [SDK overview](docs/sdk/README.md) |
-| Understand protocol and crate boundaries | [Architecture](ARCHITECTURE.md) |
-| Read the security model and operator requirements | [Security](SECURITY.md) |
-| Run a node | [Node operator guide](docs/developers/RUN_A_NODE.md) |
-| Configure IPFS storage | [IPFS storage guide](docs/developers/IPFS_STORAGE.md) |
-| Submit signed operations or Evebook programs | [Network operations](docs/developers/NETWORK_OPERATIONS.md) |
-| Understand .vx and .vdx | [Evebook and Vector Language](docs/language/README.md) |
-| Inspect API routes | [HTTP API reference](docs/reference/HTTP_API.md) |
-| Use the eve CLI | [CLI reference](docs/reference/CLI.md) |
-| Contribute to Core | [Contributing](CONTRIBUTING.md) |
+| `crates/evechain-types` | Canonical wire types, operations, events, protocol versions and serialized state models |
+| `crates/evechain-core` | Deterministic reducers, authorization, ledger accounting, replay and state migration |
+| `crates/evechain-consensus` | Proposal, support and quorum-certificate verification |
+| `crates/evechain-node` | Node lifecycle, peer networking, synchronization and gossip |
+| `crates/evechain-api` | HTTP/WebSocket routes and request middleware |
+| `sdks/` and `bindings/` | Go, JavaScript, TypeScript, Python and Rust client surfaces |
 
-## What is in this repository
+Consensus-facing state changes must be deterministic. Authorization and economic preconditions are checked in the reducer, and event replay must produce the same state. A peer message or capability grant is not, on its own, permission to debit a wallet.
 
-| Area | Location | Responsibility |
-|---|---|---|
-| Canonical protocol models | crates/evechain-types | IDs, identities, operations, events, commitments and shared wire types |
-| Protocol engine | crates/evechain-core | Genesis, authoritative state, validation, authorization, transitions, event replay and reconstruction |
-| Consensus | crates/evechain-consensus | Signer membership, proposal validation, weighted support, equivocation evidence and quorum certificates |
-| Durable storage | crates/evechain-storage | Event and consensus WALs, certified checkpoints, indexes and crash recovery |
-| IPFS storage adapter | crates/evechain-ipfs | Kubo RPC uploads, CIDv1 addressing, replicated pinning and bounded retrieval |
-| Node runtime | crates/evechain-node | P2P transport, peer discovery, synchronization, signer coordination and lifecycle |
-| Network API | crates/evechain-api | HTTP routes, signed request handling, WebSocket event delivery and middleware |
-| CLI | crates/evechain-cli | The eve application client |
-| Rust SDK | sdks/rust | Async protocol client and protected identity helpers |
-| JavaScript / TypeScript SDKs | sdks/javascript, sdks/typescript | Node and browser client libraries |
-| Python / Go SDKs | sdks/python, sdks/go | Application clients and signing/serialization helpers |
-| Evebook compiler | vendor/evebook | Pinned .vx/.vdx language frontend |
-| Native bindings | bindings/, root src/ | Native integration and compatibility-facing APIs |
-| Explorer | app/ | Self-contained Next.js network interface and deployment root |
-| Network tooling | config/, deploy/, scripts/ | Configuration examples, deployment assets and operational scripts |
+## Wallet and asset model
 
-The separate [Evechain Bots](https://github.com/Evechain/bots) project provides device-side Agent execution, model adapters and host/tool integration. Core owns the network-side Person, Entity and Agent records, assignments, capability grants, operation authorization and ledger finality. A model response or local Agent runtime is not network authority.
+A wallet is an address that can hold many token IDs and shared network resources.
 
-## Use an existing network
+- A `TokenBalanceRecord` is keyed by `TokenId + WalletId`. Its `token` coordinate is the holding of that token ID.
+- `ResourceVectorBalance` is keyed by WalletId and records shared resources: Compute, Energy and AuthRatio.
+- The resource dimension named `token` is the network numeraire used to quote resource markets. It is distinct from the set of `TokenEntity` token IDs.
+- The historical non-token coordinates in a token-specific `TokenVector` are retained as legacy compatibility state. They are exposed separately as `legacy_token_components`; they are not added to shared resource totals.
+- `GET /v1/wallets/:wallet_id/account` returns a wallet-address snapshot containing token holdings, shared resources, locked positions and tagged loan obligations. The snapshot is a read model over the ledger; it is not a second balance store.
+- `GET /v1/wallets/:wallet_id/reputation` returns a versioned, evidence-derived trust snapshot. Reputation and AuthRatio issuance are distinct calculations.
 
-Most application developers should **not** clone this repository or run a validator. Obtain the HTTPS API endpoint, network ID, compatible protocol release and required membership scopes from the network operator. Then install the SDK for your language.
+Balances, locked positions and obligation tags are different concepts. A market-order escrow or loan collateral is not liquid wallet balance. A loan-obligation tag follows assets but does not create another debit.
 
-The package examples below reflect the currently versioned SDK packages at **0.2.0**. Check the package manifests and release notes when selecting a later version.
+## Protocol version
 
-| Language | Package | Install |
-|---|---|---|
-| Rust | evechain-sdk | cargo add evechain-sdk@0.2.0 |
-| JavaScript | @evechain/sdk | npm install @evechain/sdk@0.2.0 |
-| TypeScript | @evechain/ts-sdk | npm install @evechain/ts-sdk@0.2.0 |
-| Python | evechain-sdk | python -m pip install evechain-sdk==0.2.0 |
-| Go | github.com/evechain/core/sdks/go | go get github.com/evechain/core/sdks/go@v0.2.0 |
+The branch currently targets `vector-network/2.2.0` and retains `vector-network/2.1.0` for historical replay. The v2.2.0 migration is identified by the descriptor and digest in `crates/evechain-types/src/protocol_version.rs` and the embedded `protocol-release-manifest.json`.
 
-TypeScript example:
+The v2.2.0 migration cancels active legacy projections that have no payout-wallet mandate, refunds their exact escrowed principal, deactivates linked projection-loss coverages, and commits a deterministic migration report. Activation fails closed if a legacy projection escrow does not equal its recorded principal.
 
-```ts
-import { ClientIdentity, EvechainClient } from "@evechain/ts-sdk";
+## Cross-network transport status
 
-const endpoint = process.env.EVECHAIN_ENDPOINT;
-const networkId = process.env.EVECHAIN_NETWORK_ID;
+The repository contains transport intent/certificate wire types and a verifier for origin and destination quorum certificates. The node currently validates and observes transport gossip; that is not a complete source-lock/destination-credit bridge. Do not treat this code as a live bridge or move production value based on the envelope types alone. See the transport implementation and issue #34 for the remaining end-to-end requirements.
 
-if (!endpoint || !networkId) {
-  throw new Error("Set EVECHAIN_ENDPOINT and EVECHAIN_NETWORK_ID");
-}
+## Build and test
 
-const identity = ClientIdentity.generate("my-application");
-const client = new EvechainClient(endpoint, identity, networkId);
-
-const network = await client.connect();
-const participant = await client.join(["NETWORK"]);
-
-console.log({ network: network.network_id, participant });
-```
-
-This example creates an identity in memory. A real application must persist and protect its identity using an operating-system credential store, KMS, HSM or another controlled secret store, then reconstruct it on restart. Do not generate a new identity on every process start. An SDK identity does not grant network membership: the node verifies the challenge response, signature, scope and network policy.
-
-See the [SDK guide](docs/sdk/README.md) for language-specific installation, browser constraints and key-handling notes.
-
-## Run a node or develop Core
-
-Running a network node is an operator task, not a prerequisite for using an SDK. Operators should use the published [Evechain Node container package](https://github.com/orgs/Evechain/packages/container/package/evechain-node) or the matching tagged release, together with the network's exact shared genesis and configuration. Anonymous pulls work only when the package is public; otherwise authenticate to GHCR with package-read access. Never obtain signer or node private keys from another operator.
-
-For contributors, the local four-signer sandbox is available from a source checkout:
+Use the workspace toolchain pinned by the repository. The primary checks are:
 
 ```sh
-git clone https://github.com/Evechain/core.git
-cd core
-
-cargo build --workspace
-./scripts/sandbox-up.sh
-./scripts/health-check.sh
-
-# When finished:
-./scripts/sandbox-down.sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --all-features
+cargo test --workspace --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-The sandbox is disposable local infrastructure. It does not represent the public Beta or Live network. Its generated identities and state belong to the local development environment. Start with the [contributor quickstart](docs/developers/QUICKSTART.md) and [node operations guide](docs/developers/RUN_A_NODE.md) before attempting to provision a shared network.
+The CI workflows also check the pinned Evebook source, cross-language vectors, SDKs, package metadata, shell scripts, Explorer assets and disposable multi-node acceptance scenarios. Run the relevant SDK test scripts when changing a client-visible wire type or signing payload:
 
-## Protocol facts worth knowing
+```sh
+scripts/test-all-sdks.sh
+```
 
-- A network is bound to a shared genesis commitment, network ID, protocol version, signer set and consensus parameters. Nodes must not invent their own genesis when joining an existing network.
-- Writes are signed, network-bound operations with unique request IDs and monotonically increasing actor nonces. An accepted HTTP request is not, by itself, proof of finality.
-- The default consensus quorum is 6,667 basis points of active signer weight. A quorum certificate binds the proposal, epoch, signer set, state roots and ordered event commitments.
-- Ledger history is event-based. Recovery verifies event and consensus WALs against one another and replays certified commits; an unverified tail is not promoted to committed state.
-- A Token vector has three dimensions: [token, auth_ratio_au, energy]. Only token is transferable between wallets; AuthRatio and Energy are protocol-governed, non-transferable dimensions.
-- Transfer drain rates are explicit network policy. An unconfigured scope fails closed instead of silently assuming a fee.
-- Web4 is the network protocol as a whole. It models Persons, Entities and independently keyed Agents, with scoped READ, WRITE, OWN and ACT capabilities.
+## Security and contributions
 
-These are descriptions of implemented behavior, not a claim that a production network is already deployed, independently operated or externally audited. Production safety also depends on signer independence, secure key custody, public network configuration, monitoring, backup and tested incident/recovery procedures. See the [decentralisation and security threat model](docs/security/DECENTRALIZATION_THREAT_MODEL.md) for explicit assumptions, outstanding governance/storage work and launch acceptance gates.
-
-## Project status and compatibility
-
-The workspace package version is currently 0.2.0 and the protocol version for this upgrade is vector-network/2.1.0. Evebook's compatibility identifiers are v-langx/1.2.0 and vectorspace-compiler/1.2.0. These values are protocol/package compatibility inputs, not labels that can be changed independently on a running network. Use the release tag and the matching genesis when operating nodes.
-
-## License
-
-Evechain-authored code in this repository is licensed under **MIT OR Apache-2.0**, at your option, as described by the repository license files. Vendored and third-party dependencies retain their own copyright notices and license terms. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
+Read [SECURITY.md](SECURITY.md) before reporting a vulnerability, [SUPPORT.md](SUPPORT.md) for help, and [CONTRIBUTING.md](CONTRIBUTING.md) before changing protocol or economic behavior. The [documentation index](docs/README.md) links to the current engineering, SDK and operator references. Protocol-affecting changes need: a canonical type, a deterministic reducer, replay handling, explicit authorization, failure-atomic tests, state/supply invariants, API/SDK parity and an upgrade note where serialized data changes.

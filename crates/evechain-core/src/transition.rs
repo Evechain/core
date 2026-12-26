@@ -23,7 +23,7 @@ use crate::storage::{
 };
 use crate::token::{
     apply_adjust_non_transferable_dimensions, apply_create_token, apply_drain_token,
-    apply_transfer_token,
+    apply_transfer_token, apply_transfer_token_vector,
 };
 use crate::validation::validate_operation_preconditions_with_policy;
 use crate::wallet::{
@@ -350,6 +350,7 @@ fn apply_network_operation_inner(
             initial_supply,
             max_supply,
             unlimited_supply,
+            initial_compute,
             auth_ratio_au,
             energy,
             drain_bps,
@@ -360,14 +361,15 @@ fn apply_network_operation_inner(
             if *ghost {
                 crate::ghost::validate_ghost_permissions(state, actor_pubkey, timestamp_ms)?;
             }
-            let vec3 = TokenVector::new(*initial_supply, *auth_ratio_au, *energy);
+            let initial_vector =
+                TokenVector::new_four(*initial_supply, *initial_compute, *energy, *auth_ratio_au);
             let (token, ev) = apply_create_token(
                 state,
                 wallet_id,
                 name,
                 symbol,
                 TOKEN_VECTOR_DIMENSIONS,
-                vec3,
+                initial_vector,
                 *max_supply,
                 *unlimited_supply,
                 *drain_bps,
@@ -383,13 +385,14 @@ fn apply_network_operation_inner(
                 name: token.symbol.clone(),
             });
             outputs.push(format!(
-                "token created: {} [{}] ({}) vec=[{}, {}, {}]",
+                "token created: {} [{}] ({}) vec=[token={}, compute={}, energy={}, authratio={}]",
                 token.name,
                 token.symbol,
                 token.token_id,
                 token.initial_vector.token,
-                token.initial_vector.auth_ratio_au,
-                token.initial_vector.energy
+                token.initial_vector.compute,
+                token.initial_vector.energy,
+                token.initial_vector.auth_ratio_au
             ));
             events.push(ev);
         }
@@ -420,6 +423,63 @@ fn apply_network_operation_inner(
                 to_bal.vector.token
             ));
             events.push(ev);
+            if from_bal.wallet_id != to_bal.wallet_id {
+                let net_received = amount.saturating_sub(fee);
+                let mut repayment_events = crate::loans::apply_flow_capture_for_incoming(
+                    state,
+                    token_id,
+                    &to_bal.wallet_id,
+                    net_received,
+                    timestamp_ms,
+                )?;
+                events.append(&mut repayment_events);
+            }
+        }
+        NetworkOperation::TransferTokenVector {
+            token_id,
+            from_wallet_id,
+            to_wallet_id,
+            amount,
+            cosignatures,
+        } => {
+            let (from_bal, to_bal, fee, ev) = apply_transfer_token_vector(
+                state,
+                token_id,
+                from_wallet_id,
+                to_wallet_id,
+                *amount,
+                cosignatures,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "vector transfer: {} -> {} vector=[token={}, compute={}, energy={}, authratio={}] token_fee={} recipient=[token={}, compute={}, energy={}, authratio={}]",
+                from_bal.wallet_id,
+                to_bal.wallet_id,
+                amount.token,
+                amount.compute,
+                amount.energy,
+                amount.auth_ratio_au,
+                fee,
+                to_bal.vector.token,
+                to_bal.vector.compute,
+                to_bal.vector.energy,
+                to_bal.vector.auth_ratio_au,
+            ));
+            events.push(ev);
+            let net_received = amount.token.checked_sub(fee).ok_or_else(|| {
+                EvechainError::Validation("vector transfer fee exceeds token component".to_string())
+            })?;
+            if from_bal.wallet_id != to_bal.wallet_id && net_received > 0 {
+                let mut repayment_events = crate::loans::apply_flow_capture_for_incoming(
+                    state,
+                    token_id,
+                    &to_bal.wallet_id,
+                    net_received,
+                    timestamp_ms,
+                )?;
+                events.append(&mut repayment_events);
+            }
         }
         NetworkOperation::UpdateWalletReceivePolicy {
             wallet_id,
@@ -1093,11 +1153,24 @@ fn apply_network_operation_inner(
             events.push(event);
         }
         NetworkOperation::SubmitStorageProof { response } => {
-            let event =
-                apply_submit_storage_proof(state, response, actor_pubkey, timestamp_ms)?;
+            let event = apply_submit_storage_proof(state, response, actor_pubkey, timestamp_ms)?;
             outputs.push(format!(
                 "storage audit response accepted for challenge {}",
                 response.challenge_id
+            ));
+            events.push(event);
+        }
+        NetworkOperation::VectorEconomy { action } => {
+            let event = crate::economy::apply_vector_economy_action(
+                state,
+                action,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "vector economy action accepted: {} on {}",
+                action.operation_name(),
+                action.entity_id()
             ));
             events.push(event);
         }
@@ -1121,6 +1194,11 @@ fn apply_network_operation_inner(
             events.push(event);
         }
     }
+
+    // Every economic operation is a network-wide ledger transition. Check
+    // all registered assets, not just the token/resource touched by this
+    // operation, before the staged state can be committed.
+    crate::supply::verify_all_economic_supply_conservation(state)?;
 
     Ok(TransitionOutcome {
         events,

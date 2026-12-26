@@ -4,5 +4,5 @@ contract SettlementPolicy {
     drain_floor_bps = 50;
     visibility = "public";
     action validate_settlement(max_bps=10000, min_drain_bps=50);
-    action enforce_three_dim(dimensions=3);
+    action enforce_four_dim(dimensions=4);
 }

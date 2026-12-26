@@ -300,6 +300,27 @@ pub struct NetworkLedgerState {
     pub balances: BTreeMap<String, TokenBalanceRecord>,
     pub contracts: BTreeMap<String, VContractEntity>,
     pub loans: BTreeMap<String, VLoanEntity>,
+    /// Optional vector-economy registries. Empty maps are omitted from legacy state roots.
+    #[serde(default)]
+    pub resource_dimensions: BTreeMap<String, ResourceDimension>,
+    #[serde(default)]
+    pub resource_balances: BTreeMap<String, ResourceVectorBalance>,
+    #[serde(default)]
+    pub resource_market_orders: BTreeMap<String, ResourceMarketOrder>,
+    #[serde(default)]
+    pub resource_market_trades: BTreeMap<String, ResourceMarketTrade>,
+    #[serde(default)]
+    pub auth_ratio_accruals: BTreeMap<String, AuthRatioAccrualState>,
+    #[serde(default)]
+    pub stakes: BTreeMap<String, StakePosition>,
+    #[serde(default)]
+    pub projections: BTreeMap<String, ProjectionPosition>,
+    #[serde(default)]
+    pub insurance_pools: BTreeMap<String, InsurancePool>,
+    #[serde(default)]
+    pub insurance_coverages: BTreeMap<String, InsuranceCoverage>,
+    #[serde(default)]
+    pub loan_obligations: BTreeMap<String, LoanObligationTag>,
     #[serde(default)]
     pub deeco_economies: BTreeMap<String, DeEcoEconomy>,
     pub participants: BTreeMap<String, ParticipantRecord>,
@@ -376,6 +397,16 @@ impl NetworkLedgerState {
             balances: BTreeMap::new(),
             contracts: BTreeMap::new(),
             loans: BTreeMap::new(),
+            resource_dimensions: BTreeMap::new(),
+            resource_balances: BTreeMap::new(),
+            resource_market_orders: BTreeMap::new(),
+            resource_market_trades: BTreeMap::new(),
+            auth_ratio_accruals: BTreeMap::new(),
+            stakes: BTreeMap::new(),
+            projections: BTreeMap::new(),
+            insurance_pools: BTreeMap::new(),
+            insurance_coverages: BTreeMap::new(),
+            loan_obligations: BTreeMap::new(),
             deeco_economies: BTreeMap::new(),
             participants: BTreeMap::new(),
             nodes: BTreeMap::new(),
@@ -544,6 +575,75 @@ impl NetworkLedgerState {
                 serde_json::to_value(&self.deeco_economies)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
+        }
+        if !self.resource_dimensions.is_empty()
+            || !self.resource_balances.is_empty()
+            || !self.stakes.is_empty()
+            || !self.projections.is_empty()
+            || !self.insurance_pools.is_empty()
+            || !self.insurance_coverages.is_empty()
+            || !self.loan_obligations.is_empty()
+            || !self.resource_market_orders.is_empty()
+            || !self.resource_market_trades.is_empty()
+            || !self.auth_ratio_accruals.is_empty()
+        {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                EvechainError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert(
+                "resource_dimensions".to_string(),
+                serde_json::to_value(&self.resource_dimensions)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "resource_balances".to_string(),
+                serde_json::to_value(&self.resource_balances)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "stakes".to_string(),
+                serde_json::to_value(&self.stakes)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "projections".to_string(),
+                serde_json::to_value(&self.projections)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "insurance_pools".to_string(),
+                serde_json::to_value(&self.insurance_pools)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "insurance_coverages".to_string(),
+                serde_json::to_value(&self.insurance_coverages)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            root_map.insert(
+                "loan_obligations".to_string(),
+                serde_json::to_value(&self.loan_obligations)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+            if !self.resource_market_orders.is_empty() || !self.resource_market_trades.is_empty() {
+                root_map.insert(
+                    "resource_market_orders".to_string(),
+                    serde_json::to_value(&self.resource_market_orders)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+                );
+                root_map.insert(
+                    "resource_market_trades".to_string(),
+                    serde_json::to_value(&self.resource_market_trades)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+                );
+            }
+            if !self.auth_ratio_accruals.is_empty() {
+                root_map.insert(
+                    "auth_ratio_accruals".to_string(),
+                    serde_json::to_value(&self.auth_ratio_accruals)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+                );
+            }
         }
         // Preserve historical v2 state roots when the optional Web4 registry is
         // empty. Once Web4 records exist, all registry maps become consensus state.

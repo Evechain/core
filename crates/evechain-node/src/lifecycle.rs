@@ -3,8 +3,10 @@ use crate::config::NodeConfig;
 use crate::discovery::parse_listen_multiaddrs;
 use crate::health::NodeHealthReport;
 use crate::identity::NodeIdentity;
-use crate::metrics::NodeMetrics;
-use crate::networking::{build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent};
+use crate::metrics::{NodeMetrics, PendingGossipDelivery};
+use crate::networking::{
+    build_behaviour, VNetworkBehaviour, VNetworkBehaviourEvent, MAX_GOSSIP_MESSAGE_BYTES,
+};
 use crate::peer::PeerRegistry;
 use crate::shutdown::ShutdownSignal;
 use crate::signer::{evaluate_and_sign_proposal, ProposalValidationContext};
@@ -36,14 +38,15 @@ use libp2p::{
     gossipsub, identify, multiaddr::Protocol, request_response, swarm::SwarmEvent, Multiaddr,
     PeerId,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 fn consensus_timeout_ms() -> u64 {
     std::env::var("NETWORK_CONSENSUS_TIMEOUT_MS")
+        .or_else(|_| std::env::var("EVECHAIN_CONSENSUS_TIMEOUT_MS"))
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&ms| ms >= 500)
@@ -214,6 +217,114 @@ enum PendingKind {
 }
 
 const MAX_API_FORWARD_HOPS: u8 = 2;
+const MAX_PENDING_PROPOSALS: usize = 256;
+const MAX_PENDING_WAITERS: usize = 256;
+const MAX_PENDING_API_FORWARDS: usize = 256;
+const MAX_PENDING_GOSSIP_DELIVERIES: usize = 256;
+const MAX_PENDING_GOSSIP_DELIVERY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_GOSSIP_DIRECT_RETRIES: u8 = 3;
+const GOSSIP_DIRECT_TTL: Duration = Duration::from_secs(15);
+const GOSSIP_DIRECT_RETRY_BASE: Duration = Duration::from_millis(500);
+
+fn pending_capacity_error(queue: &str, limit: usize) -> ApiError {
+    ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "NODE_PENDING_CAPACITY_REACHED",
+        format!(
+            "node {queue} is at its configured pending limit ({limit}); retry after work completes"
+        ),
+    )
+}
+
+fn node_proposal_capacity_available(proposals: usize, waiters: usize) -> bool {
+    proposals < MAX_PENDING_PROPOSALS && waiters < MAX_PENDING_WAITERS
+}
+
+fn api_forward_capacity_available(pending_forwards: usize) -> bool {
+    pending_forwards < MAX_PENDING_API_FORWARDS
+}
+
+const PEER_GOSSIP_RATE_WINDOW: Duration = Duration::from_secs(1);
+const MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW: usize = 256;
+const MAX_TRACKED_GOSSIP_PEERS: usize = 4_096;
+const MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW: usize = 8_192;
+const PEER_GOSSIP_ABUSE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW: usize = 8;
+
+fn record_peer_gossip_message(
+    windows: &mut HashMap<PeerId, VecDeque<Instant>>,
+    peer_id: PeerId,
+    now: Instant,
+) -> bool {
+    if !windows.contains_key(&peer_id) && windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+        // Buckets are useful only for the current rolling window. Prune idle
+        // peers before admitting another identity; never evict a peer that is
+        // still inside the window because that would reset its rate budget.
+        windows.retain(|_, recent| {
+            recent.back().is_some_and(|timestamp| {
+                now.saturating_duration_since(*timestamp) < PEER_GOSSIP_RATE_WINDOW
+            })
+        });
+        if windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+            return false;
+        }
+    }
+
+    let recent = windows.entry(peer_id).or_default();
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW
+    }) {
+        recent.pop_front();
+    }
+    if recent.len() >= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+        return false;
+    }
+    recent.push_back(now);
+    true
+}
+
+/// Count objectively invalid ingress from an authenticated transport peer.
+/// This counter is transport-level only and never changes wallet reputation.
+fn record_peer_gossip_violation(
+    windows: &mut HashMap<PeerId, VecDeque<Instant>>,
+    peer_id: PeerId,
+    now: Instant,
+) -> bool {
+    if !windows.contains_key(&peer_id) && windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+        windows.retain(|_, recent| {
+            recent.back().is_some_and(|timestamp| {
+                now.saturating_duration_since(*timestamp) < PEER_GOSSIP_ABUSE_WINDOW
+            })
+        });
+        if windows.len() >= MAX_TRACKED_GOSSIP_PEERS {
+            return false;
+        }
+    }
+
+    let recent = windows.entry(peer_id).or_default();
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_ABUSE_WINDOW
+    }) {
+        recent.pop_front();
+    }
+    if recent.len() < MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW {
+        recent.push_back(now);
+    }
+    recent.len() >= MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW
+}
+
+fn record_global_gossip_message(recent: &mut VecDeque<Instant>, now: Instant) -> bool {
+    while recent.front().is_some_and(|timestamp| {
+        now.saturating_duration_since(*timestamp) >= PEER_GOSSIP_RATE_WINDOW
+    }) {
+        recent.pop_front();
+    }
+    if recent.len() >= MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW {
+        return false;
+    }
+    recent.push_back(now);
+    true
+}
 
 enum PendingApiForward {
     Challenge(oneshot::Sender<Result<ParticipantChallenge, ApiError>>),
@@ -1232,6 +1343,9 @@ async fn run_node_loop(
     let mut pending_api_forwards: HashMap<request_response::OutboundRequestId, PendingApiForward> =
         HashMap::new();
     let mut connected_peer_ids: BTreeSet<PeerId> = BTreeSet::new();
+    let mut peer_gossip_windows: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
+    let mut peer_gossip_violations: HashMap<PeerId, VecDeque<Instant>> = HashMap::new();
+    let mut global_gossip_window: VecDeque<Instant> = VecDeque::new();
     let mut buffered_commits: BTreeMap<u64, CommittedProposalRecord> = BTreeMap::new();
     let mut round_deadline_ms: Option<u64> = None;
     let mut shutdown_rx = shutdown.subscribe();
@@ -1246,6 +1360,7 @@ async fn run_node_loop(
                 }
             }
             _ = tick.tick() => {
+                retry_due_gossip_deliveries(&mut swarm, metrics.as_ref(), Instant::now());
                 let now = now_ms();
                 // Timeout any pending consensus rounds that failed to reach quorum
                 let expired_ids: Vec<String> = pending_waiters
@@ -1338,6 +1453,7 @@ async fn run_node_loop(
                             Ok((support, advanced_round)) => {
                                 equivocation_store_healthy.store(true, Ordering::Relaxed);
                                 broadcast_gossip_and_direct(
+                                    metrics.as_ref(),
                                     &cfg,
                                     &mut swarm,
                                     &consensus_topic,
@@ -1456,6 +1572,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1516,6 +1639,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let error = ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1560,6 +1690,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -1643,6 +1783,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if let Err(error) =
                                 evechain_api::authentication::verify_program_submission_auth(&req)
                             {
@@ -1702,6 +1849,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -1807,6 +1964,13 @@ async fn run_node_loop(
                                 && identity.signer_provider.is_some();
 
                         if !local_is_proposer {
+                            if !api_forward_capacity_available(pending_api_forwards.len()) {
+                                let _ = reply.send(Err(pending_capacity_error(
+                                    "API forwarding queue",
+                                    MAX_PENDING_API_FORWARDS,
+                                )));
+                                continue;
+                            }
                             if forward_hops >= MAX_API_FORWARD_HOPS {
                                 let _ = reply.send(Err(ApiError::new(
                                     StatusCode::SERVICE_UNAVAILABLE,
@@ -1855,6 +2019,16 @@ async fn run_node_loop(
                             continue;
                         }
 
+                        if !node_proposal_capacity_available(
+                            pending_proposals.len(),
+                            pending_waiters.len(),
+                        ) {
+                            let _ = reply.send(Err(pending_capacity_error(
+                                "consensus proposal/waiter queue",
+                                MAX_PENDING_PROPOSALS.min(MAX_PENDING_WAITERS),
+                            )));
+                            continue;
+                        }
                         let (signer_id, signer_provider) =
                             (&identity.signer_id, &identity.signer_provider)
                                 .into_opt_pair()
@@ -1964,6 +2138,8 @@ async fn run_node_loop(
                     }
                     SwarmEvent::ConnectionClosed { peer_id, .. } => {
                         connected_peer_ids.remove(&peer_id);
+                        peer_gossip_windows.remove(&peer_id);
+                        peer_gossip_violations.remove(&peer_id);
                         shared_peers.write().await.mark_disconnected(&peer_id.to_string(), now);
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Identify(identify::Event::Received { peer_id, info, .. })) => {
@@ -2010,35 +2186,210 @@ async fn run_node_loop(
                             }
                         }
                     }
-                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(gossipsub::Event::Message { message, .. })) => {
-                        if let Ok(msg) = serde_json::from_slice::<P2pGossipMessage>(&message.data) {
-                            handle_gossip_or_relay_message(
-                                msg,
-                                &cfg,
-                                &identity,
-                                &genesis,
-                                &mut engine,
-                                &storage,
-                                &mut equivocation_store,
-                                &storage_healthy,
-                                &equivocation_store_healthy,
-                                &shared_state,
-                                &shared_membership,
-                                &shared_equivocations,
-                                &metrics,
-                                &ws_tx,
-                                &mut swarm,
-                                &consensus_topic,
-                                &connected_peer_ids,
-                                &mut quorum_tracker,
-                                &mut pending_proposals,
-                                &mut pending_waiters,
-                                &mut buffered_commits,
-                                &mut round_tracker,
-                                &current_round,
-                                &mut round_deadline_ms,
-                                now,
-                            ).await;
+                    SwarmEvent::Behaviour(VNetworkBehaviourEvent::Gossipsub(
+                        gossipsub::Event::Message {
+                            propagation_source,
+                            message_id,
+                            message,
+                            ..
+                        },
+                    )) => {
+                        metrics.gossip_messages_received.fetch_add(1, Ordering::Relaxed);
+                        let received_at = Instant::now();
+                        let peer_rate_allowed = record_peer_gossip_message(
+                            &mut peer_gossip_windows,
+                            propagation_source,
+                            received_at,
+                        );
+                        // A global ceiling complements per-peer isolation: a
+                        // swarm of fresh PeerIds cannot multiply total message
+                        // parsing/validation work without bound.
+                        let global_rate_allowed =
+                            record_global_gossip_message(&mut global_gossip_window, received_at);
+                        let rate_allowed = peer_rate_allowed && global_rate_allowed;
+                        let mut accepted_gossip = None;
+                        let decision = if message.data.len() > MAX_GOSSIP_MESSAGE_BYTES {
+                            tracing::warn!(
+                                %propagation_source,
+                                bytes = message.data.len(),
+                                max_bytes = MAX_GOSSIP_MESSAGE_BYTES,
+                                "rejected oversized gossip payload"
+                            );
+                            gossipsub::MessageAcceptance::Reject
+                        } else if !rate_allowed {
+                            tracing::debug!(
+                                %propagation_source,
+                                "ignored gossip payload above per-peer rate limit"
+                            );
+                            gossipsub::MessageAcceptance::Ignore
+                        } else {
+                            match serde_json::from_slice::<P2pGossipMessage>(&message.data) {
+                                Ok(gossip)
+                                    if matches!(&gossip, P2pGossipMessage::Proposal(_))
+                                        && pending_proposals.len() >= MAX_PENDING_PROPOSALS =>
+                                {
+                                    tracing::debug!(
+                                        %propagation_source,
+                                        pending = pending_proposals.len(),
+                                        limit = MAX_PENDING_PROPOSALS,
+                                        "ignored gossip proposal because the pending consensus queue is full"
+                                    );
+                                    gossipsub::MessageAcceptance::Ignore
+                                }
+                                Ok(gossip) => {
+                                    // Heartbeats are useful only after Identify authenticates
+                                    // and binds the sender's transport key to its node ID.
+                                    // Ignore the initial delivery race; reject an actual mismatch.
+                                    let peer_identity = {
+                                        let peers = shared_peers.read().await;
+                                        validate_gossip_sender_binding(
+                                            &gossip,
+                                            message.source.as_ref(),
+                                            &peers,
+                                        )
+                                    };
+                                    match peer_identity {
+                                        Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                        Err(error) => {
+                                            tracing::warn!(
+                                                %propagation_source,
+                                                error = %error,
+                                                "rejected gossip from an unbound peer identity"
+                                            );
+                                            gossipsub::MessageAcceptance::Reject
+                                        }
+                                        Ok(true) => {
+                                            let membership = shared_membership.read().await.clone();
+                                            match validate_gossip_message_for_forwarding(
+                                                &gossip,
+                                                &engine,
+                                                &genesis,
+                                                &membership,
+                                                current_round.load(Ordering::Relaxed),
+                                                now,
+                                            ) {
+                                                Ok(true) => {
+                                                    accepted_gossip = Some(gossip);
+                                                    gossipsub::MessageAcceptance::Accept
+                                                }
+                                                Ok(false) => gossipsub::MessageAcceptance::Ignore,
+                                                Err(error) => {
+                                                    tracing::warn!(
+                                                        %propagation_source,
+                                                        error = %error,
+                                                        "rejected invalid gossip before propagation"
+                                                    );
+                                                    gossipsub::MessageAcceptance::Reject
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::warn!(
+                                        %propagation_source,
+                                        error = %error,
+                                        "rejected malformed gossip payload"
+                                    );
+                                    gossipsub::MessageAcceptance::Reject
+                                }
+                            }
+                        };
+
+                        if !rate_allowed {
+                            metrics.gossip_messages_rate_limited.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if matches!(&decision, gossipsub::MessageAcceptance::Reject) {
+                            metrics.gossip_messages_rejected.fetch_add(1, Ordering::Relaxed);
+                        }
+
+                        let objectively_invalid =
+                            matches!(&decision, gossipsub::MessageAcceptance::Reject);
+
+                        // Strict validation is fail-closed: a message is only
+                        // dispatched after libp2p confirms that its validation
+                        // result was recorded for this message ID.
+                        let validation_recorded = match swarm
+                            .behaviour_mut()
+                            .gossipsub
+                            .report_message_validation_result(
+                                &message_id,
+                                &propagation_source,
+                                decision,
+                            ) {
+                            Ok(recorded) => recorded,
+                            Err(error) => {
+                                tracing::warn!(
+                                    %propagation_source,
+                                    message_id = %message_id,
+                                    error = %error,
+                                    "failed to record gossip validation result"
+                                );
+                                false
+                            }
+                        };
+                        if !validation_recorded {
+                            tracing::debug!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                "gossipsub message aged out before validation result was recorded"
+                            );
+                        }
+
+                        if !validation_recorded {
+                            tracing::debug!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                "gossipsub message aged out before validation result was recorded"
+                            );
+                        } else if objectively_invalid
+                            && record_peer_gossip_violation(
+                                &mut peer_gossip_violations,
+                                propagation_source,
+                                Instant::now(),
+                            )
+                        {
+                            tracing::warn!(
+                                %propagation_source,
+                                message_id = %message_id,
+                                violations = MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW,
+                                window_secs = PEER_GOSSIP_ABUSE_WINDOW.as_secs(),
+                                "disconnecting peer after repeated invalid gossip messages"
+                            );
+                            let _ = swarm.disconnect_peer_id(propagation_source);
+                        }
+
+                        if validation_recorded {
+                            if let Some(gossip) = accepted_gossip {
+                                handle_gossip_or_relay_message(
+                                    gossip,
+                                    &cfg,
+                                    &identity,
+                                    &genesis,
+                                    &mut engine,
+                                    &storage,
+                                    &mut equivocation_store,
+                                    &storage_healthy,
+                                    &equivocation_store_healthy,
+                                    &shared_state,
+                                    &shared_membership,
+                                    &shared_equivocations,
+                                    &metrics,
+                                    &ws_tx,
+                                    &mut swarm,
+                                    &consensus_topic,
+                                    &connected_peer_ids,
+                                    &mut quorum_tracker,
+                                    &mut pending_proposals,
+                                    &mut pending_waiters,
+                                    &mut buffered_commits,
+                                    &mut round_tracker,
+                                    &current_round,
+                                    &mut round_deadline_ms,
+                                    now,
+                                )
+                                .await;
+                            }
                         }
                     }
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(request_response::Event::Message { peer, message })) => {
@@ -2093,12 +2444,45 @@ async fn run_node_loop(
                                         );
                                     }
                                     P2pSyncRequest::RelayProposal(proposal) => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Proposal(proposal);
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = if pending_proposals.len() >= MAX_PENDING_PROPOSALS {
+                                            P2pSyncResponse::Ack {
+                                                accepted: false,
+                                                message: format!(
+                                                    "pending consensus proposal queue is full (limit {})",
+                                                    MAX_PENDING_PROPOSALS
+                                                ),
+                                            }
+                                        } else {
+                                            relay_message_validation_ack(
+                                                &message,
+                                                &engine,
+                                                &genesis,
+                                                &membership,
+                                                current_round.load(Ordering::Relaxed),
+                                                now,
+                                            )
+                                        };
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
                                         );
+                                        if let P2pSyncResponse::Ack {
+                                            accepted: false,
+                                            message: detail,
+                                        } = &ack
+                                        {
+                                            tracing::warn!(
+                                                %peer,
+                                                detail = %detail,
+                                                "rejected direct proposal relay before dispatch"
+                                            );
+                                        }
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Proposal(proposal),
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2124,14 +2508,27 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelaySupport(support) => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Support(support);
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = relay_message_validation_ack(
+                                            &message,
+                                            &engine,
+                                            &genesis,
+                                            &membership,
+                                            current_round.load(Ordering::Relaxed),
+                                            now,
                                         );
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
+                                        );
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Support(support),
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2157,14 +2554,27 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelayCertificate { proposal_id, certificate } => {
-                                        let _ = swarm.behaviour_mut().sync.send_response(
-                                            channel,
-                                            P2pSyncResponse::Ack { accepted: true, message: "ok".to_string() },
+                                        let message = P2pGossipMessage::Certificate { proposal_id, certificate };
+                                        let membership = shared_membership.read().await.clone();
+                                        let ack = relay_message_validation_ack(
+                                            &message,
+                                            &engine,
+                                            &genesis,
+                                            &membership,
+                                            current_round.load(Ordering::Relaxed),
+                                            now,
                                         );
+                                        let accepted = matches!(
+                                            &ack,
+                                            P2pSyncResponse::Ack { accepted: true, .. }
+                                        );
+                                        let _ = swarm.behaviour_mut().sync.send_response(channel, ack);
+                                        if accepted {
                                         handle_gossip_or_relay_message(
-                                            P2pGossipMessage::Certificate { proposal_id, certificate },
+                                            message,
                                             &cfg,
                                             &identity,
                                             &genesis,
@@ -2190,6 +2600,7 @@ async fn run_node_loop(
                                             &mut round_deadline_ms,
                                             now,
                                         ).await;
+                                        }
                                     }
                                     P2pSyncRequest::RelayIssueChallenge {
                                         network_id,
@@ -2418,6 +2829,27 @@ async fn run_node_loop(
                                 }
                             }
                             request_response::Message::Response { request_id, response } => {
+                                if let P2pSyncResponse::Ack { accepted, message } = &response {
+                                    let mut pending = metrics
+                                        .pending_gossip_deliveries
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    if *accepted {
+                                        pending.remove(&request_id);
+                                    } else if message.contains("queue is full") {
+                                        if let Some(delivery) = pending.get_mut(&request_id) {
+                                            delivery.next_retry_at = Instant::now()
+                                                + gossip_direct_retry_delay(delivery.attempts);
+                                        }
+                                    } else if message.contains("stale") {
+                                        pending.remove(&request_id);
+                                    } else if pending.remove(&request_id).is_some() {
+                                        metrics
+                                            .gossip_messages_dead_lettered
+                                            .fetch_add(1, Ordering::Relaxed);
+                                        tracing::warn!(%peer, %message, "direct gossip relay was rejected");
+                                    }
+                                }
                                 if let P2pSyncResponse::ForwardedApiResult { kind, result } = response {
                                     if let Some(pending) = pending_api_forwards.remove(&request_id) {
                                         pending.complete(kind, result);
@@ -2493,6 +2925,15 @@ async fn run_node_loop(
                     SwarmEvent::Behaviour(VNetworkBehaviourEvent::Sync(
                         request_response::Event::OutboundFailure { request_id, error, .. }
                     )) => {
+                        if let Some(delivery) = metrics
+                            .pending_gossip_deliveries
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .get_mut(&request_id)
+                        {
+                            delivery.next_retry_at =
+                                Instant::now() + gossip_direct_retry_delay(delivery.attempts);
+                        }
                         if let Some(pending) = pending_api_forwards.remove(&request_id) {
                             pending.fail(ApiError::new(
                                 StatusCode::SERVICE_UNAVAILABLE,
@@ -2542,6 +2983,7 @@ async fn process_new_proposal(
     round_deadline_ms.get_or_insert(now + consensus_timeout_ms());
     metrics.proposals_proposed.fetch_add(1, Ordering::Relaxed);
     broadcast_gossip_and_direct(
+        metrics.as_ref(),
         cfg,
         swarm,
         topic,
@@ -2571,6 +3013,7 @@ async fn process_new_proposal(
                 equivocation_store_healthy.store(true, Ordering::Relaxed);
                 metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                 broadcast_gossip_and_direct(
+                    metrics.as_ref(),
                     cfg,
                     swarm,
                     topic,
@@ -2591,6 +3034,7 @@ async fn process_new_proposal(
                             storage,
                             storage_healthy,
                             shared_state,
+                            shared_membership,
                             &membership,
                             metrics,
                             ws_tx,
@@ -2675,6 +3119,15 @@ async fn handle_gossip_or_relay_message(
             if pending_proposals.contains_key(&proposal.proposal_id) {
                 return;
             }
+            if pending_proposals.len() >= MAX_PENDING_PROPOSALS {
+                tracing::warn!(
+                    proposal_id = %proposal.proposal_id,
+                    pending = pending_proposals.len(),
+                    limit = MAX_PENDING_PROPOSALS,
+                    "ignored inbound proposal because the pending consensus queue is full"
+                );
+                return;
+            }
             let membership = shared_membership.read().await.clone();
             if let Err(e) = evechain_consensus::validate_proposal_against_state(
                 &engine.state,
@@ -2710,6 +3163,7 @@ async fn handle_gossip_or_relay_message(
                         equivocation_store_healthy.store(true, Ordering::Relaxed);
                         metrics.supports_cast.fetch_add(1, Ordering::Relaxed);
                         broadcast_gossip_and_direct(
+                            metrics.as_ref(),
                             cfg,
                             swarm,
                             topic,
@@ -2730,6 +3184,7 @@ async fn handle_gossip_or_relay_message(
                                     storage,
                                     storage_healthy,
                                     shared_state,
+                                    shared_membership,
                                     &membership,
                                     metrics,
                                     ws_tx,
@@ -2830,6 +3285,7 @@ async fn handle_gossip_or_relay_message(
                         storage,
                         storage_healthy,
                         shared_state,
+                        shared_membership,
                         &membership,
                         metrics,
                         ws_tx,
@@ -2874,6 +3330,7 @@ async fn handle_gossip_or_relay_message(
                     storage,
                     storage_healthy,
                     shared_state,
+                    shared_membership,
                     &membership,
                     metrics,
                     ws_tx,
@@ -2905,6 +3362,32 @@ async fn handle_gossip_or_relay_message(
                 let _ = buffered_commits;
             }
         }
+        P2pGossipMessage::TokenTransportIntent(intent) => {
+            if intent.validate(now).is_err()
+                || (cfg.network_id != intent.source_network_id
+                    && cfg.network_id != intent.destination_network_id)
+            {
+                return;
+            }
+            tracing::debug!(
+                transport_id = %intent.transport_id().unwrap_or_default(),
+                source_network = %intent.source_network_id,
+                destination_network = %intent.destination_network_id,
+                "observed cross-network token transport intent"
+            );
+        }
+        P2pGossipMessage::TokenTransportCertificate(certificate) => {
+            if certificate.validate_bindings(now).is_err()
+                || (cfg.network_id != certificate.intent.source_network_id
+                    && cfg.network_id != certificate.intent.destination_network_id)
+            {
+                return;
+            }
+            tracing::debug!(
+                transport_id = %certificate.transport_id,
+                "observed transport certificate envelope; full dual-network quorum verification is required before ledger acceptance"
+            );
+        }
         P2pGossipMessage::Heartbeat { height, .. } => {
             if height > engine.state.height && cfg.enable_p2p {
                 for p in connected_peers {
@@ -2918,6 +3401,266 @@ async fn handle_gossip_or_relay_message(
                 }
             }
         }
+    }
+}
+
+/// Binds heartbeat node metadata to the authenticated libp2p peer. A heartbeat
+/// arriving before Identify completes is ignored; a post-Identify mismatch is
+/// rejected and counted as an invalid message.
+fn validate_gossip_sender_binding(
+    message: &P2pGossipMessage,
+    message_source: Option<&PeerId>,
+    peers: &PeerRegistry,
+) -> Result<bool, EvechainError> {
+    let P2pGossipMessage::Heartbeat { node_id, .. } = message else {
+        return Ok(true);
+    };
+    let Some(message_source) = message_source else {
+        return Ok(false);
+    };
+    let Some(peer) = peers
+        .peers
+        .get(&message_source.to_string())
+        .filter(|peer| peer.connected)
+    else {
+        return Ok(false);
+    };
+    let Some(authenticated_node_id) = peer.node_id.as_deref() else {
+        return Ok(false);
+    };
+    if authenticated_node_id != node_id.as_str() {
+        return Err(EvechainError::Authorization(
+            "gossip heartbeat node ID does not match the Identify-authenticated peer".to_string(),
+        ));
+    }
+    Ok(true)
+}
+
+/// Performs the inexpensive, deterministic checks required before a signed
+/// gossip message may be forwarded. Full proposal/certificate application remains
+/// in the normal consensus handlers; this gate prevents malformed or
+/// wrong-domain messages from becoming network-wide traffic. Heartbeats have
+/// already passed the authenticated PeerId-to-node-ID binding check.
+fn validate_gossip_message_for_forwarding(
+    message: &P2pGossipMessage,
+    engine: &ProtocolEngine,
+    genesis: &GenesisConfig,
+    membership: &evechain_consensus::SignerMembership,
+    current_round: u64,
+    now_ms: u64,
+) -> Result<bool, EvechainError> {
+    let state = &engine.state;
+    match message {
+        P2pGossipMessage::Proposal(proposal) => {
+            if proposal.network_id != state.network_id
+                || proposal.genesis_commitment != state.genesis_commitment
+                || proposal.protocol_version != state.protocol_version
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "gossip proposal does not match local network identity".to_string(),
+                ));
+            }
+            if proposal.height <= state.height {
+                return Ok(false);
+            }
+            if proposal.epoch != state.signer_epoch {
+                return Ok(false);
+            }
+            if proposal.height == state.height.saturating_add(1) {
+                evechain_consensus::validate_proposal_against_state(
+                    state, genesis, membership, proposal,
+                )?;
+            } else {
+                // A peer may be several commits ahead. Validate the signed
+                // envelope and active signer schedule before relaying it, but
+                // defer pre-state checks until this node catches up.
+                proposal.verify_digest_and_metadata()?;
+                if proposal.consensus_parameters_hash
+                    != genesis.consensus_parameters.parameters_hash()?
+                    || proposal.signer_set_hash != membership.signer_set_hash()?
+                    || *membership.consensus_parameters() != genesis.consensus_parameters
+                {
+                    return Err(EvechainError::Consensus(
+                        "future gossip proposal does not match the active signer policy"
+                            .to_string(),
+                    ));
+                }
+                let proposer = evechain_consensus::eligibility::verify_proposer_eligibility(
+                    membership,
+                    &proposal.proposer_signer_id,
+                )?;
+                let scheduled = evechain_consensus::eligibility::proposer_for_round(
+                    membership,
+                    proposal.round,
+                )?;
+                if proposer.signer_id != scheduled.signer_id {
+                    return Err(EvechainError::Consensus(
+                        "future gossip proposal has an unscheduled proposer".to_string(),
+                    ));
+                }
+                proposal.verify_proposer_signature(&proposer)?;
+            }
+        }
+        P2pGossipMessage::Support(support) => {
+            if support.network_id != state.network_id
+                || support.genesis_commitment != state.genesis_commitment
+                || support.protocol_version != state.protocol_version
+                || support.signer_set_hash != membership.signer_set_hash()?
+                || support.consensus_parameters_hash != membership.consensus_parameters_hash()?
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "gossip support does not match local network or signer set".to_string(),
+                ));
+            }
+            if support.height <= state.height || support.epoch != state.signer_epoch {
+                return Ok(false);
+            }
+            evechain_consensus::verify_consensus_support(membership, support)?;
+            match support.support_phase {
+                SupportPhase::RoundChange => {
+                    if support.height == state.height.saturating_add(1) {
+                        if support.round < current_round {
+                            return Ok(false);
+                        }
+                        if support.round > current_round.saturating_add(1) {
+                            return Err(EvechainError::Consensus(
+                                "gossip support skips the next consensus round".to_string(),
+                            ));
+                        }
+                        let expected = RoundChangeTracker::round_change_proposal(
+                            state,
+                            membership,
+                            current_round.saturating_add(1),
+                        )?;
+                        if support.proposal_id != expected.proposal_id
+                            || support.proposal_digest != expected.proposal_digest
+                            || support.parent_commitment != expected.parent_commitment
+                            || support.pre_state_root != expected.pre_state_root
+                            || support.post_state_root != expected.post_state_root
+                            || support.operation_scope != expected.operation_scope
+                        {
+                            return Err(EvechainError::Consensus(
+                                "round-change gossip does not match the deterministic round commitment"
+                                    .to_string(),
+                            ));
+                        }
+                    }
+                }
+                SupportPhase::Prepare | SupportPhase::PreCommit | SupportPhase::Commit => {
+                    if support.height == state.height.saturating_add(1)
+                        && support.round != current_round
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        P2pGossipMessage::Certificate {
+            proposal_id,
+            certificate,
+        } => {
+            if certificate.proposal_id != *proposal_id {
+                return Err(EvechainError::Consensus(
+                    "gossip certificate ID does not match its relay envelope".to_string(),
+                ));
+            }
+            if certificate.height <= state.height {
+                return Ok(false);
+            }
+            if certificate.epoch != state.signer_epoch {
+                return Ok(false);
+            }
+            let context = state.consensus_context()?;
+            evechain_core::consensus_gate::verify_quorum_certificate_strict(
+                certificate,
+                &membership.all_signers(),
+                &context,
+            )?;
+        }
+        P2pGossipMessage::TokenTransportIntent(intent) => {
+            if intent.source_network_id != state.network_id
+                && intent.destination_network_id != state.network_id
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "transport intent was gossiped on an unrelated network".to_string(),
+                ));
+            }
+            intent.validate(now_ms)?;
+        }
+        P2pGossipMessage::TokenTransportCertificate(certificate) => {
+            if certificate.intent.source_network_id != state.network_id
+                && certificate.intent.destination_network_id != state.network_id
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "transport certificate was gossiped on an unrelated network".to_string(),
+                ));
+            }
+            // This is a relay gate only. A node must still perform the explicit
+            // dual-network quorum verification with trusted remote memberships
+            // before accepting a destination credit or source refund.
+            certificate.validate_bindings(now_ms)?;
+        }
+        P2pGossipMessage::Heartbeat {
+            node_id,
+            height,
+            state_root,
+            timestamp_ms,
+        } => {
+            let is_genesis_signer = membership
+                .active_signers()
+                .iter()
+                .any(|signer| signer.node_id == *node_id);
+            if !state.nodes.contains_key(node_id) && !is_genesis_signer {
+                return Err(EvechainError::Authorization(
+                    "gossip heartbeat is not from a registered node or active genesis signer"
+                        .to_string(),
+                ));
+            }
+            if state_root.len() != 64
+                || !state_root.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || *timestamp_ms > now_ms.saturating_add(5_000)
+            {
+                return Err(EvechainError::Validation(
+                    "gossip heartbeat has an invalid state root or future timestamp".to_string(),
+                ));
+            }
+            if now_ms.saturating_sub(*timestamp_ms) > 120_000 || *height <= state.height {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn relay_message_validation_ack(
+    message: &P2pGossipMessage,
+    engine: &ProtocolEngine,
+    genesis: &GenesisConfig,
+    membership: &SignerMembership,
+    current_round: u64,
+    now_ms: u64,
+) -> P2pSyncResponse {
+    match validate_gossip_message_for_forwarding(
+        message,
+        engine,
+        genesis,
+        membership,
+        current_round,
+        now_ms,
+    ) {
+        Ok(true) => P2pSyncResponse::Ack {
+            accepted: true,
+            message: "message passed network, protocol and signature validation".to_string(),
+        },
+        Ok(false) => P2pSyncResponse::Ack {
+            accepted: false,
+            message: "message is stale or not applicable to the current consensus state"
+                .to_string(),
+        },
+        Err(error) => P2pSyncResponse::Ack {
+            accepted: false,
+            message: format!("message rejected by relay validation: {error}"),
+        },
     }
 }
 
@@ -2947,6 +3690,7 @@ async fn finalize_proposal_everywhere(
     storage: &StorageDatabase,
     storage_healthy: &Arc<AtomicBool>,
     shared_state: &Arc<RwLock<NetworkLedgerState>>,
+    shared_membership: &Arc<RwLock<SignerMembership>>,
     membership: &SignerMembership,
     metrics: &Arc<NodeMetrics>,
     ws_tx: &broadcast::Sender<NetworkWsEvent>,
@@ -3042,6 +3786,7 @@ async fn finalize_proposal_everywhere(
             metrics.proposals_committed.fetch_add(1, Ordering::Relaxed);
 
             broadcast_gossip_and_direct(
+                metrics.as_ref(),
                 cfg,
                 swarm,
                 topic,
@@ -3159,7 +3904,78 @@ async fn finalize_proposal_everywhere(
     }
 }
 
+fn gossip_direct_retry_delay(attempts: u8) -> Duration {
+    let multiplier = 1u64 << u32::from(attempts.min(2));
+    Duration::from_millis(GOSSIP_DIRECT_RETRY_BASE.as_millis() as u64 * multiplier)
+}
+
+/// Retries direct proposal/support/certificate delivery under a strict cap and TTL.
+/// Gossipsub fanout remains independent, and receivers deduplicate by protocol identity.
+fn retry_due_gossip_deliveries(
+    swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
+    metrics: &NodeMetrics,
+    now: Instant,
+) {
+    let due_ids = {
+        let pending = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut due = pending
+            .iter()
+            .filter(|(_, delivery)| delivery.next_retry_at <= now)
+            .map(|(request_id, delivery)| {
+                (delivery.priority(), delivery.next_retry_at, *request_id)
+            })
+            .collect::<Vec<_>>();
+        // Lower enum ordering is higher protocol priority: finality
+        // certificates, then signer supports, then proposals.
+        due.sort_by_key(|(priority, retry_at, _)| (*priority, *retry_at));
+        due
+    };
+
+    for (_, _, request_id) in due_ids {
+        let Some(mut delivery) = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&request_id)
+        else {
+            continue;
+        };
+
+        if now >= delivery.expires_at || delivery.attempts >= MAX_GOSSIP_DIRECT_RETRIES {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                peer = %delivery.peer_id,
+                attempts = delivery.attempts,
+                expired = now >= delivery.expires_at,
+                "direct gossip delivery exhausted its retry policy"
+            );
+            continue;
+        }
+
+        delivery.attempts += 1;
+        delivery.next_retry_at = now + gossip_direct_retry_delay(delivery.attempts);
+        let new_request_id = swarm
+            .behaviour_mut()
+            .sync
+            .send_request(&delivery.peer_id, delivery.request.clone());
+        metrics
+            .gossip_messages_retried
+            .fetch_add(1, Ordering::Relaxed);
+        metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(new_request_id, delivery);
+    }
+}
+
 fn broadcast_gossip_and_direct(
+    metrics: &NodeMetrics,
     cfg: &NodeConfig,
     swarm: &mut libp2p::Swarm<VNetworkBehaviour>,
     topic: &gossipsub::IdentTopic,
@@ -3176,11 +3992,68 @@ fn broadcast_gossip_and_direct(
             .gossipsub
             .publish(topic.clone(), bytes);
     }
+    let direct_bytes = match serde_json::to_vec(&direct_req) {
+        Ok(bytes) if bytes.len() <= MAX_GOSSIP_MESSAGE_BYTES => bytes.len(),
+        Ok(bytes) => {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(connected_peers.len() as u64, Ordering::Relaxed);
+            tracing::warn!(
+                bytes = bytes.len(),
+                max_bytes = MAX_GOSSIP_MESSAGE_BYTES,
+                "skipping oversized direct gossip relay"
+            );
+            return;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "failed to serialize direct gossip relay");
+            return;
+        }
+    };
+
     for peer in connected_peers {
-        swarm
+        let now = Instant::now();
+        let mut pending = metrics
+            .pending_gossip_deliveries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pending_bytes = pending
+            .values()
+            .map(|delivery| delivery.bytes)
+            .sum::<usize>();
+        if pending.len() >= MAX_PENDING_GOSSIP_DELIVERIES
+            || pending_bytes
+                .checked_add(direct_bytes)
+                .is_none_or(|total| total > MAX_PENDING_GOSSIP_DELIVERY_BYTES)
+        {
+            metrics
+                .gossip_messages_dead_lettered
+                .fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                %peer,
+                pending_count = pending.len(),
+                pending_bytes,
+                limit_count = MAX_PENDING_GOSSIP_DELIVERIES,
+                limit_bytes = MAX_PENDING_GOSSIP_DELIVERY_BYTES,
+                "direct gossip outbox is full; Gossipsub remains the fallback"
+            );
+            continue;
+        }
+        let request_id = swarm
             .behaviour_mut()
             .sync
             .send_request(peer, direct_req.clone());
+        pending.insert(
+            request_id,
+            PendingGossipDelivery {
+                peer_id: *peer,
+                request: direct_req.clone(),
+                attempts: 0,
+                bytes: direct_bytes,
+                next_retry_at: now + GOSSIP_DIRECT_TTL,
+                expires_at: now + GOSSIP_DIRECT_TTL,
+            },
+        );
     }
 }
 
@@ -3214,5 +4087,333 @@ mod shared_genesis_policy_tests {
         assert!(requires_shared_genesis(NetworkProfile::Beta));
         assert!(requires_shared_genesis(NetworkProfile::Live));
         assert!(!requires_shared_genesis(NetworkProfile::Sandbox));
+    }
+}
+
+#[cfg(test)]
+mod gossip_validation_tests {
+    use super::*;
+
+    fn test_engine() -> (ProtocolEngine, evechain_consensus::SignerMembership) {
+        let validator = KeypairMaterial::generate("gossip-validator");
+        let genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "gossip-validation-test",
+            "Gossip Validation Test",
+            vec![ConsensusSigner {
+                signer_id: "validator-1".to_string(),
+                node_id: "node-1".to_string(),
+                signer_pubkey_hex: validator.public_key_hex.clone(),
+                weight: 100,
+                active: true,
+                joined_epoch: 1,
+            }],
+        );
+        let membership = evechain_consensus::SignerMembership::try_new(
+            genesis.initial_signers.clone(),
+            genesis.consensus_parameters.quorum_threshold_bps,
+        )
+        .unwrap();
+        (ProtocolEngine::new(genesis), membership)
+    }
+
+    fn signed_transport_intent(engine: &ProtocolEngine) -> TokenTransportIntent {
+        let source = KeypairMaterial::generate("transport-source-wallet");
+        let mut intent = TokenTransportIntent {
+            source_network_id: engine.state.network_id.clone(),
+            source_protocol_version: engine.state.protocol_version.clone(),
+            source_genesis_commitment: engine.state.genesis_commitment.clone(),
+            source_token_id: "token-source".to_string(),
+            source_wallet_id: "wallet-source".to_string(),
+            source_authority_pubkey: source.public_key_hex.clone(),
+            source_authority_signature: String::new(),
+            destination_network_id: "destination-network".to_string(),
+            destination_protocol_version: engine.state.protocol_version.clone(),
+            destination_genesis_commitment: "b".repeat(64),
+            destination_token_id: "token-wrapped".to_string(),
+            destination_wallet_id: "wallet-destination".to_string(),
+            amount: 10,
+            nonce: "transport-nonce-1".to_string(),
+            expires_at_ms: 10_000,
+        };
+        intent.source_authority_signature = source.sign(&intent.signing_bytes().unwrap()).unwrap();
+        intent
+    }
+
+    #[test]
+    fn genesis_signer_heartbeats_require_an_identify_bound_peer() {
+        let (engine, membership) = test_engine();
+        let heartbeat = P2pGossipMessage::Heartbeat {
+            node_id: "node-1".to_string(),
+            height: 1,
+            state_root: "a".repeat(64),
+            timestamp_ms: 1_000,
+        };
+        let peer_id = PeerId::random();
+        let peer_id_string = peer_id.to_string();
+        let mut peers = PeerRegistry::default();
+        peers.update_identify(
+            &peer_id_string,
+            Some("node-1".to_string()),
+            "authenticated-test-agent".to_string(),
+            Vec::new(),
+            1_000,
+        );
+
+        assert!(validate_gossip_sender_binding(&heartbeat, Some(&peer_id), &peers).unwrap());
+        assert!(validate_gossip_message_for_forwarding(
+            &heartbeat,
+            &engine,
+            &engine.genesis,
+            &membership,
+            1,
+            1_000,
+        )
+        .unwrap());
+
+        peers.update_identify(
+            &peer_id_string,
+            Some("different-node".to_string()),
+            "authenticated-test-agent".to_string(),
+            Vec::new(),
+            1_001,
+        );
+        assert!(validate_gossip_sender_binding(&heartbeat, Some(&peer_id), &peers).is_err());
+
+        let unidentified_peer = PeerId::random();
+        assert!(
+            !validate_gossip_sender_binding(&heartbeat, Some(&unidentified_peer), &peers,).unwrap()
+        );
+        assert!(!validate_gossip_sender_binding(&heartbeat, None, &peers).unwrap());
+    }
+
+    #[test]
+    fn signed_transport_intents_pass_relay_gate_only_on_their_networks() {
+        let (engine, membership) = test_engine();
+        let intent = signed_transport_intent(&engine);
+        let message = P2pGossipMessage::TokenTransportIntent(Box::new(intent));
+        assert!(validate_gossip_message_for_forwarding(
+            &message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .unwrap());
+        assert!(matches!(
+            relay_message_validation_ack(&message, &engine, &engine.genesis, &membership, 0, 1_000,),
+            P2pSyncResponse::Ack { accepted: true, .. }
+        ));
+
+        let mut altered = signed_transport_intent(&engine);
+        altered.destination_wallet_id = "attacker-wallet".to_string();
+        let altered_message = P2pGossipMessage::TokenTransportIntent(Box::new(altered));
+        assert!(validate_gossip_message_for_forwarding(
+            &altered_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .is_err());
+        let rejected_ack = relay_message_validation_ack(
+            &altered_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        );
+        assert!(matches!(
+            rejected_ack,
+            P2pSyncResponse::Ack {
+                accepted: false,
+                ..
+            }
+        ));
+
+        let mut unrelated = signed_transport_intent(&engine);
+        unrelated.source_network_id = "unrelated-network".to_string();
+        unrelated.source_genesis_commitment = "c".repeat(64);
+        unrelated.source_authority_signature.clear();
+        let unrelated_key = KeypairMaterial::generate("unrelated-source");
+        unrelated.source_authority_pubkey = unrelated_key.public_key_hex.clone();
+        unrelated.source_authority_signature = unrelated_key
+            .sign(&unrelated.signing_bytes().unwrap())
+            .unwrap();
+        let unrelated_message = P2pGossipMessage::TokenTransportIntent(Box::new(unrelated));
+        assert!(validate_gossip_message_for_forwarding(
+            &unrelated_message,
+            &engine,
+            &engine.genesis,
+            &membership,
+            0,
+            1_000,
+        )
+        .is_err());
+    }
+}
+#[cfg(test)]
+mod gossip_rate_limit_tests {
+    use super::*;
+    use crate::metrics::GossipDeliveryPriority;
+
+    #[test]
+    fn repeated_invalid_gossip_disconnect_threshold_is_peer_scoped_and_expires() {
+        let peer = PeerId::random();
+        let other_peer = PeerId::random();
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+
+        for index in 0..MAX_PEER_GOSSIP_VIOLATIONS_PER_WINDOW - 1 {
+            assert!(!record_peer_gossip_violation(
+                &mut windows,
+                peer,
+                start + Duration::from_secs(index as u64),
+            ));
+        }
+        assert!(record_peer_gossip_violation(
+            &mut windows,
+            peer,
+            start + Duration::from_secs(8),
+        ));
+        assert!(!record_peer_gossip_violation(
+            &mut windows,
+            other_peer,
+            start + Duration::from_secs(8),
+        ));
+        assert!(!record_peer_gossip_violation(
+            &mut windows,
+            peer,
+            start + PEER_GOSSIP_ABUSE_WINDOW + Duration::from_secs(1),
+        ));
+    }
+
+    #[test]
+    fn gossip_delivery_priority_orders_finality_before_votes_and_proposals() {
+        assert!(GossipDeliveryPriority::Finality < GossipDeliveryPriority::Support);
+        assert!(GossipDeliveryPriority::Support < GossipDeliveryPriority::Proposal);
+        assert!(GossipDeliveryPriority::Proposal < GossipDeliveryPriority::Background);
+    }
+
+    #[test]
+    fn direct_gossip_delivery_retry_policy_has_bounded_exponential_backoff_and_ttl() {
+        assert_eq!(gossip_direct_retry_delay(0), Duration::from_millis(500));
+        assert_eq!(gossip_direct_retry_delay(1), Duration::from_millis(1_000));
+        assert_eq!(gossip_direct_retry_delay(2), Duration::from_millis(2_000));
+        assert_eq!(gossip_direct_retry_delay(3), Duration::from_millis(2_000));
+        assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
+        assert_eq!(GOSSIP_DIRECT_TTL, Duration::from_secs(15));
+        assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 256);
+    }
+
+    #[test]
+    fn pending_node_work_admission_is_bounded() {
+        assert!(node_proposal_capacity_available(0, 0));
+        assert!(node_proposal_capacity_available(
+            MAX_PENDING_PROPOSALS - 1,
+            MAX_PENDING_WAITERS - 1,
+        ));
+        assert!(!node_proposal_capacity_available(MAX_PENDING_PROPOSALS, 0));
+        assert!(!node_proposal_capacity_available(0, MAX_PENDING_WAITERS));
+        assert!(api_forward_capacity_available(0));
+        assert!(api_forward_capacity_available(MAX_PENDING_API_FORWARDS - 1));
+        assert!(!api_forward_capacity_available(MAX_PENDING_API_FORWARDS));
+    }
+
+    #[test]
+    fn per_peer_gossip_rate_window_is_bounded_and_expires() {
+        let peer = PeerId::random();
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        for index in 0..MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_peer_gossip_message(
+                &mut windows,
+                peer,
+                start + Duration::from_millis(index as u64),
+            ));
+        }
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            peer,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            peer,
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(windows[&peer].len() <= MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW);
+    }
+
+    #[test]
+    fn peer_gossip_tracking_has_a_hard_cardinality_bound_and_prunes_idle_peers() {
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        for _ in 0..MAX_TRACKED_GOSSIP_PEERS {
+            let peer = PeerId::random();
+            assert!(record_peer_gossip_message(&mut windows, peer, start));
+        }
+        assert_eq!(windows.len(), MAX_TRACKED_GOSSIP_PEERS);
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            PeerId::random(),
+            start,
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            PeerId::random(),
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(windows.len() <= MAX_TRACKED_GOSSIP_PEERS);
+    }
+
+    #[test]
+    fn global_gossip_window_caps_aggregate_load_and_expires() {
+        let start = Instant::now();
+        let mut recent = VecDeque::new();
+        for index in 0..MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_global_gossip_message(
+                &mut recent,
+                start + Duration::from_nanos(index as u64),
+            ));
+        }
+        assert_eq!(recent.len(), MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW);
+        assert!(!record_global_gossip_message(
+            &mut recent,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_global_gossip_message(
+            &mut recent,
+            start + PEER_GOSSIP_RATE_WINDOW + Duration::from_millis(1),
+        ));
+        assert!(recent.len() <= MAX_GLOBAL_GOSSIP_MESSAGES_PER_WINDOW);
+    }
+
+    #[test]
+    fn per_peer_gossip_limits_remain_isolated() {
+        let start = Instant::now();
+        let mut windows = HashMap::new();
+        let first = PeerId::random();
+        let second = PeerId::random();
+        for index in 0..MAX_PEER_GOSSIP_MESSAGES_PER_WINDOW {
+            assert!(record_peer_gossip_message(
+                &mut windows,
+                first,
+                start + Duration::from_nanos(index as u64),
+            ));
+        }
+        assert!(!record_peer_gossip_message(
+            &mut windows,
+            first,
+            start + Duration::from_millis(500),
+        ));
+        assert!(record_peer_gossip_message(
+            &mut windows,
+            second,
+            start + Duration::from_millis(500),
+        ));
     }
 }

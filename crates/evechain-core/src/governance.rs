@@ -1,7 +1,7 @@
 use crate::consensus_gate::verify_quorum_certificate_strict;
 use crate::state::{NetworkLedgerState, SignerEpochTransition};
 use evechain_types::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MIN_PROTOCOL_UPGRADE_DELAY: u64 = 3;
 
@@ -237,7 +237,7 @@ pub fn apply_signer_epoch_transition_event(
         state.latest_event_hash().into_iter().collect(),
         &state.network_id,
         "signer_epoch",
-        &transition.epoch.to_string(),
+        transition.epoch.to_string(),
         "SIGNER_EPOCH_TRANSITION",
         actor_pubkey,
         state.logical_clock,
@@ -295,7 +295,6 @@ pub fn apply_protocol_upgrade_schedule(
     Ok(event)
 }
 
-
 pub fn apply_protocol_upgrade_cancellation(
     state: &mut NetworkLedgerState,
     upgrade_id: &str,
@@ -346,6 +345,185 @@ pub fn apply_protocol_upgrade_cancellation(
     Ok(event)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProtocolUpgradeMigrationReport {
+    pub migration_digest: String,
+    pub cancelled_legacy_projections: Vec<String>,
+    pub deactivated_projection_coverages: Vec<String>,
+    pub refunded_balances: BTreeMap<String, String>,
+    #[serde(default)]
+    pub normalized_loan_obligations: Vec<crate::loans::LoanObligationBackingMigration>,
+}
+
+/// Applies the sole v2.1.0 -> v2.2.0 state migration. Legacy projections have
+/// no payout-wallet mandate, so they cannot remain settleable after v2.2.0.
+/// Refunds and cancellations are performed on a clone and committed together.
+pub(crate) fn apply_protocol_upgrade_migration(
+    state: &mut NetworkLedgerState,
+    migration_digest: &str,
+    timestamp_ms: u64,
+) -> EResult<ProtocolUpgradeMigrationReport> {
+    if state.protocol_version != LEGACY_PROTOCOL_VERSION
+        || migration_digest != LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST
+        || !compiled_migration_digest_supported(migration_digest)
+    {
+        return Err(EvechainError::Consensus(
+            "protocol migration is not supported for this source version or release manifest"
+                .to_string(),
+        ));
+    }
+
+    let mut staged = state.clone();
+    let mut cancelled_legacy_projections = Vec::new();
+    let mut deactivated_projection_coverages = Vec::new();
+    let mut refunded_balances = BTreeMap::new();
+    let legacy_projections: Vec<ProjectionPosition> = staged
+        .projections
+        .values()
+        .filter(|projection| {
+            projection.status == ProjectionStatus::Active && projection.payout_mandate.is_legacy()
+        })
+        .cloned()
+        .collect();
+
+    for mut projection in legacy_projections {
+        let escrow_wallet_id =
+            crate::economy::projection_escrow_wallet_id(&projection.projection_id);
+        let escrow_balance =
+            crate::economy::asset_balance(&staged, &projection.asset, &escrow_wallet_id);
+        if escrow_balance != projection.principal {
+            return Err(EvechainError::Validation(format!(
+                "legacy projection {} has escrow {}, expected principal {}; refusing protocol migration",
+                projection.projection_id, escrow_balance, projection.principal
+            )));
+        }
+
+        crate::economy::move_asset(
+            &mut staged,
+            &projection.asset,
+            &escrow_wallet_id,
+            &projection.wallet_id,
+            projection.principal,
+            timestamp_ms,
+        )?;
+
+        let asset_key = match &projection.asset {
+            EconomicAsset::Token(token_id) => format!("TOKEN:{token_id}"),
+            EconomicAsset::Resource(dimension_id) => format!("RESOURCE:{dimension_id}"),
+        };
+        refunded_balances.insert(
+            format!(
+                "{asset_key}:{}:{}",
+                projection.wallet_id, projection.projection_id
+            ),
+            projection.principal.to_string(),
+        );
+
+        projection.status = ProjectionStatus::Cancelled;
+        projection.outcome_tag = Some("cancelled:legacy-payout-mandate-required".to_string());
+        projection.outcome_evidence_ref = Some(format!(
+            "protocol-migration://{LEGACY_PROTOCOL_VERSION}-to-{PROTOCOL_VERSION}/{}",
+            projection.projection_id
+        ));
+        let evidence_bytes = canonical_json_bytes(&(
+            migration_digest,
+            projection.projection_id.as_str(),
+            projection.wallet_id.as_str(),
+            projection.principal,
+            timestamp_ms,
+        ))?;
+        let evidence_hash = blake3_hex(&evidence_bytes);
+        projection.outcome_evidence_hash = Some(evidence_hash.clone());
+        projection.outcome_hash = Some(blake3_hex(&canonical_json_bytes(&(
+            "legacy-projection-refund",
+            migration_digest,
+            projection.projection_id.as_str(),
+            projection.principal,
+            evidence_hash,
+            timestamp_ms,
+        ))?));
+        projection.version = projection.version.checked_add(1).ok_or_else(|| {
+            EvechainError::Validation("projection version overflow during migration".to_string())
+        })?;
+        cancelled_legacy_projections.push(projection.projection_id.clone());
+        staged
+            .projections
+            .insert(projection.projection_id.clone(), projection);
+    }
+
+    let cancelled_projection_ids: BTreeSet<String> =
+        cancelled_legacy_projections.iter().cloned().collect();
+    for coverage in staged.insurance_coverages.values_mut() {
+        if coverage.active
+            && coverage.reference_kind == InsuranceReferenceKind::ProjectionLoss
+            && cancelled_projection_ids.contains(&coverage.reference_id)
+        {
+            coverage.active = false;
+            coverage.version = coverage.version.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "insurance coverage version overflow during migration".to_string(),
+                )
+            })?;
+            deactivated_projection_coverages.push(coverage.coverage_id.clone());
+        }
+    }
+
+    // v2.1 tags can overstate recoverable units because interest was counted
+    // as holdings and transfer fees can destroy or redirect tagged units.
+    // Normalize them deterministically before v2.2 invariant checks activate.
+    let normalized_loan_obligations =
+        crate::loans::migrate_legacy_loan_obligation_backing(&mut staged)?;
+
+    let token_ids: BTreeSet<String> = cancelled_legacy_projections
+        .iter()
+        .filter_map(|projection_id| {
+            staged
+                .projections
+                .get(projection_id)
+                .and_then(|projection| match &projection.asset {
+                    EconomicAsset::Token(token_id) => Some(token_id.clone()),
+                    EconomicAsset::Resource(_) => None,
+                })
+        })
+        .collect();
+    let dimension_ids: BTreeSet<String> = cancelled_legacy_projections
+        .iter()
+        .filter_map(|projection_id| {
+            staged
+                .projections
+                .get(projection_id)
+                .and_then(|projection| match &projection.asset {
+                    EconomicAsset::Resource(dimension_id) => Some(dimension_id.clone()),
+                    EconomicAsset::Token(_) => None,
+                })
+        })
+        .collect();
+    for token_id in token_ids {
+        if !crate::supply::verify_token_supply_conservation(&staged, &token_id)? {
+            return Err(EvechainError::Validation(format!(
+                "token supply conservation failed while migrating legacy projection {token_id}"
+            )));
+        }
+    }
+    for dimension_id in dimension_ids {
+        if !crate::economy::verify_resource_supply_conservation(&staged, &dimension_id)? {
+            return Err(EvechainError::Validation(format!(
+                "resource supply conservation failed while migrating legacy projection {dimension_id}"
+            )));
+        }
+    }
+
+    let report = ProtocolUpgradeMigrationReport {
+        migration_digest: migration_digest.to_string(),
+        cancelled_legacy_projections,
+        deactivated_projection_coverages,
+        refunded_balances,
+        normalized_loan_obligations,
+    };
+    *state = staged;
+    Ok(report)
+}
+
 pub fn apply_protocol_upgrade_activation(
     state: &mut NetworkLedgerState,
     upgrade_id: &str,
@@ -353,16 +531,20 @@ pub fn apply_protocol_upgrade_activation(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<LedgerEvent> {
-    let schedule = state.pending_protocol_upgrade.clone().ok_or_else(|| {
+    // The migration, protocol switch, history record and activation event form
+    // one state transition. Do not commit any of them until the final event has
+    // been constructed successfully.
+    let mut staged = state.clone();
+    let schedule = staged.pending_protocol_upgrade.clone().ok_or_else(|| {
         EvechainError::NotFound("no pending protocol upgrade is scheduled".to_string())
     })?;
-    let activation_height = state
+    let activation_height = staged
         .height
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("height overflow".to_string()))?;
     if schedule.upgrade_id != upgrade_id
         || schedule.activation_height != activation_height
-        || schedule.from_protocol_version != state.protocol_version
+        || schedule.from_protocol_version != staged.protocol_version
         || schedule.to_protocol_version != PROTOCOL_VERSION
         || !is_protocol_version_supported(&schedule.to_protocol_version)
         || schedule.release_manifest_hash != release_manifest_hash
@@ -375,41 +557,46 @@ pub fn apply_protocol_upgrade_activation(
         ));
     }
 
-    let before = state.compute_state_root()?;
-    state.protocol_version = schedule.to_protocol_version.clone();
-    state.protocol_upgrade_history.push(ProtocolUpgradeRecord {
+    let before = staged.compute_state_root()?;
+    let migration =
+        apply_protocol_upgrade_migration(&mut staged, &schedule.migration_digest, timestamp_ms)?;
+    staged.protocol_version = schedule.to_protocol_version.clone();
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
+    staged.protocol_upgrade_history.push(ProtocolUpgradeRecord {
         schedule: schedule.clone(),
         activated_height: activation_height,
         release_manifest_hash: release_manifest_hash.to_string(),
     });
-    state.pending_protocol_upgrade = None;
-    let after = state.compute_state_root()?;
-    let sequence = (state.events.len() as u64)
+    staged.pending_protocol_upgrade = None;
+    let after = staged.compute_state_root()?;
+    let sequence = (staged.events.len() as u64)
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
-    state.logical_clock = state
+    staged.logical_clock = staged
         .logical_clock
         .checked_add(1)
         .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
     let event = LedgerEvent::build(
         sequence,
-        state.latest_event_hash().into_iter().collect(),
-        &state.network_id,
+        staged.latest_event_hash().into_iter().collect(),
+        &staged.network_id,
         "protocol_upgrade",
         &schedule.upgrade_id,
         "PROTOCOL_UPGRADE_ACTIVATED",
         actor_pubkey,
-        state.logical_clock,
+        staged.logical_clock,
         timestamp_ms,
         serde_json::json!({
             "activation_height": activation_height,
             "release_manifest_hash": release_manifest_hash,
+            "migration": migration,
             "schedule": schedule,
         }),
         before,
         after,
     )?;
-    state.events.push(event.clone());
+    staged.events.push(event.clone());
+    *state = staged;
     Ok(event)
 }
 
@@ -604,6 +791,222 @@ mod tests {
         let mut missing = transition;
         missing.new_signer_acceptances.clear();
         assert!(verify_new_signer_acceptances(&state, &missing).is_err());
+        Ok(())
+    }
+
+    fn legacy_projection_migration_state(escrow_amount: u128) -> EResult<NetworkLedgerState> {
+        let mut genesis = GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "legacy-projection-migration",
+            "Legacy Projection Migration",
+            Vec::new(),
+        );
+        genesis.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
+        let mut state = NetworkLedgerState::try_new(&genesis)?;
+        state.wallets.insert(
+            "wallet_investor".to_string(),
+            WalletEntity {
+                wallet_id: "wallet_investor".to_string(),
+                name: "Investor".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "investor-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+        state.resource_dimensions.insert(
+            "energy".to_string(),
+            ResourceDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: "wallet_investor".to_string(),
+                max_supply: 1_000,
+                total_supply: 100,
+                total_consumed: 0,
+                unit_value_base: 1,
+                market_price_base: None,
+                market_price_updated_at_ms: None,
+                transferable: true,
+                created_at_ms: 1,
+                created_by: "investor-owner".to_string(),
+                version: 1,
+            },
+        );
+        let escrow_wallet_id = crate::economy::projection_escrow_wallet_id("projection_legacy");
+        state.resource_balances.insert(
+            escrow_wallet_id.clone(),
+            ResourceVectorBalance {
+                wallet_id: escrow_wallet_id,
+                vector: ResourceVector::new_four(0, 0, escrow_amount, 0),
+                updated_at_ms: 100,
+                version: 1,
+            },
+        );
+        state.projections.insert(
+            "projection_legacy".to_string(),
+            ProjectionPosition {
+                projection_id: "projection_legacy".to_string(),
+                wallet_id: "wallet_investor".to_string(),
+                asset: EconomicAsset::Resource("energy".to_string()),
+                principal: 100,
+                payout_wallet_id: "legacy-payout-wallet".to_string(),
+                payout_mandate: ProjectionPayoutMandate::default(),
+                created_at_ms: 100,
+                settlement_after_ms: 500,
+                max_loss_bps: 2_000,
+                status: ProjectionStatus::Active,
+                loss_amount: 0,
+                gain_amount: 0,
+                outcome_tag: None,
+                outcome_hash: None,
+                outcome_evidence_ref: None,
+                outcome_evidence_hash: None,
+                version: 1,
+            },
+        );
+        state.insurance_coverages.insert(
+            "coverage_legacy".to_string(),
+            InsuranceCoverage {
+                coverage_id: "coverage_legacy".to_string(),
+                pool_id: "pool_legacy".to_string(),
+                insured_wallet_id: "wallet_investor".to_string(),
+                reference_kind: InsuranceReferenceKind::ProjectionLoss,
+                reference_id: "projection_legacy".to_string(),
+                coverage_amount: 50,
+                premium_paid: 2,
+                claims_paid: 0,
+                active: true,
+                created_at_ms: 100,
+                version: 1,
+            },
+        );
+        Ok(state)
+    }
+
+    #[test]
+    fn v2_2_migration_refunds_legacy_projections_and_deactivates_coverage() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(100)?;
+        let report = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        )?;
+
+        assert_eq!(
+            report.cancelled_legacy_projections,
+            vec!["projection_legacy".to_string()]
+        );
+        assert_eq!(
+            report.deactivated_projection_coverages,
+            vec!["coverage_legacy".to_string()]
+        );
+        assert_eq!(
+            report
+                .refunded_balances
+                .get("RESOURCE:energy:wallet_investor:projection_legacy"),
+            Some(&"100".to_string())
+        );
+        assert_eq!(
+            state.projections["projection_legacy"].status,
+            ProjectionStatus::Cancelled
+        );
+        assert_eq!(
+            state.projections["projection_legacy"]
+                .outcome_tag
+                .as_deref(),
+            Some("cancelled:legacy-payout-mandate-required")
+        );
+        assert!(!state.insurance_coverages["coverage_legacy"].active);
+        assert_eq!(
+            state
+                .resource_balances
+                .get("wallet_investor")
+                .unwrap()
+                .vector
+                .get("energy"),
+            100
+        );
+        assert_eq!(
+            crate::economy::asset_balance(
+                &state,
+                &EconomicAsset::Resource("energy".to_string()),
+                &crate::economy::projection_escrow_wallet_id("projection_legacy"),
+            ),
+            0
+        );
+        assert!(crate::economy::verify_resource_supply_conservation(
+            &state, "energy"
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn v2_2_migration_reports_deterministic_loan_backing_normalization() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(100)?;
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token_legacy", "wallet_investor"),
+            TokenBalanceRecord {
+                token_id: "token_legacy".to_string(),
+                wallet_id: "wallet_investor".to_string(),
+                vector: TokenVector::new_four(100, 0, 0, 0),
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+        for (loan_id, outstanding, due_at_ms) in
+            [("loan_early", 100u128, 10u64), ("loan_late", 80u128, 20u64)]
+        {
+            state.loan_obligations.insert(
+                loan_id.to_string(),
+                LoanObligationTag {
+                    loan_id: loan_id.to_string(),
+                    token_id: "token_legacy".to_string(),
+                    borrower_wallet_id: "wallet_investor".to_string(),
+                    outstanding_amount: outstanding,
+                    unbacked_amount: 0,
+                    holdings: BTreeMap::from([("wallet_investor".to_string(), outstanding)]),
+                    due_at_ms: Some(due_at_ms),
+                    status: LoanObligationStatus::Active,
+                    created_at_ms: 1,
+                    version: 1,
+                },
+            );
+        }
+
+        let report = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        )?;
+
+        assert_eq!(report.normalized_loan_obligations.len(), 1);
+        assert_eq!(report.normalized_loan_obligations[0].loan_id, "loan_late");
+        assert_eq!(
+            state.loan_obligations["loan_early"].holdings["wallet_investor"],
+            100
+        );
+        assert!(state.loan_obligations["loan_late"].holdings.is_empty());
+        assert_eq!(state.loan_obligations["loan_late"].unbacked_amount, 80);
+        crate::loans::verify_loan_obligation_invariants(&state)?;
+        Ok(())
+    }
+
+    #[test]
+    fn v2_2_migration_fails_atomically_when_legacy_escrow_is_inconsistent() -> EResult<()> {
+        let mut state = legacy_projection_migration_state(99)?;
+        let before = state.clone();
+        let result = apply_protocol_upgrade_migration(
+            &mut state,
+            LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST,
+            2_000,
+        );
+        assert!(result.is_err());
+        assert_eq!(state, before);
         Ok(())
     }
 

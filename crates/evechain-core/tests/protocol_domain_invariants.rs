@@ -16,6 +16,11 @@ use evechain_core::wallet::canonical_wallet_pop_bytes;
 use evechain_types::*;
 use std::collections::BTreeMap;
 
+fn fresh_test_nonce() -> u64 {
+    let mut rng = rand_core::OsRng;
+    rand_core::RngCore::next_u32(&mut rng) as u64 + 1
+}
+
 fn sign_qc(prop: &ConsensusProposal, val_kp: &KeypairMaterial, ts: u64) -> QuorumCertificate {
     let mut support = ConsensusSupport {
         proposal_id: prop.proposal_id.clone(),
@@ -135,7 +140,9 @@ fn commit_operation(
             |bytes| signer.sign(bytes),
             current_timestamp,
         )
-        .expect("signed test operation should stage");
+        .unwrap_or_else(|error| {
+            panic!("signed test operation {request_id} ({operation:?}) should stage: {error:?}")
+        });
     let certificate = sign_qc(&staged.proposal, signer, current_timestamp);
     engine
         .commit_proposal_with_qc(&staged.proposal, &certificate, current_timestamp)
@@ -316,7 +323,7 @@ fn test_genesis_commitment_covers_all_consensus_critical_fields() {
 #[test]
 fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 201u64;
 
     let s1 = commit_operation(
@@ -421,6 +428,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
             initial_supply: 50_000,
             max_supply: 50_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 777,
             energy: 42,
             drain_bps: 0,
@@ -431,8 +439,19 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
     );
 
     // Cross-Space transfer has a 200 bps drain: 980 is net transfer credit.
-    // Scoped creator rewards return 7 units to the source and 4 to the
-    // destination, producing final balances of 49,007 and 984 respectively.
+    // Creator-pool remainders go to the lexicographically first wallet ID;
+    // 6 units remain reserved after the creator rewards are distributed.
+    let remainder_belongs_to_source = w1.as_str() < w2.as_str();
+    let expected_source_balance = if remainder_belongs_to_source {
+        49_010
+    } else {
+        49_007
+    };
+    let expected_destination_balance = if remainder_belongs_to_source {
+        984
+    } else {
+        987
+    };
     commit_operation(
         &mut engine,
         &val_kp,
@@ -451,10 +470,10 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 
     let bal_from = engine.state.get_balance(&tok, &w1).unwrap();
     let bal_to = engine.state.get_balance(&tok, &w2).unwrap();
-    assert_eq!(bal_from.vector.token, 49_007);
+    assert_eq!(bal_from.vector.token, expected_source_balance);
     assert_eq!(bal_from.vector.auth_ratio_au, 777);
     assert_eq!(bal_from.vector.energy, 42);
-    assert_eq!(bal_to.vector.token, 984);
+    assert_eq!(bal_to.vector.token, expected_destination_balance);
     assert_eq!(bal_to.vector.auth_ratio_au, 0);
     assert_eq!(bal_to.vector.energy, 0);
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());
@@ -490,11 +509,11 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
         .is_err());
     assert_eq!(
         engine.state.get_balance(&tok, &w1).unwrap().vector.token,
-        49_007
+        expected_source_balance
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w2).unwrap().vector.token,
-        984
+        expected_destination_balance
     );
 
     // Replay equivalence & entity reconstruction verify deterministically
@@ -507,7 +526,7 @@ fn test_3d_token_vector_transfer_only_and_cross_space_atomicity() {
 #[test]
 fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 500u64;
 
     let s = commit_operation(
@@ -577,12 +596,13 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         &mut ts,
         "req",
         NetworkOperation::CreateToken {
-            wallet_id: w_ms.clone(),
+            wallet_id: w_dst.clone(),
             name: "SecToken".to_string(),
             symbol: "SEC".to_string(),
             initial_supply: 10_000,
             max_supply: 10_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 500,
             energy: 10,
             drain_bps: 0,
@@ -591,16 +611,34 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             ghost: false,
         },
     );
+    // CreateToken does not carry wallet cosignatures. Issue from the
+    // single-approval issuer wallet, then fund the multisig holder normally.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_dst.clone(),
+            to_wallet_id: w_ms.clone(),
+            amount: 9_000,
+            cosignatures: vec![],
+        },
+    );
 
     // Authorize limited signer with PoP, max_amount_per_op=100, expiry=2_000, allowed_token=[tok]
     let signer_kp = KeypairMaterial::generate("signer");
+    let pop_nonce = format!("wallet-pop-{nonce}");
     let pop_bytes = canonical_wallet_pop_bytes(
         "vector-sandbox-invariants",
         &w_ms,
         &derive_participant_id(&owner_kp.public_key_hex),
         &signer_kp.public_key_hex,
         "wallet_key_authorization",
-        "pop-nonce-1",
+        &pop_nonce,
         Some(2_000),
         PROTOCOL_VERSION,
     )
@@ -614,7 +652,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         allowed_token_ids: vec![tok.clone()],
         max_amount_per_op: Some(100),
         expires_at_ms: Some(2_000),
-        pop_nonce: Some("pop-nonce-1".to_string()),
+        pop_nonce: Some(pop_nonce.clone()),
         pop_signature: Some(pop_sig.clone()),
         participant_identity: Some(derive_participant_id(&owner_kp.public_key_hex)),
     };
@@ -661,7 +699,11 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         .stage_signed_operation(&env_no_cosig, &xfer_small, "val_1", |b| val_kp.sign(b), ts)
         .is_err());
 
-    // Cosign with signer_kp -> succeeds when within limit and expiry
+    // Cosign with signer_kp -> succeeds when within limit and expiry.
+    // The issuer retains a small base-unit remainder after funding the multisig;
+    // assert the signed transfer's delta rather than assuming a zero starting balance.
+    let destination_before_first_cosigned_transfer =
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token;
     let approval_bytes = canonical_transfer_approval_bytes(
         "vector-sandbox-invariants",
         PROTOCOL_VERSION,
@@ -690,7 +732,41 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
     );
     assert_eq!(
         engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
-        50
+        destination_before_first_cosigned_transfer + 50
+    );
+
+    // Give the borrower a distinct, approved 100-unit transfer so the
+    // later 100-unit collateral position is fully funded.
+    let destination_before_additional_transfer =
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token;
+    let additional_approval_bytes = canonical_transfer_approval_bytes(
+        "vector-sandbox-invariants",
+        PROTOCOL_VERSION,
+        &tok,
+        &w_ms,
+        &w_dst,
+        100,
+    )
+    .unwrap();
+    let additional_cosig = signer_kp.sign(&additional_approval_bytes).unwrap();
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_ms.clone(),
+            to_wallet_id: w_dst.clone(),
+            amount: 100,
+            cosignatures: vec![(signer_kp.public_key_hex.clone(), additional_cosig)],
+        },
+    );
+    assert_eq!(
+        engine.state.get_balance(&tok, &w_dst).unwrap().vector.token,
+        destination_before_additional_transfer + 100
     );
 
     // Same cosigner AFTER expiry (ts=2_500 >= 2_000) MUST fail
@@ -782,6 +858,40 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         .stage_signed_operation(&env_ghost, &ghost_op, "val_1", |b| val_kp.sign(b), 602)
         .is_err());
 
+    // ExecuteLoan has no wallet-cosignature field. Use a dedicated
+    // single-approval lender for the maturity tests instead of bypassing
+    // the multisig requirement on w_ms.
+    let loan_region_id = engine.state.wallets.get(&w_dst).unwrap().region_id.clone();
+    let w_loan = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::CreateWallet {
+            region_id: loan_region_id,
+            name: "LoanLender".to_string(),
+            ghost: false,
+            approval_threshold: Some(1),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "req",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_dst.clone(),
+            to_wallet_id: w_loan.clone(),
+            amount: 300,
+            cosignatures: vec![],
+        },
+    );
+
     // A loan that has already matured cannot be funded retroactively.
     let expired_loan_id = commit_operation(
         &mut engine,
@@ -796,7 +906,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
             lender_wallet_id: w_ms.clone(),
             borrower_wallet_id: w_dst.clone(),
             principal: 50,
-            collateral: 1,
+            collateral: 50,
             interest_bps: 0,
             maturity_at_ms: Some(650),
         },
@@ -838,10 +948,10 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
         NetworkOperation::CreateLoan {
             name: "TimedLoan".to_string(),
             token_id: tok.clone(),
-            lender_wallet_id: w_ms.clone(),
+            lender_wallet_id: w_loan.clone(),
             borrower_wallet_id: w_dst.clone(),
             principal: 100,
-            collateral: 20,
+            collateral: 100,
             interest_bps: 500,
             maturity_at_ms: Some(10_000),
         },
@@ -910,7 +1020,7 @@ fn test_wallet_pop_replay_expiry_revocation_multisig_and_ghost_isolation() {
 #[test]
 fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 1_000u64;
 
     let s = commit_operation(
@@ -974,6 +1084,7 @@ fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
             initial_supply: 5_000,
             max_supply: 5_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 200,
             energy: 10,
             drain_bps: 0,
@@ -1023,7 +1134,7 @@ fn test_signer_cannot_bypass_app_authorization_or_mutate_token_dimensions() {
 #[test]
 fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine();
-    let mut nonce = 1u64;
+    let mut nonce = fresh_test_nonce();
     let mut ts = 2_000u64;
 
     let s = commit_operation(
@@ -1098,6 +1209,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             initial_supply: 20_000,
             max_supply: 20_000,
             unlimited_supply: false,
+            initial_compute: 0,
             auth_ratio_au: 400,
             energy: 25,
             drain_bps: 0,
@@ -1106,6 +1218,168 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             ghost: false,
         },
     );
+    // Register an extensible compute dimension and issue resource units.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: Box::new(VectorEconomyAction::RegisterDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: w_a.clone(),
+                max_supply: 10_000,
+                unit_value_base: 2,
+                transferable: true,
+            }),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: Box::new(VectorEconomyAction::IssueResource {
+                dimension_id: "compute".to_string(),
+                to_wallet_id: w_a.clone(),
+                amount: 1_000,
+            }),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: Box::new(VectorEconomyAction::RegisterDimension {
+                dimension_id: "energy".to_string(),
+                kind: ResourceDimensionKind::Energy,
+                issuer_wallet_id: w_a.clone(),
+                max_supply: 10_000,
+                unit_value_base: 1,
+                transferable: true,
+            }),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: Box::new(VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: w_a.clone(),
+                amount: 1_000,
+            }),
+        },
+    );
+    // Automatic loan flow-capture and explicit repayment are real Token
+    // movements, so the borrower wallet must also fund their transport Energy.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::VectorEconomy {
+            action: Box::new(VectorEconomyAction::IssueResource {
+                dimension_id: "energy".to_string(),
+                to_wallet_id: w_b.clone(),
+                amount: 1_000,
+            }),
+        },
+    );
+
+    let economic_contract = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::CreateContract {
+            name: "VectorEconomyController".to_string(),
+            region_id: None,
+            rules: serde_json::json!({}),
+            actions: vec![serde_json::json!({ "name": "vector_economy" })],
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::ExecuteContract {
+            contract_id: economic_contract,
+            action: "vector_economy".to_string(),
+            args: serde_json::json!({
+                "compute_payer_wallet_id": w_a.clone(),
+                "economic_action": {
+                    "action": "CREATE_STAKE",
+                    "payload": {
+                        "stake_id": "contract_stake",
+                        "wallet_id": w_a,
+                        "asset": { "kind": "RESOURCE", "id": "compute" },
+                        "amount": 100,
+                        "risk_class": "SAFE",
+                        "lock_duration_ms": 10_000
+                    }
+                }
+            }),
+        },
+    );
+    assert_eq!(
+        engine.state.stakes.get("contract_stake").unwrap().amount,
+        100
+    );
+    let compute_after_execution = engine
+        .state
+        .resource_balances
+        .get(&w_a)
+        .unwrap()
+        .vector
+        .get("compute");
+    assert!(compute_after_execution < 900);
+    assert!(
+        engine
+            .state
+            .resource_dimensions
+            .get("compute")
+            .unwrap()
+            .total_consumed
+            > 0
+    );
+    assert!(
+        evechain_core::economy::verify_resource_supply_conservation(&engine.state, "compute")
+            .unwrap()
+    );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        1_000,
+        "Compute-backed contract execution must not consume Energy reserved for Token transport"
+    );
+
     commit_operation(
         &mut engine,
         &val_kp,
@@ -1120,6 +1394,29 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             amount: 2_000,
             cosignatures: vec![],
         },
+    );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999
+    );
+    assert_eq!(
+        engine
+            .state
+            .resource_dimensions
+            .get("energy")
+            .unwrap()
+            .total_consumed,
+        1
+    );
+    assert!(
+        evechain_core::economy::verify_resource_supply_conservation(&engine.state, "energy")
+            .unwrap()
     );
 
     // Reject nondeterministic rules on contract creation
@@ -1176,7 +1473,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "deposit".to_string(),
-            args: serde_json::json!({ "token": tok.clone(), "from_wallet": w_a.clone(), "amount": 1_500 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "from_wallet": w_a.clone(), "amount": 1_500 }),
         },
     );
     assert_eq!(
@@ -1190,13 +1487,24 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             .copied(),
         Some(1_500)
     );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999,
+        "contract escrow deposit must not consume transport Energy"
+    );
 
     // Excessive release fails atomically leaving escrow & wallet balances intact
     assert!(apply_execute_contract(
         &mut engine.state,
         &contract_id,
         "release",
-        serde_json::json!({ "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 9_999 }),
+        serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 9_999 }),
         &owner_kp.public_key_hex,
         2_060,
     )
@@ -1223,8 +1531,19 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "release".to_string(),
-            args: serde_json::json!({ "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 500 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "token": tok.clone(), "to_wallet": w_b.clone(), "amount": 500 }),
         },
+    );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999,
+        "contract escrow release must not consume transport Energy"
     );
     commit_operation(
         &mut engine,
@@ -1236,7 +1555,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteContract {
             contract_id: contract_id.clone(),
             action: "increment".to_string(),
-            args: serde_json::json!({ "key": "counter", "delta": 3 }),
+            args: serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "key": "counter", "delta": 3 }),
         },
     );
     assert_eq!(
@@ -1262,6 +1581,17 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         Some(1_000)
     );
     assert!(verify_token_supply_conservation(&engine.state, &tok).unwrap());
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999,
+        "Compute-only contract action must not consume transport Energy"
+    );
 
     // Closing a contract must not wrap the sum of its escrow records.
     let mut overflow_contract_state = engine.state.clone();
@@ -1291,7 +1621,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             &mut overflow_contract_state,
             &overflow_contract.contract_id,
             "close",
-            serde_json::json!({}),
+            serde_json::json!({ "compute_payer_wallet_id": w_a.clone() }),
             &owner_kp.public_key_hex,
             2_065,
         ),
@@ -1317,7 +1647,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         &mut contract_probe_state,
         &ungated_contract.contract_id,
         "increment",
-        serde_json::json!({ "key": "counter", "delta": 1 }),
+        serde_json::json!({ "compute_payer_wallet_id": w_a.clone(), "key": "counter", "delta": 1 }),
         &owner_kp.public_key_hex,
         2_066,
     )
@@ -1332,6 +1662,17 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     );
 
     // Loan with missing maturity CANNOT liquidate unless defaulted, and partial draw <= principal
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999,
+        "loan collateral escrow movement must not consume transport Energy"
+    );
     let no_mat_loan = commit_operation(
         &mut engine,
         &val_kp,
@@ -1345,7 +1686,7 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             lender_wallet_id: w_a.clone(),
             borrower_wallet_id: w_b.clone(),
             principal: 1_000,
-            collateral: 100,
+            collateral: 1_000,
             interest_bps: 1000,
             maturity_at_ms: None,
         },
@@ -1372,6 +1713,17 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
             .disbursed_amount,
         400
     );
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        998,
+        "the one same-region protocol loan draw should consume exactly one Energy unit"
+    );
     // Drawing more than remaining facility (600) MUST fail
     assert!(apply_execute_loan(
         &mut engine.state,
@@ -1392,7 +1744,54 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         2_071
     )
     .is_err());
-    // Repay based on actual disbursement (400 + 10% = 440) settles & releases collateral
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_a)
+            .unwrap()
+            .vector
+            .get("energy"),
+        998,
+        "failed draw/liquidation probes must leave Energy untouched"
+    );
+    // A new incoming transfer captures 10% of its net amount for the active loan.
+    // The same-region drain is 10 bps, so 1,000 sent yields 999 and captures 99.
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "creq",
+        NetworkOperation::TransferToken {
+            token_id: tok.clone(),
+            from_wallet_id: w_a.clone(),
+            to_wallet_id: w_b.clone(),
+            amount: 1_000,
+            cosignatures: vec![],
+        },
+    );
+    let captured = engine.state.loans.get(&no_mat_loan).unwrap();
+    assert_eq!(captured.repaid_amount, 99);
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_b)
+            .unwrap()
+            .vector
+            .get("energy"),
+        999,
+        "automatic flow-capture repayment must charge the borrower's transport Energy"
+    );
+    assert_eq!(captured.repayment_history.len(), 1);
+    let obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
+    assert_eq!(obligation.outstanding_amount, 341);
+    assert_eq!(obligation.holdings.get(&w_b), Some(&301));
+    assert_eq!(obligation.unbacked_amount, 40);
+
+    // The manual repayment settles the remaining 341 and releases collateral.
     commit_operation(
         &mut engine,
         &val_kp,
@@ -1403,14 +1802,46 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
         NetworkOperation::ExecuteLoan {
             loan_id: no_mat_loan.clone(),
             action: "repay".to_string(),
-            amount: 440,
+            amount: 341,
         },
     );
     let settled = engine.state.loans.get(&no_mat_loan).unwrap();
     assert_eq!(settled.status, LoanStatus::Repaid);
     assert_eq!(settled.collateral_locked, 0);
-    assert_eq!(settled.repayment_history.len(), 1);
-    assert!(engine.verify_replay().unwrap().valid);
+    assert_eq!(settled.repayment_history.len(), 2);
+    assert_eq!(
+        engine
+            .state
+            .resource_balances
+            .get(&w_b)
+            .unwrap()
+            .vector
+            .get("energy"),
+        998,
+        "explicit loan repayment must charge the borrower's transport Energy"
+    );
+    let settled_obligation = engine.state.loan_obligations.get(&no_mat_loan).unwrap();
+    assert_eq!(settled_obligation.outstanding_amount, 0);
+    assert_eq!(settled_obligation.status, LoanObligationStatus::Repaid);
+    assert!(settled_obligation.holdings.is_empty());
+    let event_trace: Vec<_> = engine
+        .state
+        .events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| {
+            (
+                index,
+                event.sequence,
+                event.operation.as_str(),
+                event.entity_id.as_str(),
+            )
+        })
+        .collect();
+    let replay = engine.verify_replay().unwrap_or_else(|error| {
+        panic!("ledger replay failed: {error}; event trace: {event_trace:?}")
+    });
+    assert!(replay.valid);
 
     // Proof report includes hierarchical commitments & ghost inspection
     let report = build_ledger_proof_report(&engine.state).unwrap();
@@ -1427,4 +1858,116 @@ fn test_contract_state_and_escrow_execution_and_loan_draw_maturity_guards() {
     bad_ev.operation = "UNKNOWN_ROGUE_OP".to_string();
     let mut cloned_state = engine.state.clone();
     assert!(apply_event_to_state(&mut cloned_state, &bad_ev).is_err());
+}
+
+#[test]
+fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
+    let (mut engine, val_kp, owner_kp) = setup_test_engine();
+    let mut nonce = fresh_test_nonce();
+    let mut ts = 1_000u64;
+
+    let space = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::CreateSpace {
+            name: "VectorTransferSpace".to_string(),
+            visibility: "public".to_string(),
+            ghost: false,
+        },
+    );
+    let region = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::CreateRegion {
+            space_id: space,
+            name: "VectorTransferRegion".to_string(),
+            prefix: Some("VTR".to_string()),
+            title: None,
+            visibility: "public".to_string(),
+            section: 1,
+            ghost: false,
+        },
+    );
+    let from_wallet = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::CreateWallet {
+            region_id: region.clone(),
+            name: "VectorSender".to_string(),
+            ghost: false,
+            approval_threshold: None,
+        },
+    );
+    let to_wallet = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::CreateWallet {
+            region_id: region,
+            name: "VectorReceiver".to_string(),
+            ghost: false,
+            approval_threshold: None,
+        },
+    );
+    let token_id = commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::CreateToken {
+            wallet_id: from_wallet.clone(),
+            name: "Transferable Vector Token".to_string(),
+            symbol: "TVEC".to_string(),
+            initial_supply: 1_000,
+            max_supply: 1_000,
+            unlimited_supply: false,
+            initial_compute: 100,
+            auth_ratio_au: 200,
+            energy: 10,
+            drain_bps: 0,
+            purpose: "full-vector-transfer-test".to_string(),
+            external_monetary_value: "None".to_string(),
+            ghost: false,
+        },
+    );
+
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut ts,
+        "vector_xfer",
+        NetworkOperation::TransferTokenVector {
+            token_id: token_id.clone(),
+            from_wallet_id: from_wallet.clone(),
+            to_wallet_id: to_wallet.clone(),
+            amount: TokenVector::new_four(0, 40, 3, 40),
+            cosignatures: vec![],
+        },
+    );
+
+    let sender = engine.state.get_balance(&token_id, &from_wallet).unwrap();
+    let receiver = engine.state.get_balance(&token_id, &to_wallet).unwrap();
+    assert_eq!(sender.vector, TokenVector::new_four(1_000, 60, 7, 160));
+    assert_eq!(receiver.vector, TokenVector::new_four(0, 40, 3, 40));
+    assert!(verify_token_supply_conservation(&engine.state, &token_id).unwrap());
+    assert!(engine.verify_replay().unwrap().valid);
 }

@@ -1,5 +1,6 @@
 use crate::consensus::{ConsensusSigner, ProtocolUpgradeSchedule};
 use crate::deeco::{DeEcoBasketItem, DeEcoPolicy, DeEcoShockType};
+use crate::economy::VectorEconomyAction;
 use crate::storage::{StorageAgreement, StorageChallenge, StorageProofResponse};
 use crate::web4::{CapabilityGrant, EntityType, PrincipalRef};
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,8 @@ pub enum NetworkOperation {
         max_supply: u128,
         #[serde(default)]
         unlimited_supply: bool,
+        #[serde(default)]
+        initial_compute: u128,
         auth_ratio_au: u128,
         energy: u128,
         drain_bps: u16,
@@ -97,6 +100,16 @@ pub enum NetworkOperation {
         from_wallet_id: String,
         to_wallet_id: String,
         amount: u128,
+        #[serde(default)]
+        cosignatures: Vec<(String, String)>,
+    },
+    /// Transfer selected amounts of every canonical token-vector dimension.
+    /// Fees apply only to Token; Compute, Energy and AuthRatio are conserved.
+    TransferTokenVector {
+        token_id: String,
+        from_wallet_id: String,
+        to_wallet_id: String,
+        amount: crate::token::TokenVector,
         #[serde(default)]
         cosignatures: Vec<(String, String)>,
     },
@@ -153,6 +166,10 @@ pub enum NetworkOperation {
         amount: u128,
     },
     /// Create an Entity owned and initially controlled by the authenticated actor.
+    /// Deterministic resource vectors, staking, projection and insurance operations.
+    VectorEconomy {
+        action: Box<VectorEconomyAction>,
+    },
     CreateEntity {
         entity_id: String,
         entity_type: EntityType,

@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::time::Duration;
 
 const MAX_SYNC_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_GOSSIP_MESSAGE_BYTES: usize = 1024 * 1024;
 
 struct BoundedBuffer {
     bytes: Vec<u8>,
@@ -155,7 +156,8 @@ pub fn build_behaviour(
     let gossipsub_config = gossipsub::ConfigBuilder::default()
         .heartbeat_interval(Duration::from_millis(250))
         .validation_mode(gossipsub::ValidationMode::Strict)
-        .max_transmit_size(4 * 1024 * 1024)
+        .validate_messages()
+        .max_transmit_size(MAX_GOSSIP_MESSAGE_BYTES)
         .build()?;
     let gossipsub = gossipsub::Behaviour::new(
         gossipsub::MessageAuthenticity::Signed(key.clone()),

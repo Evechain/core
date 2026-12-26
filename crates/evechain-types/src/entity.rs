@@ -357,6 +357,84 @@ pub struct LoanRepaymentRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthRatioProfile {
+    pub wallet_id: String,
+    pub token_id: String,
+    pub score_bps: u16,
+    pub confidence_bps: u16,
+    pub active_days_90d: u32,
+    pub distinct_operations_90d: u32,
+    pub external_counterparties_90d: u32,
+    pub successful_repayment_count: u32,
+    pub default_count: u32,
+    #[serde(default)]
+    pub early_unstake_count: u32,
+    #[serde(default)]
+    pub successful_projection_count: u32,
+    #[serde(default)]
+    pub failed_projection_count: u32,
+    /// Evidence-backed stake slashes against this wallet in the rolling window.
+    #[serde(default)]
+    pub security_incident_count: u32,
+    #[serde(default)]
+    pub security_penalty_bps: u16,
+    /// Auditable positive components and penalties, in basis points.
+    #[serde(default)]
+    pub score_breakdown: BTreeMap<String, u16>,
+    #[serde(default)]
+    pub network_participation_days_90d: u32,
+    pub incoming_flow_90d: u128,
+    pub outgoing_flow_90d: u128,
+    pub calculated_at_ms: u64,
+}
+
+/// Versioned wallet-level trust view derived only from committed ledger
+/// evidence. Scores are expressed in both integer percent and basis points;
+/// confidence is separate so an empty history is not confused with proof.
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletReputationSnapshot {
+    pub wallet_id: String,
+    pub score_percent: u8,
+    pub score_bps: u16,
+    pub confidence_bps: u16,
+    pub policy_version: u16,
+    pub token_profile_count: u32,
+    pub active_days_90d: u32,
+    pub distinct_operations_90d: u32,
+    pub independent_counterparties_90d: u32,
+    pub successful_repayment_count: u32,
+    pub default_count: u32,
+    pub early_unstake_count: u32,
+    pub successful_projection_count: u32,
+    pub failed_projection_count: u32,
+    pub security_incident_count: u32,
+    pub security_penalty_bps: u16,
+    pub score_breakdown: BTreeMap<String, u16>,
+    pub calculated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BorrowingPower {
+    pub wallet_id: String,
+    pub token_id: String,
+    pub available_balance: u128,
+    pub incoming_flow_90d: u128,
+    pub outgoing_flow_90d: u128,
+    pub auth_ratio_bps: u16,
+    pub auth_confidence_bps: u16,
+    #[serde(default)]
+    pub auth_ratio_units: u128,
+    #[serde(default)]
+    pub auth_ratio_market_value_base: u128,
+    pub maximum_unsecured_principal: u128,
+    pub existing_unsecured_exposure: u128,
+    pub available_unsecured_capacity: u128,
+    pub calculated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VLoanEntity {
     pub loan_id: String,
     pub name: String,
@@ -372,6 +450,8 @@ pub struct VLoanEntity {
     pub principal: u128,
     #[serde(default)]
     pub disbursed_amount: u128,
+    #[serde(default)]
+    pub obligations_recovered: u128,
     pub collateral_locked: u128,
     pub repaid_amount: u128,
     #[serde(default)]

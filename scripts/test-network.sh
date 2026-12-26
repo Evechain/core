@@ -53,6 +53,17 @@ stop_verified_node() {
 }
 
 cleanup() {
+  local exit_code="${1:-0}"
+  if [[ "$exit_code" -ne 0 ]]; then
+    echo "Acceptance scenario failed; collecting signer/proposal diagnostics before cleanup..." >&2
+    for i in 1 2 3 4; do
+      local node_log="$SANDBOX_DIR/node$i/node.log"
+      if [[ -f "$node_log" ]]; then
+        echo "----- node $i consensus/gossip diagnostics -----" >&2
+        grep -E "rejected invalid proposal|rejected proposal registration|failed or refused self-support|rejected incoming support|rejected invalid gossip before propagation|rejected malformed gossip|unbound peer identity|rejected direct proposal relay|direct gossip relay was rejected|disconnecting peer|direct gossip outbox is full|failed to create or broadcast round-change Support|consensus round advanced" "$node_log" | tail -n 80 >&2 || true
+      fi
+    done
+  fi
   echo "Stopping sandbox nodes..."
   # Early failures can occur before sandbox-up creates its ownership marker.
   # Only invoke the guarded shutdown script after this run initialized the directory.
@@ -67,7 +78,7 @@ cleanup() {
     rm -rf -- "$AUTO_TEMP_DIR"
   fi
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 
 echo "=================================================================="
 echo "STEP 1: Cargo workspace unit & integration tests"

@@ -22,8 +22,8 @@ wallet create BorrowerWallet in "LoanRegion" {
 token create LTOK in "LenderWallet" {
     name = "Loan Token";
     symbol = "LTOK";
-    dimensions = 3;
-    vector = [20000, 1000, 0];
+    dimensions = 4;
+    vector = [20000, 0, 0, 1000];
     max_supply = 20000;
     drain_bps = 100;
     purpose = "Deterministic loan demonstration";

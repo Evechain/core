@@ -122,7 +122,7 @@ fn build_router_with_profile(
         )
         .route(
             "/v1/programs/:program_id",
-            get(routes::programs::get_program),
+            get(routes::programs::get_program).post(routes::programs::get_program_authorized),
         )
         .route(
             "/v1/programs/:program_id/status",
@@ -148,7 +148,54 @@ fn build_router_with_profile(
             "/v1/web4/read/persons/:person_id",
             post(routes::web4::read_person),
         )
-        .route("/v1/wallets/:wallet_id", get(routes::wallets::get_wallet))
+        .route(
+            "/v1/wallets/:wallet_id",
+            get(routes::wallets::get_wallet).post(routes::wallets::get_wallet_authorized),
+        )
+        .route(
+            "/v1/wallets/:wallet_id/account",
+            get(routes::wallets::get_wallet_account)
+                .post(routes::wallets::get_wallet_account_authorized),
+        )
+        .route(
+            "/v1/wallets/:wallet_id/reputation",
+            get(routes::wallets::get_wallet_reputation)
+                .post(routes::wallets::get_wallet_reputation_authorized),
+        )
+        .route(
+            "/v1/wallets/:wallet_id/vector",
+            get(routes::economy::get_wallet_vector)
+                .post(routes::economy::get_wallet_vector_authorized),
+        )
+        .route(
+            "/v1/economy/dimensions",
+            get(routes::economy::list_dimensions),
+        )
+        .route(
+            "/v1/economy/market/orders",
+            get(routes::economy::list_market_orders),
+        )
+        .route(
+            "/v1/economy/market/trades",
+            get(routes::economy::list_market_trades),
+        )
+        .route("/v1/economy/stakes", get(routes::economy::list_stakes))
+        .route(
+            "/v1/economy/projections",
+            get(routes::economy::list_projections),
+        )
+        .route(
+            "/v1/economy/insurance-pools",
+            get(routes::economy::list_insurance_pools),
+        )
+        .route(
+            "/v1/economy/insurance-coverages",
+            get(routes::economy::list_insurance_coverages),
+        )
+        .route(
+            "/v1/economy/loan-obligations",
+            get(routes::economy::list_loan_obligations),
+        )
         .route("/v1/tokens", get(routes::tokens::list_tokens))
         .route("/v1/tokens/:token_id", get(routes::tokens::get_token))
         .route(
@@ -161,7 +208,8 @@ fn build_router_with_profile(
         )
         .route(
             "/v1/transactions/:transaction_id",
-            get(routes::transactions::get_transaction),
+            get(routes::transactions::get_transaction)
+                .post(routes::transactions::get_transaction_authorized),
         )
         .route(
             "/v1/contracts",
@@ -177,6 +225,20 @@ fn build_router_with_profile(
             get(routes::loans::list_loans).post(routes::loans::create_or_execute_loan),
         )
         .route("/v1/loans/:loan_id", get(routes::loans::get_loan))
+        .route(
+            "/v1/loans/:loan_id/view",
+            post(routes::loans::get_loan_authorized),
+        )
+        .route(
+            "/v1/loans/auth-ratio/:wallet_id/:token_id",
+            get(routes::loans::get_auth_ratio_profile)
+                .post(routes::loans::get_auth_ratio_profile_authorized),
+        )
+        .route(
+            "/v1/loans/borrowing-power/:wallet_id/:token_id",
+            get(routes::loans::get_borrowing_power)
+                .post(routes::loans::get_borrowing_power_authorized),
+        )
         .route("/v1/deeco", get(routes::deeco::list_economies))
         .route("/v1/deeco/:economy_id", get(routes::deeco::get_economy))
         .route(

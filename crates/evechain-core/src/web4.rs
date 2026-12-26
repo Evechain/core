@@ -164,8 +164,34 @@ pub fn apply_execute_entity_action(
     actor_pubkey: &str,
     timestamp_ms: u64,
 ) -> EResult<(EntityRecord, LedgerEvent)> {
+    let mut staged = state.clone();
+    let result = apply_execute_entity_action_inner(
+        &mut staged,
+        entity_id,
+        action,
+        args,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
+    crate::supply::verify_all_economic_supply_conservation(&staged)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_execute_entity_action_inner(
+    state: &mut NetworkLedgerState,
+    entity_id: &str,
+    action: &str,
+    args: &BTreeMap<String, String>,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<(EntityRecord, LedgerEvent)> {
     ensure_web4_enabled(state)?;
     let actor = resolve_actor(state, actor_pubkey)?;
+    // The payer is protocol metadata carried by the signed operation, not an
+    // argument visible to the entity action implementation.
+    let mut action_args = args.clone();
+    let requested_compute_payer = action_args.remove("compute_payer_wallet_id");
     let entity = state
         .entities
         .get(entity_id)
@@ -222,8 +248,26 @@ pub fn apply_execute_entity_action(
             "ACT capability does not permit {action} on entity {entity_id}"
         )));
     }
+    let input_bytes = canonical_json_bytes(args)?.len() as u128;
+    let compute_base = match action {
+        "increment_counter" => 2u128,
+        "set_metadata" | "remove_metadata" => 1u128,
+        _ => 1u128,
+    };
+    let compute_units = compute_base
+        .checked_add(input_bytes.div_ceil(64))
+        .ok_or_else(|| EvechainError::Validation("entity Compute cost overflow".to_string()))?;
     let before_hash = state.compute_state_root()?;
-    let updated = apply_entity_action_to_record(entity, action, args, timestamp_ms)?;
+    let compute_payer_wallet = crate::economy::consume_resource_from_explicit_wallet(
+        state,
+        "compute",
+        requested_compute_payer.as_deref(),
+        compute_units,
+        actor_pubkey,
+        "entity_action_execution",
+        timestamp_ms,
+    )?;
+    let updated = apply_entity_action_to_record(entity, action, &action_args, timestamp_ms)?;
     updated.validate()?;
     state
         .entities
@@ -238,6 +282,8 @@ pub fn apply_execute_entity_action(
             payload: serde_json::json!({
                 "action": action,
                 "args": args,
+                "compute_consumed": if compute_payer_wallet.is_some() { compute_units.to_string() } else { "0".to_string() },
+                "compute_payer_wallet": compute_payer_wallet,
                 "entity": updated,
             }),
             before_hash,

@@ -4,6 +4,226 @@ use crate::state::NetworkLedgerState;
 use evechain_types::*;
 use std::collections::BTreeMap;
 
+/// Builds the canonical public balance projection for one wallet address.
+/// Per-token holdings are keyed by TokenId; the native numeraire and shared
+/// Compute/Energy/AuthRatio resources are read from the wallet-level resource
+/// ledger. Legacy token-attached vector coordinates are returned separately so
+/// clients cannot accidentally count them as shared resource balances.
+pub fn compute_wallet_account_snapshot(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    valuation_time_ms: u64,
+) -> EResult<WalletAccountSnapshot> {
+    let wallet = verify_wallet_exists(state, wallet_ref)?;
+    let resource_balance = state.resource_balances.get(&wallet.wallet_id);
+    let mut token_balances = BTreeMap::new();
+    let mut token_balance_version = 0u64;
+
+    for token in state.tokens.values() {
+        if let Some(balance) = state.get_balance(&token.token_id, &wallet.wallet_id) {
+            token_balance_version = token_balance_version.max(balance.version);
+            token_balances.insert(
+                token.token_id.clone(),
+                WalletTokenHolding {
+                    token_id: token.token_id.clone(),
+                    symbol: token.symbol.clone(),
+                    amount: balance.vector.get("token").to_string(),
+                    legacy_token_components: BTreeMap::from([
+                        (
+                            "compute".to_string(),
+                            balance.vector.get("compute").to_string(),
+                        ),
+                        (
+                            "energy".to_string(),
+                            balance.vector.get("energy").to_string(),
+                        ),
+                        (
+                            "authratio".to_string(),
+                            balance.vector.get("authratio").to_string(),
+                        ),
+                    ]),
+                },
+            );
+        }
+    }
+
+    let shared_resources = resource_balance
+        .map(|balance| {
+            BTreeMap::from([
+                (
+                    "compute".to_string(),
+                    balance.vector.get("compute").to_string(),
+                ),
+                (
+                    "energy".to_string(),
+                    balance.vector.get("energy").to_string(),
+                ),
+                (
+                    "authratio".to_string(),
+                    balance.vector.get("authratio").to_string(),
+                ),
+            ])
+        })
+        .unwrap_or_else(|| {
+            BTreeMap::from([
+                ("compute".to_string(), "0".to_string()),
+                ("energy".to_string(), "0".to_string()),
+                ("authratio".to_string(), "0".to_string()),
+            ])
+        });
+
+    let mut locked_positions = Vec::<WalletLockedPosition>::new();
+    for stake in state.stakes.values().filter(|stake| {
+        stake.wallet_id == wallet.wallet_id
+            && matches!(stake.status, StakeStatus::Active | StakeStatus::Unstaking)
+            && stake.amount > 0
+    }) {
+        locked_positions.push(WalletLockedPosition {
+            kind: "STAKE".to_string(),
+            position_id: stake.stake_id.clone(),
+            asset_id: match &stake.asset {
+                EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+            },
+            amount: stake.amount.to_string(),
+            status: format!("{:?}", stake.status).to_ascii_uppercase(),
+        });
+    }
+
+    for projection in state.projections.values().filter(|projection| {
+        projection.wallet_id == wallet.wallet_id
+            && projection.status == ProjectionStatus::Active
+            && projection.principal > 0
+    }) {
+        locked_positions.push(WalletLockedPosition {
+            kind: "PROJECTION_ESCROW".to_string(),
+            position_id: projection.projection_id.clone(),
+            asset_id: match &projection.asset {
+                EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+            },
+            amount: projection.principal.to_string(),
+            status: "ACTIVE".to_string(),
+        });
+    }
+
+    for loan in state
+        .loans
+        .values()
+        .filter(|loan| loan.borrower_wallet_id == wallet.wallet_id && loan.collateral_locked > 0)
+    {
+        let collateral_token = if loan.collateral_token_id.is_empty() {
+            &loan.token_id
+        } else {
+            &loan.collateral_token_id
+        };
+        locked_positions.push(WalletLockedPosition {
+            kind: "LOAN_COLLATERAL".to_string(),
+            position_id: loan.loan_id.clone(),
+            asset_id: format!("TOKEN:{collateral_token}"),
+            amount: loan.collateral_locked.to_string(),
+            status: format!("{:?}", loan.status).to_ascii_uppercase(),
+        });
+    }
+
+    for order in state.resource_market_orders.values().filter(|order| {
+        order.wallet_id == wallet.wallet_id && order.status == ResourceMarketOrderStatus::Open
+    }) {
+        let (asset_id, reserved_amount) = match order.side {
+            ResourceMarketSide::Sell => (
+                format!("RESOURCE:{}", order.dimension_id),
+                order.remaining_amount,
+            ),
+            ResourceMarketSide::Buy => (
+                format!("RESOURCE:{}", order.quote_dimension_id),
+                order
+                    .remaining_amount
+                    .checked_mul(order.limit_price_base)
+                    .ok_or_else(|| {
+                        EvechainError::Validation(format!(
+                            "market reserve overflow in wallet snapshot for order {}",
+                            order.order_id
+                        ))
+                    })?,
+            ),
+        };
+        if reserved_amount > 0 {
+            locked_positions.push(WalletLockedPosition {
+                kind: "MARKET_ORDER_ESCROW".to_string(),
+                position_id: order.order_id.clone(),
+                asset_id,
+                amount: reserved_amount.to_string(),
+                status: "OPEN".to_string(),
+            });
+        }
+    }
+
+    for pool in state.insurance_pools.values() {
+        if let Some(amount) = pool.provider_contributions.get(&wallet.wallet_id) {
+            if *amount > 0 {
+                locked_positions.push(WalletLockedPosition {
+                    kind: "INSURANCE_PROVIDER_CAPITAL".to_string(),
+                    position_id: pool.pool_id.clone(),
+                    asset_id: match &pool.asset {
+                        EconomicAsset::Token(id) => format!("TOKEN:{id}"),
+                        EconomicAsset::Resource(id) => format!("RESOURCE:{id}"),
+                    },
+                    amount: amount.to_string(),
+                    status: "COMMITTED".to_string(),
+                });
+            }
+        }
+    }
+    locked_positions.sort_by(|left, right| {
+        (&left.kind, &left.position_id).cmp(&(&right.kind, &right.position_id))
+    });
+
+    let loan_obligations = state
+        .loan_obligations
+        .values()
+        .filter_map(|tag| {
+            let held_amount = tag.holdings.get(&wallet.wallet_id).copied().unwrap_or(0);
+            let borrower_unbacked = if tag.borrower_wallet_id == wallet.wallet_id {
+                tag.unbacked_amount
+            } else {
+                0
+            };
+            (tag.status == LoanObligationStatus::Active
+                && (held_amount > 0 || borrower_unbacked > 0))
+                .then(|| WalletLoanObligation {
+                    loan_id: tag.loan_id.clone(),
+                    token_id: tag.token_id.clone(),
+                    held_amount: held_amount.to_string(),
+                    total_outstanding: tag.outstanding_amount.to_string(),
+                    unbacked_amount: if tag.borrower_wallet_id == wallet.wallet_id {
+                        tag.unbacked_amount.to_string()
+                    } else {
+                        "0".to_string()
+                    },
+                    due_at_ms: tag.due_at_ms,
+                    status: tag.status,
+                })
+        })
+        .collect::<Vec<_>>();
+
+    Ok(WalletAccountSnapshot {
+        wallet_id: wallet.wallet_id.clone(),
+        token_balances,
+        native_token_balance: resource_balance
+            .map(|balance| balance.vector.get("token").to_string())
+            .unwrap_or_else(|| "0".to_string()),
+        shared_resources,
+        locked_positions,
+        loan_obligations,
+        valuation_time_ms,
+        token_balance_version,
+        resource_balance_version: resource_balance.map(|balance| balance.version).unwrap_or(0),
+        resource_updated_at_ms: resource_balance
+            .map(|balance| balance.updated_at_ms)
+            .unwrap_or(0),
+    })
+}
+
 // The explicit parameters mirror the canonical signed payload fields.
 #[allow(clippy::too_many_arguments)]
 pub fn canonical_wallet_pop_bytes(
@@ -681,4 +901,284 @@ pub fn apply_update_wallet_receive_policy(
     )?;
     state.events.push(event.clone());
     Ok((wallet, event))
+}
+
+#[cfg(test)]
+mod wallet_account_snapshot_tests {
+    use super::*;
+
+    fn empty_state() -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "wallet-account-snapshot-test",
+            "Wallet Account Snapshot Test",
+            Vec::new(),
+        );
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    fn token(token_id: &str, symbol: &str) -> TokenEntity {
+        TokenEntity {
+            token_id: token_id.to_string(),
+            name: symbol.to_string(),
+            symbol: symbol.to_string(),
+            wallet_id: "wallet-one".to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            dimensions: TOKEN_VECTOR_DIMENSIONS,
+            schema_version: TOKEN_SCHEMA_VERSION,
+            initial_vector: TokenVector::zero(),
+            total_supply: 0,
+            max_supply: 1_000_000,
+            unlimited_supply: false,
+            drain_bps: 0,
+            purpose: "wallet-account-test".to_string(),
+            external_monetary_value: String::new(),
+            authority_pubkey: "wallet-owner".to_string(),
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    #[test]
+    fn wallet_snapshot_separates_free_balances_locked_positions_and_obligations() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet-one".to_string(),
+            WalletEntity {
+                wallet_id: "wallet-one".to_string(),
+                name: "Wallet One".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "wallet-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        state
+            .tokens
+            .insert("token-a".to_string(), token("token-a", "AAA"));
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-a", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-a".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(100, 0, 0, 0),
+                updated_at_ms: 1,
+                version: 1,
+            },
+        );
+        state.stakes.insert(
+            "stake-one".to_string(),
+            StakePosition {
+                stake_id: "stake-one".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                asset: EconomicAsset::Resource("compute".to_string()),
+                amount: 12,
+                risk_class: StakeRiskClass::Safe,
+                created_at_ms: 1,
+                lock_duration_ms: 10,
+                unlock_at_ms: 11,
+                status: StakeStatus::Active,
+                unstake_requested_at_ms: None,
+                withdrawable_at_ms: None,
+                pending_penalty: 0,
+                rewards_accrued: 0,
+                rewards_claimed: 0,
+                rewards_by_source: BTreeMap::new(),
+                withdrawn_amount: 0,
+                slashed_total: 0,
+                slash_history: Vec::new(),
+                early_exit_count: 0,
+                version: 1,
+            },
+        );
+        state.projections.insert(
+            "projection-one".to_string(),
+            ProjectionPosition {
+                projection_id: "projection-one".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                asset: EconomicAsset::Token("token-a".to_string()),
+                principal: 25,
+                payout_wallet_id: "wallet-payout".to_string(),
+                payout_mandate: ProjectionPayoutMandate::default(),
+                created_at_ms: 1,
+                settlement_after_ms: 100,
+                max_loss_bps: 1_000,
+                status: ProjectionStatus::Active,
+                loss_amount: 0,
+                gain_amount: 0,
+                outcome_tag: None,
+                outcome_hash: None,
+                outcome_evidence_ref: None,
+                outcome_evidence_hash: None,
+                version: 1,
+            },
+        );
+        state.resource_market_orders.insert(
+            "market-order-one".to_string(),
+            ResourceMarketOrder {
+                order_id: "market-order-one".to_string(),
+                dimension_id: "compute".to_string(),
+                quote_dimension_id: "token".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                side: ResourceMarketSide::Buy,
+                original_amount: 2,
+                remaining_amount: 2,
+                limit_price_base: 3,
+                escrow_wallet_id: "resource_market_escrow::market-order-one".to_string(),
+                created_at_ms: 1,
+                expires_at_ms: 100,
+                status: ResourceMarketOrderStatus::Open,
+                version: 1,
+            },
+        );
+        state.loan_obligations.insert(
+            "loan-one".to_string(),
+            LoanObligationTag {
+                loan_id: "loan-one".to_string(),
+                token_id: "token-a".to_string(),
+                borrower_wallet_id: "wallet-borrower".to_string(),
+                outstanding_amount: 30,
+                unbacked_amount: 0,
+                holdings: BTreeMap::from([("wallet-one".to_string(), 10)]),
+                due_at_ms: Some(500),
+                status: LoanObligationStatus::Active,
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        let account = compute_wallet_account_snapshot(&state, "wallet-one", 10).unwrap();
+        assert_eq!(account.token_balances["token-a"].amount, "100");
+        assert_eq!(account.locked_positions.len(), 3);
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "STAKE"
+                && position.position_id == "stake-one"
+                && position.asset_id == "RESOURCE:compute"
+                && position.amount == "12"
+        }));
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "PROJECTION_ESCROW"
+                && position.position_id == "projection-one"
+                && position.asset_id == "TOKEN:token-a"
+                && position.amount == "25"
+        }));
+        assert!(account.locked_positions.iter().any(|position| {
+            position.kind == "MARKET_ORDER_ESCROW"
+                && position.position_id == "market-order-one"
+                && position.asset_id == "RESOURCE:token"
+                && position.amount == "6"
+        }));
+        assert_eq!(account.loan_obligations.len(), 1);
+        assert_eq!(account.loan_obligations[0].held_amount, "10");
+        assert_eq!(account.loan_obligations[0].total_outstanding, "30");
+        // Locked positions and loan tags are annotations; liquid balances
+        // remain unchanged and must not be subtracted twice by API clients.
+        assert_eq!(account.token_balances["token-a"].amount, "100");
+    }
+
+    #[test]
+    fn one_wallet_holds_multiple_tokens_and_one_shared_resource_vector() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet-one".to_string(),
+            WalletEntity {
+                wallet_id: "wallet-one".to_string(),
+                name: "Wallet One".to_string(),
+                region_id: String::new(),
+                space_id: String::new(),
+                ghost: false,
+                owner_pubkey: "wallet-owner".to_string(),
+                authorized_keys: BTreeMap::new(),
+                approval_threshold: 1,
+                receive_policy: WalletReceivePolicy::Open,
+                created_at_ms: 0,
+                version: 1,
+            },
+        );
+        state
+            .tokens
+            .insert("token-a".to_string(), token("token-a", "AAA"));
+        state
+            .tokens
+            .insert("token-b".to_string(), token("token-b", "BBB"));
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-a", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-a".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(125, 7, 3, 2),
+                updated_at_ms: 10,
+                version: 2,
+            },
+        );
+        state.balances.insert(
+            NetworkLedgerState::balance_key("token-b", "wallet-one"),
+            TokenBalanceRecord {
+                token_id: "token-b".to_string(),
+                wallet_id: "wallet-one".to_string(),
+                vector: TokenVector::new_four(900, 0, 0, 0),
+                updated_at_ms: 11,
+                version: 3,
+            },
+        );
+        state.resource_balances.insert(
+            "wallet-one".to_string(),
+            ResourceVectorBalance {
+                wallet_id: "wallet-one".to_string(),
+                vector: ResourceVector::new_four(50, 40, 30, 20),
+                updated_at_ms: 12,
+                version: 4,
+            },
+        );
+
+        let account = compute_wallet_account_snapshot(&state, "wallet-one", 13).unwrap();
+        assert_eq!(account.wallet_id, "wallet-one");
+        assert_eq!(account.token_balances.len(), 2);
+        assert_eq!(account.token_balances["token-a"].symbol, "AAA");
+        assert_eq!(account.token_balances["token-a"].amount, "125");
+        assert_eq!(
+            account.token_balances["token-a"]
+                .legacy_token_components
+                .get("compute"),
+            Some(&"7".to_string())
+        );
+        assert_eq!(account.token_balances["token-b"].amount, "900");
+        assert_eq!(account.native_token_balance, "50");
+        assert_eq!(
+            account.shared_resources.get("compute"),
+            Some(&"40".to_string())
+        );
+        assert_eq!(
+            account.shared_resources.get("energy"),
+            Some(&"30".to_string())
+        );
+        assert_eq!(
+            account.shared_resources.get("authratio"),
+            Some(&"20".to_string())
+        );
+        assert_eq!(account.token_balance_version, 3);
+        assert_eq!(account.resource_balance_version, 4);
+        assert_eq!(account.resource_updated_at_ms, 12);
+        assert_eq!(account.valuation_time_ms, 13);
+
+        // Per-token legacy coordinates are not included in shared-resource
+        // totals: a client can account for both namespaces without double count.
+        assert_eq!(
+            account.shared_resources.get("compute"),
+            Some(&"40".to_string())
+        );
+        assert_ne!(
+            account.token_balances["token-a"]
+                .legacy_token_components
+                .get("compute"),
+            account.shared_resources.get("compute")
+        );
+    }
 }

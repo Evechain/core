@@ -537,18 +537,28 @@ fn is_local_or_private_ipv6(ip: Ipv6Addr) -> bool {
 }
 
 fn sanitize_filename(raw: &str) -> String {
-    let clean: String = raw
-        .chars()
-        .take(MAX_FILENAME_BYTES)
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
-                ch
+    if raw == "." || raw == ".." {
+        return "content.bin".to_string();
+    }
+
+    let chars: Vec<char> = raw.chars().take(MAX_FILENAME_BYTES).collect();
+    let clean: String = chars
+        .iter()
+        .enumerate()
+        .map(|(index, ch)| {
+            let part_of_dot_segment = *ch == '.'
+                && ((index > 0 && chars[index - 1] == '.') || chars.get(index + 1) == Some(&'.'));
+            if part_of_dot_segment {
+                '_'
+            } else if ch.is_ascii_alphanumeric() || matches!(*ch, '.' | '-' | '_') {
+                *ch
             } else {
                 '_'
             }
         })
         .collect();
-    if clean.is_empty() || clean == "." || clean == ".." {
+
+    if clean.is_empty() {
         "content.bin".to_string()
     } else {
         clean
@@ -594,6 +604,12 @@ mod tests {
             sanitize_filename("../../hello world.txt"),
             "______hello_world.txt"
         );
+        assert_eq!(
+            sanitize_filename(r"..\..\hello world.txt"),
+            "______hello_world.txt"
+        );
+        assert_eq!(sanitize_filename("report..txt"), "report__txt");
+        assert_eq!(sanitize_filename(".hidden.txt"), ".hidden.txt");
         assert_eq!(sanitize_filename(".."), "content.bin");
     }
 }

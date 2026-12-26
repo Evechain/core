@@ -254,6 +254,40 @@ pub fn validate_operation_preconditions_with_policy(
             }
             Ok(())
         }
+        NetworkOperation::TransferTokenVector {
+            token_id,
+            from_wallet_id,
+            to_wallet_id,
+            amount,
+            ..
+        } => {
+            if token_id.trim().is_empty()
+                || from_wallet_id.trim().is_empty()
+                || to_wallet_id.trim().is_empty()
+            {
+                return Err(EvechainError::Validation(
+                    "token_id, source and destination wallets are required".to_string(),
+                ));
+            }
+            if amount.token == 0
+                && amount.compute == 0
+                && amount.energy == 0
+                && amount.auth_ratio_au == 0
+            {
+                return Err(EvechainError::Validation(
+                    "token vector transfer must move at least one dimension".to_string(),
+                ));
+            }
+            if from_wallet_id == to_wallet_id
+                && (amount.compute > 0 || amount.auth_ratio_au > 0 || amount.energy > 0)
+            {
+                return Err(EvechainError::Validation(
+                    "Compute, Energy and AuthRatio vector transfers require distinct wallets"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
         NetworkOperation::UpdateWalletReceivePolicy {
             wallet_id,
             mode,
@@ -404,10 +438,21 @@ pub fn validate_operation_preconditions_with_policy(
             action,
             args,
         } => {
+            // Compute payer selection is signed protocol metadata. The execution
+            // layer removes it before dispatching the entity action, so it must
+            // not consume one of the action's two argument slots here.
+            let has_compute_payer = args.contains_key("compute_payer_wallet_id");
+            let action_argument_count =
+                args.len()
+                    .saturating_sub(if has_compute_payer { 1 } else { 0 });
+            let compute_payer_is_valid = args
+                .get("compute_payer_wallet_id")
+                .is_none_or(|wallet_id| !wallet_id.trim().is_empty());
             if !state.web4_enabled
                 || entity_id.trim().is_empty()
                 || action.trim().is_empty()
-                || args.len() > 2
+                || action_argument_count > 2
+                || !compute_payer_is_valid
                 || args.iter().any(|(key, value)| {
                     key.trim().is_empty() || key.len() > 128 || value.len() > 4096
                 })
@@ -418,15 +463,17 @@ pub fn validate_operation_preconditions_with_policy(
             }
             match action.as_str() {
                 "set_metadata"
-                    if args.len() == 2
+                    if action_argument_count == 2
                         && args.contains_key("key")
                         && args.contains_key("value") =>
                 {
                     Ok(())
                 }
-                "remove_metadata" if args.len() == 1 && args.contains_key("key") => Ok(()),
+                "remove_metadata" if action_argument_count == 1 && args.contains_key("key") => {
+                    Ok(())
+                }
                 "increment_counter"
-                    if args.len() == 2
+                    if action_argument_count == 2
                         && args.contains_key("key")
                         && args.contains_key("delta") =>
                 {
@@ -763,7 +810,7 @@ pub fn validate_operation_preconditions_with_policy(
                         .signers
                         .iter()
                         .find(|current| current.signer_id == signer.signer_id)
-                        .map_or(true, |current| {
+                        .is_none_or(|current| {
                             current.signer_pubkey_hex != signer.signer_pubkey_hex
                                 || current.node_id != signer.node_id
                         })
@@ -819,7 +866,7 @@ pub fn validate_operation_preconditions_with_policy(
             if state
                 .pending_protocol_upgrade
                 .as_ref()
-                .map_or(true, |schedule| {
+                .is_none_or(|schedule| {
                     schedule.upgrade_id != *upgrade_id
                         || schedule.release_manifest_hash != *release_manifest_hash
                 })
@@ -887,6 +934,10 @@ pub fn validate_operation_preconditions_with_policy(
                     "storage proof response requires a 64-byte hex provider signature".to_string(),
                 ));
             }
+            Ok(())
+        }
+        NetworkOperation::VectorEconomy { action } => {
+            action.validate()?;
             Ok(())
         }
         NetworkOperation::NodeHeartbeat {
