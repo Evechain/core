@@ -127,16 +127,19 @@ pub(crate) fn verify_asset_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let token_id = match asset {
-        EconomicAsset::Token(id) => Some(id.as_str()),
-        EconomicAsset::Resource(_) => None,
+    // Keep token IDs in their legacy bare form, but namespace resource dimensions
+    // so a delegated key can allow one resource without accidentally allowing
+    // another dimension (or a token whose ID happens to match the dimension).
+    let asset_scope_id = match asset {
+        EconomicAsset::Token(id) => id.clone(),
+        EconomicAsset::Resource(dimension_id) => format!("RESOURCE:{dimension_id}"),
     };
     verify_wallet_permission(
         state,
         wallet_id,
         actor_pubkey,
         permission,
-        token_id,
+        Some(&asset_scope_id),
         amount,
         timestamp_ms,
     )
@@ -2880,6 +2883,91 @@ pub(crate) fn apply_vector_economy_action_inner(
 mod tests {
     use super::*;
     use crate::state::GenesisConfig;
+
+    #[test]
+    fn delegated_wallet_key_asset_allowlist_scopes_resource_dimensions() {
+        let mut state = test_state();
+        state.wallets.get_mut("wallet_a").unwrap().authorized_keys.insert(
+            "resource-delegate".to_string(),
+            WalletKeyBinding {
+                public_key_hex: "resource-delegate".to_string(),
+                role: "delegate".to_string(),
+                permissions: vec![WalletPermission::Send],
+                allowed_token_ids: vec!["RESOURCE:compute".to_string()],
+                max_amount_per_op: Some(10),
+                expires_at_ms: Some(100),
+                revoked: false,
+                revoked_at_ms: None,
+                pop_nonce: Some("resource-scope-test".to_string()),
+                added_by: "actor".to_string(),
+                added_at_ms: 1,
+            },
+        );
+
+        assert!(verify_asset_permission(
+            &state,
+            &EconomicAsset::Resource("compute".to_string()),
+            "wallet_a",
+            "resource-delegate",
+            WalletPermission::Send,
+            Some(10),
+            10,
+        )
+        .is_ok());
+
+        assert!(matches!(
+            verify_asset_permission(
+                &state,
+                &EconomicAsset::Resource("energy".to_string()),
+                "wallet_a",
+                "resource-delegate",
+                WalletPermission::Send,
+                Some(1),
+                10,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+
+        assert!(matches!(
+            verify_asset_permission(
+                &state,
+                &EconomicAsset::Token("token-a".to_string()),
+                "wallet_a",
+                "resource-delegate",
+                WalletPermission::Send,
+                Some(1),
+                10,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+
+        assert!(matches!(
+            verify_asset_permission(
+                &state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "resource-delegate",
+                WalletPermission::Send,
+                Some(11),
+                10,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+
+        // The same binding is denied at the exact expiry boundary.
+        assert!(matches!(
+            verify_asset_permission(
+                &state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "resource-delegate",
+                WalletPermission::Send,
+                Some(1),
+                100,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+    }
 
     #[test]
     fn common_asset_authorization_rejects_multisig_without_cosignatures() {

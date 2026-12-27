@@ -106,6 +106,8 @@ pub struct WalletKeyBinding {
     pub role: String,
     #[serde(default)]
     pub permissions: Vec<WalletPermission>,
+    /// Backward-compatible asset allowlist: bare token IDs and `RESOURCE:<dimension_id>` selectors.
+    /// An empty list keeps the existing unrestricted-delegate behavior.
     #[serde(default)]
     pub allowed_token_ids: Vec<String>,
     #[serde(default)]
@@ -213,7 +215,7 @@ impl WalletEntity {
         &self,
         pubkey_hex: &str,
         required: WalletPermission,
-        token_id: Option<&str>,
+        asset_scope_id: Option<&str>,
         amount: Option<u128>,
         now_ms: u64,
     ) -> VResult<()> {
@@ -247,10 +249,16 @@ impl WalletEntity {
                 binding.role, self.wallet_id
             )));
         }
-        if let (Some(tid), false) = (token_id, binding.allowed_token_ids.is_empty()) {
-            if !binding.allowed_token_ids.iter().any(|t| t == tid) {
+        if let (Some(asset_scope_id), false) =
+            (asset_scope_id, binding.allowed_token_ids.is_empty())
+        {
+            if !binding
+                .allowed_token_ids
+                .iter()
+                .any(|allowed| allowed == asset_scope_id)
+            {
                 return Err(VNetworkError::Authorization(format!(
-                    "wallet key `{pubkey_hex}` is not permitted for token `{tid}`"
+                    "wallet key `{pubkey_hex}` is not permitted for asset scope `{asset_scope_id}`"
                 )));
             }
         }

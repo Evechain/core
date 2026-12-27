@@ -45,6 +45,8 @@ await client.submitOperation({
 
 Wallet-key authorization is proof-of-possession based when the selected authorization path requires it. The public key alone does not prove control of the private key. Generate the canonical wallet PoP with the SDK and protect the key used to sign it.
 
+`allowed_token_ids` is retained as the wire-compatible name for delegated asset scopes. Bare entries continue to scope token IDs; resource dimensions use the explicit `RESOURCE:<dimension_id>` form (for example, `RESOURCE:compute`). When the list is non-empty, a delegated key may spend only the listed token IDs or resource dimensions. Key rotation preserves the complete allowlist. An empty list retains the legacy unrestricted asset-scope behavior; use it only when that is intended.
+
 ## Participant scopes and membership
 
 | Operation | Required payload fields | Optional/defaulted fields |
