@@ -4379,10 +4379,7 @@ mod gossip_rate_limit_tests {
             schedule_gossip_retry_at(0, expires_at, start),
             start + Duration::from_millis(500)
         );
-        assert_eq!(
-            initial_gossip_retry_at(expires_at),
-            expires_at
-        );
+        assert_eq!(initial_gossip_retry_at(expires_at), expires_at);
 
         let attempt_one = next_gossip_retry(
             0,
@@ -4418,7 +4415,11 @@ mod gossip_rate_limit_tests {
         .unwrap();
         assert_eq!(attempt_three, MAX_GOSSIP_DIRECT_RETRIES);
         assert_eq!(
-            schedule_gossip_retry_at(attempt_three, expires_at, start + Duration::from_millis(5_500)),
+            schedule_gossip_retry_at(
+                attempt_three,
+                expires_at,
+                start + Duration::from_millis(5_500)
+            ),
             expires_at
         );
         assert!(next_gossip_retry(attempt_three, expires_at, expires_at).is_none());
