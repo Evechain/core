@@ -2834,7 +2834,7 @@ async fn run_node_loop(
                                         .pending_gossip_deliveries
                                         .lock()
                                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    match classify_gossip_delivery_ack(*accepted, &message) {
+                                    match classify_gossip_delivery_ack(*accepted, message) {
                                         GossipDeliveryAck::Accepted | GossipDeliveryAck::Stale => {
                                             pending.remove(&request_id);
                                         }
