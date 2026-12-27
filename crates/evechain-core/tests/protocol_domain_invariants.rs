@@ -7,6 +7,7 @@ use evechain_core::identity::{
 use evechain_core::ledger::build_ledger_proof_report;
 use evechain_core::loans::apply_execute_loan;
 use evechain_core::replay::apply_event_to_state;
+use evechain_core::snapshot::CertifiedCheckpoint;
 use evechain_core::state::GenesisConfig;
 use evechain_core::supply::verify_token_supply_conservation;
 use evechain_core::token::{
@@ -160,6 +161,12 @@ fn commit_operation(
 }
 
 fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
+    setup_test_engine_for_protocol(PROTOCOL_VERSION)
+}
+
+fn setup_test_engine_for_protocol(
+    protocol_version: &str,
+) -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
     let val_kp = KeypairMaterial::generate("signer");
     let policy = DrainPolicy::new(
         ScopeDrainRate::ConfiguredBps(0),
@@ -168,7 +175,7 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
         ScopeDrainRate::ConfiguredBps(200),
     )
     .unwrap();
-    let genesis = GenesisConfig::for_profile(
+    let mut genesis = GenesisConfig::for_profile(
         NetworkProfile::Sandbox,
         "vector-sandbox-invariants",
         "Invariant Test Network",
@@ -182,6 +189,7 @@ fn setup_test_engine() -> (ProtocolEngine, KeypairMaterial, KeypairMaterial) {
         }],
     )
     .with_drain_policy(policy);
+    genesis.protocol_version = protocol_version.to_string();
     let mut engine = ProtocolEngine::new(genesis);
 
     let owner_kp = KeypairMaterial::generate("owner");
@@ -1975,4 +1983,119 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     assert_eq!(receiver.vector, TokenVector::new_four(0, 40, 3, 40));
     assert!(verify_token_supply_conservation(&engine.state, &token_id).unwrap());
     assert!(engine.verify_replay().unwrap().valid);
+}
+ 
+#[test]
+fn certified_checkpoints_follow_the_authenticated_protocol_upgrade_boundary() {
+    let (mut engine, val_kp, owner_kp) = setup_test_engine_for_protocol(LEGACY_PROTOCOL_VERSION);
+    let mut nonce = fresh_test_nonce();
+    let mut timestamp_ms = 10_000u64;
+    let activation_height = engine.state.height + 3;
+    let release_manifest_hash = compiled_release_manifest_hash();
+    let mut schedule = ProtocolUpgradeSchedule {
+        upgrade_id: String::new(),
+        network_id: engine.state.network_id.clone(),
+        from_protocol_version: LEGACY_PROTOCOL_VERSION.to_string(),
+        to_protocol_version: PROTOCOL_VERSION.to_string(),
+        release_manifest_hash: release_manifest_hash.clone(),
+        migration_digest: LEGACY_PROJECTION_MANDATE_MIGRATION_DIGEST.to_string(),
+        scheduled_height: engine.state.height + 1,
+        activation_height,
+    };
+    schedule.upgrade_id = schedule.compute_id().unwrap();
+
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut timestamp_ms,
+        "schedule_upgrade",
+        NetworkOperation::ScheduleProtocolUpgrade {
+            schedule: schedule.clone(),
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut timestamp_ms,
+        "advance_upgrade",
+        NetworkOperation::CreateSpace {
+            name: "UpgradeBoundarySpace".to_string(),
+            visibility: "public".to_string(),
+            ghost: false,
+        },
+    );
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut timestamp_ms,
+        "activate_upgrade",
+        NetworkOperation::ActivateProtocolUpgrade {
+            upgrade_id: schedule.upgrade_id.clone(),
+            release_manifest_hash: release_manifest_hash.clone(),
+        },
+    );
+
+    assert_eq!(engine.state.height, activation_height);
+    assert_eq!(engine.state.protocol_version, PROTOCOL_VERSION);
+    let activation_qc = engine
+        .state
+        .certificates
+        .values()
+        .max_by_key(|certificate| certificate.height)
+        .cloned()
+        .unwrap();
+    assert_eq!(activation_qc.height, activation_height);
+    // The activation proposal is signed under the pre-upgrade rules; the
+    // committed post-state is already running the new protocol.
+    assert_eq!(activation_qc.protocol_version, LEGACY_PROTOCOL_VERSION);
+    let activation_checkpoint = CertifiedCheckpoint::build(
+        &engine.state,
+        &activation_qc,
+        &activation_qc.proposal_digest,
+        &activation_qc.parent_commitment,
+        timestamp_ms,
+    )
+    .unwrap();
+    activation_checkpoint.verify(&engine.genesis).unwrap();
+
+    commit_operation(
+        &mut engine,
+        &val_kp,
+        &owner_kp,
+        &mut nonce,
+        &mut timestamp_ms,
+        "post_upgrade",
+        NetworkOperation::CreateSpace {
+            name: "PostUpgradeSpace".to_string(),
+            visibility: "public".to_string(),
+            ghost: false,
+        },
+    );
+    let post_upgrade_qc = engine
+        .state
+        .certificates
+        .values()
+        .max_by_key(|certificate| certificate.height)
+        .cloned()
+        .unwrap();
+    assert_eq!(post_upgrade_qc.protocol_version, PROTOCOL_VERSION);
+    let post_upgrade_checkpoint = CertifiedCheckpoint::build(
+        &engine.state,
+        &post_upgrade_qc,
+        &post_upgrade_qc.proposal_digest,
+        &post_upgrade_qc.parent_commitment,
+        timestamp_ms,
+    )
+    .unwrap();
+    post_upgrade_checkpoint.verify(&engine.genesis).unwrap();
+
+    let mut forged_checkpoint = post_upgrade_checkpoint;
+    forged_checkpoint.protocol_version = LEGACY_PROTOCOL_VERSION.to_string();
+    assert!(forged_checkpoint.verify(&engine.genesis).is_err());
 }
