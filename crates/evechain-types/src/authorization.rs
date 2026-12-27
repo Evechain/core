@@ -145,7 +145,12 @@ mod wallet_view_request_tests {
 
     fn fresh_test_nonce() -> u64 {
         let mut rng = rand_core::OsRng;
-        rand_core::RngCore::next_u32(&mut rng) as u64 + 1
+        loop {
+            let nonce = rand_core::RngCore::next_u64(&mut rng);
+            if nonce != 0 {
+                return nonce;
+            }
+        }
     }
 
     #[test]
