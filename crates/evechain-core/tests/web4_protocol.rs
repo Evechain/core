@@ -438,11 +438,7 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         .get(compute_payer_wallet)
         .unwrap()
         .clone();
-    let replay_seed_ungranted_wallet = state
-        .wallets
-        .get(ungranted_compute_payer)
-        .unwrap()
-        .clone();
+    let replay_seed_ungranted_wallet = state.wallets.get(ungranted_compute_payer).unwrap().clone();
 
     apply_network_operation_with_genesis(
         &mut state,
