@@ -3320,32 +3320,41 @@ mod loan_obligation_tests {
             },
         );
 
+        let overdue_loan = VLoanEntity {
+            loan_id: "overdue-resource-counterparty".to_string(),
+            name: "overdue-resource-counterparty".to_string(),
+            token_id: "token_1".to_string(),
+            collateral_token_id: "token_1".to_string(),
+            lender_wallet_id: "wallet_sender".to_string(),
+            borrower_wallet_id: "wallet_receiver".to_string(),
+            lender_pubkey: "sender-owner".to_string(),
+            borrower_pubkey: "receiver-owner".to_string(),
+            principal: 1_000,
+            disbursed_amount: 1_000,
+            obligations_recovered: 0,
+            collateral_locked: 0,
+            repaid_amount: 0,
+            accrued_interest: 0,
+            interest_bps: 0,
+            maturity_at_ms: Some(900),
+            defaulted: false,
+            repayment_history: Vec::new(),
+            status: LoanStatus::Active,
+            creator_pubkey: "sender-owner".to_string(),
+            created_at_ms: 1,
+            version: 1,
+        };
+        state
+            .loans
+            .insert(overdue_loan.loan_id.clone(), overdue_loan.clone());
+
+        let mut second_overdue_loan = overdue_loan;
+        second_overdue_loan.loan_id = "overdue-resource-counterparty-2".to_string();
+        second_overdue_loan.name = "overdue-resource-counterparty-2".to_string();
+        second_overdue_loan.maturity_at_ms = Some(901);
         state.loans.insert(
-            "overdue-resource-counterparty".to_string(),
-            VLoanEntity {
-                loan_id: "overdue-resource-counterparty".to_string(),
-                name: "overdue-resource-counterparty".to_string(),
-                token_id: "token_1".to_string(),
-                collateral_token_id: "token_1".to_string(),
-                lender_wallet_id: "wallet_sender".to_string(),
-                borrower_wallet_id: "wallet_receiver".to_string(),
-                lender_pubkey: "sender-owner".to_string(),
-                borrower_pubkey: "receiver-owner".to_string(),
-                principal: 1_000,
-                disbursed_amount: 1_000,
-                obligations_recovered: 0,
-                collateral_locked: 0,
-                repaid_amount: 0,
-                accrued_interest: 0,
-                interest_bps: 0,
-                maturity_at_ms: Some(900),
-                defaulted: false,
-                repayment_history: Vec::new(),
-                status: LoanStatus::Active,
-                creator_pubkey: "sender-owner".to_string(),
-                created_at_ms: 1,
-                version: 1,
-            },
+            second_overdue_loan.loan_id.clone(),
+            second_overdue_loan,
         );
 
         let timestamp_ms = 1_000;
