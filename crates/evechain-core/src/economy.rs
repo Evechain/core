@@ -5900,4 +5900,27 @@ mod resource_market_tests {
         assert_eq!(state.resource_balances, before.resource_balances);
         assert_eq!(state.events, before.events);
     }
+
+    #[test]
+    fn wallet_admin_operations_reject_multisig_without_cosignatures() {
+        let mut state = test_state();
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .approval_threshold = 2;
+        let before = state.clone();
+
+        let result = crate::wallet::apply_update_wallet_receive_policy(
+            &mut state,
+            "wallet_a",
+            "FROZEN",
+            &[],
+            "actor",
+            3,
+        );
+
+        assert!(matches!(result, Err(EvechainError::Authorization(_))));
+        assert_eq!(state, before);
+    }
 }
