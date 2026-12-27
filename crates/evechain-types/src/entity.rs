@@ -396,10 +396,50 @@ pub struct AuthRatioProfile {
     pub calculated_at_ms: u64,
 }
 
+/// Current deterministic wallet-reputation scoring policy. Increment whenever
+/// evidence selection, weighting, decay, confidence, or penalties change.
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 2;
+/// Version of the immutable counterparty-reputation event commitment envelope.
+pub const COUNTERPARTY_REPUTATION_COMMITMENT_VERSION: u16 = 1;
+
+/// A consensus-derived, pre-interaction view of a counterparty's wallet trust.
+/// It is attached to the committed interaction event, never accepted as a
+/// caller-supplied score in a signed operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CounterpartyReputationCommitment {
+    pub commitment_version: u16,
+    pub scoring_version: u16,
+    pub wallet_id: String,
+    pub score_bps: u16,
+    pub confidence_bps: u16,
+    pub window_start_ms: u64,
+    pub calculated_at_ms: u64,
+    pub snapshot_hash: String,
+}
+
+impl CounterpartyReputationCommitment {
+    pub fn validate(&self) -> VResult<()> {
+        if self.commitment_version != COUNTERPARTY_REPUTATION_COMMITMENT_VERSION
+            || self.scoring_version != WALLET_REPUTATION_POLICY_VERSION
+            || self.wallet_id.trim().is_empty()
+            || self.score_bps > 10_000
+            || self.confidence_bps > 10_000
+            || self.window_start_ms > self.calculated_at_ms
+            || self.snapshot_hash.len() != 64
+            || !self.snapshot_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(VNetworkError::Validation(
+                "counterparty reputation commitment has an unsupported version or invalid bounds"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Versioned wallet-level trust view derived only from committed ledger
 /// evidence. Scores are expressed in both integer percent and basis points;
 /// confidence is separate so an empty history is not confused with proof.
-pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletReputationSnapshot {

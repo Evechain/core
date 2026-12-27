@@ -380,23 +380,27 @@ pub(crate) fn apply_protocol_settlement_transfer(
 }
 
 fn verify_vector_transfer_permission(
-    wallet: &WalletEntity,
+    state: &NetworkLedgerState,
+    wallet_id: &str,
     pubkey_hex: &str,
     permission: WalletPermission,
     token_id: &str,
     amount: TokenVector,
     timestamp_ms: u64,
 ) -> EResult<()> {
+    let asset = EconomicAsset::Token(token_id.to_string());
     for component in [
         amount.token,
         amount.compute,
         amount.energy,
         amount.auth_ratio_au,
     ] {
-        wallet.verify_permission(
+        crate::economy::verify_asset_key_permission(
+            state,
+            &asset,
+            wallet_id,
             pubkey_hex,
             permission,
-            Some(token_id),
             Some(component),
             timestamp_ms,
         )?;
@@ -478,6 +482,15 @@ fn execute_transfer_internal_inner(
     let to_wallet = verify_wallet_exists(state, to_wallet_ref)?.clone();
 
     let same_wallet = from_wallet.wallet_id == to_wallet.wallet_id;
+    let counterparty_commitment = if !same_wallet && !is_protocol_settlement {
+        Some(crate::loans::compute_counterparty_reputation_commitment(
+            state,
+            &to_wallet.wallet_id,
+            timestamp_ms,
+        )?)
+    } else {
+        None
+    };
     let transfer_vector =
         extra_dimensions.unwrap_or_else(|| TokenVector::new_four(amount, 0, 0, 0));
     if transfer_vector.token != amount {
@@ -507,7 +520,8 @@ fn execute_transfer_internal_inner(
         )?;
     } else {
         verify_vector_transfer_permission(
-            &from_wallet,
+            state,
+            &from_wallet.wallet_id,
             actor_pubkey,
             WalletPermission::Send,
             &token.token_id,
@@ -516,7 +530,8 @@ fn execute_transfer_internal_inner(
         )?;
         if same_wallet {
             verify_vector_transfer_permission(
-                &from_wallet,
+                state,
+                &from_wallet.wallet_id,
                 actor_pubkey,
                 WalletPermission::Receive,
                 &token.token_id,
@@ -552,7 +567,8 @@ fn execute_transfer_internal_inner(
         approvers.insert(actor_pubkey.to_string());
         for (signer_pk, sig_hex) in cosignatures {
             verify_vector_transfer_permission(
-                &from_wallet,
+                state,
+                &from_wallet.wallet_id,
                 signer_pk,
                 WalletPermission::Send,
                 &token.token_id,
@@ -845,6 +861,7 @@ fn execute_transfer_internal_inner(
             "net_received": net_received.to_string(),
             "from_vector_after": after_from.vector.as_array(),
             "to_vector_after": after_to.vector.as_array(),
+            "counterparty_reputation_commitment": counterparty_commitment,
         }),
         before_hash,
         after_hash,

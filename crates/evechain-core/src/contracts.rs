@@ -498,10 +498,12 @@ fn apply_execute_contract_inner(
                     }
                 }
             }
-            from_wallet.verify_permission(
+            verify_asset_permission(
+                state,
+                &EconomicAsset::Token(token.token_id.clone()),
+                &from_wallet.wallet_id,
                 actor_pubkey,
                 WalletPermission::ContractInteract,
-                Some(&token.token_id),
                 Some(amount),
                 timestamp_ms,
             )?;

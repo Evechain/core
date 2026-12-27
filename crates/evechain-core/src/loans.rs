@@ -51,6 +51,11 @@ pub fn move_loan_escrow_balance(
 }
 
 const AUTH_RATIO_WINDOW_MS: u64 = 90 * 24 * 60 * 60 * 1_000;
+pub const WALLET_REPUTATION_WINDOW_MS: u64 = AUTH_RATIO_WINDOW_MS;
+const COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS: u16 = 500;
+const COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS: u16 = 5_000;
+const COUNTERPARTY_RISK_MAX_PENALTY_BPS: u128 = 100;
+const COUNTERPARTY_RISK_WINDOW_CAP_BPS: u128 = 1_000;
 /// Token-denominated or market-valued transfers below this notional do not
 /// manufacture positive reputation activity or counterparty breadth.
 const AUTH_RATIO_MIN_ACTIVITY_NOTIONAL_BASE: u128 = 100;
@@ -216,6 +221,53 @@ pub fn compute_wallet_reputation_snapshot(
     })
 }
 
+/// Builds the event commitment for a counterparty from the exact deterministic
+/// pre-interaction ledger state. The caller never supplies a score or confidence.
+pub fn compute_counterparty_reputation_commitment(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    timestamp_ms: u64,
+) -> EResult<CounterpartyReputationCommitment> {
+    let snapshot = compute_wallet_reputation_snapshot(state, wallet_ref, timestamp_ms)?;
+    let snapshot_hash = blake3_hex(&canonical_json_bytes(&snapshot)?);
+    let commitment = CounterpartyReputationCommitment {
+        commitment_version: COUNTERPARTY_REPUTATION_COMMITMENT_VERSION,
+        scoring_version: snapshot.policy_version,
+        wallet_id: snapshot.wallet_id,
+        score_bps: snapshot.score_bps,
+        confidence_bps: snapshot.confidence_bps,
+        window_start_ms: timestamp_ms.saturating_sub(WALLET_REPUTATION_WINDOW_MS),
+        calculated_at_ms: timestamp_ms,
+        snapshot_hash,
+    };
+    commitment.validate()?;
+    Ok(commitment)
+}
+
+/// Recomputes an event's counterparty snapshot from the replay pre-state. A
+/// changed score, confidence, policy version, timestamp, wallet or snapshot
+/// hash invalidates the event before any replay mutation is applied.
+pub fn verify_counterparty_reputation_commitment(
+    state: &NetworkLedgerState,
+    wallet_ref: &str,
+    timestamp_ms: u64,
+    committed_value: &serde_json::Value,
+) -> EResult<()> {
+    let committed: CounterpartyReputationCommitment =
+        serde_json::from_value(committed_value.clone())
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+    committed.validate()?;
+    let expected =
+        compute_counterparty_reputation_commitment(state, wallet_ref, timestamp_ms)?;
+    if committed != expected {
+        return Err(EvechainError::Validation(
+            "counterparty reputation commitment does not match the deterministic pre-state"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Computes the evidence-earned score used only for AuthRatio resource issuance.
 /// This is intentionally distinct from the wallet reputation score: an empty
 /// history starts at 100% trust but earns no emission until verified evidence
@@ -252,6 +304,7 @@ pub fn compute_wallet_auth_ratio_issuance_score_confidence(
             "early_unstake_penalty",
             "projection_penalty",
             "security_penalty",
+            "counterparty_risk_penalty",
         ]
         .iter()
         .map(|key| profile.score_breakdown.get(*key).copied().unwrap_or(0) as u128)
@@ -314,6 +367,9 @@ pub fn compute_auth_ratio_profile(
     // activity across several wallets controlled by the same key adds no breadth.
     let mut external_counterparties = std::collections::BTreeSet::new();
     let mut counterparty_weights = BTreeMap::<String, u128>::new();
+    // One maximum decayed penalty per independent counterparty owner key. This
+    // prevents repeated transfers or Sybil wallet IDs from multiplying risk.
+    let mut counterparty_risk_penalty_weights = BTreeMap::<String, u128>::new();
     let (early_unstake_count, early_unstake_weight_bps) = state
         .events
         .iter()
@@ -551,6 +607,55 @@ pub fn compute_auth_ratio_profile(
         // cannot increase reputation, active days or counterparty breadth.
         let inbound_transfer =
             (token_transfer || resource_transfer) && to == Some(wallet.wallet_id.as_str());
+
+        // Only a wallet that explicitly initiates an economically meaningful
+        // outbound interaction can be affected by the destination's low trust.
+        // Passive receipt, unsolicited dust, and protocol-generated settlements
+        // never lower the receiving wallet's score.
+        let outbound_interaction = (token_transfer || resource_transfer)
+            && from == Some(wallet.wallet_id.as_str())
+            && to.is_some()
+            && transfer_notional_base > 0;
+        if outbound_interaction {
+            if let Some(commitment_value) =
+                event.payload.get("counterparty_reputation_commitment")
+            {
+                let commitment: CounterpartyReputationCommitment =
+                    serde_json::from_value(commitment_value.clone())
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                commitment.validate()?;
+                let recipient_id = to.unwrap_or_default();
+                if commitment.wallet_id != recipient_id
+                    || commitment.calculated_at_ms != event.timestamp_ms
+                {
+                    return Err(EvechainError::Validation(
+                        "counterparty reputation commitment is not bound to the transfer recipient and timestamp"
+                            .to_string(),
+                    ));
+                }
+                if commitment.score_bps < COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS
+                    && commitment.confidence_bps >= COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS
+                {
+                    if let Some(counterparty) = state.wallets.get(recipient_id) {
+                        if counterparty.owner_pubkey != wallet.owner_pubkey {
+                            let deficit = (COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS
+                                - commitment.score_bps) as u128;
+                            let severity = deficit
+                                .saturating_mul(commitment.confidence_bps as u128)
+                                / 500_000;
+                            let bounded = severity.min(COUNTERPARTY_RISK_MAX_PENALTY_BPS);
+                            let weighted = bounded
+                                .saturating_mul(evidence_weight)
+                                / 10_000;
+                            counterparty_risk_penalty_weights
+                                .entry(counterparty.owner_pubkey.clone())
+                                .and_modify(|current| *current = (*current).max(weighted))
+                                .or_insert(weighted);
+                        }
+                    }
+                }
+            }
+        }
         let positive_transfer_evidence = !token_transfer && !resource_transfer
             || (!inbound_transfer
                 && transfer_notional_base >= AUTH_RATIO_MIN_ACTIVITY_NOTIONAL_BASE);
@@ -777,10 +882,16 @@ pub fn compute_auth_ratio_profile(
     let default_penalty = auth_ratio_weighted_points(default_weight_bps, 3_000, 10_000);
     let early_unstake_penalty = auth_ratio_weighted_points(early_unstake_weight_bps, 500, 10_000);
     let security_penalty = auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
+    let counterparty_risk_penalty = counterparty_risk_penalty_weights
+        .values()
+        .copied()
+        .fold(0u128, u128::saturating_add)
+        .min(COUNTERPARTY_RISK_WINDOW_CAP_BPS);
     let penalty = default_penalty
         .saturating_add(early_unstake_penalty)
         .saturating_add(projection_penalty)
-        .saturating_add(security_penalty);
+        .saturating_add(security_penalty)
+        .saturating_add(counterparty_risk_penalty);
     let positive_evidence_score = activity_score
         .saturating_add(breadth_score)
         .saturating_add(repayment_score)
@@ -858,6 +969,10 @@ pub fn compute_auth_ratio_profile(
         (
             "security_penalty".to_string(),
             security_penalty.min(10_000) as u16,
+        ),
+        (
+            "counterparty_risk_penalty".to_string(),
+            counterparty_risk_penalty.min(10_000) as u16,
         ),
     ]);
 
@@ -3010,6 +3125,169 @@ mod loan_obligation_tests {
             reconcile_loan_obligation_delta(&mut state, &previous, &changed_identity, 2).is_err()
         );
         assert!(state.loan_obligations.is_empty());
+    }
+
+    #[test]
+    fn counterparty_commitments_are_pre_state_bound_and_scoring_versioned() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_counterparty".to_string(),
+            test_wallet("wallet_counterparty", "counterparty-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+
+        let commitment = compute_counterparty_reputation_commitment(
+            &state,
+            "wallet_counterparty",
+            1_000,
+        )
+        .unwrap();
+        assert_eq!(commitment.score_bps, 10_000);
+        assert_eq!(commitment.confidence_bps, 0);
+        assert_eq!(commitment.scoring_version, WALLET_REPUTATION_POLICY_VERSION);
+        commitment.validate().unwrap();
+
+        let mut stale = commitment.clone();
+        stale.scoring_version = stale.scoring_version.saturating_sub(1);
+        assert!(stale.validate().is_err());
+
+        let mut tampered = serde_json::to_value(&commitment).unwrap();
+        tampered["score_bps"] = serde_json::json!(9_999);
+        assert!(verify_counterparty_reputation_commitment(
+            &state,
+            "wallet_counterparty",
+            1_000,
+            &tampered,
+        )
+        .is_err());
+
+        let mut wrong_time = commitment.clone();
+        wrong_time.calculated_at_ms = 1_001;
+        assert!(verify_counterparty_reputation_commitment(
+            &state,
+            "wallet_counterparty",
+            1_000,
+            &serde_json::to_value(wrong_time).unwrap(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn accepted_low_trust_interaction_is_bounded_deduplicated_and_never_poisoned_by_inbound_receipt() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_sender".to_string(),
+            test_wallet("wallet_sender", "sender-owner"),
+        );
+        state.wallets.insert(
+            "wallet_receiver".to_string(),
+            test_wallet("wallet_receiver", "receiver-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+
+        for (loan_id, maturity_at_ms) in [("overdue-a", 900), ("overdue-b", 901)] {
+            state.loans.insert(
+                loan_id.to_string(),
+                VLoanEntity {
+                    loan_id: loan_id.to_string(),
+                    name: loan_id.to_string(),
+                    token_id: "token_1".to_string(),
+                    collateral_token_id: "token_1".to_string(),
+                    lender_wallet_id: "wallet_sender".to_string(),
+                    borrower_wallet_id: "wallet_receiver".to_string(),
+                    lender_pubkey: "sender-owner".to_string(),
+                    borrower_pubkey: "receiver-owner".to_string(),
+                    principal: 1_000,
+                    disbursed_amount: 1_000,
+                    obligations_recovered: 0,
+                    collateral_locked: 0,
+                    repaid_amount: 0,
+                    accrued_interest: 0,
+                    interest_bps: 0,
+                    maturity_at_ms: Some(maturity_at_ms),
+                    defaulted: false,
+                    repayment_history: Vec::new(),
+                    status: LoanStatus::Active,
+                    creator_pubkey: "sender-owner".to_string(),
+                    created_at_ms: 1,
+                    version: 1,
+                },
+            );
+        }
+
+        let at = 1_000;
+        let counterparty = compute_counterparty_reputation_commitment(
+            &state,
+            "wallet_receiver",
+            at,
+        )
+        .unwrap();
+        assert!(counterparty.score_bps < COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS);
+        assert!(counterparty.confidence_bps >= COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS);
+
+        let sender_before =
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", at).unwrap();
+        let receiver_before =
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", at).unwrap();
+        assert_eq!(sender_before.score_bps, 10_000);
+
+        let append_transfer = |state: &mut NetworkLedgerState, timestamp_ms: u64,
+                               commitment: &CounterpartyReputationCommitment| {
+            let payload = serde_json::json!({
+                "token_id": "token_1",
+                "from_wallet_id": "wallet_sender",
+                "to_wallet_id": "wallet_receiver",
+                "amount": "1",
+                "net_received": "1",
+                "counterparty_reputation_commitment": commitment,
+            });
+            let sequence = state.events.len() as u64 + 1;
+            let parents = state.latest_event_hash().into_iter().collect();
+            let event = LedgerEvent::build(
+                sequence,
+                parents,
+                &state.network_id,
+                "token_transfer",
+                "token_1",
+                "TOKEN_TRANSFER",
+                "sender-owner",
+                sequence,
+                timestamp_ms,
+                payload,
+                "pre-state",
+                "post-state",
+            )
+            .unwrap();
+            state.events.push(event);
+        };
+
+        append_transfer(&mut state, at, &counterparty);
+        let next_counterparty =
+            compute_counterparty_reputation_commitment(&state, "wallet_receiver", at + 1)
+                .unwrap();
+        append_transfer(&mut state, at + 1, &next_counterparty);
+
+        let sender_after =
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", at + 1).unwrap();
+        let receiver_after =
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", at + 1).unwrap();
+
+        assert!(sender_after.score_bps < sender_before.score_bps);
+        assert_eq!(
+            sender_after.score_breakdown.get("counterparty_risk_penalty"),
+            Some(&1)
+        );
+        assert_eq!(
+            receiver_after.score_bps,
+            receiver_before.score_bps,
+            "passive receipt must not alter the receiving wallet's reputation"
+        );
+        assert_eq!(
+            receiver_after
+                .score_breakdown
+                .get("counterparty_risk_penalty"),
+            Some(&0)
+        );
     }
 
     fn test_wallet(wallet_id: &str, owner_pubkey: &str) -> WalletEntity {

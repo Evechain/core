@@ -124,6 +124,38 @@ pub(crate) fn verify_wallet_permission(
     Ok(())
 }
 
+fn asset_scope_id(asset: &EconomicAsset) -> String {
+    // Keep token IDs in their legacy bare form, but namespace resource dimensions
+    // so a delegated key cannot confuse a resource with a token of the same name.
+    match asset {
+        EconomicAsset::Token(id) => id.clone(),
+        EconomicAsset::Resource(dimension_id) => format!("RESOURCE:{dimension_id}"),
+    }
+}
+
+/// Common key/asset authorization used by token, resource, contract, loan,
+/// projection and market spend paths. Multisig-capable callers validate their
+/// cosignatures immediately after this per-key check.
+pub(crate) fn verify_asset_key_permission(
+    state: &NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    amount: Option<u128>,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let wallet = verify_wallet_exists(state, wallet_id)?;
+    let scope = asset_scope_id(asset);
+    wallet.verify_permission(
+        actor_pubkey,
+        permission,
+        Some(&scope),
+        amount,
+        timestamp_ms,
+    )
+}
+
 pub(crate) fn verify_asset_permission(
     state: &NetworkLedgerState,
     asset: &EconomicAsset,
@@ -133,22 +165,30 @@ pub(crate) fn verify_asset_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    // Keep token IDs in their legacy bare form, but namespace resource dimensions
-    // so a delegated key can allow one resource without accidentally allowing
-    // another dimension (or a token whose ID happens to match the dimension).
-    let asset_scope_id = match asset {
-        EconomicAsset::Token(id) => id.clone(),
-        EconomicAsset::Resource(dimension_id) => format!("RESOURCE:{dimension_id}"),
-    };
-    verify_wallet_permission(
+    verify_asset_key_permission(
         state,
+        asset,
         wallet_id,
         actor_pubkey,
         permission,
-        Some(&asset_scope_id),
         amount,
         timestamp_ms,
-    )
+    )?;
+    let wallet = verify_wallet_exists(state, wallet_id)?;
+    if matches!(
+        permission,
+        WalletPermission::Send
+            | WalletPermission::Drain
+            | WalletPermission::LoanInteract
+            | WalletPermission::ManageKeys
+    ) && wallet.approval_threshold > 1
+    {
+        return Err(EvechainError::Authorization(format!(
+            "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the operation",
+            wallet.wallet_id, wallet.approval_threshold
+        )));
+    }
+    Ok(())
 }
 
 /// Verifies the payout-wallet approvals that authorize a projection to
@@ -179,10 +219,12 @@ fn verify_projection_payout_mandate(
                 "projection payout mandate contains a duplicate wallet approver".to_string(),
             ));
         }
-        payout_wallet.verify_permission(
+        verify_asset_key_permission(
+            state,
+            &mandate.asset,
+            &payout_wallet.wallet_id,
             public_key,
             WalletPermission::Send,
-            token_id,
             Some(mandate.max_gain),
             timestamp_ms,
         )?;
@@ -221,10 +263,12 @@ fn verify_projection_settlement_approvals(
                 "projection settlement contains a duplicate payout-wallet approver".to_string(),
             ));
         }
-        wallet.verify_permission(
+        verify_asset_key_permission(
+            state,
+            &projection.asset,
+            &wallet.wallet_id,
             public_key,
             WalletPermission::Send,
-            token_id,
             Some(outcome.gain),
             timestamp_ms,
         )?;
@@ -1080,6 +1124,7 @@ fn economic_event(
     actor_pubkey: &str,
     timestamp_ms: u64,
     before_hash: String,
+    counterparty_commitment: Option<&CounterpartyReputationCommitment>,
 ) -> EResult<LedgerEvent> {
     state.logical_clock = state
         .logical_clock
@@ -1090,6 +1135,12 @@ fn economic_event(
         .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
     let parents = state.latest_event_hash().into_iter().collect();
     let after_hash = economic_state_hash(state)?;
+    let mut payload = serde_json::json!({ "action": action });
+    if let Some(commitment) = counterparty_commitment {
+        payload["counterparty_reputation_commitment"] =
+            serde_json::to_value(commitment)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+    }
     let event = LedgerEvent::build(
         sequence,
         parents,
@@ -1100,7 +1151,7 @@ fn economic_event(
         actor_pubkey,
         state.logical_clock,
         timestamp_ms,
-        serde_json::json!({ "action": action }),
+        payload,
         before_hash,
         after_hash,
     )?;
@@ -1267,9 +1318,30 @@ pub fn apply_vector_economy_action(
     action.validate()?;
     let mut staged = state.clone();
     let before_hash = economic_state_hash(&staged)?;
+    let counterparty_commitment = match action {
+        VectorEconomyAction::TransferResource {
+            from_wallet_id,
+            to_wallet_id,
+            ..
+        } if from_wallet_id != to_wallet_id => Some(
+            crate::loans::compute_counterparty_reputation_commitment(
+                &staged,
+                to_wallet_id,
+                timestamp_ms,
+            )?,
+        ),
+        _ => None,
+    };
     apply_vector_economy_action_inner(&mut staged, action, actor_pubkey, timestamp_ms)?;
     crate::supply::verify_all_economic_supply_conservation(&staged)?;
-    let event = economic_event(&mut staged, action, actor_pubkey, timestamp_ms, before_hash)?;
+    let event = economic_event(
+        &mut staged,
+        action,
+        actor_pubkey,
+        timestamp_ms,
+        before_hash,
+        counterparty_commitment.as_ref(),
+    )?;
     *state = staged;
     Ok(event)
 }
@@ -1326,6 +1398,26 @@ pub fn replay_vector_economy_event(
         ));
     }
 
+    if let Some(value) = event.payload.get("counterparty_reputation_commitment") {
+        let to_wallet_id = match &action {
+            VectorEconomyAction::TransferResource { to_wallet_id, .. } => {
+                Some(to_wallet_id.as_str())
+            }
+            _ => None,
+        };
+        let expected_wallet = to_wallet_id.ok_or_else(|| {
+            EvechainError::Validation(
+                "counterparty reputation commitment is attached to a non-transfer action"
+                    .to_string(),
+            )
+        })?;
+        crate::loans::verify_counterparty_reputation_commitment(
+            &staged,
+            expected_wallet,
+            event.timestamp_ms,
+            value,
+        )?;
+    }
     validate_projection_protocol_semantics(&staged.protocol_version, &action)?;
     action.validate()?;
     apply_vector_economy_action_inner(

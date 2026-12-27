@@ -189,14 +189,12 @@ fn verify_wallet_economic_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = state
-        .wallets
-        .get(wallet_id)
-        .ok_or_else(|| EvechainError::NotFound(format!("wallet {wallet_id} not found")))?;
-    wallet.verify_permission(
+    crate::economy::verify_asset_permission(
+        state,
+        &EconomicAsset::Token(token_id.to_string()),
+        wallet_id,
         actor_pubkey,
         WalletPermission::ContractInteract,
-        Some(token_id),
         amount,
         timestamp_ms,
     )
