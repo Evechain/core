@@ -101,7 +101,13 @@ pub(crate) fn verify_wallet_permission(
     timestamp_ms: u64,
 ) -> EResult<()> {
     let wallet = verify_wallet_exists(state, wallet_id)?;
-    wallet.verify_permission(actor_pubkey, permission, asset_scope_id, amount, timestamp_ms)?;
+    wallet.verify_permission(
+        actor_pubkey,
+        permission,
+        asset_scope_id,
+        amount,
+        timestamp_ms,
+    )?;
     if matches!(
         permission,
         WalletPermission::Send
@@ -2943,7 +2949,10 @@ mod tests {
             10,
         )
         .unwrap();
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 90);
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            90
+        );
 
         // A different resource dimension is rejected before its balance changes.
         let energy_before = state.resource_balances["wallet_a"].vector.get("energy");
