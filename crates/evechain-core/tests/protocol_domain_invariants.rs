@@ -1984,7 +1984,7 @@ fn test_full_token_vector_transfer_moves_auth_ratio_and_energy_with_replay() {
     assert!(verify_token_supply_conservation(&engine.state, &token_id).unwrap());
     assert!(engine.verify_replay().unwrap().valid);
 }
- 
+
 #[test]
 fn certified_checkpoints_follow_the_authenticated_protocol_upgrade_boundary() {
     let (mut engine, val_kp, owner_kp) = setup_test_engine_for_protocol(LEGACY_PROTOCOL_VERSION);

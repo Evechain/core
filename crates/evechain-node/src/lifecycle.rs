@@ -3948,19 +3948,12 @@ fn gossip_outbox_capacity_available(
             .is_some_and(|total| total <= MAX_PENDING_GOSSIP_DELIVERY_BYTES)
 }
 
-fn next_gossip_retry(
-    attempts: u8,
-    expires_at: Instant,
-    now: Instant,
-) -> Option<(u8, Instant)> {
+fn next_gossip_retry(attempts: u8, expires_at: Instant, now: Instant) -> Option<(u8, Instant)> {
     if now >= expires_at || attempts >= MAX_GOSSIP_DIRECT_RETRIES {
         return None;
     }
     let next_attempt = attempts.checked_add(1)?;
-    Some((
-        next_attempt,
-        now + gossip_direct_retry_delay(next_attempt),
-    ))
+    Some((next_attempt, now + gossip_direct_retry_delay(next_attempt)))
 }
 
 /// Retries direct proposal/support/certificate delivery under a strict cap and TTL.
@@ -4355,7 +4348,10 @@ mod gossip_rate_limit_tests {
         let start = Instant::now();
         let expires_at = start + GOSSIP_DIRECT_TTL;
 
-        assert_eq!(initial_gossip_retry_at(start), start + Duration::from_millis(500));
+        assert_eq!(
+            initial_gossip_retry_at(start),
+            start + Duration::from_millis(500)
+        );
         assert_eq!(gossip_direct_retry_delay(0), Duration::from_millis(500));
         assert_eq!(gossip_direct_retry_delay(1), Duration::from_millis(1_000));
         assert_eq!(gossip_direct_retry_delay(2), Duration::from_millis(2_000));
