@@ -147,13 +147,7 @@ pub(crate) fn verify_asset_key_permission(
 ) -> EResult<()> {
     let wallet = verify_wallet_exists(state, wallet_id)?;
     let scope = asset_scope_id(asset);
-    wallet.verify_permission(
-        actor_pubkey,
-        permission,
-        Some(&scope),
-        amount,
-        timestamp_ms,
-    )
+    wallet.verify_permission(actor_pubkey, permission, Some(&scope), amount, timestamp_ms)
 }
 
 pub(crate) fn verify_asset_permission(
@@ -1129,9 +1123,8 @@ fn economic_event(
     let after_hash = economic_state_hash(state)?;
     let mut payload = serde_json::json!({ "action": action });
     if let Some(commitment) = counterparty_commitment {
-        payload["counterparty_reputation_commitment"] =
-            serde_json::to_value(commitment)
-                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+        payload["counterparty_reputation_commitment"] = serde_json::to_value(commitment)
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
     }
     let event = LedgerEvent::build(
         sequence,
@@ -1315,13 +1308,13 @@ pub fn apply_vector_economy_action(
             from_wallet_id,
             to_wallet_id,
             ..
-        } if from_wallet_id != to_wallet_id => Some(
-            crate::loans::compute_counterparty_reputation_commitment(
+        } if from_wallet_id != to_wallet_id => {
+            Some(crate::loans::compute_counterparty_reputation_commitment(
                 &staged,
                 to_wallet_id,
                 timestamp_ms,
-            )?,
-        ),
+            )?)
+        }
         _ => None,
     };
     apply_vector_economy_action_inner(&mut staged, action, actor_pubkey, timestamp_ms)?;

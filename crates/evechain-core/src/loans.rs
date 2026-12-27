@@ -100,7 +100,12 @@ fn parse_payload_amount(payload: &serde_json::Value, key: &str) -> u128 {
         .get(key)
         .and_then(|value| value.as_str())
         .and_then(|value| value.parse::<u128>().ok())
-        .or_else(|| payload.get(key).and_then(|value| value.as_u64()).map(u128::from))
+        .or_else(|| {
+            payload
+                .get(key)
+                .and_then(|value| value.as_u64())
+                .map(u128::from)
+        })
         .or_else(|| payload.get(key).and_then(|value| value.as_u128()))
         .unwrap_or(0)
 }
@@ -255,8 +260,7 @@ pub fn verify_counterparty_reputation_commitment(
         serde_json::from_value(committed_value.clone())
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
     committed.validate()?;
-    let expected =
-        compute_counterparty_reputation_commitment(state, wallet_ref, timestamp_ms)?;
+    let expected = compute_counterparty_reputation_commitment(state, wallet_ref, timestamp_ms)?;
     if committed != expected {
         return Err(EvechainError::Validation(
             "counterparty reputation commitment does not match the deterministic pre-state"
@@ -545,11 +549,7 @@ pub fn compute_auth_ratio_profile(
                     .get("collateral_token_id")
                     .and_then(|value| value.as_str())
             })
-            .or_else(|| {
-                payload
-                    .get("dimension_id")
-                    .and_then(|value| value.as_str())
-            });
+            .or_else(|| payload.get("dimension_id").and_then(|value| value.as_str()));
 
         let involves_wallet = [from, to, wallet_field, borrower, lender]
             .into_iter()
@@ -644,14 +644,12 @@ pub fn compute_auth_ratio_profile(
                     if let Some(counterparty) = state.wallets.get(recipient_id) {
                         if counterparty.owner_pubkey != wallet.owner_pubkey {
                             let deficit = (COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS
-                                - commitment.score_bps) as u128;
-                            let severity = deficit
-                                .saturating_mul(commitment.confidence_bps as u128)
-                                / 500_000;
+                                - commitment.score_bps)
+                                as u128;
+                            let severity =
+                                deficit.saturating_mul(commitment.confidence_bps as u128) / 500_000;
                             let bounded = severity.min(COUNTERPARTY_RISK_MAX_PENALTY_BPS);
-                            let weighted = bounded
-                                .saturating_mul(evidence_weight)
-                                / 10_000;
+                            let weighted = bounded.saturating_mul(evidence_weight) / 10_000;
                             counterparty_risk_penalty_weights
                                 .entry(counterparty.owner_pubkey.clone())
                                 .and_modify(|current| *current = (*current).max(weighted))
@@ -3141,12 +3139,9 @@ mod loan_obligation_tests {
         );
         state.tokens.insert("token_1".to_string(), test_token());
 
-        let commitment = compute_counterparty_reputation_commitment(
-            &state,
-            "wallet_counterparty",
-            1_000,
-        )
-        .unwrap();
+        let commitment =
+            compute_counterparty_reputation_commitment(&state, "wallet_counterparty", 1_000)
+                .unwrap();
         assert_eq!(commitment.score_bps, 10_000);
         assert_eq!(commitment.confidence_bps, 0);
         assert_eq!(commitment.scoring_version, WALLET_REPUTATION_POLICY_VERSION);
@@ -3178,7 +3173,8 @@ mod loan_obligation_tests {
     }
 
     #[test]
-    fn accepted_low_trust_interaction_is_bounded_deduplicated_and_never_poisoned_by_inbound_receipt() {
+    fn accepted_low_trust_interaction_is_bounded_deduplicated_and_never_poisoned_by_inbound_receipt(
+    ) {
         let mut state = empty_state();
         state.wallets.insert(
             "wallet_sender".to_string(),
@@ -3221,12 +3217,8 @@ mod loan_obligation_tests {
         }
 
         let at = 1_000;
-        let counterparty = compute_counterparty_reputation_commitment(
-            &state,
-            "wallet_receiver",
-            at,
-        )
-        .unwrap();
+        let counterparty =
+            compute_counterparty_reputation_commitment(&state, "wallet_receiver", at).unwrap();
         assert!(counterparty.score_bps < COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS);
         assert!(counterparty.confidence_bps >= COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS);
 
@@ -3236,40 +3228,41 @@ mod loan_obligation_tests {
             compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", at).unwrap();
         assert_eq!(sender_before.score_bps, 10_000);
 
-        let append_transfer = |state: &mut NetworkLedgerState, timestamp_ms: u64,
-                               commitment: &CounterpartyReputationCommitment| {
-            let payload = serde_json::json!({
-                "token_id": "token_1",
-                "from_wallet_id": "wallet_sender",
-                "to_wallet_id": "wallet_receiver",
-                "amount": "1",
-                "net_received": "1",
-                "counterparty_reputation_commitment": commitment,
-            });
-            let sequence = state.events.len() as u64 + 1;
-            let parents = state.latest_event_hash().into_iter().collect();
-            let event = LedgerEvent::build(
-                sequence,
-                parents,
-                &state.network_id,
-                "token_transfer",
-                "token_1",
-                "TOKEN_TRANSFER",
-                "sender-owner",
-                sequence,
-                timestamp_ms,
-                payload,
-                "pre-state",
-                "post-state",
-            )
-            .unwrap();
-            state.events.push(event);
-        };
+        let append_transfer =
+            |state: &mut NetworkLedgerState,
+             timestamp_ms: u64,
+             commitment: &CounterpartyReputationCommitment| {
+                let payload = serde_json::json!({
+                    "token_id": "token_1",
+                    "from_wallet_id": "wallet_sender",
+                    "to_wallet_id": "wallet_receiver",
+                    "amount": "1",
+                    "net_received": "1",
+                    "counterparty_reputation_commitment": commitment,
+                });
+                let sequence = state.events.len() as u64 + 1;
+                let parents = state.latest_event_hash().into_iter().collect();
+                let event = LedgerEvent::build(
+                    sequence,
+                    parents,
+                    &state.network_id,
+                    "token_transfer",
+                    "token_1",
+                    "TOKEN_TRANSFER",
+                    "sender-owner",
+                    sequence,
+                    timestamp_ms,
+                    payload,
+                    "pre-state",
+                    "post-state",
+                )
+                .unwrap();
+                state.events.push(event);
+            };
 
         append_transfer(&mut state, at, &counterparty);
         let next_counterparty =
-            compute_counterparty_reputation_commitment(&state, "wallet_receiver", at + 1)
-                .unwrap();
+            compute_counterparty_reputation_commitment(&state, "wallet_receiver", at + 1).unwrap();
         append_transfer(&mut state, at + 1, &next_counterparty);
 
         let sender_after =
@@ -3279,12 +3272,13 @@ mod loan_obligation_tests {
 
         assert!(sender_after.score_bps < sender_before.score_bps);
         assert_eq!(
-            sender_after.score_breakdown.get("counterparty_risk_penalty"),
+            sender_after
+                .score_breakdown
+                .get("counterparty_risk_penalty"),
             Some(&1)
         );
         assert_eq!(
-            receiver_after.score_bps,
-            receiver_before.score_bps,
+            receiver_after.score_bps, receiver_before.score_bps,
             "passive receipt must not alter the receiving wallet's reputation"
         );
         assert_eq!(
@@ -3408,7 +3402,9 @@ mod loan_obligation_tests {
                 .unwrap();
         assert!(sender_after.score_bps < sender_before.score_bps);
         assert_eq!(
-            sender_after.score_breakdown.get("counterparty_risk_penalty"),
+            sender_after
+                .score_breakdown
+                .get("counterparty_risk_penalty"),
             Some(&1)
         );
         assert_eq!(receiver_after.score_bps, receiver_before.score_bps);

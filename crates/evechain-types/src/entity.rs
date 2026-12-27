@@ -426,7 +426,10 @@ impl CounterpartyReputationCommitment {
             || self.confidence_bps > 10_000
             || self.window_start_ms > self.calculated_at_ms
             || self.snapshot_hash.len() != 64
-            || !self.snapshot_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !self
+                .snapshot_hash
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(VNetworkError::Validation(
                 "counterparty reputation commitment has an unsupported version or invalid bounds"
