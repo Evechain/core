@@ -3937,6 +3937,17 @@ fn initial_gossip_retry_at(now: Instant) -> Instant {
     now + gossip_direct_retry_delay(0)
 }
 
+fn gossip_outbox_capacity_available(
+    pending_count: usize,
+    pending_bytes: usize,
+    incoming_bytes: usize,
+) -> bool {
+    pending_count < MAX_PENDING_GOSSIP_DELIVERIES
+        && pending_bytes
+            .checked_add(incoming_bytes)
+            .is_some_and(|total| total <= MAX_PENDING_GOSSIP_DELIVERY_BYTES)
+}
+
 fn next_gossip_retry(
     attempts: u8,
     expires_at: Instant,
@@ -4066,11 +4077,7 @@ fn broadcast_gossip_and_direct(
             .values()
             .map(|delivery| delivery.bytes)
             .sum::<usize>();
-        if pending.len() >= MAX_PENDING_GOSSIP_DELIVERIES
-            || pending_bytes
-                .checked_add(direct_bytes)
-                .is_none_or(|total| total > MAX_PENDING_GOSSIP_DELIVERY_BYTES)
-        {
+        if !gossip_outbox_capacity_available(pending.len(), pending_bytes, direct_bytes) {
             metrics
                 .gossip_messages_dead_lettered
                 .fetch_add(1, Ordering::Relaxed);
@@ -4374,6 +4381,27 @@ mod gossip_rate_limit_tests {
         assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
         assert_eq!(GOSSIP_DIRECT_TTL, Duration::from_secs(15));
         assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 256);
+    }
+
+    #[test]
+    fn direct_gossip_outbox_applies_count_byte_and_overflow_backpressure() {
+        assert!(gossip_outbox_capacity_available(0, 0, 1));
+        assert!(gossip_outbox_capacity_available(
+            MAX_PENDING_GOSSIP_DELIVERIES - 1,
+            MAX_PENDING_GOSSIP_DELIVERY_BYTES - 1,
+            1,
+        ));
+        assert!(!gossip_outbox_capacity_available(
+            MAX_PENDING_GOSSIP_DELIVERIES,
+            0,
+            1,
+        ));
+        assert!(!gossip_outbox_capacity_available(
+            0,
+            MAX_PENDING_GOSSIP_DELIVERY_BYTES,
+            1,
+        ));
+        assert!(!gossip_outbox_capacity_available(0, usize::MAX, 1));
     }
 
     #[test]
