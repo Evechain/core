@@ -430,9 +430,10 @@ pub fn apply_authorize_wallet_key(
         None,
         timestamp_ms,
     )?;
-    let has_active_additional_signer = wallet.authorized_keys.iter().any(|(public_key, binding)| {
-        public_key != &wallet.owner_pubkey && binding.is_active_at(timestamp_ms)
-    });
+    let has_active_additional_signer =
+        wallet.authorized_keys.iter().any(|(public_key, binding)| {
+            public_key != &wallet.owner_pubkey && binding.is_active_at(timestamp_ms)
+        });
     if wallet.approval_threshold > 1 && has_active_additional_signer {
         return Err(EvechainError::Authorization(format!(
             "wallet {} requires {} approvals; additional key administration needs wallet co-signatures",
