@@ -419,10 +419,10 @@ pub fn apply_authorize_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    // A multisig wallet must be able to enroll its first additional signer.
-    // The new key's proof-of-possession binds that enrollment to this wallet;
-    // after the first key exists, further key changes fail closed until the
-    // operation supports explicit wallet co-signatures.
+    // The owner must be able to enroll the first additional signer on a
+    // newly created multisig wallet. Wallet creation records the owner in
+    // authorized_keys, so distinguish that bootstrap binding from an
+    // additional active signer.
     wallet.verify_permission(
         actor_pubkey,
         WalletPermission::ManageKeys,
@@ -430,7 +430,10 @@ pub fn apply_authorize_wallet_key(
         None,
         timestamp_ms,
     )?;
-    if wallet.approval_threshold > 1 && !wallet.authorized_keys.is_empty() {
+    let has_active_additional_signer = wallet.authorized_keys.iter().any(|(public_key, binding)| {
+        public_key != &wallet.owner_pubkey && binding.is_active_at(timestamp_ms)
+    });
+    if wallet.approval_threshold > 1 && has_active_additional_signer {
         return Err(EvechainError::Authorization(format!(
             "wallet {} requires {} approvals; additional key administration needs wallet co-signatures",
             wallet.wallet_id, wallet.approval_threshold
