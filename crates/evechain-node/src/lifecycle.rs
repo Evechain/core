@@ -2840,8 +2840,11 @@ async fn run_node_loop(
                                         }
                                         GossipDeliveryAck::Backpressure => {
                                             if let Some(delivery) = pending.get_mut(&request_id) {
-                                                delivery.next_retry_at = Instant::now()
-                                                    + gossip_direct_retry_delay(delivery.attempts);
+                                                delivery.next_retry_at = schedule_gossip_retry_at(
+                                                    delivery.attempts,
+                                                    delivery.expires_at,
+                                                    Instant::now(),
+                                                );
                                             }
                                         }
                                         GossipDeliveryAck::Rejected => {
@@ -2935,8 +2938,11 @@ async fn run_node_loop(
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .get_mut(&request_id)
                         {
-                            delivery.next_retry_at =
-                                Instant::now() + gossip_direct_retry_delay(delivery.attempts);
+                            delivery.next_retry_at = schedule_gossip_retry_at(
+                                delivery.attempts,
+                                delivery.expires_at,
+                                Instant::now(),
+                            );
                         }
                         if let Some(pending) = pending_api_forwards.remove(&request_id) {
                             pending.fail(ApiError::new(
@@ -3933,8 +3939,20 @@ fn gossip_direct_retry_delay(attempts: u8) -> Duration {
     Duration::from_millis(GOSSIP_DIRECT_RETRY_BASE.as_millis() as u64 * multiplier)
 }
 
-fn initial_gossip_retry_at(now: Instant) -> Instant {
-    now + gossip_direct_retry_delay(0)
+/// A newly queued delivery is awaiting its first response. Its retry deadline
+/// remains at expiry until the transport reports a timeout or the peer reports
+/// temporary backpressure; this prevents duplicate sends while a request is in flight.
+fn initial_gossip_retry_at(expires_at: Instant) -> Instant {
+    expires_at
+}
+
+/// Begin the backoff only after a request fails or a peer explicitly asks us to
+/// retry. Clamp the deadline to expiry so the retry loop can dead-letter it safely.
+fn schedule_gossip_retry_at(attempts: u8, expires_at: Instant, now: Instant) -> Instant {
+    if now >= expires_at || attempts >= MAX_GOSSIP_DIRECT_RETRIES {
+        return expires_at;
+    }
+    (now + gossip_direct_retry_delay(attempts)).min(expires_at)
 }
 
 fn gossip_outbox_capacity_available(
@@ -3948,12 +3966,11 @@ fn gossip_outbox_capacity_available(
             .is_some_and(|total| total <= MAX_PENDING_GOSSIP_DELIVERY_BYTES)
 }
 
-fn next_gossip_retry(attempts: u8, expires_at: Instant, now: Instant) -> Option<(u8, Instant)> {
+fn next_gossip_retry(attempts: u8, expires_at: Instant, now: Instant) -> Option<u8> {
     if now >= expires_at || attempts >= MAX_GOSSIP_DIRECT_RETRIES {
         return None;
     }
-    let next_attempt = attempts.checked_add(1)?;
-    Some((next_attempt, now + gossip_direct_retry_delay(next_attempt)))
+    attempts.checked_add(1)
 }
 
 /// Retries direct proposal/support/certificate delivery under a strict cap and TTL.
@@ -3991,8 +4008,7 @@ fn retry_due_gossip_deliveries(
             continue;
         };
 
-        let Some((next_attempt, next_retry_at)) =
-            next_gossip_retry(delivery.attempts, delivery.expires_at, now)
+        let Some(next_attempt) = next_gossip_retry(delivery.attempts, delivery.expires_at, now)
         else {
             metrics
                 .gossip_messages_dead_lettered
@@ -4007,7 +4023,9 @@ fn retry_due_gossip_deliveries(
         };
 
         delivery.attempts = next_attempt;
-        delivery.next_retry_at = next_retry_at;
+        // The retry is now in flight. Do not schedule another one until this
+        // request fails or the peer explicitly replies with backpressure.
+        delivery.next_retry_at = initial_gossip_retry_at(delivery.expires_at);
         let new_request_id = swarm
             .behaviour_mut()
             .sync
@@ -4090,13 +4108,14 @@ fn broadcast_gossip_and_direct(
             .send_request(peer, direct_req.clone());
         pending.insert(
             request_id,
+            let expires_at = now + GOSSIP_DIRECT_TTL;
             PendingGossipDelivery {
                 peer_id: *peer,
                 request: direct_req.clone(),
                 attempts: 0,
                 bytes: direct_bytes,
-                next_retry_at: initial_gossip_retry_at(now),
-                expires_at: now + GOSSIP_DIRECT_TTL,
+                next_retry_at: initial_gossip_retry_at(expires_at),
+                expires_at,
             },
         );
     }
@@ -4348,30 +4367,61 @@ mod gossip_rate_limit_tests {
         let start = Instant::now();
         let expires_at = start + GOSSIP_DIRECT_TTL;
 
-        assert_eq!(
-            initial_gossip_retry_at(start),
-            start + Duration::from_millis(500)
-        );
+        assert_eq!(initial_gossip_retry_at(expires_at), expires_at);
         assert_eq!(gossip_direct_retry_delay(0), Duration::from_millis(500));
         assert_eq!(gossip_direct_retry_delay(1), Duration::from_millis(1_000));
         assert_eq!(gossip_direct_retry_delay(2), Duration::from_millis(2_000));
         assert_eq!(gossip_direct_retry_delay(3), Duration::from_millis(2_000));
 
-        let (attempt_one, retry_one) =
-            next_gossip_retry(0, expires_at, start + Duration::from_millis(500)).unwrap();
+        // An in-flight request does not become retryable merely because its
+        // backoff interval elapsed. A transport failure starts the backoff.
+        assert_eq!(
+            schedule_gossip_retry_at(0, expires_at, start),
+            start + Duration::from_millis(500)
+        );
+        assert_eq!(
+            initial_gossip_retry_at(expires_at),
+            expires_at
+        );
+
+        let attempt_one = next_gossip_retry(
+            0,
+            expires_at,
+            schedule_gossip_retry_at(0, expires_at, start),
+        )
+        .unwrap();
         assert_eq!(attempt_one, 1);
-        assert_eq!(retry_one, start + Duration::from_millis(1_500));
+        let failure_one_at = start + Duration::from_millis(1_000);
+        assert_eq!(
+            schedule_gossip_retry_at(attempt_one, expires_at, failure_one_at),
+            start + Duration::from_millis(2_000)
+        );
 
-        let (attempt_two, retry_two) =
-            next_gossip_retry(attempt_one, expires_at, retry_one).unwrap();
+        let attempt_two = next_gossip_retry(
+            attempt_one,
+            expires_at,
+            schedule_gossip_retry_at(attempt_one, expires_at, failure_one_at),
+        )
+        .unwrap();
         assert_eq!(attempt_two, 2);
-        assert_eq!(retry_two, start + Duration::from_millis(3_500));
+        let failure_two_at = start + Duration::from_millis(3_000);
+        assert_eq!(
+            schedule_gossip_retry_at(attempt_two, expires_at, failure_two_at),
+            start + Duration::from_millis(5_000)
+        );
 
-        let (attempt_three, retry_three) =
-            next_gossip_retry(attempt_two, expires_at, retry_two).unwrap();
+        let attempt_three = next_gossip_retry(
+            attempt_two,
+            expires_at,
+            schedule_gossip_retry_at(attempt_two, expires_at, failure_two_at),
+        )
+        .unwrap();
         assert_eq!(attempt_three, MAX_GOSSIP_DIRECT_RETRIES);
-        assert_eq!(retry_three, start + Duration::from_millis(5_500));
-        assert!(next_gossip_retry(attempt_three, expires_at, retry_three).is_none());
+        assert_eq!(
+            schedule_gossip_retry_at(attempt_three, expires_at, start + Duration::from_millis(5_500)),
+            expires_at
+        );
+        assert!(next_gossip_retry(attempt_three, expires_at, expires_at).is_none());
         assert!(next_gossip_retry(0, expires_at, expires_at).is_none());
 
         assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
