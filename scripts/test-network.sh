@@ -25,6 +25,7 @@ export EVECHAIN_CLI_PASSPHRASE="${EVECHAIN_CLI_PASSPHRASE:-$(python3 -c 'import 
 export EVECHAIN_KEY_PASSPHRASE="${EVECHAIN_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
 PAUSED_NODE_PIDS=()
+PAUSED_NODE_CONFIGS=()
 
 pause_verified_node() {
   local node_idx="$1"
@@ -48,6 +49,7 @@ pause_verified_node() {
   fi
   kill -STOP "$pid"
   PAUSED_NODE_PIDS+=("$pid")
+  PAUSED_NODE_CONFIGS+=("$cfg")
   echo "Paused node $node_idx (pid $pid) without closing its P2P connection."
 }
 
@@ -72,21 +74,41 @@ resume_verified_node() {
     return 1
   fi
   kill -CONT "$pid"
-  local -a remaining=()
-  local paused_pid
-  for paused_pid in "${PAUSED_NODE_PIDS[@]}"; do
-    [[ "$paused_pid" == "$pid" ]] || remaining+=("$paused_pid")
+  local -a remaining_pids=() remaining_configs=()
+  local index paused_pid paused_cfg
+  for index in "${!PAUSED_NODE_PIDS[@]}"; do
+    paused_pid="${PAUSED_NODE_PIDS[$index]}"
+    paused_cfg="${PAUSED_NODE_CONFIGS[$index]}"
+    if [[ "$paused_pid" != "$pid" ]]; then
+      remaining_pids+=("$paused_pid")
+      remaining_configs+=("$paused_cfg")
+    fi
   done
-  PAUSED_NODE_PIDS=("${remaining[@]}")
+  PAUSED_NODE_PIDS=("${remaining_pids[@]}")
+  PAUSED_NODE_CONFIGS=("${remaining_configs[@]}")
   echo "Resumed node $node_idx (pid $pid)."
 }
 
 resume_all_paused_nodes() {
-  local pid
-  for pid in "${PAUSED_NODE_PIDS[@]}"; do
-    kill -CONT "$pid" 2>/dev/null || true
+  local index pid cfg cmdline
+  for index in "${!PAUSED_NODE_PIDS[@]}"; do
+    pid="${PAUSED_NODE_PIDS[$index]}"
+    cfg="${PAUSED_NODE_CONFIGS[$index]}"
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    if [[ -r "/proc/${pid}/cmdline" ]]; then
+      cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+    else
+      cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+    fi
+    if [[ "$cmdline" == *"evechain-node"* && "$cmdline" == *"$cfg"* ]]; then
+      kill -CONT "$pid" 2>/dev/null || true
+    else
+      echo "Refusing cleanup resume for PID $pid: node identity no longer matches $cfg" >&2
+    fi
   done
   PAUSED_NODE_PIDS=()
+  PAUSED_NODE_CONFIGS=()
 }
 
 gossip_metric_total() {
