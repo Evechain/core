@@ -5903,7 +5903,8 @@ mod resource_market_tests {
 
     #[test]
     fn wallet_admin_operations_reject_multisig_without_cosignatures() {
-        let mut state = test_state();
+        let mut state = empty_state();
+        add_wallet(&mut state, "wallet_a", "actor");
         state
             .wallets
             .get_mut("wallet_a")
