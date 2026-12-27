@@ -396,47 +396,6 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
         Err(EvechainError::Authorization(_))
     ));
     assert_eq!(state, before_ungranted_compute);
-
-    // An entity ACT capability is not wallet debit consent. A second wallet
-    // owned by the person but not delegated to this agent must not be charged.
-    let ungranted_compute_payer = "wallet_web4_ungranted_compute_payer";
-    state.wallets.insert(
-        ungranted_compute_payer.to_string(),
-        WalletEntity {
-            wallet_id: ungranted_compute_payer.to_string(),
-            name: "Unpermissioned Compute Payer".to_string(),
-            region_id: String::new(),
-            space_id: String::new(),
-            ghost: false,
-            owner_pubkey: person_key.public_key_hex.clone(),
-            authorized_keys: BTreeMap::new(),
-            approval_threshold: 1,
-            receive_policy: WalletReceivePolicy::Open,
-            created_at_ms: 250,
-            version: 1,
-        },
-    );
-    let before_ungranted_compute = state.clone();
-    let ungranted_compute_result = apply_execute_entity_action(
-        &mut state,
-        organization_id,
-        "increment_counter",
-        &BTreeMap::from([
-            ("key".to_string(), "agent_tasks".to_string()),
-            ("delta".to_string(), "1".to_string()),
-            (
-                "compute_payer_wallet_id".to_string(),
-                ungranted_compute_payer.to_string(),
-            ),
-        ]),
-        &rotated_agent_key.public_key_hex,
-        257,
-    );
-    assert!(matches!(
-        ungranted_compute_result,
-        Err(EvechainError::Authorization(_))
-    ));
-    assert_eq!(state, before_ungranted_compute);
     state
         .entities
         .get_mut(organization_id)
@@ -477,6 +436,11 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     let replay_seed_balance = state
         .resource_balances
         .get(compute_payer_wallet)
+        .unwrap()
+        .clone();
+    let replay_seed_ungranted_wallet = state
+        .wallets
+        .get(ungranted_compute_payer)
         .unwrap()
         .clone();
 
@@ -614,6 +578,10 @@ fn web4_entity_agent_capability_lifecycle_is_authoritative_and_replayable() {
     replayed
         .resource_balances
         .insert(compute_payer_wallet.to_string(), replay_seed_balance);
+    replayed.wallets.insert(
+        ungranted_compute_payer.to_string(),
+        replay_seed_ungranted_wallet,
+    );
     for event in state.events.iter().skip(replay_prefix_event_count) {
         evechain_core::replay::apply_event_to_state(&mut replayed, event)
             .expect("Web4 event replay from fixture checkpoint");
