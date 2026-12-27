@@ -4106,9 +4106,9 @@ fn broadcast_gossip_and_direct(
             .behaviour_mut()
             .sync
             .send_request(peer, direct_req.clone());
+        let expires_at = now + GOSSIP_DIRECT_TTL;
         pending.insert(
             request_id,
-            let expires_at = now + GOSSIP_DIRECT_TTL;
             PendingGossipDelivery {
                 peer_id: *peer,
                 request: direct_req.clone(),
