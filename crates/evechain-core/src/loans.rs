@@ -101,6 +101,7 @@ fn parse_payload_amount(payload: &serde_json::Value, key: &str) -> u128 {
         .and_then(|value| value.as_str())
         .and_then(|value| value.parse::<u128>().ok())
         .or_else(|| payload.get(key).and_then(|value| value.as_u64()).map(u128::from))
+        .or_else(|| payload.get(key).and_then(|value| value.as_u128()))
         .unwrap_or(0)
 }
 
@@ -3286,6 +3287,131 @@ mod loan_obligation_tests {
             receiver_before.score_bps,
             "passive receipt must not alter the receiving wallet's reputation"
         );
+        assert_eq!(
+            receiver_after
+                .score_breakdown
+                .get("counterparty_risk_penalty"),
+            Some(&0)
+        );
+    }
+
+    #[test]
+    fn nested_resource_transfer_commitment_penalizes_only_the_initiating_wallet() {
+        let mut state = empty_state();
+        state.wallets.insert(
+            "wallet_sender".to_string(),
+            test_wallet("wallet_sender", "sender-owner"),
+        );
+        state.wallets.insert(
+            "wallet_receiver".to_string(),
+            test_wallet("wallet_receiver", "receiver-owner"),
+        );
+        state.tokens.insert("token_1".to_string(), test_token());
+        state.resource_dimensions.insert(
+            "compute".to_string(),
+            ResourceDimension {
+                dimension_id: "compute".to_string(),
+                kind: ResourceDimensionKind::Compute,
+                issuer_wallet_id: "wallet_sender".to_string(),
+                max_supply: 1_000,
+                total_supply: 1_000,
+                total_consumed: 0,
+                unit_value_base: 100,
+                market_price_base: None,
+                market_price_updated_at_ms: None,
+                transferable: true,
+                created_at_ms: 1,
+                created_by: "sender-owner".to_string(),
+                version: 1,
+            },
+        );
+
+        state.loans.insert(
+            "overdue-resource-counterparty".to_string(),
+            VLoanEntity {
+                loan_id: "overdue-resource-counterparty".to_string(),
+                name: "overdue-resource-counterparty".to_string(),
+                token_id: "token_1".to_string(),
+                collateral_token_id: "token_1".to_string(),
+                lender_wallet_id: "wallet_sender".to_string(),
+                borrower_wallet_id: "wallet_receiver".to_string(),
+                lender_pubkey: "sender-owner".to_string(),
+                borrower_pubkey: "receiver-owner".to_string(),
+                principal: 1_000,
+                disbursed_amount: 1_000,
+                obligations_recovered: 0,
+                collateral_locked: 0,
+                repaid_amount: 0,
+                accrued_interest: 0,
+                interest_bps: 0,
+                maturity_at_ms: Some(900),
+                defaulted: false,
+                repayment_history: Vec::new(),
+                status: LoanStatus::Active,
+                creator_pubkey: "sender-owner".to_string(),
+                created_at_ms: 1,
+                version: 1,
+            },
+        );
+
+        let timestamp_ms = 1_000;
+        let commitment = compute_counterparty_reputation_commitment(
+            &state,
+            "wallet_receiver",
+            timestamp_ms,
+        )
+        .unwrap();
+        assert!(commitment.score_bps < COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS);
+        assert!(commitment.confidence_bps >= COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS);
+
+        let sender_before =
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms)
+                .unwrap();
+        let receiver_before =
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms)
+                .unwrap();
+
+        let sequence = state.events.len() as u64 + 1;
+        let event = LedgerEvent::build(
+            sequence,
+            state.latest_event_hash().into_iter().collect(),
+            &state.network_id,
+            "vector_economy",
+            "compute",
+            "VEC_ECONOMY_RESOURCE_TRANSFER",
+            "sender-owner",
+            sequence,
+            timestamp_ms,
+            serde_json::json!({
+                "action": {
+                    "op": "TransferResource",
+                    "payload": {
+                        "dimension_id": "compute",
+                        "from_wallet_id": "wallet_sender",
+                        "to_wallet_id": "wallet_receiver",
+                        "amount": 1u128,
+                    }
+                },
+                "counterparty_reputation_commitment": commitment,
+            }),
+            "pre-state",
+            "post-state",
+        )
+        .unwrap();
+        state.events.push(event);
+
+        let sender_after =
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms)
+                .unwrap();
+        let receiver_after =
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms)
+                .unwrap();
+        assert!(sender_after.score_bps < sender_before.score_bps);
+        assert_eq!(
+            sender_after.score_breakdown.get("counterparty_risk_penalty"),
+            Some(&1)
+        );
+        assert_eq!(receiver_after.score_bps, receiver_before.score_bps);
         assert_eq!(
             receiver_after
                 .score_breakdown
