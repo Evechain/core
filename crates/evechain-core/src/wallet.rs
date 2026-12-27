@@ -419,15 +419,23 @@ pub fn apply_authorize_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    crate::economy::verify_wallet_permission(
-        state,
-        &wallet.wallet_id,
+    // A multisig wallet must be able to enroll its first additional signer.
+    // The new key's proof-of-possession binds that enrollment to this wallet;
+    // after the first key exists, further key changes fail closed until the
+    // operation supports explicit wallet co-signatures.
+    wallet.verify_permission(
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
         None,
         timestamp_ms,
     )?;
+    if wallet.approval_threshold > 1 && !wallet.authorized_keys.is_empty() {
+        return Err(EvechainError::Authorization(format!(
+            "wallet {} requires {} approvals; additional key administration needs wallet co-signatures",
+            wallet.wallet_id, wallet.approval_threshold
+        )));
+    }
 
     let clean_pk = new_pubkey.trim();
     let pk_bytes = hex::decode(clean_pk).map_err(|_| {
