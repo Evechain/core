@@ -95,20 +95,17 @@ fn auth_ratio_weighted_amount(amount: u128, weight_bps: u128) -> EResult<u128> {
         .ok_or_else(|| EvechainError::Validation("AuthRatio weighted amount overflow".to_string()))
 }
 
-fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
-    event
-        .payload
+fn parse_payload_amount(payload: &serde_json::Value, key: &str) -> u128 {
+    payload
         .get(key)
         .and_then(|value| value.as_str())
         .and_then(|value| value.parse::<u128>().ok())
-        .or_else(|| {
-            event
-                .payload
-                .get(key)
-                .and_then(|value| value.as_u64())
-                .map(u128::from)
-        })
+        .or_else(|| payload.get(key).and_then(|value| value.as_u64()).map(u128::from))
         .unwrap_or(0)
+}
+
+fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
+    parse_payload_amount(&event.payload, key)
 }
 
 pub fn compute_wallet_auth_ratio_score_confidence(
@@ -546,6 +543,11 @@ pub fn compute_auth_ratio_profile(
                 payload
                     .get("collateral_token_id")
                     .and_then(|value| value.as_str())
+            })
+            .or_else(|| {
+                payload
+                    .get("dimension_id")
+                    .and_then(|value| value.as_str())
             });
 
         let involves_wallet = [from, to, wallet_field, borrower, lender]
@@ -591,9 +593,9 @@ pub fn compute_auth_ratio_profile(
 
         let evidence_weight = auth_ratio_decay_weight_bps(timestamp_ms, event.timestamp_ms);
         let transfer_notional_base = if token_transfer {
-            parse_event_amount(event, "amount")
+            parse_payload_amount(payload, "amount")
         } else if resource_transfer {
-            let amount = parse_event_amount(event, "amount");
+            let amount = parse_payload_amount(payload, "amount");
             let unit_value = event_token
                 .and_then(|dimension_id| state.resource_dimensions.get(dimension_id))
                 .map(|dimension| dimension.effective_unit_value_base_at(timestamp_ms))
@@ -617,8 +619,10 @@ pub fn compute_auth_ratio_profile(
             && to.is_some()
             && transfer_notional_base > 0;
         if outbound_interaction {
-            if let Some(commitment_value) =
-                event.payload.get("counterparty_reputation_commitment")
+            if let Some(commitment_value) = event
+                .payload
+                .get("counterparty_reputation_commitment")
+                .filter(|value| !value.is_null())
             {
                 let commitment: CounterpartyReputationCommitment =
                     serde_json::from_value(commitment_value.clone())

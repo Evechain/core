@@ -1254,7 +1254,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 EvechainError::Validation("drain_fee exceeds transfer amount in event".to_string())
             })?;
 
-            if let Some(commitment) = ev.payload.get("counterparty_reputation_commitment") {
+            if let Some(commitment) = ev
+                .payload
+                .get("counterparty_reputation_commitment")
+                .filter(|value| !value.is_null())
+            {
                 crate::loans::verify_counterparty_reputation_commitment(
                     state,
                     to_wallet_id,

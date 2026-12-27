@@ -208,10 +208,6 @@ fn verify_projection_payout_mandate(
     }
     let payout_wallet = verify_wallet_exists(state, &mandate.payout_wallet_id)?;
     let signing_bytes = mandate.signing_bytes(&state.network_id, &state.protocol_version)?;
-    let token_id = match &mandate.asset {
-        EconomicAsset::Token(token_id) => Some(token_id.as_str()),
-        EconomicAsset::Resource(_) => None,
-    };
     let mut approvers = std::collections::BTreeSet::new();
     for (public_key, signature) in &mandate.approvals {
         if !approvers.insert(public_key.as_str()) {
@@ -252,10 +248,6 @@ fn verify_projection_settlement_approvals(
     let mandate = &projection.payout_mandate;
     let signing_bytes =
         mandate.settlement_signing_bytes(&state.network_id, &state.protocol_version, outcome)?;
-    let token_id = match &projection.asset {
-        EconomicAsset::Token(token_id) => Some(token_id.as_str()),
-        EconomicAsset::Resource(_) => None,
-    };
     let mut approvers = std::collections::BTreeSet::new();
     for (public_key, signature) in approvals {
         if !approvers.insert(public_key.as_str()) {
