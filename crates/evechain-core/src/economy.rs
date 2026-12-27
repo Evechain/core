@@ -2887,22 +2887,27 @@ mod tests {
     #[test]
     fn delegated_wallet_key_asset_allowlist_scopes_resource_dimensions() {
         let mut state = test_state();
-        state.wallets.get_mut("wallet_a").unwrap().authorized_keys.insert(
-            "resource-delegate".to_string(),
-            WalletKeyBinding {
-                public_key_hex: "resource-delegate".to_string(),
-                role: "delegate".to_string(),
-                permissions: vec![WalletPermission::Send],
-                allowed_token_ids: vec!["RESOURCE:compute".to_string()],
-                max_amount_per_op: Some(10),
-                expires_at_ms: Some(100),
-                revoked: false,
-                revoked_at_ms: None,
-                pop_nonce: Some("resource-scope-test".to_string()),
-                added_by: "actor".to_string(),
-                added_at_ms: 1,
-            },
-        );
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .authorized_keys
+            .insert(
+                "resource-delegate".to_string(),
+                WalletKeyBinding {
+                    public_key_hex: "resource-delegate".to_string(),
+                    role: "delegate".to_string(),
+                    permissions: vec![WalletPermission::Send],
+                    allowed_token_ids: vec!["RESOURCE:compute".to_string()],
+                    max_amount_per_op: Some(10),
+                    expires_at_ms: Some(100),
+                    revoked: false,
+                    revoked_at_ms: None,
+                    pop_nonce: Some("resource-scope-test".to_string()),
+                    added_by: "actor".to_string(),
+                    added_at_ms: 1,
+                },
+            );
 
         assert!(verify_asset_permission(
             &state,
