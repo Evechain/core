@@ -588,9 +588,12 @@ pub fn apply_revoke_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    crate::economy::verify_wallet_permission(
-        state,
-        &wallet.wallet_id,
+    // Key revocation is a containment/recovery operation: it only removes
+    // authority and must remain available when a compromised signer cannot
+    // provide the wallet's normal approval threshold. The actor still needs
+    // ManageKeys, but this operation has no wallet-cosignature field and must
+    // not use the economic-action threshold guard.
+    wallet.verify_permission(
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
