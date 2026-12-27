@@ -191,7 +191,8 @@ impl CertifiedCheckpoint {
             || self.state.consensus_parameters_hash != expected_params_hash
         {
             return Err(EvechainError::ProfileMismatch(
-                "checkpoint embedded ledger state metadata does not match its authenticated header".to_string(),
+                "checkpoint embedded ledger state metadata does not match its authenticated header"
+                    .to_string(),
             ));
         }
         if self.height == 0 || self.state.height != self.height {
@@ -212,7 +213,8 @@ impl CertifiedCheckpoint {
         let replay_report = crate::replay::verify_replay_equivalence(&self.state, genesis)?;
         if !replay_report.valid {
             return Err(EvechainError::Storage(
-                "checkpoint ledger state does not match deterministic replay from genesis".to_string(),
+                "checkpoint ledger state does not match deterministic replay from genesis"
+                    .to_string(),
             ));
         }
 
