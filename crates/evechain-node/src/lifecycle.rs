@@ -2834,20 +2834,24 @@ async fn run_node_loop(
                                         .pending_gossip_deliveries
                                         .lock()
                                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    if *accepted {
-                                        pending.remove(&request_id);
-                                    } else if message.contains("queue is full") {
-                                        if let Some(delivery) = pending.get_mut(&request_id) {
-                                            delivery.next_retry_at = Instant::now()
-                                                + gossip_direct_retry_delay(delivery.attempts);
+                                    match classify_gossip_delivery_ack(*accepted, &message) {
+                                        GossipDeliveryAck::Accepted | GossipDeliveryAck::Stale => {
+                                            pending.remove(&request_id);
                                         }
-                                    } else if message.contains("stale") {
-                                        pending.remove(&request_id);
-                                    } else if pending.remove(&request_id).is_some() {
-                                        metrics
-                                            .gossip_messages_dead_lettered
-                                            .fetch_add(1, Ordering::Relaxed);
-                                        tracing::warn!(%peer, %message, "direct gossip relay was rejected");
+                                        GossipDeliveryAck::Backpressure => {
+                                            if let Some(delivery) = pending.get_mut(&request_id) {
+                                                delivery.next_retry_at = Instant::now()
+                                                    + gossip_direct_retry_delay(delivery.attempts);
+                                            }
+                                        }
+                                        GossipDeliveryAck::Rejected => {
+                                            if pending.remove(&request_id).is_some() {
+                                                metrics
+                                                    .gossip_messages_dead_lettered
+                                                    .fetch_add(1, Ordering::Relaxed);
+                                                tracing::warn!(%peer, %message, "direct gossip relay was rejected");
+                                            }
+                                        }
                                     }
                                 }
                                 if let P2pSyncResponse::ForwardedApiResult { kind, result } = response {
@@ -3904,9 +3908,48 @@ async fn finalize_proposal_everywhere(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GossipDeliveryAck {
+    Accepted,
+    Backpressure,
+    Stale,
+    Rejected,
+}
+
+fn classify_gossip_delivery_ack(accepted: bool, message: &str) -> GossipDeliveryAck {
+    if accepted {
+        GossipDeliveryAck::Accepted
+    } else if message.contains("queue is full") {
+        GossipDeliveryAck::Backpressure
+    } else if message.contains("stale") {
+        GossipDeliveryAck::Stale
+    } else {
+        GossipDeliveryAck::Rejected
+    }
+}
+
 fn gossip_direct_retry_delay(attempts: u8) -> Duration {
     let multiplier = 1u64 << u32::from(attempts.min(2));
     Duration::from_millis(GOSSIP_DIRECT_RETRY_BASE.as_millis() as u64 * multiplier)
+}
+
+fn initial_gossip_retry_at(now: Instant) -> Instant {
+    now + gossip_direct_retry_delay(0)
+}
+
+fn next_gossip_retry(
+    attempts: u8,
+    expires_at: Instant,
+    now: Instant,
+) -> Option<(u8, Instant)> {
+    if now >= expires_at || attempts >= MAX_GOSSIP_DIRECT_RETRIES {
+        return None;
+    }
+    let next_attempt = attempts.checked_add(1)?;
+    Some((
+        next_attempt,
+        now + gossip_direct_retry_delay(next_attempt),
+    ))
 }
 
 /// Retries direct proposal/support/certificate delivery under a strict cap and TTL.
@@ -3944,7 +3987,9 @@ fn retry_due_gossip_deliveries(
             continue;
         };
 
-        if now >= delivery.expires_at || delivery.attempts >= MAX_GOSSIP_DIRECT_RETRIES {
+        let Some((next_attempt, next_retry_at)) =
+            next_gossip_retry(delivery.attempts, delivery.expires_at, now)
+        else {
             metrics
                 .gossip_messages_dead_lettered
                 .fetch_add(1, Ordering::Relaxed);
@@ -3955,10 +4000,10 @@ fn retry_due_gossip_deliveries(
                 "direct gossip delivery exhausted its retry policy"
             );
             continue;
-        }
+        };
 
-        delivery.attempts += 1;
-        delivery.next_retry_at = now + gossip_direct_retry_delay(delivery.attempts);
+        delivery.attempts = next_attempt;
+        delivery.next_retry_at = next_retry_at;
         let new_request_id = swarm
             .behaviour_mut()
             .sync
@@ -4050,7 +4095,7 @@ fn broadcast_gossip_and_direct(
                 request: direct_req.clone(),
                 attempts: 0,
                 bytes: direct_bytes,
-                next_retry_at: now + GOSSIP_DIRECT_TTL,
+                next_retry_at: initial_gossip_retry_at(now),
                 expires_at: now + GOSSIP_DIRECT_TTL,
             },
         );
@@ -4300,13 +4345,55 @@ mod gossip_rate_limit_tests {
 
     #[test]
     fn direct_gossip_delivery_retry_policy_has_bounded_exponential_backoff_and_ttl() {
+        let start = Instant::now();
+        let expires_at = start + GOSSIP_DIRECT_TTL;
+
+        assert_eq!(initial_gossip_retry_at(start), start + Duration::from_millis(500));
         assert_eq!(gossip_direct_retry_delay(0), Duration::from_millis(500));
         assert_eq!(gossip_direct_retry_delay(1), Duration::from_millis(1_000));
         assert_eq!(gossip_direct_retry_delay(2), Duration::from_millis(2_000));
         assert_eq!(gossip_direct_retry_delay(3), Duration::from_millis(2_000));
+
+        let (attempt_one, retry_one) =
+            next_gossip_retry(0, expires_at, start + Duration::from_millis(500)).unwrap();
+        assert_eq!(attempt_one, 1);
+        assert_eq!(retry_one, start + Duration::from_millis(1_500));
+
+        let (attempt_two, retry_two) =
+            next_gossip_retry(attempt_one, expires_at, retry_one).unwrap();
+        assert_eq!(attempt_two, 2);
+        assert_eq!(retry_two, start + Duration::from_millis(3_500));
+
+        let (attempt_three, retry_three) =
+            next_gossip_retry(attempt_two, expires_at, retry_two).unwrap();
+        assert_eq!(attempt_three, MAX_GOSSIP_DIRECT_RETRIES);
+        assert_eq!(retry_three, start + Duration::from_millis(5_500));
+        assert!(next_gossip_retry(attempt_three, expires_at, retry_three).is_none());
+        assert!(next_gossip_retry(0, expires_at, expires_at).is_none());
+
         assert_eq!(MAX_GOSSIP_DIRECT_RETRIES, 3);
         assert_eq!(GOSSIP_DIRECT_TTL, Duration::from_secs(15));
         assert_eq!(MAX_PENDING_GOSSIP_DELIVERIES, 256);
+    }
+
+    #[test]
+    fn direct_gossip_acknowledgements_remove_retry_or_dead_letter_deliveries() {
+        assert_eq!(
+            classify_gossip_delivery_ack(true, ""),
+            GossipDeliveryAck::Accepted
+        );
+        assert_eq!(
+            classify_gossip_delivery_ack(false, "pending proposal queue is full"),
+            GossipDeliveryAck::Backpressure
+        );
+        assert_eq!(
+            classify_gossip_delivery_ack(false, "proposal is stale"),
+            GossipDeliveryAck::Stale
+        );
+        assert_eq!(
+            classify_gossip_delivery_ack(false, "invalid signer certificate"),
+            GossipDeliveryAck::Rejected
+        );
     }
 
     #[test]
