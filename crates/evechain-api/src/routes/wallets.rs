@@ -562,13 +562,19 @@ mod wallet_read_authorization_tests {
         };
         state.wallets.insert(wallet.wallet_id.clone(), wallet);
         let timestamp_ms = evechain_types::now_ms();
+        // Derive the test nonce from fresh OS-random key material, not wall-clock
+        // time. A signed request nonce must be unpredictable as well as unique.
+        let nonce_seed = evechain_types::KeypairMaterial::generate("wallet-view-nonce");
+        let nonce = u64::from_str_radix(&nonce_seed.public_key_hex[..16], 16)
+            .expect("generated public-key prefix is hexadecimal")
+            .max(1);
         let mut request = SignedWalletViewRequest {
-            request_id: "private-account-read".to_string(),
+            request_id: format!("private-account-read-{nonce}"),
             network_id: state.network_id.clone(),
             wallet_id: "private-wallet".to_string(),
             resource: "ACCOUNT".to_string(),
             actor_pubkey: viewer.public_key_hex.clone(),
-            nonce: timestamp_ms,
+            nonce,
             timestamp_ms,
             signature: String::new(),
         };
