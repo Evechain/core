@@ -96,12 +96,12 @@ pub(crate) fn verify_wallet_permission(
     wallet_id: &str,
     actor_pubkey: &str,
     permission: WalletPermission,
-    token_id: Option<&str>,
+    asset_scope_id: Option<&str>,
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
     let wallet = verify_wallet_exists(state, wallet_id)?;
-    wallet.verify_permission(actor_pubkey, permission, token_id, amount, timestamp_ms)?;
+    wallet.verify_permission(actor_pubkey, permission, asset_scope_id, amount, timestamp_ms)?;
     if matches!(
         permission,
         WalletPermission::Send
@@ -2887,6 +2887,29 @@ mod tests {
     #[test]
     fn delegated_wallet_key_asset_allowlist_scopes_resource_dimensions() {
         let mut state = test_state();
+
+        for (dimension_id, kind) in [
+            ("compute", ResourceDimensionKind::Compute),
+            ("energy", ResourceDimensionKind::Energy),
+        ] {
+            let register = VectorEconomyAction::RegisterDimension {
+                dimension_id: dimension_id.to_string(),
+                kind,
+                issuer_wallet_id: "wallet_a".to_string(),
+                max_supply: 1_000,
+                unit_value_base: 1,
+                transferable: true,
+            };
+            apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+
+            let issue = VectorEconomyAction::IssueResource {
+                dimension_id: dimension_id.to_string(),
+                to_wallet_id: "wallet_a".to_string(),
+                amount: 100,
+            };
+            apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+        }
+
         state
             .wallets
             .get_mut("wallet_a")
@@ -2909,30 +2932,65 @@ mod tests {
                 },
             );
 
-        assert!(verify_asset_permission(
-            &state,
-            &EconomicAsset::Resource("compute".to_string()),
+        // The authorized dimension can be consumed through the real reducer path.
+        consume_resource_from_wallet(
+            &mut state,
+            "compute",
             "wallet_a",
+            10,
             "resource-delegate",
-            WalletPermission::Send,
-            Some(10),
+            "delegated-resource-scope-test",
             10,
         )
-        .is_ok());
+        .unwrap();
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 90);
 
+        // A different resource dimension is rejected before its balance changes.
+        let energy_before = state.resource_balances["wallet_a"].vector.get("energy");
         assert!(matches!(
-            verify_asset_permission(
-                &state,
-                &EconomicAsset::Resource("energy".to_string()),
+            consume_resource_from_wallet(
+                &mut state,
+                "energy",
                 "wallet_a",
+                1,
                 "resource-delegate",
-                WalletPermission::Send,
-                Some(1),
+                "delegated-resource-scope-test",
                 10,
             ),
             Err(EvechainError::Authorization(_))
         ));
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("energy"),
+            energy_before
+        );
 
+        // Asset-specific limits and expiry are still enforced for resource debits.
+        assert!(matches!(
+            consume_resource_from_wallet(
+                &mut state,
+                "compute",
+                "wallet_a",
+                11,
+                "resource-delegate",
+                "delegated-resource-scope-test",
+                10,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+        assert!(matches!(
+            consume_resource_from_wallet(
+                &mut state,
+                "compute",
+                "wallet_a",
+                1,
+                "resource-delegate",
+                "delegated-resource-scope-test",
+                100,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+
+        // A resource-only allowlist does not authorize token spending.
         assert!(matches!(
             verify_asset_permission(
                 &state,
@@ -2946,32 +3004,8 @@ mod tests {
             Err(EvechainError::Authorization(_))
         ));
 
-        assert!(matches!(
-            verify_asset_permission(
-                &state,
-                &EconomicAsset::Resource("compute".to_string()),
-                "wallet_a",
-                "resource-delegate",
-                WalletPermission::Send,
-                Some(11),
-                10,
-            ),
-            Err(EvechainError::Authorization(_))
-        ));
-
-        // The same binding is denied at the exact expiry boundary.
-        assert!(matches!(
-            verify_asset_permission(
-                &state,
-                &EconomicAsset::Resource("compute".to_string()),
-                "wallet_a",
-                "resource-delegate",
-                WalletPermission::Send,
-                Some(1),
-                100,
-            ),
-            Err(EvechainError::Authorization(_))
-        ));
+        verify_resource_supply_conservation(&state, "compute").unwrap();
+        verify_resource_supply_conservation(&state, "energy").unwrap();
     }
 
     #[test]
