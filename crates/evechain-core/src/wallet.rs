@@ -419,7 +419,9 @@ pub fn apply_authorize_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    wallet.verify_permission(
+    crate::economy::verify_wallet_permission(
+        state,
+        &wallet.wallet_id,
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
@@ -574,7 +576,9 @@ pub fn apply_revoke_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    wallet.verify_permission(
+    crate::economy::verify_wallet_permission(
+        state,
+        &wallet.wallet_id,
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
@@ -657,7 +661,9 @@ pub fn apply_rotate_wallet_key(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    wallet.verify_permission(
+    crate::economy::verify_wallet_permission(
+        state,
+        &wallet.wallet_id,
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
@@ -829,7 +835,9 @@ pub fn apply_update_wallet_receive_policy(
     timestamp_ms: u64,
 ) -> EResult<(WalletEntity, LedgerEvent)> {
     let mut wallet = verify_wallet_exists(state, wallet_ref)?.clone();
-    wallet.verify_permission(
+    crate::economy::verify_wallet_permission(
+        state,
+        &wallet.wallet_id,
         actor_pubkey,
         WalletPermission::ManageKeys,
         None,
