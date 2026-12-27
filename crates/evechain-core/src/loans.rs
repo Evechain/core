@@ -3349,21 +3349,16 @@ mod loan_obligation_tests {
         );
 
         let timestamp_ms = 1_000;
-        let commitment = compute_counterparty_reputation_commitment(
-            &state,
-            "wallet_receiver",
-            timestamp_ms,
-        )
-        .unwrap();
+        let commitment =
+            compute_counterparty_reputation_commitment(&state, "wallet_receiver", timestamp_ms)
+                .unwrap();
         assert!(commitment.score_bps < COUNTERPARTY_RISK_SCORE_THRESHOLD_BPS);
         assert!(commitment.confidence_bps >= COUNTERPARTY_RISK_MIN_CONFIDENCE_BPS);
 
         let sender_before =
-            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms)
-                .unwrap();
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms).unwrap();
         let receiver_before =
-            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms)
-                .unwrap();
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms).unwrap();
 
         let sequence = state.events.len() as u64 + 1;
         let event = LedgerEvent::build(
@@ -3395,11 +3390,9 @@ mod loan_obligation_tests {
         state.events.push(event);
 
         let sender_after =
-            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms)
-                .unwrap();
+            compute_auth_ratio_profile(&state, "wallet_sender", "token_1", timestamp_ms).unwrap();
         let receiver_after =
-            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms)
-                .unwrap();
+            compute_auth_ratio_profile(&state, "wallet_receiver", "token_1", timestamp_ms).unwrap();
         assert!(sender_after.score_bps < sender_before.score_bps);
         assert_eq!(
             sender_after
