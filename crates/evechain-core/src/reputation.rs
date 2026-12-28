@@ -659,7 +659,7 @@ mod tests {
         let recovered =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
                 .expect("recovered reputation");
-        assert!(recovered.0 > penalized.0);
+        assert!(recovered.0 > injection_score.0);
         assert!(recovered.0 <= 10_000);
 
         let before_appeal = state.clone();
