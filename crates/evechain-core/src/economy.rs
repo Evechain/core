@@ -181,22 +181,14 @@ pub(crate) fn verify_asset_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    verify_asset_key_permission(
-        state,
-        asset,
-        wallet_id,
-        actor_pubkey,
-        permission,
-        amount,
-        timestamp_ms,
-    )?;
+    let scope = asset_scope_id(asset);
     let decision = crate::authorization::authorize_wallet_request(
         state,
         crate::authorization::WalletAuthorizationRequest::Permission {
             wallet_id,
             actor_pubkey,
             permission,
-            asset_scope_id: Some(&asset_scope_id(asset)),
+            asset_scope_id: Some(&scope),
             amount,
             timestamp_ms,
         },

@@ -103,7 +103,6 @@ pub fn authorize_wallet_request(
     }
 }
 
-
 pub fn verify_non_replay(
     state: &NetworkLedgerState,
     request_id: &str,
