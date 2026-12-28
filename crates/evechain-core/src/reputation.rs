@@ -623,6 +623,27 @@ mod tests {
             "one owner cannot multiply one source incident across wallet IDs"
         );
 
+        let injection_source_id = add_source_event(&mut state, "wallet-owner");
+        apply_record_wallet_reputation_evidence(
+            &mut state,
+            "evidence-injection",
+            "wallet-target",
+            WalletReputationEvidenceKind::SignedInjectionAttempt,
+            &injection_source_id,
+            "evidence://injection/1",
+            &"e".repeat(64),
+            &governance.public_key_hex,
+            20,
+        )
+        .expect("signed injection adjudication");
+        let injection_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            20,
+        )
+        .expect("injection penalty");
+        assert_eq!(injection_score.0, 5_100);
+
         apply_record_wallet_reputation_evidence(
             &mut state,
             "evidence-service",
@@ -683,11 +704,11 @@ mod tests {
         let corrected_score =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 21)
                 .expect("corrected reputation");
-        assert_eq!(corrected_score.0, 10_000);
+        assert_eq!(corrected_score.0, 7_425);
         let snapshot =
             crate::loans::compute_wallet_reputation_snapshot(&state, "wallet-target", 21)
                 .expect("reputation snapshot");
-        assert_eq!(snapshot.adjudicated_evidence_count, 2);
+        assert_eq!(snapshot.adjudicated_evidence_count, 3);
         assert_eq!(snapshot.appealed_evidence_count, 1);
         assert_eq!(snapshot.corrected_evidence_count, 1);
         assert!(snapshot.score_bps <= 10_000);

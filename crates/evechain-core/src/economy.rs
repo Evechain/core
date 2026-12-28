@@ -3286,6 +3286,23 @@ mod tests {
             );
 
         let before = state.resource_balances["wallet_a"].clone();
+        assert!(
+            move_wallet_asset(
+                &mut state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "wallet_b",
+                "consensus-proposer",
+                WalletPermission::Send,
+                1,
+                10,
+            )
+            .is_err(),
+            "consensus proposer authority alone must not grant wallet debit consent"
+        );
+        assert_eq!(state.resource_balances["wallet_a"], before);
+        assert_eq!(state.resource_balances.get("wallet_b"), None);
+
         assert!(matches!(
             move_wallet_asset(
                 &mut state,
