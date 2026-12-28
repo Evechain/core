@@ -61,13 +61,15 @@ pub fn execute_compiled_program_staged(
         }
         let intent = crate::authorization::commit_program_authorization_intent_event(
             &mut staged,
-            actor,
-            request_id,
-            nonce,
-            &compiled.program_hash,
-            &compiled.language_version,
-            &compiled.compiler_version,
-            timestamp_ms,
+            crate::authorization::ProgramAuthorizationIntentRequest {
+                actor_pubkey: actor,
+                request_id,
+                nonce,
+                compiled_program_hash: &compiled.program_hash,
+                language_version: &compiled.language_version,
+                compiler_version: &compiled.compiler_version,
+                timestamp_ms,
+            },
         )
         .map_err(|error| ProgramFailure {
             failed_operation_index: 0,
