@@ -398,7 +398,7 @@ pub struct AuthRatioProfile {
 
 /// Current deterministic wallet-reputation scoring policy. Increment whenever
 /// evidence selection, weighting, decay, confidence, or penalties change.
-pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 2;
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 3;
 /// Version of the immutable counterparty-reputation event commitment envelope.
 pub const COUNTERPARTY_REPUTATION_COMMITMENT_VERSION: u16 = 1;
 

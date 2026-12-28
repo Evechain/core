@@ -396,6 +396,7 @@ pub fn compute_wallet_auth_ratio_issuance_score_confidence(
             "repayment",
             "projection",
             "network_participation",
+            "verified_recovery",
         ]
         .iter()
         .map(|key| profile.score_breakdown.get(*key).copied().unwrap_or(0) as u128)
