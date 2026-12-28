@@ -321,4 +321,25 @@ pub enum NetworkOperation {
         economy_id: String,
         policy: DeEcoPolicy,
     },
+    RecordWalletReputationEvidence {
+        evidence_id: String,
+        wallet_id: String,
+        kind: WalletReputationEvidenceKind,
+        source_event_id: String,
+        evidence_ref: String,
+        evidence_hash: String,
+    },
+    AppealWalletReputationEvidence {
+        evidence_id: String,
+        reason: String,
+        evidence_ref: String,
+        evidence_hash: String,
+    },
+    ResolveWalletReputationEvidenceAppeal {
+        evidence_id: String,
+        upheld: bool,
+        reason: String,
+        evidence_ref: String,
+        evidence_hash: String,
+    },
 }

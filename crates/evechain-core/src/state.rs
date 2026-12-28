@@ -312,6 +312,8 @@ pub struct NetworkLedgerState {
     #[serde(default)]
     pub auth_ratio_accruals: BTreeMap<String, AuthRatioAccrualState>,
     #[serde(default)]
+    pub wallet_reputation_evidence: BTreeMap<String, WalletReputationEvidence>,
+    #[serde(default)]
     pub stakes: BTreeMap<String, StakePosition>,
     #[serde(default)]
     pub projections: BTreeMap<String, ProjectionPosition>,
@@ -402,6 +404,7 @@ impl NetworkLedgerState {
             resource_market_orders: BTreeMap::new(),
             resource_market_trades: BTreeMap::new(),
             auth_ratio_accruals: BTreeMap::new(),
+            wallet_reputation_evidence: BTreeMap::new(),
             stakes: BTreeMap::new(),
             projections: BTreeMap::new(),
             insurance_pools: BTreeMap::new(),
@@ -563,6 +566,16 @@ impl NetworkLedgerState {
             root_map.insert(
                 "storage_proof_receipts".to_string(),
                 serde_json::to_value(&self.storage_proof_receipts)
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?,
+            );
+        }
+        if !self.wallet_reputation_evidence.is_empty() {
+            let root_map = root_obj.as_object_mut().ok_or_else(|| {
+                EvechainError::Serialization("state root must be a JSON object".to_string())
+            })?;
+            root_map.insert(
+                "wallet_reputation_evidence".to_string(),
+                serde_json::to_value(&self.wallet_reputation_evidence)
                     .map_err(|error| EvechainError::Serialization(error.to_string()))?,
             );
         }

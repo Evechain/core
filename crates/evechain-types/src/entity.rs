@@ -444,6 +444,88 @@ impl CounterpartyReputationCommitment {
 /// evidence. Scores are expressed in both integer percent and basis points;
 /// confidence is separate so an empty history is not confused with proof.
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WalletReputationEvidenceKind {
+    ConfirmedFraud,
+    ConfirmedAbuse,
+    ConfirmedSpam,
+    MaliciousPayload,
+    PolicyBypassAttempt,
+    SuccessfulDisputeResolution,
+    VerifiedServiceDelivery,
+}
+
+impl WalletReputationEvidenceKind {
+    /// Fixed consensus policy weights. Callers cannot choose a score delta.
+    pub const fn negative_penalty_bps(self) -> u16 {
+        match self {
+            Self::ConfirmedFraud => 4_000,
+            Self::ConfirmedAbuse => 2_000,
+            Self::ConfirmedSpam => 1_500,
+            Self::MaliciousPayload => 2_500,
+            Self::PolicyBypassAttempt => 3_000,
+            Self::SuccessfulDisputeResolution | Self::VerifiedServiceDelivery => 0,
+        }
+    }
+
+    /// Fixed positive recovery weights, applied only to adjudicated evidence.
+    pub const fn positive_recovery_bps(self) -> u16 {
+        match self {
+            Self::SuccessfulDisputeResolution => 1_000,
+            Self::VerifiedServiceDelivery => 500,
+            _ => 0,
+        }
+    }
+
+    pub const fn is_negative(self) -> bool {
+        self.negative_penalty_bps() > 0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WalletReputationEvidenceStatus {
+    Active,
+    Corrected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletReputationEvidenceAppeal {
+    pub appellant_pubkey: String,
+    pub reason: String,
+    pub evidence_ref: String,
+    pub evidence_hash: String,
+    pub submitted_at_ms: u64,
+    #[serde(default)]
+    pub resolved_at_ms: Option<u64>,
+    #[serde(default)]
+    pub upheld: Option<bool>,
+    #[serde(default)]
+    pub resolved_by: Option<String>,
+    #[serde(default)]
+    pub resolution_reason: Option<String>,
+    #[serde(default)]
+    pub resolution_ref: Option<String>,
+    #[serde(default)]
+    pub resolution_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletReputationEvidence {
+    pub evidence_id: String,
+    pub wallet_id: String,
+    pub kind: WalletReputationEvidenceKind,
+    pub source_event_id: String,
+    pub evidence_ref: String,
+    pub evidence_hash: String,
+    pub adjudicator_pubkey: String,
+    pub recorded_at_ms: u64,
+    pub status: WalletReputationEvidenceStatus,
+    #[serde(default)]
+    pub appeal: Option<WalletReputationEvidenceAppeal>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletReputationSnapshot {
     pub wallet_id: String,
@@ -451,6 +533,12 @@ pub struct WalletReputationSnapshot {
     pub score_bps: u16,
     pub confidence_bps: u16,
     pub policy_version: u16,
+    #[serde(default)]
+    pub adjudicated_evidence_count: u32,
+    #[serde(default)]
+    pub appealed_evidence_count: u32,
+    #[serde(default)]
+    pub corrected_evidence_count: u32,
     pub token_profile_count: u32,
     pub active_days_90d: u32,
     pub distinct_operations_90d: u32,
