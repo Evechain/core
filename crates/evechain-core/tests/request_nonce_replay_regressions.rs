@@ -66,6 +66,7 @@ fn replay_rejects_a_second_commit_for_the_same_request_nonce() {
     let mut replayed = NetworkLedgerState::try_new(&genesis).expect("valid genesis");
     apply_event_to_state(&mut replayed, &event).expect("first nonce event replays");
     assert!(apply_event_to_state(&mut replayed, &event).is_err());
+}
 
 #[test]
 fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_state() {
@@ -158,6 +159,4 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
         report.valid,
         "authorization decisions must replay against the same intent, action events and state roots"
     );
-}
-
 }
