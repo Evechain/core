@@ -2060,13 +2060,15 @@ fn apply_create_loan_inner(
         let escrow_id = loan_escrow_wallet_id(&loan_id);
         crate::economy::move_wallet_asset(
             state,
-            &EconomicAsset::Token(token.token_id.clone()),
-            &borrower.wallet_id,
-            &escrow_id,
-            actor_pubkey,
-            WalletPermission::LoanInteract,
-            collateral,
-            timestamp_ms,
+            crate::economy::WalletAssetMovementRequest {
+                asset: &EconomicAsset::Token(token.token_id.clone()),
+                from_wallet_id: &borrower.wallet_id,
+                to_wallet_id: &escrow_id,
+                actor_pubkey: actor_pubkey,
+                permission: WalletPermission::LoanInteract,
+                amount: collateral,
+                timestamp_ms: timestamp_ms,
+            },
         )?;
         if !verify_token_supply_conservation(state, &token.token_id)? {
             return Err(EvechainError::Validation(
