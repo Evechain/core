@@ -52,35 +52,14 @@ fn validate_storage_provider(
     owner_pubkey_hex: &str,
     provider_pubkey_hex: &str,
 ) -> EResult<()> {
-    let participant = state
-        .participants
-        .values()
-        .find(|participant| {
-            participant.public_key_hex == owner_pubkey_hex
-                && participant.node_id == provider_node_id
-                && participant.node_pubkey_hex == provider_pubkey_hex
-                && participant.status == ParticipationStatus::Active
-        })
-        .ok_or_else(|| {
-            EvechainError::Authorization(
-                "storage provider must be an active enrolled participant bound to the declared node"
-                    .to_string(),
-            )
-        })?;
-    let node = state.nodes.get(provider_node_id).ok_or_else(|| {
-        EvechainError::NotFound("storage provider node is not enrolled".to_string())
-    })?;
-    if node.node_id != provider_node_id
-        || node.participant_id.as_deref() != Some(participant.participant_id.as_str())
-        || node.node_pubkey_hex != provider_pubkey_hex
-        || node.node_kind != participant.node_kind
-        || !node.healthy
-        || node.node_kind == NodeKind::LightParticipant
-    {
-        return Err(EvechainError::Authorization(
-            "storage agreement must be bound to an enrolled full node and participant".to_string(),
-        ));
-    }
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::StorageProvider {
+            provider_node_id,
+            owner_pubkey_hex,
+            provider_pubkey_hex,
+        },
+    )?;
     Ok(())
 }
 
