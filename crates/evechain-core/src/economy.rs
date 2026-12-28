@@ -432,6 +432,112 @@ fn credit_asset(
     Ok(())
 }
 
+/// Checks wallet owner/key/delegate scope and amount limits at the debit
+/// boundary, immediately before the balance mutation. The proposer key is
+/// passed only as the authenticated actor; it never grants wallet consent.
+pub(crate) fn authorize_wallet_debit(
+    state: &NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let scope = asset_scope_id(asset);
+    let decision = crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id,
+            actor_pubkey,
+            permission,
+            asset_scope_id: Some(&scope),
+            amount: Some(amount),
+            timestamp_ms,
+        },
+    )?;
+    if matches!(
+        permission,
+        WalletPermission::Send
+            | WalletPermission::Drain
+            | WalletPermission::LoanInteract
+            | WalletPermission::ManageKeys
+    ) && decision.required_approvals > 1
+    {
+        return Err(EvechainError::Authorization(format!(
+            "wallet {} requires {} approvals; this debit boundary has no verified cosignatures",
+            decision.wallet_id, decision.required_approvals
+        )));
+    }
+    Ok(())
+}
+
+/// Atomic wallet-originated asset movement. This is the required path for
+/// direct user debits: authorization is evaluated against the same staged
+/// pre-state immediately before the debit and credit are applied.
+pub(crate) fn move_wallet_asset(
+    state: &mut NetworkLedgerState,
+    asset: &EconomicAsset,
+    from_wallet_id: &str,
+    to_wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    if from_wallet_id == to_wallet_id {
+        return Err(EvechainError::Validation(
+            "economic asset movement requires distinct wallets".to_string(),
+        ));
+    }
+    let mut staged = state.clone();
+    authorize_wallet_debit(
+        &staged,
+        asset,
+        from_wallet_id,
+        actor_pubkey,
+        permission,
+        amount,
+        timestamp_ms,
+    )?;
+    debit_asset(&mut staged, asset, from_wallet_id, amount, timestamp_ms)?;
+    credit_asset(&mut staged, asset, to_wallet_id, amount, timestamp_ms)?;
+    if let EconomicAsset::Resource(dimension_id) = asset {
+        verify_resource_supply_conservation(&staged, dimension_id)?;
+    }
+    *state = staged;
+    Ok(())
+}
+
+/// Direct wallet debit (for resource consumption) with authorization at the
+/// balance mutation boundary.
+pub(crate) fn debit_wallet_asset(
+    state: &mut NetworkLedgerState,
+    asset: &EconomicAsset,
+    wallet_id: &str,
+    actor_pubkey: &str,
+    permission: WalletPermission,
+    amount: u128,
+    timestamp_ms: u64,
+) -> EResult<()> {
+    let mut staged = state.clone();
+    authorize_wallet_debit(
+        &staged,
+        asset,
+        wallet_id,
+        actor_pubkey,
+        permission,
+        amount,
+        timestamp_ms,
+    )?;
+    debit_asset(&mut staged, asset, wallet_id, amount, timestamp_ms)?;
+    if let EconomicAsset::Resource(dimension_id) = asset {
+        verify_resource_supply_conservation(&staged, dimension_id)?;
+    }
+    *state = staged;
+    Ok(())
+}
+
 pub(crate) fn move_asset(
     state: &mut NetworkLedgerState,
     asset: &EconomicAsset,
