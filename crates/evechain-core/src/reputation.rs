@@ -445,10 +445,10 @@ pub fn replay_wallet_reputation_event(
                 WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: &evidence.evidence_id,
                     upheld: appeal.upheld.ok_or_else(|| {
-                            EvechainError::Validation(
-                                "appeal resolution is missing its outcome".to_string(),
-                            )
-                        })?,
+                        EvechainError::Validation(
+                            "appeal resolution is missing its outcome".to_string(),
+                        )
+                    })?,
                     reason: appeal.resolution_reason.as_deref().unwrap_or(""),
                     evidence_ref: appeal.resolution_ref.as_deref().unwrap_or(""),
                     evidence_hash: appeal.resolution_hash.as_deref().unwrap_or(""),
