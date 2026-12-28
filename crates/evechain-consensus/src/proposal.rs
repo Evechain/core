@@ -317,9 +317,7 @@ pub fn validate_proposal_against_state(
                 proposal.timestamp_ms,
             )?;
 
-            evechain_core::replay::verify_authorization_evidence_completeness(
-                &proposal.events,
-            )?;
+            evechain_core::replay::verify_authorization_evidence_completeness(&proposal.events)?;
             let generated_events = &expected.events[state.events.len()..];
             if generated_events != proposal.events.as_slice() {
                 return Err(EvechainError::Consensus(
@@ -349,9 +347,7 @@ pub fn validate_proposal_against_state(
         }
         apply_event_to_state(&mut staged, ev)?;
     }
-    evechain_core::replay::verify_authorization_evidence_completeness(
-        &proposal.events,
-    )?;
+    evechain_core::replay::verify_authorization_evidence_completeness(&proposal.events)?;
     match &proposal.nonce_binding {
         Some((actor, request_id, nonce)) => {
             let nonce_events: Vec<&LedgerEvent> = proposal
