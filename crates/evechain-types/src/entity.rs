@@ -469,6 +469,18 @@ impl WalletReputationEvidenceKind {
         }
     }
 
+    /// Protocol-assigned confidence for a governance-adjudicated evidence
+    /// class. This is intentionally not caller supplied.
+    pub const fn confidence_bps(self) -> u16 {
+        match self {
+            Self::ConfirmedFraud | Self::MaliciousPayload => 10_000,
+            Self::ConfirmedAbuse | Self::PolicyBypassAttempt => 9_500,
+            Self::ConfirmedSpam => 9_000,
+            Self::SuccessfulDisputeResolution => 9_000,
+            Self::VerifiedServiceDelivery => 8_500,
+        }
+    }
+
     /// Fixed positive recovery weights, applied only to adjudicated evidence.
     pub const fn positive_recovery_bps(self) -> u16 {
         match self {

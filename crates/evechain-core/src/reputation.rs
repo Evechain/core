@@ -699,6 +699,8 @@ mod tests {
             WalletReputationEvidenceKind::ConfirmedFraud.negative_penalty_bps(),
             4_000
         );
+        assert_eq!(WalletReputationEvidenceKind::ConfirmedFraud.confidence_bps(), 10_000);
+        assert_eq!(WalletReputationEvidenceKind::ConfirmedSpam.confidence_bps(), 9_000);
         assert_eq!(
             WalletReputationEvidenceKind::MaliciousPayload.negative_penalty_bps(),
             2_500

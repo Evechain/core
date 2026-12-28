@@ -165,16 +165,24 @@ fn wallet_reputation_evidence_adjustment(
         if decay == 0 {
             continue;
         }
-        confidence_weight_bps = confidence_weight_bps.saturating_add(decay);
+        let evidence_confidence = evidence.kind.confidence_bps() as u128;
+        let confidence_weight = decay.saturating_mul(evidence_confidence) / 10_000;
+        confidence_weight_bps = confidence_weight_bps.saturating_add(confidence_weight);
         if evidence.kind.is_negative() {
             adjustment.negative_incident_count =
                 adjustment.negative_incident_count.saturating_add(1);
             adjustment.negative_penalty_bps = adjustment.negative_penalty_bps.saturating_add(
-                (evidence.kind.negative_penalty_bps() as u128).saturating_mul(decay) / 10_000,
+                (evidence.kind.negative_penalty_bps() as u128)
+                    .saturating_mul(evidence_confidence)
+                    .saturating_mul(decay)
+                    / 100_000_000,
             );
         } else {
             adjustment.positive_recovery_bps = adjustment.positive_recovery_bps.saturating_add(
-                (evidence.kind.positive_recovery_bps() as u128).saturating_mul(decay) / 10_000,
+                (evidence.kind.positive_recovery_bps() as u128)
+                    .saturating_mul(evidence_confidence)
+                    .saturating_mul(decay)
+                    / 100_000_000,
             );
         }
     }

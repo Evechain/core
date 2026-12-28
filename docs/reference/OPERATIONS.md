@@ -183,7 +183,7 @@ Only a participant with active Network-governance authority may record or resolv
 | `SuccessfulDisputeResolution` | 1,000 bps recovery |
 | `VerifiedServiceDelivery` | 500 bps recovery |
 
-The actual weight decays from its adjudication time across the same 90-day window. Negative and positive adjustments are independently capped. The scoring policy version is committed into the wallet snapshot and every counterparty reputation commitment. Evidence is deduplicated by evidence kind, source event and wallet owner key.
+The effective penalty/recovery is the fixed class weight multiplied by a protocol-assigned confidence factor and the decaying age weight; neither confidence nor severity is caller supplied. Negative and positive adjustments are independently capped. The scoring policy version is committed into the wallet snapshot and every counterparty reputation commitment. Evidence is deduplicated by evidence kind, source event and wallet owner key.
 
 The evidence operations are submitted through the ordinary signed transaction endpoint:
 
