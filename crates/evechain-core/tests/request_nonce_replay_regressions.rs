@@ -1,4 +1,7 @@
-use evechain_core::authorization::commit_request_nonce_event;
+use evechain_core::authorization::{
+    commit_authorization_decision_event, commit_request_nonce_event,
+    commit_signed_operation_intent_event,
+};
 use evechain_core::replay::{apply_event_to_state, verify_replay_equivalence};
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
@@ -63,4 +66,98 @@ fn replay_rejects_a_second_commit_for_the_same_request_nonce() {
     let mut replayed = NetworkLedgerState::try_new(&genesis).expect("valid genesis");
     apply_event_to_state(&mut replayed, &event).expect("first nonce event replays");
     assert!(apply_event_to_state(&mut replayed, &event).is_err());
+
+#[test]
+fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_state() {
+    let (genesis, mut state) = genesis_and_state();
+    let actor = KeypairMaterial::generate("authorization-decision-actor");
+    let operation = NetworkOperation::CreateSpace {
+        name: "authorization-evidence".to_string(),
+        visibility: "PUBLIC".to_string(),
+        ghost: false,
+    };
+    let payload_hash = blake3_hex(&canonical_json_bytes(&operation).unwrap());
+    let mut envelope = SignedRequestEnvelope {
+        request_id: "authorization-decision-request".to_string(),
+        network_id: state.network_id.clone(),
+        actor_pubkey: actor.public_key_hex.clone(),
+        nonce: 1,
+        timestamp_ms: 100,
+        signature: String::new(),
+        payload_hash,
+    };
+    let signing_bytes = SignedRequestEnvelope::canonical_signing_bytes(
+        &envelope.network_id,
+        &envelope.request_id,
+        &envelope.actor_pubkey,
+        envelope.nonce,
+        envelope.timestamp_ms,
+        &envelope.payload_hash,
+    )
+    .unwrap();
+    envelope.signature = actor.sign(&signing_bytes).unwrap();
+
+    commit_signed_operation_intent_event(&mut state, &envelope, &operation, 100)
+        .expect("signed operation intent");
+
+    // A harmless replay-supported action record stands in for the reducer
+    // output; real operations contribute their normal reducer event set here.
+    let before_action = state.compute_state_root().unwrap();
+    state.logical_clock += 1;
+    let action_payload = serde_json::json!({"kind": "authorization-evidence-test"});
+    let action_event = LedgerEvent::build(
+        state.events.len() as u64 + 1,
+        state.latest_event_hash().into_iter().collect(),
+        &state.network_id,
+        "request_action",
+        "authorization-decision-action",
+        "VX_RECORD",
+        &actor.public_key_hex,
+        state.logical_clock,
+        100,
+        action_payload.clone(),
+        before_action,
+        blake3_hex(&canonical_json_bytes(&action_payload).unwrap()),
+    )
+    .unwrap();
+    state.events.push(action_event.clone());
+
+    let decision = commit_authorization_decision_event(
+        &mut state,
+        &envelope,
+        &operation,
+        &[action_event],
+        100,
+    )
+    .expect("successful authorization decision");
+    assert_eq!(decision.operation, "AUTHORIZATION_DECISION");
+    assert_eq!(
+        decision.payload.get("decision").and_then(|value| value.as_str()),
+        Some("ALLOW")
+    );
+    assert_eq!(
+        decision.payload.get("pre_state_root").and_then(|value| value.as_str()),
+        state.events[0]
+            .payload
+            .get("authorization_context")
+            .and_then(|context| context.get("pre_state_root"))
+            .and_then(|value| value.as_str())
+    );
+
+    commit_request_nonce_event(
+        &mut state,
+        &envelope.request_id,
+        &envelope.actor_pubkey,
+        envelope.nonce,
+        100,
+    )
+    .expect("request nonce commit");
+
+    let report = verify_replay_equivalence(&state, &genesis).expect("authorization replay report");
+    assert!(
+        report.valid,
+        "authorization decisions must replay against the same intent, action events and state roots"
+    );
+}
+
 }

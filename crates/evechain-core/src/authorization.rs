@@ -1,6 +1,9 @@
 use crate::state::NetworkLedgerState;
 use evechain_types::*;
 
+/// Version of the replay-checked authorization-decision evidence envelope.
+pub const AUTHORIZATION_DECISION_POLICY_VERSION: u16 = 1;
+
 pub fn verify_non_replay(
     state: &NetworkLedgerState,
     request_id: &str,
@@ -79,11 +82,140 @@ pub fn commit_signed_operation_intent_event(
         ));
     }
 
+    let before_hash = state.compute_state_root()?;
+    state.logical_clock = state
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    // This is the exact state against which the operation reducers run. The
+    // logical clock is advanced for the intent event before committing the
+    // context, matching the state visible to the deterministic transition.
+    let authorization_pre_state_root = state.compute_state_root()?;
     let payload = serde_json::json!({
+        "authorization_context": {
+            "actor_pubkey": envelope.actor_pubkey,
+            "network_id": state.network_id,
+            "nonce": envelope.nonce,
+            "operation_hash": actual_payload_hash,
+            "policy_version": AUTHORIZATION_DECISION_POLICY_VERSION,
+            "pre_state_root": authorization_pre_state_root,
+            "protocol_version": state.protocol_version,
+            "request_id": envelope.request_id,
+        },
         "envelope": envelope,
         "operation": operation,
     });
-    let before_hash = state.compute_state_root()?;
+    let after_hash = blake3_hex(&canonical_json_bytes(&payload)?);
+    let sequence = (state.events.len() as u64)
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let parents = state.latest_event_hash().into_iter().collect();
+    let event = LedgerEvent::build(
+        sequence,
+        parents,
+        &state.network_id,
+        "request",
+        &envelope.request_id,
+        "SIGNED_OPERATION_INTENT",
+        &envelope.actor_pubkey,
+        state.logical_clock,
+        timestamp_ms,
+        payload,
+        before_hash,
+        after_hash,
+    )?;
+    state.events.push(event.clone());
+    Ok(event)
+}
+
+/// Record a successful authorization decision after the operation reducers
+/// have re-executed their wallet, capability, participant and asset checks.
+/// The decision binds those action events to the actor-signed intent and to
+/// both sides of the exact deterministic state transition.
+pub fn commit_authorization_decision_event(
+    state: &mut NetworkLedgerState,
+    envelope: &SignedRequestEnvelope,
+    operation: &NetworkOperation,
+    action_events: &[LedgerEvent],
+    timestamp_ms: u64,
+) -> EResult<LedgerEvent> {
+    if action_events.is_empty() {
+        return Err(EvechainError::Validation(
+            "an authorization decision must bind at least one successful action event".to_string(),
+        ));
+    }
+    let operation_hash = blake3_hex(&canonical_json_bytes(operation)?);
+    if envelope.payload_hash != operation_hash {
+        return Err(EvechainError::Signature(
+            "authorization decision operation hash does not match the signed envelope".to_string(),
+        ));
+    }
+
+    let intent_index = state
+        .events
+        .iter()
+        .rposition(|event| {
+            event.operation == "SIGNED_OPERATION_INTENT"
+                && event.entity_id == envelope.request_id
+                && event.actor_pubkey == envelope.actor_pubkey
+        })
+        .ok_or_else(|| {
+            EvechainError::Validation(
+                "authorization decision has no matching signed operation intent".to_string(),
+            )
+        })?;
+    let intent = &state.events[intent_index];
+    let context = intent
+        .payload
+        .get("authorization_context")
+        .ok_or_else(|| {
+            EvechainError::Validation(
+                "signed operation intent is missing its authorization context".to_string(),
+            )
+        })?;
+    let pre_state_root = context
+        .get("pre_state_root")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| {
+            EvechainError::Serialization(
+                "authorization context is missing pre_state_root".to_string(),
+            )
+        })?
+        .to_string();
+    let recorded_action_ids: Vec<String> = action_events
+        .iter()
+        .map(|event| event.event_id.clone())
+        .collect();
+    let persisted_action_ids: Vec<String> = state.events[intent_index + 1..]
+        .iter()
+        .map(|event| event.event_id.clone())
+        .collect();
+    if recorded_action_ids != persisted_action_ids
+        || action_events
+            .iter()
+            .any(|event| event.timestamp_ms != timestamp_ms)
+    {
+        return Err(EvechainError::Validation(
+            "authorization decision action events are not the contiguous result of its signed intent"
+                .to_string(),
+        ));
+    }
+
+    let post_state_root = state.compute_state_root()?;
+    let payload = serde_json::json!({
+        "action_event_ids": recorded_action_ids,
+        "actor_pubkey": envelope.actor_pubkey,
+        "decision": "ALLOW",
+        "network_id": state.network_id,
+        "nonce": envelope.nonce,
+        "operation_hash": operation_hash,
+        "policy_version": AUTHORIZATION_DECISION_POLICY_VERSION,
+        "post_state_root": post_state_root,
+        "pre_state_root": pre_state_root,
+        "protocol_version": state.protocol_version,
+        "request_id": envelope.request_id,
+    });
+    let before_hash = post_state_root;
     let after_hash = blake3_hex(&canonical_json_bytes(&payload)?);
     state.logical_clock = state
         .logical_clock
@@ -99,7 +231,7 @@ pub fn commit_signed_operation_intent_event(
         &state.network_id,
         "request",
         &envelope.request_id,
-        "SIGNED_OPERATION_INTENT",
+        "AUTHORIZATION_DECISION",
         &envelope.actor_pubkey,
         state.logical_clock,
         timestamp_ms,
