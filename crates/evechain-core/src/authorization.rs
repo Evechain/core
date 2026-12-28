@@ -248,19 +248,26 @@ pub fn authorize_core_request(
                 EvechainError::NotFound(format!("contract {contract_id} was not found"))
             })?;
             if !contract.active {
-                return Err(EvechainError::Authorization(
+                return Err(EvechainError::Validation(
                     "contract is inactive".to_string(),
                 ));
             }
             if contract.expires_at_ms.is_some_and(|expires| timestamp_ms >= expires) {
-                return Err(EvechainError::Authorization(
-                    "contract has expired".to_string(),
-                ));
+                return Err(EvechainError::Validation(format!(
+                    "contract `{}` expired at {}",
+                    contract.name,
+                    contract.expires_at_ms.unwrap_or_default()
+                )));
             }
-            if contract.max_executions.is_some_and(|maximum| contract.execution_count >= maximum) {
-                return Err(EvechainError::Authorization(
-                    "contract reached its maximum execution count".to_string(),
-                ));
+            if contract
+                .max_executions
+                .is_some_and(|maximum| contract.execution_count >= maximum)
+            {
+                return Err(EvechainError::Validation(format!(
+                    "contract `{}` reached max_executions ({})",
+                    contract.name,
+                    contract.max_executions.unwrap_or_default()
+                )));
             }
             let allow_public = contract
                 .rules
