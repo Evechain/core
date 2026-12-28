@@ -536,6 +536,24 @@ mod tests {
             .insert(sybil_wallet.wallet_id.clone(), sybil_wallet);
 
         let reporter = KeypairMaterial::generate("untrusted-reporter");
+        let unrelated_source_id = add_source_event(&mut state, &reporter.public_key_hex);
+        assert!(
+            apply_record_wallet_reputation_evidence(
+                &mut state,
+                "evidence-unattributed-source",
+                "wallet-target",
+                WalletReputationEvidenceKind::ConfirmedSpam,
+                &unrelated_source_id,
+                "evidence://case/unattributed",
+                &"f".repeat(64),
+                &governance.public_key_hex,
+                20,
+            )
+            .is_err(),
+            "a transfer or report signed by an unrelated actor must not be attributed to the recipient"
+        );
+        assert!(state.wallet_reputation_evidence.is_empty());
+
         assert!(apply_record_wallet_reputation_evidence(
             &mut state,
             "evidence-1",
