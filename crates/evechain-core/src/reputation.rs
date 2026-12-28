@@ -15,19 +15,6 @@ fn validate_attestation(reference: &str, digest: &str, label: &str) -> EResult<(
     Ok(())
 }
 
-fn json_contains_string(value: &serde_json::Value, expected: &str) -> bool {
-    match value {
-        serde_json::Value::String(candidate) => candidate == expected,
-        serde_json::Value::Array(items) => {
-            items.iter().any(|item| json_contains_string(item, expected))
-        }
-        serde_json::Value::Object(fields) => fields
-            .values()
-            .any(|item| json_contains_string(item, expected)),
-        _ => false,
-    }
-}
-
 fn require_attributed_source_event(
     state: &NetworkLedgerState,
     wallet: &WalletEntity,
@@ -58,11 +45,9 @@ fn require_attributed_source_event(
             .authorized_keys
             .get(&source.actor_pubkey)
             .is_some_and(|binding| binding.is_active_at(source.timestamp_ms));
-    let event_is_wallet_scoped = source.entity_id == wallet.wallet_id
-        || json_contains_string(&source.payload, &wallet.wallet_id);
-    if !signer_is_attributed && !event_is_wallet_scoped {
+    if !signer_is_attributed {
         return Err(EvechainError::Authorization(
-            "reputation evidence source is not attributable to the target wallet or an active wallet key"
+            "reputation evidence source must be signed by the wallet owner or an active wallet key"
                 .to_string(),
         ));
     }
@@ -139,6 +124,11 @@ pub fn apply_record_wallet_reputation_evidence(
     let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
         EvechainError::NotFound(format!("wallet {wallet_id} was not found"))
     })?;
+    if wallet.owner_pubkey == actor_pubkey {
+        return Err(EvechainError::Authorization(
+            "a wallet owner cannot adjudicate reputation evidence about itself".to_string(),
+        ));
+    }
     require_attributed_source_event(state, wallet, source_event_id, timestamp_ms)?;
 
     // A wallet owner may split activity across many wallet IDs. One adjudicated
@@ -513,7 +503,7 @@ mod tests {
             &state.network_id,
             "wallet",
             "wallet-target",
-            "WALLET_POLICY_UPDATE",
+            "VX_RECORD",
             actor,
             state.logical_clock,
             10,
@@ -534,6 +524,13 @@ mod tests {
         add_governance(&mut state, &governance);
         let source_id = add_source_event(&mut state, "wallet-owner");
 
+        let mut sybil_wallet = state.wallets.get("wallet-target").unwrap().clone();
+        sybil_wallet.wallet_id = "wallet-target-sybil".to_string();
+        sybil_wallet.name = "Target alternate wallet".to_string();
+        state
+            .wallets
+            .insert(sybil_wallet.wallet_id.clone(), sybil_wallet);
+
         let reporter = KeypairMaterial::generate("untrusted-reporter");
         assert!(apply_record_wallet_reputation_evidence(
             &mut state,
@@ -549,7 +546,8 @@ mod tests {
         .is_err());
         assert!(state.wallet_reputation_evidence.is_empty());
 
-        let (evidence, _) = apply_record_wallet_reputation_evidence(
+        let before_record = state.clone();
+        let (evidence, record_event) = apply_record_wallet_reputation_evidence(
             &mut state,
             "evidence-1",
             "wallet-target",
@@ -562,21 +560,86 @@ mod tests {
         )
         .expect("governance adjudication");
         assert_eq!(evidence.status, WalletReputationEvidenceStatus::Active);
+        let mut replayed = before_record;
+        replay_wallet_reputation_event(&mut replayed, &record_event)
+            .expect("reputation evidence replays deterministically");
+        assert_eq!(
+            replayed.wallet_reputation_evidence,
+            state.wallet_reputation_evidence
+        );
 
-        let (appealed, _) = apply_appeal_wallet_reputation_evidence(
+        let penalized = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            20,
+        )
+        .expect("penalized reputation");
+        assert_eq!(penalized.0, 8_000);
+        assert!(penalized.1 > 0);
+
+        assert!(
+            apply_record_wallet_reputation_evidence(
+                &mut state,
+                "evidence-sybil-duplicate",
+                "wallet-target-sybil",
+                WalletReputationEvidenceKind::ConfirmedAbuse,
+                &source_id,
+                "evidence://case/sybil",
+                &"d".repeat(64),
+                &governance.public_key_hex,
+                20,
+            )
+            .is_err(),
+            "one owner cannot multiply one source incident across wallet IDs"
+        );
+
+        apply_record_wallet_reputation_evidence(
+            &mut state,
+            "evidence-service",
+            "wallet-target",
+            WalletReputationEvidenceKind::VerifiedServiceDelivery,
+            &source_id,
+            "evidence://service/1",
+            &"e".repeat(64),
+            &governance.public_key_hex,
+            20,
+        )
+        .expect("verified service evidence");
+        let recovered = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            20,
+        )
+        .expect("recovered reputation");
+        assert!(recovered.0 > penalized.0);
+        assert!(recovered.0 <= 10_000);
+
+        let before_appeal = state.clone();
+        let (appealed, appeal_event) = apply_appeal_wallet_reputation_evidence(
             &mut state,
             "evidence-1",
             "The cited evidence does not identify my wallet",
             "appeal://case/1",
             &"b".repeat(64),
             "wallet-owner",
-            30,
+            20,
         )
         .expect("owner appeal");
         assert!(appealed.appeal.is_some());
         assert_eq!(appealed.status, WalletReputationEvidenceStatus::Active);
+        let appealed_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            20,
+        )
+        .expect("appealed reputation");
+        assert_eq!(appealed_score.0, recovered.0);
+        let mut replayed_appeal = before_appeal;
+        replay_wallet_reputation_event(&mut replayed_appeal, &appeal_event)
+            .expect("appeal replays deterministically");
 
-        let (corrected, _) = apply_resolve_wallet_reputation_evidence_appeal(
+        let before_resolution = state.clone();
+        let (corrected, correction_event) = apply_resolve_wallet_reputation_evidence_appeal(
             &mut state,
             "evidence-1",
             false,
@@ -584,10 +647,56 @@ mod tests {
             "resolution://case/1",
             &"c".repeat(64),
             &governance.public_key_hex,
-            40,
+            21,
         )
         .expect("governance correction");
         assert_eq!(corrected.status, WalletReputationEvidenceStatus::Corrected);
         assert_eq!(corrected.appeal.as_ref().unwrap().upheld, Some(false));
+        let mut replayed_correction = before_resolution;
+        replay_wallet_reputation_event(&mut replayed_correction, &correction_event)
+            .expect("correction replays deterministically");
+
+        let corrected_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            21,
+        )
+        .expect("corrected reputation");
+        assert_eq!(corrected_score.0, 10_000);
+        let snapshot = crate::loans::compute_wallet_reputation_snapshot(
+            &state,
+            "wallet-target",
+            21,
+        )
+        .expect("reputation snapshot");
+        assert_eq!(snapshot.adjudicated_evidence_count, 2);
+        assert_eq!(snapshot.appealed_evidence_count, 1);
+        assert_eq!(snapshot.corrected_evidence_count, 1);
+        assert!(snapshot.score_bps <= 10_000);
     }
+
+    #[test]
+    fn reputation_evidence_uses_fixed_weights_for_supported_security_and_recovery_classes() {
+        assert_eq!(
+            WalletReputationEvidenceKind::ConfirmedFraud.negative_penalty_bps(),
+            4_000
+        );
+        assert_eq!(
+            WalletReputationEvidenceKind::MaliciousPayload.negative_penalty_bps(),
+            2_500
+        );
+        assert_eq!(
+            WalletReputationEvidenceKind::PolicyBypassAttempt.negative_penalty_bps(),
+            3_000
+        );
+        assert_eq!(
+            WalletReputationEvidenceKind::SuccessfulDisputeResolution.positive_recovery_bps(),
+            1_000
+        );
+        assert_eq!(
+            WalletReputationEvidenceKind::VerifiedServiceDelivery.positive_recovery_bps(),
+            500
+        );
+    }
+
 }
