@@ -1183,15 +1183,17 @@ fn apply_network_operation_inner(
             evidence_hash,
         } => {
             let (evidence, event) = crate::reputation::apply_record_wallet_reputation_evidence(
-                state,
-                evidence_id,
-                wallet_id,
-                *kind,
-                source_event_id,
-                evidence_ref,
-                evidence_hash,
-                actor_pubkey,
-                timestamp_ms,
+state,
+                apply_record_wallet_reputation_evidenceRequest {
+                    evidence_id: evidence_id,
+                    wallet_id: wallet_id,
+                    kind: *kind,
+                    source_event_id: source_event_id,
+                    evidence_ref: evidence_ref,
+                    evidence_hash: evidence_hash,
+                    actor_pubkey: actor_pubkey,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             outputs.push(format!(
                 "wallet reputation evidence {} recorded for {} ({:?})",
@@ -1229,15 +1231,17 @@ fn apply_network_operation_inner(
         } => {
             let (evidence, event) =
                 crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
-                    state,
-                    evidence_id,
-                    *upheld,
-                    reason,
-                    evidence_ref,
-                    evidence_hash,
-                    actor_pubkey,
-                    timestamp_ms,
-                )?;
+state,
+                apply_resolve_wallet_reputation_evidence_appealRequest {
+                    evidence_id: evidence_id,
+                    upheld: *upheld,
+                    reason: reason,
+                    evidence_ref: evidence_ref,
+                    evidence_hash: evidence_hash,
+                    actor_pubkey: actor_pubkey,
+                    timestamp_ms: timestamp_ms,
+                },
+            )?;
             outputs.push(format!(
                 "wallet reputation evidence {} appeal resolved (upheld={})",
                 evidence.evidence_id, upheld
