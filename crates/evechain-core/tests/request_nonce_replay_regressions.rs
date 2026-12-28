@@ -169,8 +169,7 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
     )
     .expect("request nonce commit");
 
-    let report =
-        verify_replay_equivalence(&state, &genesis).expect("authorization replay report");
+    let report = verify_replay_equivalence(&state, &genesis).expect("authorization replay report");
     assert!(
         report.valid,
         "authorization decisions must replay against the same intent, action events and state roots"

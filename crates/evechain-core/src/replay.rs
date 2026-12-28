@@ -141,23 +141,40 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             if let Some(context) = ev.payload.get("authorization_context") {
                 let current_root = state.compute_state_root()?;
                 let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
-                    EvechainError::Validation("logical_clock overflow during intent replay".to_string())
+                    EvechainError::Validation(
+                        "logical_clock overflow during intent replay".to_string(),
+                    )
                 })?;
                 let mut operation_pre_state = state.clone();
                 operation_pre_state.logical_clock = ev.logical_clock;
                 let expected_pre_state_root = operation_pre_state.compute_state_root()?;
-                let context_policy = context.get("policy_version").and_then(|value| value.as_u64());
+                let context_policy = context
+                    .get("policy_version")
+                    .and_then(|value| value.as_u64());
                 let context_nonce = context.get("nonce").and_then(|value| value.as_u64());
                 if ev.logical_clock != expected_clock
                     || ev.before_hash != current_root
-                    || context_policy != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
-                    || context.get("network_id").and_then(|value| value.as_str()) != Some(state.network_id.as_str())
-                    || context.get("protocol_version").and_then(|value| value.as_str()) != Some(state.protocol_version.as_str())
-                    || context.get("actor_pubkey").and_then(|value| value.as_str()) != Some(envelope.actor_pubkey.as_str())
-                    || context.get("request_id").and_then(|value| value.as_str()) != Some(envelope.request_id.as_str())
+                    || context_policy
+                        != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                    || context.get("network_id").and_then(|value| value.as_str())
+                        != Some(state.network_id.as_str())
+                    || context
+                        .get("protocol_version")
+                        .and_then(|value| value.as_str())
+                        != Some(state.protocol_version.as_str())
+                    || context.get("actor_pubkey").and_then(|value| value.as_str())
+                        != Some(envelope.actor_pubkey.as_str())
+                    || context.get("request_id").and_then(|value| value.as_str())
+                        != Some(envelope.request_id.as_str())
                     || context_nonce != Some(envelope.nonce)
-                    || context.get("operation_hash").and_then(|value| value.as_str()) != Some(operation_hash.as_str())
-                    || context.get("pre_state_root").and_then(|value| value.as_str()) != Some(expected_pre_state_root.as_str())
+                    || context
+                        .get("operation_hash")
+                        .and_then(|value| value.as_str())
+                        != Some(operation_hash.as_str())
+                    || context
+                        .get("pre_state_root")
+                        .and_then(|value| value.as_str())
+                        != Some(expected_pre_state_root.as_str())
                     || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
                 {
                     return Err(EvechainError::Validation(

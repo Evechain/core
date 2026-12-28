@@ -169,13 +169,9 @@ fn wallet_reputation_evidence_adjustment(
         if evidence.kind.is_negative() {
             adjustment.negative_incident_count =
                 adjustment.negative_incident_count.saturating_add(1);
-            adjustment.negative_penalty_bps = adjustment
-                .negative_penalty_bps
-                .saturating_add(
-                    (evidence.kind.negative_penalty_bps() as u128)
-                        .saturating_mul(decay)
-                        / 10_000,
-                );
+            adjustment.negative_penalty_bps = adjustment.negative_penalty_bps.saturating_add(
+                (evidence.kind.negative_penalty_bps() as u128).saturating_mul(decay) / 10_000,
+            );
         } else {
             adjustment.positive_recovery_bps = adjustment
                 .positive_recovery_bps

@@ -165,14 +165,11 @@ pub fn commit_authorization_decision_event(
             )
         })?;
     let intent = &state.events[intent_index];
-    let context = intent
-        .payload
-        .get("authorization_context")
-        .ok_or_else(|| {
-            EvechainError::Validation(
-                "signed operation intent is missing its authorization context".to_string(),
-            )
-        })?;
+    let context = intent.payload.get("authorization_context").ok_or_else(|| {
+        EvechainError::Validation(
+            "signed operation intent is missing its authorization context".to_string(),
+        )
+    })?;
     let pre_state_root = context
         .get("pre_state_root")
         .and_then(|value| value.as_str())

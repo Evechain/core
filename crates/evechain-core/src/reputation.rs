@@ -121,9 +121,10 @@ pub fn apply_record_wallet_reputation_evidence(
             "wallet reputation evidence {evidence_id} already exists"
         )));
     }
-    let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
-        EvechainError::NotFound(format!("wallet {wallet_id} was not found"))
-    })?;
+    let wallet = state
+        .wallets
+        .get(wallet_id)
+        .ok_or_else(|| EvechainError::NotFound(format!("wallet {wallet_id} was not found")))?;
     if wallet.owner_pubkey == actor_pubkey {
         return Err(EvechainError::Authorization(
             "a wallet owner cannot adjudicate reputation evidence about itself".to_string(),
@@ -198,7 +199,9 @@ pub fn apply_appeal_wallet_reputation_evidence(
         .wallet_reputation_evidence
         .get(evidence_id)
         .ok_or_else(|| {
-            EvechainError::NotFound(format!("wallet reputation evidence {evidence_id} was not found"))
+            EvechainError::NotFound(format!(
+                "wallet reputation evidence {evidence_id} was not found"
+            ))
         })?;
     let wallet = state.wallets.get(&current.wallet_id).ok_or_else(|| {
         EvechainError::NotFound(format!("wallet {} was not found", current.wallet_id))
@@ -274,9 +277,7 @@ pub fn apply_resolve_wallet_reputation_evidence_appeal(
     let appeal = current.appeal.as_ref().ok_or_else(|| {
         EvechainError::Validation("reputation evidence has no appeal to resolve".to_string())
     })?;
-    if appeal.resolved_at_ms.is_some()
-        || current.status != WalletReputationEvidenceStatus::Active
-    {
+    if appeal.resolved_at_ms.is_some() || current.status != WalletReputationEvidenceStatus::Active {
         return Err(EvechainError::Validation(
             "reputation evidence appeal has already been resolved".to_string(),
         ));
@@ -318,9 +319,7 @@ pub fn replay_wallet_reputation_event(
     state: &mut NetworkLedgerState,
     event: &LedgerEvent,
 ) -> EResult<()> {
-    if event.network_id != state.network_id
-        || event.entity_kind != "wallet_reputation_evidence"
-    {
+    if event.network_id != state.network_id || event.entity_kind != "wallet_reputation_evidence" {
         return Err(EvechainError::ProfileMismatch(
             "wallet reputation evidence event has the wrong network or entity kind".to_string(),
         ));
@@ -397,7 +396,9 @@ pub fn replay_wallet_reputation_event(
                 &mut staged,
                 &evidence.evidence_id,
                 appeal.upheld.ok_or_else(|| {
-                    EvechainError::Validation("appeal resolution is missing its outcome".to_string())
+                    EvechainError::Validation(
+                        "appeal resolution is missing its outcome".to_string(),
+                    )
                 })?,
                 appeal.resolution_reason.as_deref().unwrap_or(""),
                 appeal.resolution_ref.as_deref().unwrap_or(""),
@@ -496,7 +497,8 @@ mod tests {
 
     fn add_source_event(state: &mut NetworkLedgerState, actor: &str) -> String {
         state.logical_clock += 1;
-        let payload = serde_json::json!({"wallet_id":"wallet-target","action":"signed-wallet-action"});
+        let payload =
+            serde_json::json!({"wallet_id":"wallet-target","action":"signed-wallet-action"});
         let event = LedgerEvent::build(
             state.events.len() as u64 + 1,
             state.latest_event_hash().into_iter().collect(),
@@ -568,12 +570,9 @@ mod tests {
             state.wallet_reputation_evidence
         );
 
-        let penalized = crate::loans::compute_wallet_auth_ratio_score_confidence(
-            &state,
-            "wallet-target",
-            20,
-        )
-        .expect("penalized reputation");
+        let penalized =
+            crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
+                .expect("penalized reputation");
         assert_eq!(penalized.0, 8_000);
         assert!(penalized.1 > 0);
 
@@ -605,12 +604,9 @@ mod tests {
             20,
         )
         .expect("verified service evidence");
-        let recovered = crate::loans::compute_wallet_auth_ratio_score_confidence(
-            &state,
-            "wallet-target",
-            20,
-        )
-        .expect("recovered reputation");
+        let recovered =
+            crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
+                .expect("recovered reputation");
         assert!(recovered.0 > penalized.0);
         assert!(recovered.0 <= 10_000);
 
@@ -627,12 +623,9 @@ mod tests {
         .expect("owner appeal");
         assert!(appealed.appeal.is_some());
         assert_eq!(appealed.status, WalletReputationEvidenceStatus::Active);
-        let appealed_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
-            &state,
-            "wallet-target",
-            20,
-        )
-        .expect("appealed reputation");
+        let appealed_score =
+            crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
+                .expect("appealed reputation");
         assert_eq!(appealed_score.0, recovered.0);
         let mut replayed_appeal = before_appeal;
         replay_wallet_reputation_event(&mut replayed_appeal, &appeal_event)
@@ -656,19 +649,13 @@ mod tests {
         replay_wallet_reputation_event(&mut replayed_correction, &correction_event)
             .expect("correction replays deterministically");
 
-        let corrected_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
-            &state,
-            "wallet-target",
-            21,
-        )
-        .expect("corrected reputation");
+        let corrected_score =
+            crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 21)
+                .expect("corrected reputation");
         assert_eq!(corrected_score.0, 10_000);
-        let snapshot = crate::loans::compute_wallet_reputation_snapshot(
-            &state,
-            "wallet-target",
-            21,
-        )
-        .expect("reputation snapshot");
+        let snapshot =
+            crate::loans::compute_wallet_reputation_snapshot(&state, "wallet-target", 21)
+                .expect("reputation snapshot");
         assert_eq!(snapshot.adjudicated_evidence_count, 2);
         assert_eq!(snapshot.appealed_evidence_count, 1);
         assert_eq!(snapshot.corrected_evidence_count, 1);
@@ -698,5 +685,4 @@ mod tests {
             500
         );
     }
-
 }
