@@ -522,6 +522,16 @@ mod tests {
     }
 
     #[test]
+    fn empty_evidence_registry_is_omitted_from_state_serialization() {
+        let state = test_state();
+        let value = serde_json::to_value(&state).expect("state serialization");
+        assert!(
+            value.get("wallet_reputation_evidence").is_none(),
+            "empty reputation evidence must not change historical state-root serialization"
+        );
+    }
+
+    #[test]
     fn only_governance_can_record_attributed_evidence_and_owner_can_appeal() {
         let mut state = test_state();
         let governance = KeypairMaterial::generate("reputation-governance");

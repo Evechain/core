@@ -311,7 +311,7 @@ pub struct NetworkLedgerState {
     pub resource_market_trades: BTreeMap<String, ResourceMarketTrade>,
     #[serde(default)]
     pub auth_ratio_accruals: BTreeMap<String, AuthRatioAccrualState>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wallet_reputation_evidence: BTreeMap<String, WalletReputationEvidence>,
     #[serde(default)]
     pub stakes: BTreeMap<String, StakePosition>,

@@ -171,7 +171,7 @@ Private wallet projections use `SignedWalletViewRequest`, which binds the networ
 
 Wallet reputation is not an asset balance. The score starts at 10,000 basis points (100%), is clamped at 10,000, is derived from deterministic ledger evidence and uses a rolling 90-day decay window. Wallet owner identity is the public key, so evidence and counterparty deduplication are not bypassed by creating another wallet. Caller-supplied score or confidence values are not accepted.
 
-Only a participant with active Network-governance authority may record or resolve adjudicated evidence. The source must be an earlier event from this network signed by the affected wallet owner or an active wallet key. This intentionally rejects arbitrary peer reports and passive inbound transfers as score evidence. Evidence references are bounded strings accompanied by a 32-byte BLAKE3-style hex digest; the protocol commits to the digest but does not fetch or independently host arbitrary external evidence.
+Only a participant with active Network-governance authority may record or resolve adjudicated evidence. The source must be an earlier event from this network signed by the affected wallet owner or an active wallet key. This intentionally rejects arbitrary peer reports and passive inbound transfers as score evidence. Evidence references are bounded strings accompanied by a 32-byte hex digest; the protocol commits to the digest but does not fetch or independently host arbitrary external evidence.
 
 | `WalletReputationEvidenceKind` | Fixed maximum weight |
 |---|---:|
