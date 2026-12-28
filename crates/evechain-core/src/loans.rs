@@ -119,6 +119,80 @@ fn parse_event_amount(event: &LedgerEvent, key: &str) -> u128 {
     parse_payload_amount(&event.payload, key)
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct ReputationEvidenceAdjustment {
+    negative_penalty_bps: u128,
+    positive_recovery_bps: u128,
+    confidence_bps: u128,
+    negative_incident_count: u32,
+    adjudicated_count: u32,
+    appealed_count: u32,
+    corrected_count: u32,
+}
+
+fn wallet_reputation_evidence_adjustment(
+    state: &NetworkLedgerState,
+    owner_pubkey: &str,
+    timestamp_ms: u64,
+) -> ReputationEvidenceAdjustment {
+    let cutoff = timestamp_ms.saturating_sub(AUTH_RATIO_WINDOW_MS);
+    let mut adjustment = ReputationEvidenceAdjustment::default();
+    let mut seen_sources = std::collections::BTreeSet::new();
+    let mut confidence_weight_bps = 0u128;
+
+    for evidence in state.wallet_reputation_evidence.values() {
+        let Some(evidence_wallet) = state.wallets.get(&evidence.wallet_id) else {
+            continue;
+        };
+        if evidence_wallet.owner_pubkey != owner_pubkey
+            || evidence.recorded_at_ms < cutoff
+            || evidence.recorded_at_ms > timestamp_ms
+            || !seen_sources.insert((evidence.kind, evidence.source_event_id.as_str()))
+        {
+            continue;
+        }
+
+        adjustment.adjudicated_count = adjustment.adjudicated_count.saturating_add(1);
+        if evidence.appeal.is_some() {
+            adjustment.appealed_count = adjustment.appealed_count.saturating_add(1);
+        }
+        if evidence.status == WalletReputationEvidenceStatus::Corrected {
+            adjustment.corrected_count = adjustment.corrected_count.saturating_add(1);
+            continue;
+        }
+
+        let decay = auth_ratio_decay_weight_bps(timestamp_ms, evidence.recorded_at_ms);
+        if decay == 0 {
+            continue;
+        }
+        confidence_weight_bps = confidence_weight_bps.saturating_add(decay);
+        if evidence.kind.is_negative() {
+            adjustment.negative_incident_count =
+                adjustment.negative_incident_count.saturating_add(1);
+            adjustment.negative_penalty_bps = adjustment
+                .negative_penalty_bps
+                .saturating_add(
+                    (evidence.kind.negative_penalty_bps() as u128)
+                        .saturating_mul(decay)
+                        / 10_000,
+                );
+        } else {
+            adjustment.positive_recovery_bps = adjustment
+                .positive_recovery_bps
+                .saturating_add(
+                    (evidence.kind.positive_recovery_bps() as u128)
+                        .saturating_mul(decay)
+                        / 10_000,
+                );
+        }
+    }
+
+    adjustment.negative_penalty_bps = adjustment.negative_penalty_bps.min(8_000);
+    adjustment.positive_recovery_bps = adjustment.positive_recovery_bps.min(2_000);
+    adjustment.confidence_bps = auth_ratio_weighted_points(confidence_weight_bps, 250, 2_500);
+    adjustment
+}
+
 pub fn compute_wallet_auth_ratio_score_confidence(
     state: &NetworkLedgerState,
     wallet_ref: &str,
@@ -148,7 +222,13 @@ pub fn compute_wallet_auth_ratio_score_confidence(
     }
 
     if contributing_profiles == 0 {
-        return Ok((wallet_score, 0));
+        let adjustment =
+            wallet_reputation_evidence_adjustment(state, &wallet.owner_pubkey, timestamp_ms);
+        let score = 10_000u128
+            .saturating_sub(adjustment.negative_penalty_bps)
+            .saturating_add(adjustment.positive_recovery_bps)
+            .min(10_000);
+        return Ok((score as u16, adjustment.confidence_bps as u16));
     }
     let confidence = confidence_sum / contributing_profiles;
     Ok((wallet_score, confidence.min(10_000) as u16))
@@ -177,9 +257,20 @@ pub fn compute_wallet_reputation_snapshot(
     let mut early_unstake_count = 0u32;
     let mut successful_projection_count = 0u32;
     let mut failed_projection_count = 0u32;
-    let mut security_incident_count = 0u32;
-    let mut security_penalty_bps = 0u16;
-    let mut score_breakdown = BTreeMap::<String, u16>::new();
+    let evidence_adjustment =
+        wallet_reputation_evidence_adjustment(state, &wallet.owner_pubkey, timestamp_ms);
+    let mut security_incident_count = evidence_adjustment.negative_incident_count;
+    let mut security_penalty_bps = evidence_adjustment.negative_penalty_bps as u16;
+    let mut score_breakdown = BTreeMap::<String, u16>::from([
+        (
+            "adjudicated_security_penalty".to_string(),
+            evidence_adjustment.negative_penalty_bps as u16,
+        ),
+        (
+            "verified_recovery".to_string(),
+            evidence_adjustment.positive_recovery_bps as u16,
+        ),
+    ]);
 
     for token in state.tokens.values() {
         let profile =
@@ -213,6 +304,9 @@ pub fn compute_wallet_reputation_snapshot(
         score_bps,
         confidence_bps,
         policy_version: WALLET_REPUTATION_POLICY_VERSION,
+        adjudicated_evidence_count: evidence_adjustment.adjudicated_count,
+        appealed_evidence_count: evidence_adjustment.appealed_count,
+        corrected_evidence_count: evidence_adjustment.corrected_count,
         token_profile_count: profile_count,
         active_days_90d,
         distinct_operations_90d,
@@ -889,7 +983,13 @@ pub fn compute_auth_ratio_profile(
 
     let default_penalty = auth_ratio_weighted_points(default_weight_bps, 3_000, 10_000);
     let early_unstake_penalty = auth_ratio_weighted_points(early_unstake_weight_bps, 500, 10_000);
-    let security_penalty = auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
+    let stake_security_penalty =
+        auth_ratio_weighted_points(security_incident_weight_bps, 2_500, 10_000);
+    let evidence_adjustment =
+        wallet_reputation_evidence_adjustment(state, &wallet.owner_pubkey, timestamp_ms);
+    let security_penalty = stake_security_penalty
+        .saturating_add(evidence_adjustment.negative_penalty_bps)
+        .min(10_000);
     let counterparty_risk_penalty = counterparty_risk_penalty_weights
         .values()
         .copied()
@@ -904,7 +1004,8 @@ pub fn compute_auth_ratio_profile(
         .saturating_add(breadth_score)
         .saturating_add(repayment_score)
         .saturating_add(projection_score)
-        .saturating_add(network_participation_score);
+        .saturating_add(network_participation_score)
+        .saturating_add(evidence_adjustment.positive_recovery_bps);
     let score = 10_000u128
         .saturating_sub(penalty)
         .saturating_add(positive_evidence_score)
@@ -942,7 +1043,8 @@ pub fn compute_auth_ratio_profile(
             security_incident_weight_bps,
             250,
             2_500,
-        ));
+        ))
+        .saturating_add(evidence_adjustment.confidence_bps);
     let confidence = evidence_confidence.min(10_000);
 
     let score_breakdown = BTreeMap::from([
@@ -982,6 +1084,14 @@ pub fn compute_auth_ratio_profile(
             "counterparty_risk_penalty".to_string(),
             counterparty_risk_penalty.min(10_000) as u16,
         ),
+        (
+            "adjudicated_security_penalty".to_string(),
+            evidence_adjustment.negative_penalty_bps as u16,
+        ),
+        (
+            "verified_recovery".to_string(),
+            evidence_adjustment.positive_recovery_bps as u16,
+        ),
     ]);
 
     Ok(AuthRatioProfile {
@@ -997,7 +1107,8 @@ pub fn compute_auth_ratio_profile(
         early_unstake_count,
         successful_projection_count,
         failed_projection_count,
-        security_incident_count,
+        security_incident_count: security_incident_count
+            .saturating_add(evidence_adjustment.negative_incident_count),
         security_penalty_bps: security_penalty.min(10_000) as u16,
         score_breakdown,
         network_participation_days_90d: network_participation_days.len().min(u32::MAX as usize)
