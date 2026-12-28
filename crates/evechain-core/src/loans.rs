@@ -145,7 +145,8 @@ fn wallet_reputation_evidence_adjustment(
             continue;
         };
         if evidence_wallet.owner_pubkey != owner_pubkey
-            || evidence.recorded_at_ms < cutoff
+            || evidence.source_timestamp_ms < cutoff
+            || evidence.source_timestamp_ms > timestamp_ms
             || evidence.recorded_at_ms > timestamp_ms
             || !seen_sources.insert((evidence.kind, evidence.source_event_id.as_str()))
         {
@@ -161,7 +162,7 @@ fn wallet_reputation_evidence_adjustment(
             continue;
         }
 
-        let decay = auth_ratio_decay_weight_bps(timestamp_ms, evidence.recorded_at_ms);
+        let decay = auth_ratio_decay_weight_bps(timestamp_ms, evidence.source_timestamp_ms);
         if decay == 0 {
             continue;
         }

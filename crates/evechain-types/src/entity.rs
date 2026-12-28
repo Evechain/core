@@ -398,7 +398,7 @@ pub struct AuthRatioProfile {
 
 /// Current deterministic wallet-reputation scoring policy. Increment whenever
 /// evidence selection, weighting, decay, confidence, or penalties change.
-pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 4;
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 5;
 /// Version of the immutable counterparty-reputation event commitment envelope.
 pub const COUNTERPARTY_REPUTATION_COMMITMENT_VERSION: u16 = 1;
 
@@ -534,6 +534,9 @@ pub struct WalletReputationEvidence {
     pub evidence_ref: String,
     pub evidence_hash: String,
     pub adjudicator_pubkey: String,
+    /// Timestamp of the objective source event; reputation aging is anchored
+    /// here, not to the later governance adjudication time.
+    pub source_timestamp_ms: u64,
     pub recorded_at_ms: u64,
     pub status: WalletReputationEvidenceStatus,
     #[serde(default)]

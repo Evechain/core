@@ -20,7 +20,7 @@ fn require_attributed_source_event(
     wallet: &WalletEntity,
     source_event_id: &str,
     timestamp_ms: u64,
-) -> EResult<()> {
+) -> EResult<u64> {
     let source = state
         .events
         .iter()
@@ -51,7 +51,7 @@ fn require_attributed_source_event(
                 .to_string(),
         ));
     }
-    Ok(())
+    Ok(source.timestamp_ms)
 }
 
 fn append_reputation_event(
@@ -130,7 +130,8 @@ pub fn apply_record_wallet_reputation_evidence(
             "a wallet owner cannot adjudicate reputation evidence about itself".to_string(),
         ));
     }
-    require_attributed_source_event(state, wallet, source_event_id, timestamp_ms)?;
+    let source_timestamp_ms =
+        require_attributed_source_event(state, wallet, source_event_id, timestamp_ms)?;
 
     // A wallet owner may split activity across many wallet IDs. One adjudicated
     // incident can affect that owner identity only once for a given kind/source.
@@ -158,6 +159,7 @@ pub fn apply_record_wallet_reputation_evidence(
         evidence_ref: evidence_ref.to_string(),
         evidence_hash: evidence_hash.to_ascii_lowercase(),
         adjudicator_pubkey: actor_pubkey.to_string(),
+        source_timestamp_ms,
         recorded_at_ms: timestamp_ms,
         status: WalletReputationEvidenceStatus::Active,
         appeal: None,
