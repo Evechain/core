@@ -731,10 +731,10 @@ fn apply_place_resource_order(
             asset: &asset,
             from_wallet_id: wallet_id,
             to_wallet_id: &escrow_wallet_id,
-            actor_pubkey: actor_pubkey,
+            actor_pubkey,
             permission: WalletPermission::Send,
             amount: reserve_amount,
-            timestamp_ms: timestamp_ms,
+            timestamp_ms,
         },
     )?;
     state.resource_market_orders.insert(
@@ -2056,13 +2056,13 @@ pub(crate) fn apply_vector_economy_action_inner(
             move_wallet_asset(
                 state,
                 WalletAssetMovementRequest {
-                    asset: asset,
+                    asset,
                     from_wallet_id: wallet_id,
                     to_wallet_id: &escrow,
-                    actor_pubkey: actor_pubkey,
+                    actor_pubkey,
                     permission: WalletPermission::Send,
                     amount: *amount,
-                    timestamp_ms: timestamp_ms,
+                    timestamp_ms,
                 },
             )?;
             let unlock_at_ms = timestamp_ms
@@ -2247,13 +2247,13 @@ pub(crate) fn apply_vector_economy_action_inner(
             move_wallet_asset(
                 state,
                 WalletAssetMovementRequest {
-                    asset: asset,
+                    asset,
                     from_wallet_id: funding_wallet_id,
                     to_wallet_id: &reward_wallet,
-                    actor_pubkey: actor_pubkey,
+                    actor_pubkey,
                     permission: WalletPermission::Send,
                     amount: *amount,
-                    timestamp_ms: timestamp_ms,
+                    timestamp_ms,
                 },
             )?;
             let mut allocated = 0u128;
@@ -2471,13 +2471,13 @@ pub(crate) fn apply_vector_economy_action_inner(
             move_wallet_asset(
                 state,
                 WalletAssetMovementRequest {
-                    asset: asset,
+                    asset,
                     from_wallet_id: wallet_id,
                     to_wallet_id: &escrow,
-                    actor_pubkey: actor_pubkey,
+                    actor_pubkey,
                     permission: WalletPermission::Send,
                     amount: *amount,
-                    timestamp_ms: timestamp_ms,
+                    timestamp_ms,
                 },
             )?;
             state.projections.insert(
@@ -2723,10 +2723,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                     asset: &pool.asset,
                     from_wallet_id: provider_wallet_id,
                     to_wallet_id: &escrow,
-                    actor_pubkey: actor_pubkey,
+                    actor_pubkey,
                     permission: WalletPermission::Send,
                     amount: *amount,
-                    timestamp_ms: timestamp_ms,
+                    timestamp_ms,
                 },
             )?;
             pool.total_contributions =
@@ -2894,10 +2894,10 @@ pub(crate) fn apply_vector_economy_action_inner(
                         asset: &pool.asset,
                         from_wallet_id: insured_wallet_id,
                         to_wallet_id: &escrow,
-                        actor_pubkey: actor_pubkey,
+                        actor_pubkey,
                         permission: WalletPermission::Send,
                         amount: premium,
-                        timestamp_ms: timestamp_ms,
+                        timestamp_ms,
                     },
                 )?;
 
