@@ -494,19 +494,33 @@ pub(crate) fn authorize_wallet_debit(
     Ok(())
 }
 
+/// Authenticated, typed input for an atomic wallet-originated asset movement.
+pub(crate) struct WalletAssetMovementRequest<'a> {
+    pub asset: &'a EconomicAsset,
+    pub from_wallet_id: &'a str,
+    pub to_wallet_id: &'a str,
+    pub actor_pubkey: &'a str,
+    pub permission: WalletPermission,
+    pub amount: u128,
+    pub timestamp_ms: u64,
+}
+
 /// Atomic wallet-originated asset movement. This is the required path for
 /// direct user debits: authorization is evaluated against the same staged
 /// pre-state immediately before the debit and credit are applied.
 pub(crate) fn move_wallet_asset(
     state: &mut NetworkLedgerState,
-    asset: &EconomicAsset,
-    from_wallet_id: &str,
-    to_wallet_id: &str,
-    actor_pubkey: &str,
-    permission: WalletPermission,
-    amount: u128,
-    timestamp_ms: u64,
+    request: WalletAssetMovementRequest<'_>,
 ) -> EResult<()> {
+    let WalletAssetMovementRequest {
+        asset,
+        from_wallet_id,
+        to_wallet_id,
+        actor_pubkey,
+        permission,
+        amount,
+        timestamp_ms,
+    } = request;
     if from_wallet_id == to_wallet_id {
         return Err(EvechainError::Validation(
             "economic asset movement requires distinct wallets".to_string(),
@@ -713,13 +727,15 @@ fn apply_place_resource_order(
     )?;
     move_wallet_asset(
         state,
-        &asset,
-        wallet_id,
-        &escrow_wallet_id,
-        actor_pubkey,
-        WalletPermission::Send,
-        reserve_amount,
-        timestamp_ms,
+        WalletAssetMovementRequest {
+            asset: &asset,
+            from_wallet_id: wallet_id,
+            to_wallet_id: &escrow_wallet_id,
+            actor_pubkey: actor_pubkey,
+            permission: WalletPermission::Send,
+            amount: reserve_amount,
+            timestamp_ms: timestamp_ms,
+        },
     )?;
     state.resource_market_orders.insert(
         order_id.to_string(),
@@ -2039,13 +2055,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             let escrow = stake_escrow_wallet_id(stake_id);
             move_wallet_asset(
                 state,
-                asset,
-                wallet_id,
-                &escrow,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                timestamp_ms,
+                WalletAssetMovementRequest {
+                    asset: asset,
+                    from_wallet_id: wallet_id,
+                    to_wallet_id: &escrow,
+                    actor_pubkey: actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             let unlock_at_ms = timestamp_ms
                 .checked_add(*lock_duration_ms)
@@ -2228,13 +2246,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             let reward_wallet = stake_reward_wallet_id(asset, *risk_class);
             move_wallet_asset(
                 state,
-                asset,
-                funding_wallet_id,
-                &reward_wallet,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                timestamp_ms,
+                WalletAssetMovementRequest {
+                    asset: asset,
+                    from_wallet_id: funding_wallet_id,
+                    to_wallet_id: &reward_wallet,
+                    actor_pubkey: actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             let mut allocated = 0u128;
             for (index, snapshot) in eligible.iter().enumerate() {
@@ -2450,13 +2470,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             let escrow = projection_escrow_wallet_id(projection_id);
             move_wallet_asset(
                 state,
-                asset,
-                wallet_id,
-                &escrow,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                timestamp_ms,
+                WalletAssetMovementRequest {
+                    asset: asset,
+                    from_wallet_id: wallet_id,
+                    to_wallet_id: &escrow,
+                    actor_pubkey: actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             state.projections.insert(
                 projection_id.clone(),
@@ -2697,13 +2719,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             let escrow = insurance_escrow_wallet_id(pool_id);
             move_wallet_asset(
                 state,
-                &pool.asset,
-                provider_wallet_id,
-                &escrow,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                timestamp_ms,
+                WalletAssetMovementRequest {
+                    asset: &pool.asset,
+                    from_wallet_id: provider_wallet_id,
+                    to_wallet_id: &escrow,
+                    actor_pubkey: actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             pool.total_contributions =
                 pool.total_contributions
@@ -2866,13 +2890,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             if premium > 0 {
                 move_wallet_asset(
                     state,
-                    &pool.asset,
-                    insured_wallet_id,
-                    &escrow,
-                    actor_pubkey,
-                    WalletPermission::Send,
-                    premium,
-                    timestamp_ms,
+                    WalletAssetMovementRequest {
+                        asset: &pool.asset,
+                        from_wallet_id: insured_wallet_id,
+                        to_wallet_id: &escrow,
+                        actor_pubkey: actor_pubkey,
+                        permission: WalletPermission::Send,
+                        amount: premium,
+                        timestamp_ms: timestamp_ms,
+                    },
                 )?;
 
                 // Half of every premium is allocated pro-rata to capital providers;
@@ -3319,13 +3345,15 @@ mod tests {
         assert!(
             move_wallet_asset(
                 &mut state,
-                &EconomicAsset::Resource("compute".to_string()),
-                "wallet_a",
-                "wallet_b",
-                "consensus-proposer",
-                WalletPermission::Send,
-                1,
-                10,
+                WalletAssetMovementRequest {
+                    asset: &EconomicAsset::Resource("compute".to_string()),
+                    from_wallet_id: "wallet_a",
+                    to_wallet_id: "wallet_b",
+                    actor_pubkey: "consensus-proposer",
+                    permission: WalletPermission::Send,
+                    amount: 1,
+                    timestamp_ms: 10,
+                },
             )
             .is_err(),
             "consensus proposer authority alone must not grant wallet debit consent"
@@ -3336,13 +3364,15 @@ mod tests {
         assert!(matches!(
             move_wallet_asset(
                 &mut state,
-                &EconomicAsset::Resource("compute".to_string()),
-                "wallet_a",
-                "wallet_b",
-                "limited-delegate",
-                WalletPermission::Send,
-                11,
-                10,
+                WalletAssetMovementRequest {
+                    asset: &EconomicAsset::Resource("compute".to_string()),
+                    from_wallet_id: "wallet_a",
+                    to_wallet_id: "wallet_b",
+                    actor_pubkey: "limited-delegate",
+                    permission: WalletPermission::Send,
+                    amount: 11,
+                    timestamp_ms: 10,
+                },
             ),
             Err(EvechainError::Authorization(_))
         ));
@@ -3351,13 +3381,15 @@ mod tests {
 
         move_wallet_asset(
             &mut state,
-            &EconomicAsset::Resource("compute".to_string()),
-            "wallet_a",
-            "wallet_b",
-            "limited-delegate",
-            WalletPermission::Send,
-            10,
-            10,
+            WalletAssetMovementRequest {
+                asset: &EconomicAsset::Resource("compute".to_string()),
+                from_wallet_id: "wallet_a",
+                to_wallet_id: "wallet_b",
+                actor_pubkey: "limited-delegate",
+                permission: WalletPermission::Send,
+                amount: 10,
+                timestamp_ms: 10,
+            },
         )
         .expect("authorized debit at shared boundary");
         assert_eq!(
@@ -3373,13 +3405,15 @@ mod tests {
         assert!(matches!(
             move_wallet_asset(
                 &mut state,
-                &EconomicAsset::Resource("compute".to_string()),
-                "wallet_a",
-                "wallet_b",
-                "limited-delegate",
-                WalletPermission::Send,
-                1,
-                100,
+                WalletAssetMovementRequest {
+                    asset: &EconomicAsset::Resource("compute".to_string()),
+                    from_wallet_id: "wallet_a",
+                    to_wallet_id: "wallet_b",
+                    actor_pubkey: "limited-delegate",
+                    permission: WalletPermission::Send,
+                    amount: 1,
+                    timestamp_ms: 100,
+                },
             ),
             Err(EvechainError::Authorization(_))
         ));
