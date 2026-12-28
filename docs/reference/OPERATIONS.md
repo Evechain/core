@@ -173,15 +173,15 @@ Wallet reputation is not an asset balance. The score starts at 10,000 basis poin
 
 Only a participant with active Network-governance authority may record or resolve adjudicated evidence. The source must be an earlier event from this network signed by the affected wallet owner or an active wallet key. This intentionally rejects arbitrary peer reports and passive inbound transfers as score evidence. Evidence references are bounded strings accompanied by a 32-byte hex digest; the protocol commits to the digest but does not fetch or independently host arbitrary external evidence.
 
-| `WalletReputationEvidenceKind` | Fixed maximum weight |
-|---|---:|
-| `ConfirmedFraud` | 4,000 bps penalty |
-| `ConfirmedAbuse` | 2,000 bps penalty |
-| `ConfirmedSpam` | 1,500 bps penalty |
-| `MaliciousPayload` | 2,500 bps penalty |
-| `PolicyBypassAttempt` | 3,000 bps penalty |
-| `SuccessfulDisputeResolution` | 1,000 bps recovery |
-| `VerifiedServiceDelivery` | 500 bps recovery |
+| `WalletReputationEvidenceKind` | Fixed weight | Protocol confidence |
+|---|---:|---:|
+| `ConfirmedFraud` | 4,000 bps penalty | 10,000 bps |
+| `ConfirmedAbuse` | 2,000 bps penalty | 9,500 bps |
+| `ConfirmedSpam` | 1,500 bps penalty | 9,000 bps |
+| `MaliciousPayload` | 2,500 bps penalty | 10,000 bps |
+| `PolicyBypassAttempt` | 3,000 bps penalty | 9,500 bps |
+| `SuccessfulDisputeResolution` | 1,000 bps recovery | 9,000 bps |
+| `VerifiedServiceDelivery` | 500 bps recovery | 8,500 bps |
 
 The effective penalty/recovery is the fixed class weight multiplied by a protocol-assigned confidence factor and the decaying age weight; neither confidence nor severity is caller supplied. Negative and positive adjustments are independently capped. The scoring policy version is committed into the wallet snapshot and every counterparty reputation commitment. Evidence is deduplicated by evidence kind, source event and wallet owner key.
 

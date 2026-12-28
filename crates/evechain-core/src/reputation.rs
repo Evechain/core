@@ -604,7 +604,7 @@ mod tests {
         let penalized =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
                 .expect("penalized reputation");
-        assert_eq!(penalized.0, 8_000);
+        assert_eq!(penalized.0, 8_100);
         assert!(penalized.1 > 0);
 
         assert!(
