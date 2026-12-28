@@ -1183,8 +1183,8 @@ fn apply_network_operation_inner(
             evidence_hash,
         } => {
             let (evidence, event) = crate::reputation::apply_record_wallet_reputation_evidence(
-state,
-                WalletReputationEvidenceRecordRequest {
+                state,
+                crate::reputation::WalletReputationEvidenceRecordRequest {
                     evidence_id: evidence_id,
                     wallet_id: wallet_id,
                     kind: *kind,
@@ -1231,8 +1231,8 @@ state,
         } => {
             let (evidence, event) =
                 crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
-state,
-                WalletReputationEvidenceAppealResolutionRequest {
+                state,
+                crate::reputation::WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: evidence_id,
                     upheld: *upheld,
                     reason: reason,
