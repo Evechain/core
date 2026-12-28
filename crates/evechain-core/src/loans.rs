@@ -107,9 +107,10 @@ fn parse_payload_amount(payload: &serde_json::Value, key: &str) -> u128 {
                 .map(u128::from)
         })
         .or_else(|| {
-            payload.get(key).filter(|value| value.is_number()).and_then(|value| {
-                value.to_string().parse::<u128>().ok()
-            })
+            payload
+                .get(key)
+                .filter(|value| value.is_number())
+                .and_then(|value| value.to_string().parse::<u128>().ok())
         })
         .unwrap_or(0)
 }
