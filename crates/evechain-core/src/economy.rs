@@ -509,34 +509,6 @@ pub(crate) fn move_wallet_asset(
     Ok(())
 }
 
-/// Direct wallet debit (for resource consumption) with authorization at the
-/// balance mutation boundary.
-pub(crate) fn debit_wallet_asset(
-    state: &mut NetworkLedgerState,
-    asset: &EconomicAsset,
-    wallet_id: &str,
-    actor_pubkey: &str,
-    permission: WalletPermission,
-    amount: u128,
-    timestamp_ms: u64,
-) -> EResult<()> {
-    let mut staged = state.clone();
-    authorize_wallet_debit(
-        &staged,
-        asset,
-        wallet_id,
-        actor_pubkey,
-        permission,
-        amount,
-        timestamp_ms,
-    )?;
-    debit_asset(&mut staged, asset, wallet_id, amount, timestamp_ms)?;
-    if let EconomicAsset::Resource(dimension_id) = asset {
-        verify_resource_supply_conservation(&staged, dimension_id)?;
-    }
-    *state = staged;
-    Ok(())
-}
 
 pub(crate) fn move_asset(
     state: &mut NetworkLedgerState,
