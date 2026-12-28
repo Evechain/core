@@ -3315,7 +3315,7 @@ mod loan_obligation_tests {
                 max_supply: 1_000,
                 total_supply: 1_000,
                 total_consumed: 0,
-                unit_value_base: 100,
+                unit_value_base: 1,
                 market_price_base: None,
                 market_price_updated_at_ms: None,
                 transferable: true,
