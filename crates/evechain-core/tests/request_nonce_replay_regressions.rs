@@ -133,11 +133,17 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
     .expect("successful authorization decision");
     assert_eq!(decision.operation, "AUTHORIZATION_DECISION");
     assert_eq!(
-        decision.payload.get("decision").and_then(|value| value.as_str()),
+        decision
+            .payload
+            .get("decision")
+            .and_then(|value| value.as_str()),
         Some("ALLOW")
     );
     assert_eq!(
-        decision.payload.get("pre_state_root").and_then(|value| value.as_str()),
+        decision
+            .payload
+            .get("pre_state_root")
+            .and_then(|value| value.as_str()),
         state.events[0]
             .payload
             .get("authorization_context")
@@ -154,7 +160,8 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
     )
     .expect("request nonce commit");
 
-    let report = verify_replay_equivalence(&state, &genesis).expect("authorization replay report");
+    let report =
+        verify_replay_equivalence(&state, &genesis).expect("authorization replay report");
     assert!(
         report.valid,
         "authorization decisions must replay against the same intent, action events and state roots"
