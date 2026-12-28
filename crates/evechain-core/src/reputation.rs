@@ -394,8 +394,8 @@ pub fn replay_wallet_reputation_event(
                 ));
             }
             apply_record_wallet_reputation_evidence(
-&mut staged,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut staged,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: &evidence.evidence_id,
                     wallet_id: &evidence.wallet_id,
                     kind: evidence.kind,
@@ -441,8 +441,8 @@ pub fn replay_wallet_reputation_event(
                 ));
             }
             apply_resolve_wallet_reputation_evidence_appeal(
-&mut staged,
-                apply_resolve_wallet_reputation_evidence_appealRequest {
+                &mut staged,
+                WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: &evidence.evidence_id,
                     upheld: appeal.upheld.ok_or_else(|| {
                     EvechainError::Validation(
@@ -598,8 +598,8 @@ mod tests {
         let unrelated_source_id = add_source_event(&mut state, &reporter.public_key_hex);
         assert!(
             apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-unattributed-source",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::ConfirmedSpam,
@@ -616,8 +616,8 @@ mod tests {
         assert!(state.wallet_reputation_evidence.is_empty());
 
         assert!(apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-1",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::ConfirmedAbuse,
@@ -633,8 +633,8 @@ mod tests {
 
         let before_record = state.clone();
         let (evidence, record_event) = apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-1",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::ConfirmedAbuse,
@@ -664,8 +664,8 @@ mod tests {
 
         assert!(
             apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-sybil-duplicate",
                     wallet_id: "wallet-target-sybil",
                     kind: WalletReputationEvidenceKind::ConfirmedAbuse,
@@ -682,8 +682,8 @@ mod tests {
 
         let injection_source_id = add_source_event(&mut state, "wallet-owner");
         apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-injection",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::SignedInjectionAttempt,
@@ -701,8 +701,8 @@ mod tests {
         assert_eq!(injection_score.0, 5_100);
 
         apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "evidence-service",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::VerifiedServiceDelivery,
@@ -743,8 +743,8 @@ mod tests {
 
         let before_resolution = state.clone();
         let (corrected, correction_event) = apply_resolve_wallet_reputation_evidence_appeal(
-&mut state,
-                apply_resolve_wallet_reputation_evidence_appealRequest {
+                &mut state,
+                WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: "evidence-1",
                     upheld: false,
                     reason: "Review confirms mistaken attribution",
@@ -783,8 +783,8 @@ mod tests {
         let now_ms = 7_776_000_011;
 
         apply_record_wallet_reputation_evidence(
-&mut state,
-                apply_record_wallet_reputation_evidenceRequest {
+                &mut state,
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: "stale-evidence",
                     wallet_id: "wallet-target",
                     kind: WalletReputationEvidenceKind::ConfirmedFraud,
