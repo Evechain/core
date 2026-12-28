@@ -44,14 +44,11 @@ pub fn replay_from_events(
                 && (intent_operation != "SIGNED_OPERATION_INTENT"
                     || event.payload.get("authorization_context").is_some())
         }) {
-            let context = intent
-                .payload
-                .get("authorization_context")
-                .ok_or_else(|| {
-                    EvechainError::Validation(
-                        "versioned authorization intent is missing its context".to_string(),
-                    )
-                })?;
+            let context = intent.payload.get("authorization_context").ok_or_else(|| {
+                EvechainError::Validation(
+                    "versioned authorization intent is missing its context".to_string(),
+                )
+            })?;
             let expected_nonce = context
                 .get("nonce")
                 .and_then(|value| value.as_u64())
@@ -76,7 +73,10 @@ pub fn replay_from_events(
                     event.operation == "REQUEST_NONCE_COMMIT"
                         && event.entity_id == intent.entity_id
                         && event.actor_pubkey == intent.actor_pubkey
-                        && event.payload.get("request_id").and_then(|value| value.as_str())
+                        && event
+                            .payload
+                            .get("request_id")
+                            .and_then(|value| value.as_str())
                             == Some(intent.entity_id.as_str())
                         && event.payload.get("nonce").and_then(|value| value.as_u64())
                             == Some(expected_nonce)

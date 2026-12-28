@@ -3337,8 +3337,14 @@ mod tests {
             10,
         )
         .expect("authorized debit at shared boundary");
-        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 90);
-        assert_eq!(state.resource_balances["wallet_b"].vector.get("compute"), 10);
+        assert_eq!(
+            state.resource_balances["wallet_a"].vector.get("compute"),
+            90
+        );
+        assert_eq!(
+            state.resource_balances["wallet_b"].vector.get("compute"),
+            10
+        );
 
         let before_expiry = state.resource_balances["wallet_a"].clone();
         assert!(matches!(

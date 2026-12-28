@@ -445,8 +445,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
     evechain_core::replay::replay_from_events(&engine.genesis, &staged.proposal.events)
         .expect("program authorization intent and decision must replay");
     let mut missing_program_decision = staged.proposal.events.clone();
-    missing_program_decision
-        .retain(|event| event.operation != "PROGRAM_AUTHORIZATION_DECISION");
+    missing_program_decision.retain(|event| event.operation != "PROGRAM_AUTHORIZATION_DECISION");
     assert!(
         evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_decision)
             .is_err(),
