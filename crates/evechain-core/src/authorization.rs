@@ -585,20 +585,34 @@ pub fn commit_authorization_decision_event(
     Ok(event)
 }
 
+/// Fields committed by a signed program authorization-intent event.
+pub struct ProgramAuthorizationIntentRequest<'a> {
+    pub actor_pubkey: &'a str,
+    pub request_id: &'a str,
+    pub nonce: u64,
+    pub compiled_program_hash: &'a str,
+    pub language_version: &'a str,
+    pub compiler_version: &'a str,
+    pub timestamp_ms: u64,
+}
+
 /// Commit the authenticated, compiled program context before its reducers run.
 /// The signed source bundle is independently checked by every consensus signer;
 /// this event binds the deterministic compiled program, actor nonce and exact
 /// execution pre-state into the ledger event stream.
 pub fn commit_program_authorization_intent_event(
     state: &mut NetworkLedgerState,
-    actor_pubkey: &str,
-    request_id: &str,
-    nonce: u64,
-    compiled_program_hash: &str,
-    language_version: &str,
-    compiler_version: &str,
-    timestamp_ms: u64,
+    request: ProgramAuthorizationIntentRequest<'_>,
 ) -> EResult<LedgerEvent> {
+    let ProgramAuthorizationIntentRequest {
+        actor_pubkey,
+        request_id,
+        nonce,
+        compiled_program_hash,
+        language_version,
+        compiler_version,
+        timestamp_ms,
+    } = request;
     verify_non_replay(state, request_id, actor_pubkey, nonce, &state.network_id)?;
     if compiled_program_hash.trim().is_empty()
         || language_version.trim().is_empty()
