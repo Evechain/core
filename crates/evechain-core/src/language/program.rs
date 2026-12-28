@@ -119,20 +119,19 @@ pub fn execute_compiled_program_staged(
 
     if let Some((actor, req_id, nonce)) = program_authorization {
         let action_events = generated_events[action_event_start..].to_vec();
-        let decision_event =
-            crate::authorization::commit_program_authorization_decision_event(
-                &mut staged,
-                actor,
-                req_id,
-                nonce,
-                &action_events,
-                timestamp_ms,
-            )
-            .map_err(|error| ProgramFailure {
-                failed_operation_index: compiled.ops.len().saturating_sub(1),
-                error,
-                lifecycle_status: ProgramLifecycleStatus::Rejected,
-            })?;
+        let decision_event = crate::authorization::commit_program_authorization_decision_event(
+            &mut staged,
+            actor,
+            req_id,
+            nonce,
+            &action_events,
+            timestamp_ms,
+        )
+        .map_err(|error| ProgramFailure {
+            failed_operation_index: compiled.ops.len().saturating_sub(1),
+            error,
+            lifecycle_status: ProgramLifecycleStatus::Rejected,
+        })?;
         generated_events.push(decision_event);
 
         let nonce_event = crate::authorization::commit_request_nonce_event(

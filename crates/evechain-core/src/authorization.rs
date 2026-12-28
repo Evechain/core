@@ -594,11 +594,12 @@ pub fn commit_program_authorization_decision_event(
         .map(|event| event.event_id.clone())
         .collect();
     if action_event_ids != persisted_action_ids
-        || action_events.iter().any(|event| event.timestamp_ms != timestamp_ms)
+        || action_events
+            .iter()
+            .any(|event| event.timestamp_ms != timestamp_ms)
     {
         return Err(EvechainError::Validation(
-            "program authorization actions are not the contiguous result of its intent"
-                .to_string(),
+            "program authorization actions are not the contiguous result of its intent".to_string(),
         ));
     }
     let post_state_root = state.compute_state_root()?;
