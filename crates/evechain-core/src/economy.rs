@@ -435,16 +435,30 @@ fn credit_asset(
 /// Checks wallet owner/key/delegate scope and amount limits at the debit
 /// boundary, immediately before the balance mutation. The proposer key is
 /// passed only as the authenticated actor; it never grants wallet consent.
+pub(crate) struct WalletDebitAuthorizationRequest<'a> {
+    pub asset: &'a EconomicAsset,
+    pub wallet_id: &'a str,
+    pub actor_pubkey: &'a str,
+    pub permission: WalletPermission,
+    pub amount: u128,
+    pub verified_cosigner_pubkeys: &'a [&'a str],
+    pub timestamp_ms: u64,
+}
+
+/// Evaluates wallet consent and multisig evidence at the actual debit boundary.
 pub(crate) fn authorize_wallet_debit(
     state: &NetworkLedgerState,
-    asset: &EconomicAsset,
-    wallet_id: &str,
-    actor_pubkey: &str,
-    permission: WalletPermission,
-    amount: u128,
-    verified_cosigner_pubkeys: &[&str],
-    timestamp_ms: u64,
+    request: WalletDebitAuthorizationRequest<'_>,
 ) -> EResult<()> {
+    let WalletDebitAuthorizationRequest {
+        asset,
+        wallet_id,
+        actor_pubkey,
+        permission,
+        amount,
+        verified_cosigner_pubkeys,
+        timestamp_ms,
+    } = request;
     let scope = asset_scope_id(asset);
     let decision = crate::authorization::authorize_wallet_request(
         state,
@@ -501,13 +515,15 @@ pub(crate) fn move_wallet_asset(
     let mut staged = state.clone();
     authorize_wallet_debit(
         &staged,
-        asset,
-        from_wallet_id,
-        actor_pubkey,
-        permission,
-        amount,
-        &[],
-        timestamp_ms,
+        WalletDebitAuthorizationRequest {
+            asset,
+            wallet_id: from_wallet_id,
+            actor_pubkey,
+            permission,
+            amount,
+            verified_cosigner_pubkeys: &[],
+            timestamp_ms,
+        },
     )?;
     debit_asset(&mut staged, asset, from_wallet_id, amount, timestamp_ms)?;
     credit_asset(&mut staged, asset, to_wallet_id, amount, timestamp_ms)?;
@@ -1744,13 +1760,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             }
             authorize_wallet_debit(
                 state,
-                &EconomicAsset::Resource(dimension_id.clone()),
-                from_wallet_id,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                &[],
-                timestamp_ms,
+                WalletDebitAuthorizationRequest {
+                    asset: &EconomicAsset::Resource(dimension_id.clone()),
+                    wallet_id: from_wallet_id,
+                    actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    verified_cosigner_pubkeys: &[],
+                    timestamp_ms,
+                },
             )?;
             debit_asset(
                 state,
@@ -1806,13 +1824,15 @@ pub(crate) fn apply_vector_economy_action_inner(
             )?;
             authorize_wallet_debit(
                 state,
-                &EconomicAsset::Resource(dimension_id.clone()),
-                wallet_id,
-                actor_pubkey,
-                WalletPermission::Send,
-                *amount,
-                &[],
-                timestamp_ms,
+                WalletDebitAuthorizationRequest {
+                    asset: &EconomicAsset::Resource(dimension_id.clone()),
+                    wallet_id,
+                    actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: *amount,
+                    verified_cosigner_pubkeys: &[],
+                    timestamp_ms,
+                },
             )?;
             debit_asset(
                 state,
