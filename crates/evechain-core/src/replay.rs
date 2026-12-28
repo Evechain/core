@@ -2657,120 +2657,111 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             event_appended_by_domain_replayer = true;
         }
         "CONSENSUS_HEIGHT_COMMIT" => {
-            let height = ev
-                .payload
-                .get("height")
-                .and_then(|value| value.as_u64())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing its height".to_string(),
-                    )
-                })?;
-            let proposal_id = ev
-                .payload
-                .get("proposal_id")
-                .and_then(|value| value.as_str())
-                .filter(|value| !value.trim().is_empty())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing its proposal id".to_string(),
-                    )
-                })?;
-            let proposal_digest = ev
-                .payload
-                .get("proposal_digest")
-                .and_then(|value| value.as_str())
-                .filter(|value| !value.trim().is_empty())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing its proposal digest".to_string(),
-                    )
-                })?;
-            let certificate_id = ev
-                .payload
-                .get("certificate_id")
-                .and_then(|value| value.as_str())
-                .filter(|value| !value.trim().is_empty())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing its certificate id".to_string(),
-                    )
-                })?;
+            let height = ev.payload.get("height").and_then(|value| value.as_u64()).ok_or_else(|| {
+                EvechainError::Serialization("consensus height commit is missing its height".to_string())
+            })?;
+            let proposal_id = ev.payload.get("proposal_id").and_then(|value| value.as_str()).ok_or_else(|| {
+                EvechainError::Serialization("consensus height commit is missing its proposal id".to_string())
+            })?;
+            let proposal_digest = ev.payload.get("proposal_digest").and_then(|value| value.as_str()).ok_or_else(|| {
+                EvechainError::Serialization("consensus height commit is missing its proposal digest".to_string())
+            })?;
+            let certificate_id = ev.payload.get("certificate_id").and_then(|value| value.as_str()).ok_or_else(|| {
+                EvechainError::Serialization("consensus height commit is missing its certificate id".to_string())
+            })?;
+            let certificate: QuorumCertificate = serde_json::from_value(
+                ev.payload.get("certificate").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("consensus height commit is missing its certificate".to_string())
+                })?,
+            ).map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let signers: Vec<ConsensusSigner> = serde_json::from_value(
+                ev.payload.get("signers").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("consensus height commit is missing its signer set".to_string())
+                })?,
+            ).map_err(|error| EvechainError::Serialization(error.to_string()))?;
             let committed_event_ids: Vec<String> = serde_json::from_value(
-                ev.payload
-                    .get("ordered_event_ids")
-                    .cloned()
-                    .ok_or_else(|| {
-                        EvechainError::Serialization(
-                            "consensus height commit is missing ordered event ids".to_string(),
-                        )
-                    })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                ev.payload.get("ordered_event_ids").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("consensus height commit is missing event ids".to_string())
+                })?,
+            ).map_err(|error| EvechainError::Serialization(error.to_string()))?;
             let committed_event_hashes: Vec<String> = serde_json::from_value(
-                ev.payload
-                    .get("event_hashes")
-                    .cloned()
-                    .ok_or_else(|| {
-                        EvechainError::Serialization(
-                            "consensus height commit is missing event hashes".to_string(),
-                        )
-                    })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                ev.payload.get("event_hashes").cloned().ok_or_else(|| {
+                    EvechainError::Serialization("consensus height commit is missing event hashes".to_string())
+                })?,
+            ).map_err(|error| EvechainError::Serialization(error.to_string()))?;
             let count = committed_event_ids.len();
-            let recent_events = state
-                .events
-                .get(state.events.len().saturating_sub(count)..)
-                .unwrap_or_default();
-            let recent_ids: Vec<String> = recent_events
-                .iter()
-                .map(|event| event.event_id.clone())
-                .collect();
-            let recent_hashes: Vec<String> = recent_events
-                .iter()
-                .map(|event| event.event_hash.clone())
-                .collect();
+            let recent_events = state.events.get(state.events.len().saturating_sub(count)..).unwrap_or_default();
+            let recent_ids: Vec<String> = recent_events.iter().map(|event| event.event_id.clone()).collect();
+            let recent_hashes: Vec<String> = recent_events.iter().map(|event| event.event_hash.clone()).collect();
             let pre_height_root = state.compute_state_root()?;
             let expected_height = state.height.checked_add(1).ok_or_else(|| {
                 EvechainError::Validation("consensus height overflow during replay".to_string())
             })?;
+            let signer_hash = validate_signer_set(&signers)?;
+            let anchored_signer_hash = if certificate.epoch == state.signer_epoch {
+                validate_signer_set(&state.signers)?
+            } else {
+                state.signer_membership_history.iter()
+                    .find(|transition| transition.prev_epoch == certificate.epoch && transition.epoch == state.signer_epoch)
+                    .map(|transition| transition.prev_signer_set_hash.clone())
+                    .or_else(|| state.signer_membership_history.iter()
+                        .find(|transition| transition.epoch == certificate.epoch)
+                        .map(|transition| transition.new_signer_set_hash.clone()))
+                    .ok_or_else(|| EvechainError::Consensus(
+                        "consensus height commit references an unknown signer epoch".to_string()
+                    ))?
+            };
+            let context = state.consensus_context()?.for_epoch(certificate.epoch)?;
+            let committed_pre_root = ev.payload.get("pre_state_root").and_then(|value| value.as_str()).unwrap_or_default();
+            let committed_post_root = ev.payload.get("post_state_root").and_then(|value| value.as_str()).unwrap_or_default();
+            let mut canonical_certificate = certificate.clone();
+            canonical_certificate.finalize_certificate_id()?;
             if ev.network_id != state.network_id
                 || ev.entity_kind != "consensus_height"
                 || ev.entity_id != height.to_string()
                 || ev.actor_pubkey != "consensus"
                 || height != expected_height
+                || ev.logical_clock != state.logical_clock
                 || ev.before_hash != pre_height_root
                 || committed_event_ids.is_empty()
                 || committed_event_ids.len() != committed_event_hashes.len()
                 || committed_event_ids != recent_ids
                 || committed_event_hashes != recent_hashes
+                || certificate_id != certificate.certificate_id
+                || canonical_certificate.certificate_id != certificate.certificate_id
+                || proposal_id != certificate.proposal_id
+                || proposal_digest != certificate.proposal_digest
+                || certificate.height != height
+                || certificate.network_id != state.network_id
+                || certificate.genesis_commitment != state.genesis_commitment
+                || certificate.pre_state_root != committed_pre_root
+                || certificate.post_state_root != committed_post_root
+                || certificate.ordered_event_ids != committed_event_ids
+                || certificate.event_hashes != committed_event_hashes
+                || signer_hash != certificate.signer_set_hash
+                || signer_hash != anchored_signer_hash
                 || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
             {
                 return Err(EvechainError::Consensus(
-                    "consensus height commit does not match the preceding certified proposal events"
-                        .to_string(),
+                    "consensus height commit does not match its certified proposal or deterministic replay state".to_string()
                 ));
             }
+            crate::consensus_gate::verify_quorum_certificate_strict(&certificate, &signers, &context)?;
             state.height = height;
-            let expected_post_root = ev
-                .payload
-                .get("post_state_root")
-                .and_then(|value| value.as_str())
-                .ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing its post-state root".to_string(),
-                    )
-                })?;
-            if state.compute_state_root()? != expected_post_root {
+            if state.compute_state_root()? != committed_post_root {
                 return Err(EvechainError::Consensus(
-                    "consensus height commit post-state root does not match replay".to_string(),
+                    "consensus height commit post-state root does not match replay".to_string()
                 ));
             }
             state.last_proposal_digest = proposal_digest.to_string();
-            state.certificates.retain(|_, _| true);
-            let _ = certificate_id;
-            let _ = proposal_id;
+            if let Some(transition) = state.signer_membership_history.iter_mut()
+                .find(|transition| transition.epoch == state.signer_epoch)
+            {
+                if certificate.epoch == transition.prev_epoch {
+                    transition.transition_certificate = Some(certificate.clone());
+                }
+            }
+            state.certificates.insert(certificate.certificate_id.clone(), certificate);
         }
         "VX_RECORD" => {}
         other => {
