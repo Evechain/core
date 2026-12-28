@@ -711,11 +711,13 @@ fn apply_place_resource_order(
         Some(reserve_amount),
         timestamp_ms,
     )?;
-    move_asset(
+    move_wallet_asset(
         state,
         &asset,
         wallet_id,
         &escrow_wallet_id,
+        actor_pubkey,
+        WalletPermission::Send,
         reserve_amount,
         timestamp_ms,
     )?;
@@ -2011,7 +2013,16 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = stake_escrow_wallet_id(stake_id);
-            move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
+            move_wallet_asset(
+                state,
+                asset,
+                wallet_id,
+                &escrow,
+                actor_pubkey,
+                WalletPermission::Send,
+                *amount,
+                timestamp_ms,
+            )?;
             let unlock_at_ms = timestamp_ms
                 .checked_add(*lock_duration_ms)
                 .ok_or_else(|| EvechainError::Validation("stake lock time overflow".to_string()))?;
@@ -2191,11 +2202,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                 ));
             }
             let reward_wallet = stake_reward_wallet_id(asset, *risk_class);
-            move_asset(
+            move_wallet_asset(
                 state,
                 asset,
                 funding_wallet_id,
                 &reward_wallet,
+                actor_pubkey,
+                WalletPermission::Send,
                 *amount,
                 timestamp_ms,
             )?;
@@ -2411,7 +2424,16 @@ pub(crate) fn apply_vector_economy_action_inner(
                 verify_projection_payout_mandate(state, payout_mandate, timestamp_ms)?;
             }
             let escrow = projection_escrow_wallet_id(projection_id);
-            move_asset(state, asset, wallet_id, &escrow, *amount, timestamp_ms)?;
+            move_wallet_asset(
+                state,
+                asset,
+                wallet_id,
+                &escrow,
+                actor_pubkey,
+                WalletPermission::Send,
+                *amount,
+                timestamp_ms,
+            )?;
             state.projections.insert(
                 projection_id.clone(),
                 ProjectionPosition {
@@ -2649,11 +2671,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             let escrow = insurance_escrow_wallet_id(pool_id);
-            move_asset(
+            move_wallet_asset(
                 state,
                 &pool.asset,
                 provider_wallet_id,
                 &escrow,
+                actor_pubkey,
+                WalletPermission::Send,
                 *amount,
                 timestamp_ms,
             )?;
@@ -2816,11 +2840,13 @@ pub(crate) fn apply_vector_economy_action_inner(
                 timestamp_ms,
             )?;
             if premium > 0 {
-                move_asset(
+                move_wallet_asset(
                     state,
                     &pool.asset,
                     insured_wallet_id,
                     &escrow,
+                    actor_pubkey,
+                    WalletPermission::Send,
                     premium,
                     timestamp_ms,
                 )?;
