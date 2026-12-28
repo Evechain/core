@@ -272,7 +272,9 @@ pub fn apply_resolve_wallet_reputation_evidence_appeal(
         .wallet_reputation_evidence
         .get(evidence_id)
         .ok_or_else(|| {
-            EvechainError::NotFound(format!("wallet reputation evidence {evidence_id} was not found"))
+            EvechainError::NotFound(format!(
+                "wallet reputation evidence {evidence_id} was not found"
+            ))
         })?;
     let appeal = current.appeal.as_ref().ok_or_else(|| {
         EvechainError::Validation("reputation evidence has no appeal to resolve".to_string())

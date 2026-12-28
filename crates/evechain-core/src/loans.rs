@@ -173,13 +173,9 @@ fn wallet_reputation_evidence_adjustment(
                 (evidence.kind.negative_penalty_bps() as u128).saturating_mul(decay) / 10_000,
             );
         } else {
-            adjustment.positive_recovery_bps = adjustment
-                .positive_recovery_bps
-                .saturating_add(
-                    (evidence.kind.positive_recovery_bps() as u128)
-                        .saturating_mul(decay)
-                        / 10_000,
-                );
+            adjustment.positive_recovery_bps = adjustment.positive_recovery_bps.saturating_add(
+                (evidence.kind.positive_recovery_bps() as u128).saturating_mul(decay) / 10_000,
+            );
         }
     }
 
