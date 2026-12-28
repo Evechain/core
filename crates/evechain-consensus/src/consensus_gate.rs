@@ -595,12 +595,14 @@ pub fn commit_verified_proposal(
 
     staged.last_proposal_digest = proposal.proposal_digest.clone();
     let height_commit_payload = serde_json::json!({
+        "certificate": qc,
         "certificate_id": qc.certificate_id,
         "height": proposal.height,
         "post_state_root": computed_post,
         "pre_state_root": proposal.pre_state_root,
         "proposal_digest": proposal.proposal_digest,
         "proposal_id": proposal.proposal_id,
+        "signers": signers,
         "ordered_event_ids": proposal.ordered_event_ids(),
         "event_hashes": proposal.ordered_event_hashes(),
     });
