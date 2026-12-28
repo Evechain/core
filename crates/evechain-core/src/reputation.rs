@@ -426,6 +426,7 @@ pub fn replay_wallet_reputation_event(
 
 #[cfg(test)]
 mod tests {
+    use crate::state::GenesisConfig;
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
