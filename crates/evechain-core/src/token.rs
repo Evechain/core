@@ -938,7 +938,7 @@ pub fn apply_drain_token(
                 "only token authority may drain parentless ghost token custody".to_string(),
             ));
         }
-        expected_ghost_custody
+        expected_ghost_custody.clone()
     } else {
         let wallet = verify_wallet_exists(&staged, wallet_ref)?.clone();
         crate::economy::verify_asset_permission(
