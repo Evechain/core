@@ -421,35 +421,63 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 "compiler_version": compiler_version,
                 "language_version": language_version,
             }))?);
-            if ev.logical_clock != expected_clock
-                || ev.before_hash != current_root
-                || actor != Some(ev.actor_pubkey.as_str())
-                || request_id != Some(ev.entity_id.as_str())
-                || nonce.is_none_or(|value| value == 0)
-                || context.get("network_id").and_then(|value| value.as_str())
-                    != Some(state.network_id.as_str())
-                || context
-                    .get("protocol_version")
-                    .and_then(|value| value.as_str())
-                    != Some(state.protocol_version.as_str())
-                || context
-                    .get("policy_version")
-                    .and_then(|value| value.as_u64())
-                    != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
-                || context
-                    .get("operation_hash")
-                    .and_then(|value| value.as_str())
-                    != Some(expected_operation_hash.as_str())
-                || context
-                    .get("pre_state_root")
-                    .and_then(|value| value.as_str())
-                    != Some(expected_pre_state_root.as_str())
-                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            let mut mismatches = Vec::new();
+            if ev.logical_clock != expected_clock {
+                mismatches.push("logical_clock");
+            }
+            if ev.before_hash != current_root {
+                mismatches.push("before_state_root");
+            }
+            if actor != Some(ev.actor_pubkey.as_str()) {
+                mismatches.push("actor_pubkey");
+            }
+            if request_id != Some(ev.entity_id.as_str()) {
+                mismatches.push("request_id");
+            }
+            if nonce.is_none_or(|value| value == 0) {
+                mismatches.push("nonce");
+            }
+            if context.get("network_id").and_then(|value| value.as_str())
+                != Some(state.network_id.as_str())
             {
-                return Err(EvechainError::Validation(
-                    "program authorization intent does not match its signed request context or pre-state"
-                        .to_string(),
-                ));
+                mismatches.push("network_id");
+            }
+            if context
+                .get("protocol_version")
+                .and_then(|value| value.as_str())
+                != Some(state.protocol_version.as_str())
+            {
+                mismatches.push("protocol_version");
+            }
+            if context
+                .get("policy_version")
+                .and_then(|value| value.as_u64())
+                != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+            {
+                mismatches.push("policy_version");
+            }
+            if context
+                .get("operation_hash")
+                .and_then(|value| value.as_str())
+                != Some(expected_operation_hash.as_str())
+            {
+                mismatches.push("operation_hash");
+            }
+            if context
+                .get("pre_state_root")
+                .and_then(|value| value.as_str())
+                != Some(expected_pre_state_root.as_str())
+            {
+                mismatches.push("pre_state_root");
+            }
+            if ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?) {
+                mismatches.push("payload_hash");
+            }
+            if !mismatches.is_empty() {
+                return Err(EvechainError::Validation(format!(
+                    "program authorization intent mismatch: {}",
+                    mismatches.join(", ")
+                )));
             }
         }
         "PROGRAM_AUTHORIZATION_DECISION" => {
