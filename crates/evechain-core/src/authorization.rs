@@ -252,22 +252,21 @@ pub fn authorize_core_request(
                     "contract is inactive".to_string(),
                 ));
             }
-            if contract.expires_at_ms.is_some_and(|expires| timestamp_ms >= expires) {
-                return Err(EvechainError::Validation(format!(
-                    "contract `{}` expired at {}",
-                    contract.name,
-                    contract.expires_at_ms.unwrap_or_default()
-                )));
+            if let Some(expires_at_ms) = contract.expires_at_ms {
+                if timestamp_ms >= expires_at_ms {
+                    return Err(EvechainError::Validation(format!(
+                        "contract `{}` expired at {expires_at_ms}",
+                        contract.name
+                    )));
+                }
             }
-            if contract
-                .max_executions
-                .is_some_and(|maximum| contract.execution_count >= maximum)
-            {
-                return Err(EvechainError::Validation(format!(
-                    "contract `{}` reached max_executions ({})",
-                    contract.name,
-                    contract.max_executions.unwrap_or_default()
-                )));
+            if let Some(max_executions) = contract.max_executions {
+                if contract.execution_count >= max_executions {
+                    return Err(EvechainError::Validation(format!(
+                        "contract `{}` reached max_executions ({max_executions})",
+                        contract.name
+                    )));
+                }
             }
             let allow_public = contract
                 .rules
