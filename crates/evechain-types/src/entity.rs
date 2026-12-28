@@ -398,7 +398,7 @@ pub struct AuthRatioProfile {
 
 /// Current deterministic wallet-reputation scoring policy. Increment whenever
 /// evidence selection, weighting, decay, confidence, or penalties change.
-pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 3;
+pub const WALLET_REPUTATION_POLICY_VERSION: u16 = 4;
 /// Version of the immutable counterparty-reputation event commitment envelope.
 pub const COUNTERPARTY_REPUTATION_COMMITMENT_VERSION: u16 = 1;
 
@@ -451,6 +451,7 @@ pub enum WalletReputationEvidenceKind {
     ConfirmedAbuse,
     ConfirmedSpam,
     MaliciousPayload,
+    SignedInjectionAttempt,
     PolicyBypassAttempt,
     SuccessfulDisputeResolution,
     VerifiedServiceDelivery,
@@ -464,7 +465,7 @@ impl WalletReputationEvidenceKind {
             Self::ConfirmedAbuse => 2_000,
             Self::ConfirmedSpam => 1_500,
             Self::MaliciousPayload => 2_500,
-            Self::PolicyBypassAttempt => 3_000,
+            Self::SignedInjectionAttempt | Self::PolicyBypassAttempt => 3_000,
             Self::SuccessfulDisputeResolution | Self::VerifiedServiceDelivery => 0,
         }
     }
@@ -475,6 +476,7 @@ impl WalletReputationEvidenceKind {
         match self {
             Self::ConfirmedFraud | Self::MaliciousPayload => 10_000,
             Self::ConfirmedAbuse | Self::PolicyBypassAttempt => 9_500,
+            Self::SignedInjectionAttempt => 10_000,
             Self::ConfirmedSpam => 9_000,
             Self::SuccessfulDisputeResolution => 9_000,
             Self::VerifiedServiceDelivery => 8_500,

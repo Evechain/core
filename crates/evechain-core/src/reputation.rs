@@ -716,6 +716,14 @@ mod tests {
             3_000
         );
         assert_eq!(
+            WalletReputationEvidenceKind::SignedInjectionAttempt.negative_penalty_bps(),
+            3_000
+        );
+        assert_eq!(
+            WalletReputationEvidenceKind::SignedInjectionAttempt.confidence_bps(),
+            10_000
+        );
+        assert_eq!(
             WalletReputationEvidenceKind::SuccessfulDisputeResolution.positive_recovery_bps(),
             1_000
         );

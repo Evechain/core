@@ -179,11 +179,12 @@ Only a participant with active Network-governance authority may record or resolv
 | `ConfirmedAbuse` | 2,000 bps penalty | 9,500 bps |
 | `ConfirmedSpam` | 1,500 bps penalty | 9,000 bps |
 | `MaliciousPayload` | 2,500 bps penalty | 10,000 bps |
+| `SignedInjectionAttempt` | 3,000 bps penalty | 10,000 bps |
 | `PolicyBypassAttempt` | 3,000 bps penalty | 9,500 bps |
 | `SuccessfulDisputeResolution` | 1,000 bps recovery | 9,000 bps |
 | `VerifiedServiceDelivery` | 500 bps recovery | 8,500 bps |
 
-The effective penalty/recovery is the fixed class weight multiplied by a protocol-assigned confidence factor and the decaying age weight; neither confidence nor severity is caller supplied. Negative and positive adjustments are independently capped. The scoring policy version is committed into the wallet snapshot and every counterparty reputation commitment. Evidence is deduplicated by evidence kind, source event and wallet owner key.
+The effective penalty/recovery is the fixed class weight multiplied by a protocol-assigned confidence factor and the decaying age weight; neither confidence nor severity is caller supplied. Negative and positive adjustments are independently capped. The scoring policy version (currently v4) is committed into the wallet snapshot and every counterparty reputation commitment; any change to evidence weights/confidence or decay semantics must advance it. Evidence is deduplicated by evidence kind, source event and wallet owner key.
 
 The evidence operations are submitted through the ordinary signed transaction endpoint:
 
