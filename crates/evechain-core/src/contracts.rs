@@ -493,13 +493,15 @@ fn apply_execute_contract_inner(
 
             crate::economy::move_wallet_asset(
                 state,
-                &EconomicAsset::Token(token.token_id.clone()),
-                &from_wallet.wallet_id,
-                &escrow_id,
-                actor_pubkey,
-                WalletPermission::Send,
-                amount,
-                timestamp_ms,
+                crate::economy::WalletAssetMovementRequest {
+                    asset: &EconomicAsset::Token(token.token_id.clone()),
+                    from_wallet_id: &from_wallet.wallet_id,
+                    to_wallet_id: &escrow_id,
+                    actor_pubkey: actor_pubkey,
+                    permission: WalletPermission::Send,
+                    amount: amount,
+                    timestamp_ms: timestamp_ms,
+                },
             )?;
             let prev_escrow = contract
                 .escrow_balances
