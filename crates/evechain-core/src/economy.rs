@@ -442,6 +442,7 @@ pub(crate) fn authorize_wallet_debit(
     actor_pubkey: &str,
     permission: WalletPermission,
     amount: u128,
+    verified_cosigner_pubkeys: &[&str],
     timestamp_ms: u64,
 ) -> EResult<()> {
     let scope = asset_scope_id(asset);
@@ -464,10 +465,17 @@ pub(crate) fn authorize_wallet_debit(
             | WalletPermission::ManageKeys
     ) && decision.required_approvals > 1
     {
-        return Err(EvechainError::Authorization(format!(
-            "wallet {} requires {} approvals; this debit boundary has no verified cosignatures",
-            decision.wallet_id, decision.required_approvals
-        )));
+        let mut approvers = std::collections::BTreeSet::new();
+        approvers.insert(actor_pubkey);
+        approvers.extend(verified_cosigner_pubkeys.iter().copied());
+        if approvers.len() < decision.required_approvals as usize {
+            return Err(EvechainError::Authorization(format!(
+                "wallet {} requires {} approvals; debit boundary received {} verified approvers",
+                decision.wallet_id,
+                decision.required_approvals,
+                approvers.len()
+            )));
+        }
     }
     Ok(())
 }
@@ -498,6 +506,7 @@ pub(crate) fn move_wallet_asset(
         actor_pubkey,
         permission,
         amount,
+        &[],
         timestamp_ms,
     )?;
     debit_asset(&mut staged, asset, from_wallet_id, amount, timestamp_ms)?;
@@ -1740,6 +1749,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 actor_pubkey,
                 WalletPermission::Send,
                 *amount,
+                &[],
                 timestamp_ms,
             )?;
             debit_asset(
@@ -1801,6 +1811,7 @@ pub(crate) fn apply_vector_economy_action_inner(
                 actor_pubkey,
                 WalletPermission::Send,
                 *amount,
+                &[],
                 timestamp_ms,
             )?;
             debit_asset(
