@@ -1185,14 +1185,14 @@ fn apply_network_operation_inner(
             let (evidence, event) = crate::reputation::apply_record_wallet_reputation_evidence(
                 state,
                 crate::reputation::WalletReputationEvidenceRecordRequest {
-                    evidence_id: evidence_id,
-                    wallet_id: wallet_id,
+                    evidence_id,
+                    wallet_id,
                     kind: *kind,
-                    source_event_id: source_event_id,
-                    evidence_ref: evidence_ref,
-                    evidence_hash: evidence_hash,
-                    actor_pubkey: actor_pubkey,
-                    timestamp_ms: timestamp_ms,
+                    source_event_id,
+                    evidence_ref,
+                    evidence_hash,
+                    actor_pubkey,
+                    timestamp_ms,
                 },
             )?;
             outputs.push(format!(
@@ -1233,13 +1233,13 @@ fn apply_network_operation_inner(
                 crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
                     state,
                     crate::reputation::WalletReputationEvidenceAppealResolutionRequest {
-                        evidence_id: evidence_id,
+                        evidence_id,
                         upheld: *upheld,
-                        reason: reason,
-                        evidence_ref: evidence_ref,
-                        evidence_hash: evidence_hash,
-                        actor_pubkey: actor_pubkey,
-                        timestamp_ms: timestamp_ms,
+                        reason,
+                        evidence_ref,
+                        evidence_hash,
+                        actor_pubkey,
+                        timestamp_ms,
                     },
                 )?;
             outputs.push(format!(
