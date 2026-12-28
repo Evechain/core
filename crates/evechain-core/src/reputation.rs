@@ -714,6 +714,40 @@ mod tests {
     }
 
     #[test]
+    fn old_source_event_cannot_become_recent_when_governance_adjudicates_it_late() {
+        let mut state = test_state();
+        let governance = KeypairMaterial::generate("stale-reputation-governance");
+        add_governance(&mut state, &governance);
+        let source_id = add_source_event(&mut state, "wallet-owner");
+        let now_ms = 7_776_000_011;
+
+        apply_record_wallet_reputation_evidence(
+            &mut state,
+            "stale-evidence",
+            "wallet-target",
+            WalletReputationEvidenceKind::ConfirmedFraud,
+            &source_id,
+            "evidence://stale/1",
+            &"a".repeat(64),
+            &governance.public_key_hex,
+            now_ms,
+        )
+        .expect("old source can be adjudicated for audit");
+
+        let score = crate::loans::compute_wallet_auth_ratio_score_confidence(
+            &state,
+            "wallet-target",
+            now_ms,
+        )
+        .expect("stale source reputation");
+        assert_eq!(
+            score.0, 10_000,
+            "adjudication time must not refresh an incident that is outside the 90-day source window"
+        );
+        assert_eq!(score.1, 0);
+    }
+
+    #[test]
     fn reputation_evidence_uses_fixed_weights_for_supported_security_and_recovery_classes() {
         assert_eq!(
             WalletReputationEvidenceKind::ConfirmedFraud.negative_penalty_bps(),
