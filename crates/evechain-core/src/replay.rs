@@ -39,11 +39,27 @@ pub fn replay_from_events(
             "PROGRAM_AUTHORIZATION_DECISION",
         ),
     ] {
-        for intent in state
-            .events
-            .iter()
-            .filter(|event| event.operation == intent_operation)
-        {
+        for intent in state.events.iter().filter(|event| {
+            event.operation == intent_operation
+                && (intent_operation != "SIGNED_OPERATION_INTENT"
+                    || event.payload.get("authorization_context").is_some())
+        }) {
+            let context = intent
+                .payload
+                .get("authorization_context")
+                .ok_or_else(|| {
+                    EvechainError::Validation(
+                        "versioned authorization intent is missing its context".to_string(),
+                    )
+                })?;
+            let expected_nonce = context
+                .get("nonce")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "authorization intent is missing its actor nonce".to_string(),
+                    )
+                })?;
             let matching_decisions = state
                 .events
                 .iter()
@@ -53,9 +69,22 @@ pub fn replay_from_events(
                         && event.actor_pubkey == intent.actor_pubkey
                 })
                 .count();
-            if matching_decisions != 1 {
+            let matching_nonce_commits = state
+                .events
+                .iter()
+                .filter(|event| {
+                    event.operation == "REQUEST_NONCE_COMMIT"
+                        && event.entity_id == intent.entity_id
+                        && event.actor_pubkey == intent.actor_pubkey
+                        && event.payload.get("request_id").and_then(|value| value.as_str())
+                            == Some(intent.entity_id.as_str())
+                        && event.payload.get("nonce").and_then(|value| value.as_u64())
+                            == Some(expected_nonce)
+                })
+                .count();
+            if matching_decisions != 1 || matching_nonce_commits != 1 {
                 return Err(EvechainError::Validation(format!(
-                    "authorization intent '{}' must have exactly one matching decision event",
+                    "authorization intent '{}' must have exactly one matching decision and nonce commit",
                     intent.entity_id
                 )));
             }
