@@ -149,60 +149,70 @@ fn node_host_wallets(
     recipients
 }
 
-fn credit_token_balance(
-    state: &mut NetworkLedgerState,
-    token_id: &str,
-    wallet_id: &str,
-    amount: u128,
+fn eligible_reward_recipients(
+    state: &NetworkLedgerState,
+    recipients: &BTreeMap<String, String>,
+    source_wallet_id: &str,
+    actor_pubkey: &str,
+) -> BTreeMap<String, String> {
+    recipients
+        .iter()
+        .filter(|(wallet_id, _)| {
+            crate::economy::verify_wallet_receive_policy(
+                state,
+                wallet_id,
+                source_wallet_id,
+                actor_pubkey,
+            )
+            .is_ok()
+        })
+        .map(|(wallet_id, pubkey)| (wallet_id.clone(), pubkey.clone()))
+        .collect()
+}
+
+struct RewardPoolContext<'a> {
+    token_id: &'a str,
+    role: &'a str,
+    recipients: &'a BTreeMap<String, String>,
+    source_wallet_id: &'a str,
+    actor_pubkey: &'a str,
     timestamp_ms: u64,
-) -> EResult<()> {
-    if amount == 0 {
-        return Ok(());
-    }
-    let key = NetworkLedgerState::balance_key(token_id, wallet_id);
-    let mut balance = state
-        .balances
-        .get(&key)
-        .cloned()
-        .unwrap_or(TokenBalanceRecord {
-            token_id: token_id.to_string(),
-            wallet_id: wallet_id.to_string(),
-            vector: TokenVector::zero(),
-            updated_at_ms: timestamp_ms,
-            version: 0,
-        });
-    balance.vector = balance.vector.checked_add_token(amount)?;
-    balance.updated_at_ms = timestamp_ms;
-    balance.version = balance
-        .version
-        .checked_add(1)
-        .ok_or_else(|| EvechainError::Validation("reward balance version overflow".to_string()))?;
-    state.balances.insert(key, balance);
-    Ok(())
 }
 
 fn distribute_pool(
     state: &mut NetworkLedgerState,
-    token_id: &str,
-    role: &str,
     pool: u128,
-    recipients: &BTreeMap<String, String>,
-    timestamp_ms: u64,
+    context: RewardPoolContext<'_>,
 ) -> EResult<(u128, Vec<ResourceRewardAllocation>)> {
-    if pool == 0 || recipients.is_empty() {
+    let RewardPoolContext {
+        token_id,
+        role,
+        recipients,
+        source_wallet_id,
+        actor_pubkey,
+        timestamp_ms,
+    } = context;
+    let eligible = eligible_reward_recipients(state, recipients, source_wallet_id, actor_pubkey);
+    if pool == 0 || eligible.is_empty() {
         return Ok((0, Vec::new()));
     }
-    let count = recipients.len() as u128;
+    let count = eligible.len() as u128;
     let each = pool / count;
     let remainder = (pool % count) as usize;
     let mut paid = 0u128;
     let mut allocations = Vec::new();
-    for (index, (wallet_id, pubkey)) in recipients.iter().enumerate() {
+    for (index, (wallet_id, pubkey)) in eligible.iter().enumerate() {
         let amount = each + if index < remainder { 1 } else { 0 };
         if amount == 0 {
             continue;
         }
-        credit_token_balance(state, token_id, wallet_id, amount, timestamp_ms)?;
+        crate::economy::credit_token_balance_staged(
+            state,
+            token_id,
+            wallet_id,
+            amount,
+            timestamp_ms,
+        )?;
         paid = paid
             .checked_add(amount)
             .ok_or_else(|| EvechainError::Validation("reward allocation overflow".to_string()))?;
@@ -221,6 +231,27 @@ fn distribute_pool(
 /// relevant hierarchy. Missing/expired/out-of-scope recipients and rounding
 /// dust remain in the network reserve.
 pub fn distribute_transfer_fee(
+    state: &mut NetworkLedgerState,
+    token: &TokenEntity,
+    from: &WalletEntity,
+    to: &WalletEntity,
+    scope: TransferScope,
+    fee: u128,
+    timestamp_ms: u64,
+) -> EResult<Vec<ResourceRewardAllocation>> {
+    let mut staged = state.clone();
+    let allocations =
+        distribute_transfer_fee_inner(&mut staged, token, from, to, scope, fee, timestamp_ms)?;
+    if !crate::supply::verify_token_supply_conservation(&staged, &token.token_id)? {
+        return Err(EvechainError::Validation(
+            "token supply conservation failed during reward distribution".to_string(),
+        ));
+    }
+    *state = staged;
+    Ok(allocations)
+}
+
+fn distribute_transfer_fee_inner(
     state: &mut NetworkLedgerState,
     token: &TokenEntity,
     from: &WalletEntity,
@@ -289,11 +320,15 @@ pub fn distribute_transfer_fee(
             / 10_000;
         let (paid, mut role_allocations) = distribute_pool(
             state,
-            &token.token_id,
-            role,
             pool,
-            &recipients,
-            timestamp_ms,
+            RewardPoolContext {
+                token_id: &token.token_id,
+                role,
+                recipients: &recipients,
+                source_wallet_id: &from.wallet_id,
+                actor_pubkey: &from.owner_pubkey,
+                timestamp_ms,
+            },
         )?;
         paid_total = paid_total
             .checked_add(paid)
@@ -318,7 +353,7 @@ pub fn distribute_transfer_fee(
 
     if reserve_amount > 0 {
         let reserve_id = format!("reserve::network-rewards::{}", token.token_id);
-        credit_token_balance(
+        crate::economy::credit_token_balance_staged(
             state,
             &token.token_id,
             &reserve_id,
@@ -352,6 +387,90 @@ pub fn distribute_transfer_fee(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_wallet(wallet_id: &str, owner_pubkey: &str) -> WalletEntity {
+        WalletEntity {
+            wallet_id: wallet_id.to_string(),
+            name: wallet_id.to_string(),
+            region_id: String::new(),
+            space_id: String::new(),
+            ghost: false,
+            owner_pubkey: owner_pubkey.to_string(),
+            authorized_keys: BTreeMap::new(),
+            approval_threshold: 1,
+            receive_policy: WalletReceivePolicy::Open,
+            created_at_ms: 0,
+            version: 1,
+        }
+    }
+
+    fn test_state() -> NetworkLedgerState {
+        let genesis = crate::state::GenesisConfig::for_profile(
+            NetworkProfile::Sandbox,
+            "reward-receive-policy-test",
+            "Reward Receive Policy Test",
+            Vec::new(),
+        );
+        NetworkLedgerState::try_new(&genesis).unwrap()
+    }
+
+    #[test]
+    fn reward_allocations_skip_frozen_and_unapproved_restricted_wallets() {
+        let mut state = test_state();
+        state
+            .wallets
+            .insert("source".to_string(), test_wallet("source", "source-owner"));
+        state
+            .wallets
+            .insert("open".to_string(), test_wallet("open", "open-owner"));
+        state.wallets.insert(
+            "frozen".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Frozen,
+                ..test_wallet("frozen", "frozen-owner")
+            },
+        );
+        state.wallets.insert(
+            "restricted-allowed".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Restricted {
+                    allowed_senders: std::collections::BTreeSet::from(["source".to_string()]),
+                },
+                ..test_wallet("restricted-allowed", "restricted-owner")
+            },
+        );
+        state.wallets.insert(
+            "restricted-denied".to_string(),
+            WalletEntity {
+                receive_policy: WalletReceivePolicy::Restricted {
+                    allowed_senders: std::collections::BTreeSet::from(["someone-else".to_string()]),
+                },
+                ..test_wallet("restricted-denied", "denied-owner")
+            },
+        );
+
+        let recipients = BTreeMap::from([
+            ("open".to_string(), "open-owner".to_string()),
+            ("frozen".to_string(), "frozen-owner".to_string()),
+            (
+                "restricted-allowed".to_string(),
+                "restricted-owner".to_string(),
+            ),
+            ("restricted-denied".to_string(), "denied-owner".to_string()),
+        ]);
+
+        let eligible = eligible_reward_recipients(&state, &recipients, "source", "source-owner");
+        assert_eq!(
+            eligible
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            std::collections::BTreeSet::from([
+                "open".to_string(),
+                "restricted-allowed".to_string(),
+            ])
+        );
+    }
 
     #[test]
     fn scoped_reward_basis_points_sum_to_full_drain() {

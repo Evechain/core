@@ -200,7 +200,7 @@ for index, item in enumerate(last, 1):
         raise SystemExit(f"Node {index} reports profile {item.get('profile')!r}, expected BETA")
     if item.get("network_id") != network_id:
         raise SystemExit(f"Node {index} reports a different network ID")
-    if item.get("protocol_version") != "vector-network/2.1.0":
+    if item.get("protocol_version") != "vector-network/2.2.0":
         raise SystemExit(f"Node {index} reports an unexpected protocol version")
     if not item.get("genesis_commitment") or not item.get("state_root"):
         raise SystemExit(f"Node {index} omitted its genesis commitment or state root")

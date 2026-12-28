@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum P2pGossipMessage {
     Proposal(Box<ConsensusProposal>),
+    TokenTransportIntent(Box<TokenTransportIntent>),
+    TokenTransportCertificate(Box<TokenTransportCertificate>),
     Support(ConsensusSupport),
     Certificate {
         proposal_id: String,

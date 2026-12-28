@@ -56,12 +56,16 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+fn parse_admin_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    (trimmed.len() >= 32 && trimmed != "null" && trimmed != "undefined")
+        .then(|| trimmed.to_string())
+}
+
 fn configured_admin_token() -> Option<String> {
-    std::env::var("EVECHAIN_ADMIN_TOKEN").ok().and_then(|raw| {
-        let trimmed = raw.trim();
-        (!trimmed.is_empty() && trimmed != "null" && trimmed != "undefined")
-            .then(|| trimmed.to_string())
-    })
+    std::env::var("EVECHAIN_ADMIN_TOKEN")
+        .ok()
+        .and_then(|raw| parse_admin_token(&raw))
 }
 
 fn extract_admin_token(headers: &axum::http::HeaderMap) -> Option<&str> {
@@ -126,6 +130,19 @@ mod tests {
         assert!(!constant_time_eq(b"secret-123", b"secret-1234"));
         assert!(!constant_time_eq(b"", b"a"));
         assert!(constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn admin_token_requires_at_least_32_non_placeholder_bytes() {
+        assert_eq!(parse_admin_token(""), None);
+        assert_eq!(parse_admin_token(" null "), None);
+        assert_eq!(parse_admin_token("undefined"), None);
+        assert_eq!(parse_admin_token(&"a".repeat(31)), None);
+        assert_eq!(parse_admin_token(&"a".repeat(32)), Some("a".repeat(32)));
+        assert_eq!(
+            parse_admin_token(&format!("  {}  ", "b".repeat(32))),
+            Some("b".repeat(32))
+        );
     }
 
     #[test]

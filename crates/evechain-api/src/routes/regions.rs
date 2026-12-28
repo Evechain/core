@@ -6,7 +6,11 @@ use axum::Json;
 
 pub async fn list_regions(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let regions: Vec<_> = state.regions.values().collect();
+    let regions: Vec<_> = state
+        .regions
+        .values()
+        .filter(|region| super::wallets::region_is_public(&state, &region.region_id))
+        .collect();
     Json(serde_json::json!({ "regions": regions, "count": regions.len() }))
 }
 
@@ -32,6 +36,13 @@ pub async fn get_region(
                 "region not found",
             )
         })?;
+    if !super::wallets::region_is_public(&state, &reg.region_id) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "REGION_NOT_FOUND",
+            "region not found",
+        ));
+    }
     serde_json::to_value(reg).map(Json).map_err(|e| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

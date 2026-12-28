@@ -204,7 +204,7 @@ fn has_network_governance_authority(
 
 /// Require an active, explicit Network-governance grant. Plain Network membership
 /// is not enough to create the first Space or administer Network membership.
-pub fn require_network_governance_at(
+pub(crate) fn check_network_governance_at(
     state: &NetworkLedgerState,
     actor_pubkey: &str,
     now_ms: u64,
@@ -216,6 +216,21 @@ pub fn require_network_governance_at(
             "actor `{actor_pubkey}` lacks active Network governance authority"
         )))
     }
+}
+
+pub fn require_network_governance_at(
+    state: &NetworkLedgerState,
+    actor_pubkey: &str,
+    now_ms: u64,
+) -> EResult<()> {
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::NetworkGovernance {
+            actor_pubkey,
+            timestamp_ms: now_ms,
+        },
+    )
+    .map(|_| ())
 }
 
 fn is_active_participant(state: &NetworkLedgerState, pubkey: &str) -> bool {
@@ -874,7 +889,7 @@ pub fn apply_reinstate_participant(
     Ok((participant, node, event))
 }
 
-pub fn require_participant_scope_at(
+pub(crate) fn check_participant_scope_at(
     state: &NetworkLedgerState,
     actor_pubkey: &str,
     required_level: ParticipationLevel,
@@ -905,6 +920,25 @@ pub fn require_participant_scope_at(
         "actor `{actor_pubkey}` is not an active joined participant with `{}` scope",
         required_level.as_str()
     )))
+}
+
+pub fn require_participant_scope_at(
+    state: &NetworkLedgerState,
+    actor_pubkey: &str,
+    required_level: ParticipationLevel,
+    target_id: Option<&str>,
+    now_ms: u64,
+) -> EResult<()> {
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::ParticipantScope {
+            actor_pubkey,
+            required_level,
+            target_id,
+            timestamp_ms: now_ms,
+        },
+    )
+    .map(|_| ())
 }
 
 pub fn require_participant_scope(

@@ -4,6 +4,7 @@ pub mod canonical;
 pub mod commitments;
 pub mod consensus;
 pub mod deeco;
+pub mod economy;
 pub mod entity;
 pub mod error;
 pub mod event;
@@ -15,6 +16,7 @@ pub mod operation;
 pub mod protocol_version;
 pub mod storage;
 pub mod token;
+pub mod transport;
 pub mod web4;
 
 pub use amount::*;
@@ -23,6 +25,7 @@ pub use canonical::*;
 pub use commitments::*;
 pub use consensus::*;
 pub use deeco::*;
+pub use economy::*;
 pub use entity::*;
 pub use error::*;
 pub use event::*;
@@ -34,6 +37,7 @@ pub use operation::*;
 pub use protocol_version::*;
 pub use storage::*;
 pub use token::*;
+pub use transport::*;
 pub use web4::*;
 
 pub fn now_ms() -> u64 {

@@ -1,5 +1,6 @@
 use crate::authorization::{
-    commit_signed_operation_intent_event, validate_signed_envelope, verify_non_replay,
+    commit_authorization_decision_event, commit_signed_operation_intent_event,
+    validate_signed_envelope, verify_non_replay,
 };
 use crate::consensus_gate::commit_verified_proposal;
 use crate::identity::{
@@ -352,7 +353,15 @@ impl ProtocolEngine {
             &envelope.actor_pubkey,
             timestamp_ms,
         )?;
+        let authorization_event = commit_authorization_decision_event(
+            &mut staged,
+            envelope,
+            op,
+            &outcome.events,
+            timestamp_ms,
+        )?;
         outcome.events.insert(0, intent_event);
+        outcome.events.push(authorization_event);
         let nonce_event = crate::authorization::commit_request_nonce_event(
             &mut staged,
             &envelope.request_id,

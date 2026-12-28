@@ -5,7 +5,6 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Authoritative Evechain protocol engine, entity state machine, language verification, replay, and reconstruction."
 repository = "https://github.com/Evechain/core"
-readme = "README.md"
 keywords = ["evechain", "web4", "protocol", "state-machine", "ledger"]
 categories = ["cryptography", "data-structures"]
 

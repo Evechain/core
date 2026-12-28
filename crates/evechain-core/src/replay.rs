@@ -1,10 +1,10 @@
 use crate::authorization::{record_nonce_and_request, verify_non_replay};
 use crate::events::verify_event_chain;
-use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::governance::verify_and_apply_signer_epoch_transition;
-use crate::storage::{replay_storage_event, verify_storage_proof_certificate_anchors};
+use crate::identity::{verify_participant_join_intent, JoinNetworkRequest};
 use crate::loans::{loan_escrow_wallet_id, move_loan_escrow_balance};
 use crate::state::{GenesisConfig, NetworkLedgerState};
+use crate::storage::{replay_storage_event, verify_storage_proof_certificate_anchors};
 use evechain_types::*;
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,69 @@ pub struct ReplayVerificationReport {
     pub live_replay_hash: String,
 }
 
+/// Validate authorization records only at a finalized event-batch boundary.
+/// Partial prefixes are allowed during deterministic execution (for example,
+/// a program may reconstruct state before its final decision is committed).
+pub fn verify_authorization_evidence_completeness(events: &[LedgerEvent]) -> EResult<()> {
+    for (intent_operation, decision_operation) in [
+        ("SIGNED_OPERATION_INTENT", "AUTHORIZATION_DECISION"),
+        (
+            "PROGRAM_AUTHORIZATION_INTENT",
+            "PROGRAM_AUTHORIZATION_DECISION",
+        ),
+    ] {
+        for intent in events.iter().filter(|event| {
+            event.operation == intent_operation
+                && (intent_operation != "SIGNED_OPERATION_INTENT"
+                    || event.payload.get("authorization_context").is_some())
+        }) {
+            let context = intent.payload.get("authorization_context").ok_or_else(|| {
+                EvechainError::Validation(
+                    "versioned authorization intent is missing its context".to_string(),
+                )
+            })?;
+            let expected_nonce = context
+                .get("nonce")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "authorization intent is missing its actor nonce".to_string(),
+                    )
+                })?;
+            let matching_decisions = events
+                .iter()
+                .filter(|event| {
+                    event.operation == decision_operation
+                        && event.entity_id == intent.entity_id
+                        && event.actor_pubkey == intent.actor_pubkey
+                })
+                .count();
+            let matching_nonce_commits = events
+                .iter()
+                .filter(|event| {
+                    event.operation == "REQUEST_NONCE_COMMIT"
+                        && event.entity_id == intent.entity_id
+                        && event.actor_pubkey == intent.actor_pubkey
+                        && event
+                            .payload
+                            .get("request_id")
+                            .and_then(|value| value.as_str())
+                            == Some(intent.entity_id.as_str())
+                        && event.payload.get("nonce").and_then(|value| value.as_u64())
+                            == Some(expected_nonce)
+                })
+                .count();
+            if matching_decisions != 1 || matching_nonce_commits != 1 {
+                return Err(EvechainError::Validation(format!(
+                    "authorization intent '{}' must have exactly one matching decision and nonce commit",
+                    intent.entity_id
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn replay_from_events(
     genesis: &GenesisConfig,
     events: &[LedgerEvent],
@@ -28,6 +91,7 @@ pub fn replay_from_events(
     for ev in events {
         apply_event_to_state(&mut state, ev)?;
     }
+
     state.event_history_root = state.compute_event_history_root();
 
     Ok(state)
@@ -42,6 +106,9 @@ fn web4_principal_exists(state: &NetworkLedgerState, principal: &PrincipalRef) -
 }
 
 pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) -> EResult<()> {
+    // Some domain-specific replayers validate and append their own event
+    // atomically. The generic replay epilogue must not append those events again.
+    let mut event_appended_by_domain_replayer = false;
     match ev.operation.as_str() {
         "PARTICIPANT_JOIN_INTENT" => {
             if ev.network_id != state.network_id || ev.entity_kind != "request" {
@@ -103,6 +170,428 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             {
                 return Err(EvechainError::Validation(
                     "signed operation intent does not match its authenticated event envelope"
+                        .to_string(),
+                ));
+            }
+
+            // New intent events explicitly commit the exact post-intent
+            // pre-state, protocol context and policy version. Missing context
+            // remains readable only for historical event streams.
+            if let Some(context) = ev.payload.get("authorization_context") {
+                let current_root = state.compute_state_root()?;
+                let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                    EvechainError::Validation(
+                        "logical_clock overflow during intent replay".to_string(),
+                    )
+                })?;
+                let mut operation_pre_state = state.clone();
+                operation_pre_state.logical_clock = ev.logical_clock;
+                let expected_pre_state_root = operation_pre_state.compute_state_root()?;
+                let context_policy = context
+                    .get("policy_version")
+                    .and_then(|value| value.as_u64());
+                let context_nonce = context.get("nonce").and_then(|value| value.as_u64());
+                if ev.logical_clock != expected_clock
+                    || ev.before_hash != current_root
+                    || context_policy
+                        != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                    || context.get("network_id").and_then(|value| value.as_str())
+                        != Some(state.network_id.as_str())
+                    || context
+                        .get("protocol_version")
+                        .and_then(|value| value.as_str())
+                        != Some(state.protocol_version.as_str())
+                    || context.get("actor_pubkey").and_then(|value| value.as_str())
+                        != Some(envelope.actor_pubkey.as_str())
+                    || context.get("request_id").and_then(|value| value.as_str())
+                        != Some(envelope.request_id.as_str())
+                    || context_nonce != Some(envelope.nonce)
+                    || context
+                        .get("operation_hash")
+                        .and_then(|value| value.as_str())
+                        != Some(operation_hash.as_str())
+                    || context
+                        .get("pre_state_root")
+                        .and_then(|value| value.as_str())
+                        != Some(expected_pre_state_root.as_str())
+                    || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+                {
+                    return Err(EvechainError::Validation(
+                        "signed operation authorization context does not match the deterministic pre-state"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
+        "AUTHORIZATION_DECISION" => {
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "request"
+                || ev.entity_id.trim().is_empty()
+                || ev.actor_pubkey.trim().is_empty()
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "authorization decision belongs to a different network or invalid request envelope"
+                        .to_string(),
+                ));
+            }
+            let request_id = ev
+                .payload
+                .get("request_id")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "authorization decision is missing request_id".to_string(),
+                    )
+                })?;
+            let intent_index = state
+                .events
+                .iter()
+                .rposition(|event| {
+                    event.operation == "SIGNED_OPERATION_INTENT"
+                        && event.entity_id == request_id
+                        && event.actor_pubkey == ev.actor_pubkey
+                })
+                .ok_or_else(|| {
+                    EvechainError::Validation(
+                        "authorization decision has no preceding signed intent".to_string(),
+                    )
+                })?;
+            let intent = &state.events[intent_index];
+            let envelope: SignedRequestEnvelope = serde_json::from_value(
+                intent.payload.get("envelope").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "signed intent is missing envelope for authorization decision".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let operation: NetworkOperation = serde_json::from_value(
+                intent.payload.get("operation").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "signed intent is missing operation for authorization decision".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let operation_hash = blake3_hex(&canonical_json_bytes(&operation)?);
+            let context = intent.payload.get("authorization_context").ok_or_else(|| {
+                EvechainError::Validation(
+                    "authorization decision cannot rely on a legacy intent without context"
+                        .to_string(),
+                )
+            })?;
+            let pre_state_root = context
+                .get("pre_state_root")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "signed intent authorization context is missing pre_state_root".to_string(),
+                    )
+                })?;
+            let action_event_ids: Vec<String> = serde_json::from_value(
+                ev.payload.get("action_event_ids").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "authorization decision is missing action_event_ids".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let persisted_action_ids: Vec<String> = state.events[intent_index + 1..]
+                .iter()
+                .map(|event| event.event_id.clone())
+                .collect();
+            let post_state_root = state.compute_state_root()?;
+            let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "logical_clock overflow during authorization replay".to_string(),
+                )
+            })?;
+            if request_id != ev.entity_id
+                || ev.actor_pubkey != envelope.actor_pubkey
+                || action_event_ids.is_empty()
+                || action_event_ids != persisted_action_ids
+                || action_event_ids.iter().any(|id| id.trim().is_empty())
+                || ev.logical_clock != expected_clock
+                || ev.before_hash != post_state_root
+                || ev.payload.get("decision").and_then(|value| value.as_str()) != Some("ALLOW")
+                || ev
+                    .payload
+                    .get("policy_version")
+                    .and_then(|value| value.as_u64())
+                    != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                || ev
+                    .payload
+                    .get("network_id")
+                    .and_then(|value| value.as_str())
+                    != Some(state.network_id.as_str())
+                || ev
+                    .payload
+                    .get("protocol_version")
+                    .and_then(|value| value.as_str())
+                    != Some(state.protocol_version.as_str())
+                || ev
+                    .payload
+                    .get("actor_pubkey")
+                    .and_then(|value| value.as_str())
+                    != Some(envelope.actor_pubkey.as_str())
+                || ev
+                    .payload
+                    .get("request_id")
+                    .and_then(|value| value.as_str())
+                    != Some(envelope.request_id.as_str())
+                || ev.payload.get("nonce").and_then(|value| value.as_u64()) != Some(envelope.nonce)
+                || ev
+                    .payload
+                    .get("operation_hash")
+                    .and_then(|value| value.as_str())
+                    != Some(operation_hash.as_str())
+                || ev
+                    .payload
+                    .get("pre_state_root")
+                    .and_then(|value| value.as_str())
+                    != Some(pre_state_root)
+                || ev
+                    .payload
+                    .get("post_state_root")
+                    .and_then(|value| value.as_str())
+                    != Some(post_state_root.as_str())
+                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            {
+                return Err(EvechainError::Validation(
+                    "authorization decision does not match its signed intent, action events or replay state"
+                        .to_string(),
+                ));
+            }
+        }
+        "PROGRAM_AUTHORIZATION_INTENT" => {
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "request"
+                || ev.entity_id.trim().is_empty()
+                || ev.actor_pubkey.trim().is_empty()
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "program authorization intent belongs to another network or invalid request"
+                        .to_string(),
+                ));
+            }
+            let context = ev.payload.get("authorization_context").ok_or_else(|| {
+                EvechainError::Serialization(
+                    "program authorization intent is missing its context".to_string(),
+                )
+            })?;
+            let current_root = state.compute_state_root()?;
+            let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "logical_clock overflow during program authorization intent replay".to_string(),
+                )
+            })?;
+            let mut after_intent_state = state.clone();
+            after_intent_state.logical_clock = ev.logical_clock;
+            let expected_pre_state_root = after_intent_state.compute_state_root()?;
+            let actor = context.get("actor_pubkey").and_then(|value| value.as_str());
+            let request_id = context.get("request_id").and_then(|value| value.as_str());
+            let nonce = context.get("nonce").and_then(|value| value.as_u64());
+            let compiled_program_hash = context
+                .get("compiled_program_hash")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization context is missing compiled_program_hash"
+                            .to_string(),
+                    )
+                })?;
+            let language_version = context
+                .get("language_version")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization context is missing language_version".to_string(),
+                    )
+                })?;
+            let compiler_version = context
+                .get("compiler_version")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization context is missing compiler_version".to_string(),
+                    )
+                })?;
+            let expected_operation_hash = blake3_hex(&canonical_json_bytes(&serde_json::json!({
+                "compiled_program_hash": compiled_program_hash,
+                "compiler_version": compiler_version,
+                "language_version": language_version,
+            }))?);
+            let mut mismatches = Vec::new();
+            if ev.logical_clock != expected_clock {
+                mismatches.push("logical_clock");
+            }
+            if ev.before_hash != current_root {
+                mismatches.push("before_state_root");
+            }
+            if actor != Some(ev.actor_pubkey.as_str()) {
+                mismatches.push("actor_pubkey");
+            }
+            if request_id != Some(ev.entity_id.as_str()) {
+                mismatches.push("request_id");
+            }
+            if nonce.is_none_or(|value| value == 0) {
+                mismatches.push("nonce");
+            }
+            if context.get("network_id").and_then(|value| value.as_str())
+                != Some(state.network_id.as_str())
+            {
+                mismatches.push("network_id");
+            }
+            if context
+                .get("protocol_version")
+                .and_then(|value| value.as_str())
+                != Some(state.protocol_version.as_str())
+            {
+                mismatches.push("protocol_version");
+            }
+            if context
+                .get("policy_version")
+                .and_then(|value| value.as_u64())
+                != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+            {
+                mismatches.push("policy_version");
+            }
+            if context
+                .get("operation_hash")
+                .and_then(|value| value.as_str())
+                != Some(expected_operation_hash.as_str())
+            {
+                mismatches.push("operation_hash");
+            }
+            if context
+                .get("pre_state_root")
+                .and_then(|value| value.as_str())
+                != Some(expected_pre_state_root.as_str())
+            {
+                mismatches.push("pre_state_root");
+            }
+            if ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?) {
+                mismatches.push("payload_hash");
+            }
+            if !mismatches.is_empty() {
+                return Err(EvechainError::Validation(format!(
+                    "program authorization intent mismatch: {}",
+                    mismatches.join(", ")
+                )));
+            }
+        }
+        "PROGRAM_AUTHORIZATION_DECISION" => {
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "request"
+                || ev.entity_id.trim().is_empty()
+                || ev.actor_pubkey.trim().is_empty()
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "program authorization decision belongs to another network or invalid request"
+                        .to_string(),
+                ));
+            }
+            let intent_index = state
+                .events
+                .iter()
+                .rposition(|event| {
+                    event.operation == "PROGRAM_AUTHORIZATION_INTENT"
+                        && event.entity_id == ev.entity_id
+                        && event.actor_pubkey == ev.actor_pubkey
+                })
+                .ok_or_else(|| {
+                    EvechainError::Validation(
+                        "program authorization decision has no preceding intent".to_string(),
+                    )
+                })?;
+            let context = state.events[intent_index]
+                .payload
+                .get("authorization_context")
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization intent is missing its context".to_string(),
+                    )
+                })?;
+            let action_event_ids: Vec<String> = serde_json::from_value(
+                ev.payload.get("action_event_ids").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization decision is missing action event ids".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let persisted_action_ids: Vec<String> = state.events[intent_index + 1..]
+                .iter()
+                .map(|event| event.event_id.clone())
+                .collect();
+            let post_state_root = state.compute_state_root()?;
+            let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "logical_clock overflow during program authorization decision replay"
+                        .to_string(),
+                )
+            })?;
+            if action_event_ids != persisted_action_ids
+                || ev.logical_clock != expected_clock
+                || ev.before_hash != post_state_root
+                || ev.payload.get("decision").and_then(|value| value.as_str()) != Some("ALLOW")
+                || ev
+                    .payload
+                    .get("actor_pubkey")
+                    .and_then(|value| value.as_str())
+                    != Some(ev.actor_pubkey.as_str())
+                || ev
+                    .payload
+                    .get("request_id")
+                    .and_then(|value| value.as_str())
+                    != Some(ev.entity_id.as_str())
+                || ev
+                    .payload
+                    .get("policy_version")
+                    .and_then(|value| value.as_u64())
+                    != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                || ev
+                    .payload
+                    .get("network_id")
+                    .and_then(|value| value.as_str())
+                    != Some(state.network_id.as_str())
+                || ev
+                    .payload
+                    .get("protocol_version")
+                    .and_then(|value| value.as_str())
+                    != Some(state.protocol_version.as_str())
+                || ev.payload.get("nonce").and_then(|value| value.as_u64())
+                    != context.get("nonce").and_then(|value| value.as_u64())
+                || ev
+                    .payload
+                    .get("compiled_program_hash")
+                    .and_then(|value| value.as_str())
+                    != context
+                        .get("compiled_program_hash")
+                        .and_then(|value| value.as_str())
+                || ev
+                    .payload
+                    .get("operation_hash")
+                    .and_then(|value| value.as_str())
+                    != context
+                        .get("operation_hash")
+                        .and_then(|value| value.as_str())
+                || ev
+                    .payload
+                    .get("pre_state_root")
+                    .and_then(|value| value.as_str())
+                    != context
+                        .get("pre_state_root")
+                        .and_then(|value| value.as_str())
+                || ev
+                    .payload
+                    .get("post_state_root")
+                    .and_then(|value| value.as_str())
+                    != Some(post_state_root.as_str())
+                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            {
+                return Err(EvechainError::Validation(
+                    "program authorization decision does not match its intent, action events or replay state"
                         .to_string(),
                 ));
             }
@@ -288,9 +777,12 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             )?)
                             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
                         let actor = crate::web4::resolve_actor(state, &ev.actor_pubkey)?;
+                        let mut action_args = args.clone();
+                        let requested_compute_payer = action_args.remove("compute_payer_wallet_id");
                         let amount = if action == "increment_counter" {
                             Some(
-                                args.get("delta")
+                                action_args
+                                    .get("delta")
                                     .ok_or_else(|| {
                                         EvechainError::Serialization(
                                             "increment_counter event is missing delta".to_string(),
@@ -327,11 +819,71 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         let expected = crate::web4::apply_entity_action_to_record(
                             previous,
                             action,
-                            &args,
+                            &action_args,
                             ev.timestamp_ms,
                         )?;
                         if expected != entity {
                             return Err(EvechainError::Validation("Web4 action event result does not match deterministic replay execution".to_string()));
+                        }
+                        let input_bytes = canonical_json_bytes(&args)?.len() as u128;
+                        let compute_base = if action == "increment_counter" {
+                            2u128
+                        } else {
+                            1u128
+                        };
+                        let expected_compute = compute_base
+                            .checked_add(input_bytes.div_ceil(64))
+                            .ok_or_else(|| {
+                            EvechainError::Validation(
+                                "entity replay Compute cost overflow".to_string(),
+                            )
+                        })?;
+                        let recorded_compute = ev
+                            .payload
+                            .get("compute_consumed")
+                            .and_then(|value| value.as_str())
+                            .and_then(|value| value.parse::<u128>().ok())
+                            .ok_or_else(|| {
+                                EvechainError::Serialization(
+                                    "missing or invalid entity compute_consumed field".to_string(),
+                                )
+                            })?;
+                        let compute_registered = state.resource_dimensions.contains_key("compute");
+                        if compute_registered {
+                            if recorded_compute != expected_compute {
+                                return Err(EvechainError::Validation(
+                                    "entity Compute charge differs from deterministic action cost"
+                                        .to_string(),
+                                ));
+                            }
+                            let recorded_payer = ev
+                                .payload
+                                .get("compute_payer_wallet")
+                                .and_then(|value| value.as_str())
+                                .ok_or_else(|| {
+                                    EvechainError::Serialization(
+                                        "entity action is missing Compute payer".to_string(),
+                                    )
+                                })?;
+                            let replay_payer =
+                                crate::economy::consume_resource_from_explicit_wallet(
+                                    state,
+                                    "compute",
+                                    requested_compute_payer.as_deref(),
+                                    expected_compute,
+                                    &ev.actor_pubkey,
+                                    "entity_action_execution",
+                                    ev.timestamp_ms,
+                                )?;
+                            if replay_payer.as_deref() != Some(recorded_payer) {
+                                return Err(EvechainError::Validation(
+                                    "entity Compute payer differs from deterministic wallet selection".to_string()
+                                ));
+                            }
+                        } else if recorded_compute != 0 {
+                            return Err(EvechainError::Validation(
+                                "entity action records Compute use without a registered Compute dimension".to_string()
+                            ));
                         }
                     }
                     _ => {}
@@ -1090,8 +1642,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             state.wallets.insert(wallet.wallet_id.clone(), wallet);
         }
         "TOKEN_CREATE" | "GHOST_TOKEN_CREATE" => {
-            let token: TokenEntity = serde_json::from_value(ev.payload.clone())
-                .map_err(|e| EvechainError::Serialization(e.to_string()))?;
+            let token: TokenEntity =
+                serde_json::from_value(ev.payload.clone()).map_err(|error| {
+                    let vector = ev
+                        .payload
+                        .get("initial_vector")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    EvechainError::Serialization(format!(
+                        "invalid {} event token payload (initial_vector={vector}): {error}",
+                        ev.operation
+                    ))
+                })?;
             let bal_wallet_id = if token.ghost && token.wallet_id.is_empty() {
                 format!("ghost_custody::{}", token.token_id)
             } else {
@@ -1132,6 +1694,36 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| EvechainError::Serialization("missing amount".to_string()))?;
+            let compute_amount: u128 = ev
+                .payload
+                .get("compute_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| {
+                    EvechainError::Serialization("invalid Compute transfer amount".to_string())
+                })?
+                .unwrap_or(0);
+            let auth_ratio_amount: u128 = ev
+                .payload
+                .get("auth_ratio_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| {
+                    EvechainError::Serialization("invalid AuthRatio transfer amount".to_string())
+                })?
+                .unwrap_or(0);
+            let energy_amount: u128 = ev
+                .payload
+                .get("energy_amount")
+                .and_then(|v| v.as_str())
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| {
+                    EvechainError::Serialization("invalid Energy transfer amount".to_string())
+                })?
+                .unwrap_or(0);
             let drain_fee: u128 = match ev.payload.get("drain_fee") {
                 None | Some(serde_json::Value::Null) => 0,
                 Some(v) => v
@@ -1148,6 +1740,18 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 EvechainError::Validation("drain_fee exceeds transfer amount in event".to_string())
             })?;
 
+            if let Some(commitment) = ev
+                .payload
+                .get("counterparty_reputation_commitment")
+                .filter(|value| !value.is_null())
+            {
+                crate::loans::verify_counterparty_reputation_commitment(
+                    state,
+                    to_wallet_id,
+                    ev.timestamp_ms,
+                    commitment,
+                )?;
+            }
             let from_key = NetworkLedgerState::balance_key(token_id, from_wallet_id);
             let to_key = NetworkLedgerState::balance_key(token_id, to_wallet_id);
 
@@ -1156,6 +1760,11 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             })?;
 
             if from_wallet_id == to_wallet_id {
+                if compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0 {
+                    return Err(EvechainError::Validation(
+                        "Compute, AuthRatio and Energy vector transfer cannot target the source wallet during replay".to_string(),
+                    ));
+                }
                 from_bal.vector = from_bal
                     .vector
                     .checked_sub_token(amount)?
@@ -1178,18 +1787,34 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             updated_at_ms: ev.timestamp_ms,
                             version: 0,
                         });
+                let before_from_vector = from_bal.vector;
+                let before_to_vector = to_bal.vector;
 
-                from_bal.vector = from_bal.vector.checked_sub_token(amount)?;
+                let transfer_vector =
+                    TokenVector::new_four(amount, compute_amount, energy_amount, auth_ratio_amount);
+                let received_vector = TokenVector::new_four(
+                    net_received,
+                    compute_amount,
+                    energy_amount,
+                    auth_ratio_amount,
+                );
+                from_bal.vector = from_bal.vector.checked_sub_vector(transfer_vector)?;
                 from_bal.updated_at_ms = ev.timestamp_ms;
                 from_bal.version = from_bal.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("balance version overflow".to_string())
                 })?;
 
-                to_bal.vector = to_bal.vector.checked_add_token(net_received)?;
+                to_bal.vector = to_bal.vector.checked_add_vector(received_vector)?;
                 to_bal.updated_at_ms = ev.timestamp_ms;
                 to_bal.version = to_bal.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("balance version overflow".to_string())
                 })?;
+                TokenVector::verify_transfer_invariant(
+                    &before_from_vector,
+                    &from_bal.vector,
+                    &before_to_vector,
+                    &to_bal.vector,
+                )?;
 
                 state.balances.insert(from_key, from_bal);
                 state.balances.insert(to_key, to_bal);
@@ -1225,6 +1850,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 ));
             }
 
+            let mut replay_reward_allocations = Vec::new();
             let has_reward_policy = ev.payload.get("reward_policy_version").is_some()
                 || ev.payload.get("reward_allocations").is_some()
                 || ev.payload.get("burned_fee").is_some();
@@ -1288,17 +1914,74 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     .get("protocol_settlement")
                     .and_then(|value| value.as_bool())
                     .unwrap_or(false);
-                let (expected_bps, expected_fee, expected_net) = if protocol_settlement {
-                    (0u16, 0u128, amount)
+                let (expected_bps, base_fee) = if protocol_settlement || amount == 0 {
+                    (0u16, 0u128)
                 } else {
-                    let (_, bps, fee, net) = crate::drain::compute_scope_drain(
+                    let (_, bps, fee, _) = crate::drain::compute_scope_drain(
                         &state.drain_policy,
                         &from_wallet,
                         &to_wallet,
                         amount,
                     )?;
-                    (bps, fee, net)
+                    (bps, fee)
                 };
+                if let Some(value) = ev.payload.get("base_drain_fee") {
+                    let recorded_base_fee = value
+                        .as_str()
+                        .and_then(|value| value.parse::<u128>().ok())
+                        .ok_or_else(|| {
+                            EvechainError::Serialization("invalid base_drain_fee".to_string())
+                        })?;
+                    if recorded_base_fee != base_fee {
+                        return Err(EvechainError::Validation(
+                            "base drain fee does not match the committed scope policy".to_string(),
+                        ));
+                    }
+                }
+                let auth_ratio_discount_bps = match ev.payload.get("auth_ratio_discount_bps") {
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|value| u16::try_from(value).ok())
+                        .ok_or_else(|| {
+                            EvechainError::Serialization(
+                                "invalid AuthRatio discount bps".to_string(),
+                            )
+                        })?,
+                    None => 0,
+                };
+                let expected_discount_bps = if protocol_settlement
+                    || amount == 0
+                    || ev.payload.get("auth_ratio_discount_bps").is_none()
+                {
+                    0
+                } else {
+                    crate::loans::compute_auth_ratio_fee_discount_bps(
+                        state,
+                        from_wallet_id,
+                        token_id,
+                        ev.timestamp_ms,
+                    )?
+                };
+                let expected_fee = base_fee
+                    .checked_sub(
+                        base_fee
+                            .checked_mul(expected_discount_bps as u128)
+                            .ok_or_else(|| {
+                                EvechainError::Validation(
+                                    "AuthRatio replay discount overflow".to_string(),
+                                )
+                            })?
+                            / 10_000,
+                    )
+                    .ok_or_else(|| {
+                        EvechainError::Validation("AuthRatio replay fee underflow".to_string())
+                    })?;
+                let expected_net = amount.checked_sub(expected_fee).ok_or_else(|| {
+                    EvechainError::Validation(
+                        "AuthRatio replay fee exceeds transfer amount".to_string(),
+                    )
+                })?;
+
                 let event_bps = ev
                     .payload
                     .get("drain_bps")
@@ -1310,6 +1993,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         )
                     })?;
                 if event_bps != expected_bps
+                    || auth_ratio_discount_bps != expected_discount_bps
                     || drain_fee != expected_fee
                     || net_received != expected_net
                     || burned_fee != 0
@@ -1337,11 +2021,40 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                             .to_string(),
                     ));
                 }
+                replay_reward_allocations = actual_allocations;
                 state.balances = expected_state.balances;
             } else if rewarded_fee > 0 {
                 return Err(EvechainError::Serialization(
                     "rewarded TOKEN_TRANSFER event is missing reward policy metadata".to_string(),
                 ));
+            }
+
+            let protocol_settlement = ev
+                .payload
+                .get("protocol_settlement")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            if !protocol_settlement && amount > 0 && from_wallet_id != to_wallet_id {
+                let expected_transfers = crate::loans::propagate_loan_obligations_for_transfer(
+                    state,
+                    token_id,
+                    from_wallet_id,
+                    to_wallet_id,
+                    amount,
+                    net_received,
+                    &replay_reward_allocations,
+                )?;
+                if let Some(recorded) = ev.payload.get("loan_obligation_transfers") {
+                    let recorded_transfers: Vec<LoanObligationTransfer> =
+                        serde_json::from_value(recorded.clone())
+                            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                    if recorded_transfers != expected_transfers {
+                        return Err(EvechainError::Validation(
+                            "loan obligation propagation differs from the deterministic transfer result"
+                                .to_string(),
+                        ));
+                    }
+                }
             }
 
             if burned_fee > 0 {
@@ -1357,6 +2070,94 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 token.version = token.version.checked_add(1).ok_or_else(|| {
                     EvechainError::Validation("token version overflow".to_string())
                 })?;
+            }
+            // Reconstruct the Energy transport toll from the signed event.
+            // Missing fields identify legacy transfers and remain replayable.
+            if let Some(recorded_value) = ev.payload.get("transport_energy_cost") {
+                let recorded_cost = recorded_value
+                    .as_str()
+                    .and_then(|value| value.parse::<u128>().ok())
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "invalid transport_energy_cost in TOKEN_TRANSFER".to_string(),
+                        )
+                    })?;
+                let energy_registered = state.resource_dimensions.contains_key("energy");
+                if energy_registered {
+                    if ev
+                        .payload
+                        .get("transport_energy_dimension")
+                        .and_then(|v| v.as_str())
+                        != Some("energy")
+                    {
+                        return Err(EvechainError::Validation(
+                            "transfer Energy dimension does not match the registered resource"
+                                .to_string(),
+                        ));
+                    }
+                    let from_wallet = state.wallets.get(from_wallet_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!(
+                            "source wallet {from_wallet_id} missing during Energy replay"
+                        ))
+                    })?;
+                    let to_wallet = state.wallets.get(to_wallet_id).ok_or_else(|| {
+                        EvechainError::NotFound(format!(
+                            "destination wallet {to_wallet_id} missing during Energy replay"
+                        ))
+                    })?;
+                    let scope = crate::drain::derive_transfer_scope(from_wallet, to_wallet);
+                    let transport_amount = if amount == 0
+                        && (compute_amount > 0 || auth_ratio_amount > 0 || energy_amount > 0)
+                    {
+                        1
+                    } else {
+                        amount
+                    };
+                    let expected_cost =
+                        crate::economy::transport_energy_cost(transport_amount, scope)?;
+                    if recorded_cost != expected_cost {
+                        return Err(EvechainError::Validation(
+                            "recorded transport Energy cost does not match deterministic network scope".to_string()
+                        ));
+                    }
+                    if expected_cost > 0 {
+                        let payer = ev
+                            .payload
+                            .get("transport_energy_payer")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| {
+                                EvechainError::Serialization(
+                                    "missing transport Energy payer".to_string(),
+                                )
+                            })?;
+                        if payer != from_wallet_id {
+                            return Err(EvechainError::Validation(
+                                "transport Energy payer must be the transfer source wallet"
+                                    .to_string(),
+                            ));
+                        }
+                        crate::economy::consume_resource_from_wallet(
+                            state,
+                            "energy",
+                            payer,
+                            expected_cost,
+                            &ev.actor_pubkey,
+                            "token_transport",
+                            ev.timestamp_ms,
+                        )?;
+                    }
+                } else if recorded_cost != 0
+                    || ev
+                        .payload
+                        .get("transport_energy_dimension")
+                        .and_then(|v| v.as_str())
+                        .is_some()
+                {
+                    return Err(EvechainError::Validation(
+                        "transfer event consumes Energy but no Energy resource is registered"
+                            .to_string(),
+                    ));
+                }
             }
         }
         "TOKEN_DRAIN" => {
@@ -1407,6 +2208,13 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .map_err(|e| EvechainError::Serialization(e.to_string()))?;
             let key = NetworkLedgerState::balance_key(&bal.token_id, &bal.wallet_id);
             state.balances.insert(key, bal);
+            // New adjustment events also commit the updated vector-supply
+            // declaration. Older events omit this field and remain replayable.
+            if let Some(token_value) = ev.payload.get("token") {
+                let token: TokenEntity = serde_json::from_value(token_value.clone())
+                    .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                state.tokens.insert(token.token_id.clone(), token);
+            }
         }
         "CONTRACT_CREATE" => {
             let contract: VContractEntity = serde_json::from_value(ev.payload.clone())
@@ -1458,6 +2266,91 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     )?;
                 }
             }
+            // Every contract execution pays its deterministic Compute charge.
+            if let Some(recorded_value) = ev.payload.get("compute_consumed") {
+                let recorded_compute = recorded_value
+                    .as_str()
+                    .and_then(|value| value.parse::<u128>().ok())
+                    .ok_or_else(|| {
+                        EvechainError::Serialization(
+                            "invalid contract compute_consumed field".to_string(),
+                        )
+                    })?;
+                let args = ev.payload.get("args").ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "contract execution is missing args during Compute replay".to_string(),
+                    )
+                })?;
+                let input_bytes = canonical_json_bytes(args)?.len() as u128;
+                let expected_compute =
+                    3u128.checked_add(input_bytes.div_ceil(32)).ok_or_else(|| {
+                        EvechainError::Validation(
+                            "contract replay Compute cost overflow".to_string(),
+                        )
+                    })?;
+                if state.resource_dimensions.contains_key("compute") {
+                    if recorded_compute != expected_compute {
+                        return Err(EvechainError::Validation(
+                            "contract Compute charge differs from deterministic execution cost"
+                                .to_string(),
+                        ));
+                    }
+                    let recorded_payer = ev
+                        .payload
+                        .get("compute_payer_wallet")
+                        .and_then(|value| value.as_str())
+                        .ok_or_else(|| {
+                            EvechainError::Serialization(
+                                "contract execution is missing Compute payer".to_string(),
+                            )
+                        })?;
+                    let requested_payer = args
+                        .get("compute_payer_wallet_id")
+                        .and_then(serde_json::Value::as_str);
+                    let replay_payer = crate::economy::consume_resource_from_explicit_wallet(
+                        state,
+                        "compute",
+                        requested_payer,
+                        expected_compute,
+                        &ev.actor_pubkey,
+                        "contract_execution",
+                        ev.timestamp_ms,
+                    )?;
+                    if replay_payer.as_deref() != Some(recorded_payer) {
+                        return Err(EvechainError::Validation(
+                            "contract Compute payer differs from deterministic wallet selection"
+                                .to_string(),
+                        ));
+                    }
+                } else if recorded_compute != 0 {
+                    return Err(EvechainError::Validation(
+                        "contract execution records Compute use without a registered Compute dimension".to_string()
+                    ));
+                }
+            }
+
+            if ev.payload.get("action").and_then(|value| value.as_str()) == Some("vector_economy") {
+                let args = ev.payload.get("args").ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "vector economy contract execution is missing args".to_string(),
+                    )
+                })?;
+                let action_payload = args.get("economic_action").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "vector economy contract execution is missing economic_action".to_string(),
+                    )
+                })?;
+                let economic_action: VectorEconomyAction =
+                    serde_json::from_value(action_payload)
+                        .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                economic_action.validate()?;
+                crate::economy::apply_vector_economy_action_inner(
+                    state,
+                    &economic_action,
+                    &ev.actor_pubkey,
+                    ev.timestamp_ms,
+                )?;
+            }
             if let Some(c_val) = ev.payload.get("contract") {
                 let contract: VContractEntity = serde_json::from_value(c_val.clone())
                     .map_err(|e| EvechainError::Serialization(e.to_string()))?;
@@ -1483,9 +2376,14 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             }
         }
         "LOAN_CREATE" | "LOAN_FUND" | "LOAN_DRAW" | "LOAN_REPAY" | "LOAN_DEFAULT"
-        | "LOAN_LIQUIDATE" | "LOAN_CANCEL" => {
+        | "LOAN_LIQUIDATE" | "LOAN_CANCEL" | "LOAN_RECOVER" => {
             let loan: VLoanEntity = serde_json::from_value(ev.payload.clone())
                 .map_err(|e| EvechainError::Serialization(e.to_string()))?;
+            let previous_loan = state
+                .loans
+                .get(&loan.loan_id)
+                .cloned()
+                .unwrap_or_else(|| loan.clone());
             let c_token = if loan.collateral_token_id.is_empty() {
                 loan.token_id.as_str()
             } else {
@@ -1498,6 +2396,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .map(|p| p.collateral_locked)
                 .unwrap_or(0);
 
+            if ev.operation == "LOAN_RECOVER" {
+                let recover_delta = loan
+                    .obligations_recovered
+                    .saturating_sub(previous_loan.obligations_recovered);
+                let recovered = crate::loans::recover_tagged_loan_vectors(
+                    state,
+                    &loan.loan_id,
+                    &loan.lender_wallet_id,
+                    recover_delta,
+                    ev.timestamp_ms,
+                )?;
+                if recovered != recover_delta || recover_delta == 0 {
+                    return Err(EvechainError::Validation(
+                        "loan recovery event does not match the recoverable tagged vector amount"
+                            .to_string(),
+                    ));
+                }
+            }
             if ev.operation == "LOAN_CREATE" && loan.collateral_locked > 0 {
                 move_loan_escrow_balance(
                     state,
@@ -1507,7 +2423,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     loan.collateral_locked,
                     ev.timestamp_ms,
                 )?;
-            } else if ev.operation == "LOAN_REPAY"
+            } else if matches!(ev.operation.as_str(), "LOAN_REPAY" | "LOAN_RECOVER")
                 && loan.status == LoanStatus::Repaid
                 && prev_collateral > 0
                 && loan.collateral_locked == 0
@@ -1546,6 +2462,12 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     ev.timestamp_ms,
                 )?;
             }
+            crate::loans::reconcile_loan_obligation_delta(
+                state,
+                &previous_loan,
+                &loan,
+                ev.timestamp_ms,
+            )?;
             state.loans.insert(loan.loan_id.clone(), loan);
         }
         "ENTITY_CERTIFY" => {
@@ -1694,6 +2616,24 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                         .to_string(),
                 ));
             }
+            let migration = crate::governance::apply_protocol_upgrade_migration(
+                state,
+                &schedule.migration_digest,
+                ev.timestamp_ms,
+            )?;
+            let recorded_migration = ev.payload.get("migration").cloned().ok_or_else(|| {
+                EvechainError::Serialization(
+                    "missing protocol upgrade migration report".to_string(),
+                )
+            })?;
+            let actual_migration = serde_json::to_value(&migration)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            if actual_migration != recorded_migration {
+                return Err(EvechainError::Consensus(
+                    "protocol upgrade migration result differs from the committed activation report"
+                        .to_string(),
+                ));
+            }
             state.protocol_version = schedule.to_protocol_version.clone();
             state.protocol_upgrade_history.push(ProtocolUpgradeRecord {
                 schedule,
@@ -1708,10 +2648,194 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "STORAGE_CHALLENGE_EXPIRED" => {
             replay_storage_event(state, ev)?;
         }
+        operation if operation.starts_with("WALLET_REPUTATION_EVIDENCE_") => {
+            crate::reputation::replay_wallet_reputation_event(state, ev)?;
+            event_appended_by_domain_replayer = true;
+        }
+        operation if operation.starts_with("VEC_ECONOMY_") => {
+            crate::economy::replay_vector_economy_event(state, ev)?;
+            event_appended_by_domain_replayer = true;
+        }
         "CONSENSUS_HEIGHT_COMMIT" => {
-            if let Some(h) = ev.payload.get("height").and_then(|v| v.as_u64()) {
-                state.height = h;
+            let height = ev
+                .payload
+                .get("height")
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its height".to_string(),
+                    )
+                })?;
+            let proposal_id = ev
+                .payload
+                .get("proposal_id")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its proposal id".to_string(),
+                    )
+                })?;
+            let proposal_digest = ev
+                .payload
+                .get("proposal_digest")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its proposal digest".to_string(),
+                    )
+                })?;
+            let certificate_id = ev
+                .payload
+                .get("certificate_id")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its certificate id".to_string(),
+                    )
+                })?;
+            let certificate: QuorumCertificate = serde_json::from_value(
+                ev.payload.get("certificate").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its certificate".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let signers: Vec<ConsensusSigner> =
+                serde_json::from_value(ev.payload.get("signers").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing its signer set".to_string(),
+                    )
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let committed_event_ids: Vec<String> =
+                serde_json::from_value(ev.payload.get("ordered_event_ids").cloned().ok_or_else(
+                    || {
+                        EvechainError::Serialization(
+                            "consensus height commit is missing event ids".to_string(),
+                        )
+                    },
+                )?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let committed_event_hashes: Vec<String> = serde_json::from_value(
+                ev.payload.get("event_hashes").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "consensus height commit is missing event hashes".to_string(),
+                    )
+                })?,
+            )
+            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let count = committed_event_ids.len();
+            let recent_events = state
+                .events
+                .get(state.events.len().saturating_sub(count)..)
+                .unwrap_or_default();
+            let recent_ids: Vec<String> = recent_events
+                .iter()
+                .map(|event| event.event_id.clone())
+                .collect();
+            let recent_hashes: Vec<String> = recent_events
+                .iter()
+                .map(|event| event.event_hash.clone())
+                .collect();
+            let pre_height_root = state.compute_state_root()?;
+            let expected_height = state.height.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation("consensus height overflow during replay".to_string())
+            })?;
+            let signer_hash = validate_signer_set(&signers)?;
+            let anchored_signer_hash = if certificate.epoch == state.signer_epoch {
+                validate_signer_set(&state.signers)?
+            } else {
+                state
+                    .signer_membership_history
+                    .iter()
+                    .find(|transition| {
+                        transition.prev_epoch == certificate.epoch
+                            && transition.epoch == state.signer_epoch
+                    })
+                    .map(|transition| transition.prev_signer_set_hash.clone())
+                    .or_else(|| {
+                        state
+                            .signer_membership_history
+                            .iter()
+                            .find(|transition| transition.epoch == certificate.epoch)
+                            .map(|transition| transition.new_signer_set_hash.clone())
+                    })
+                    .ok_or_else(|| {
+                        EvechainError::Consensus(
+                            "consensus height commit references an unknown signer epoch"
+                                .to_string(),
+                        )
+                    })?
+            };
+            let context = state.consensus_context()?.for_epoch(certificate.epoch)?;
+            let committed_pre_root = ev
+                .payload
+                .get("pre_state_root")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let committed_post_root = ev
+                .payload
+                .get("post_state_root")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let mut canonical_certificate = certificate.clone();
+            canonical_certificate.finalize_certificate_id()?;
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "consensus_height"
+                || ev.entity_id != height.to_string()
+                || ev.actor_pubkey != "consensus"
+                || height != expected_height
+                || ev.logical_clock != state.logical_clock
+                || ev.before_hash != pre_height_root
+                || committed_event_ids.is_empty()
+                || committed_event_ids.len() != committed_event_hashes.len()
+                || committed_event_ids != recent_ids
+                || committed_event_hashes != recent_hashes
+                || certificate_id != certificate.certificate_id
+                || canonical_certificate.certificate_id != certificate.certificate_id
+                || proposal_id != certificate.proposal_id
+                || proposal_digest != certificate.proposal_digest
+                || certificate.height != height
+                || certificate.network_id != state.network_id
+                || certificate.genesis_commitment != state.genesis_commitment
+                || certificate.pre_state_root != committed_pre_root
+                || certificate.post_state_root != committed_post_root
+                || certificate.ordered_event_ids != committed_event_ids
+                || certificate.event_hashes != committed_event_hashes
+                || signer_hash != certificate.signer_set_hash
+                || signer_hash != anchored_signer_hash
+                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            {
+                return Err(EvechainError::Consensus(
+                    "consensus height commit does not match its certified proposal or deterministic replay state"
+                        .to_string(),
+                ));
             }
+            crate::consensus_gate::verify_quorum_certificate_strict(
+                &certificate,
+                &signers,
+                &context,
+            )?;
+            state.height = height;
+            if state.compute_state_root()? != committed_post_root {
+                return Err(EvechainError::Consensus(
+                    "consensus height commit post-state root does not match replay".to_string(),
+                ));
+            }
+            state.last_proposal_digest = proposal_digest.to_string();
+            if let Some(transition) = state
+                .signer_membership_history
+                .iter_mut()
+                .find(|transition| transition.epoch == state.signer_epoch)
+            {
+                if certificate.epoch == transition.prev_epoch {
+                    transition.transition_certificate = Some(certificate.clone());
+                }
+            }
+            state
+                .certificates
+                .insert(certificate.certificate_id.clone(), certificate);
         }
         "VX_RECORD" => {}
         other => {
@@ -1722,7 +2846,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
     }
 
     state.logical_clock = ev.logical_clock;
-    state.events.push(ev.clone());
+    if !event_appended_by_domain_replayer {
+        state.events.push(ev.clone());
+    }
+    crate::supply::verify_all_economic_supply_conservation(state)?;
     Ok(())
 }
 
@@ -1730,6 +2857,7 @@ pub fn verify_replay_equivalence(
     live_state: &NetworkLedgerState,
     genesis: &GenesisConfig,
 ) -> EResult<ReplayVerificationReport> {
+    verify_authorization_evidence_completeness(&live_state.events)?;
     let mut replayed = replay_from_events(genesis, &live_state.events)?;
     verify_storage_proof_certificate_anchors(live_state)?;
     crate::governance::verify_governance_event_certificate_anchors(live_state)?;

@@ -169,10 +169,11 @@ impl CertifiedCheckpoint {
             )));
         }
         if self.network_id != genesis.network_id
-            || self.protocol_version != genesis.protocol_version
+            || self.state.protocol_version != self.protocol_version
+            || !is_protocol_version_supported(&self.protocol_version)
         {
             return Err(EvechainError::ProfileMismatch(
-                "checkpoint network_id or protocol_version does not match genesis".to_string(),
+                "checkpoint network identity or active protocol version is invalid".to_string(),
             ));
         }
         if self.consensus_parameters != genesis.consensus_parameters
@@ -184,13 +185,14 @@ impl CertifiedCheckpoint {
         }
         if self.state.network_id != genesis.network_id
             || self.state.profile != genesis.profile
-            || self.state.protocol_version != genesis.protocol_version
+            || self.state.protocol_version != self.protocol_version
             || self.state.genesis_commitment != expected_genesis_commitment
             || self.state.consensus_parameters != genesis.consensus_parameters
             || self.state.consensus_parameters_hash != expected_params_hash
         {
             return Err(EvechainError::ProfileMismatch(
-                "checkpoint embedded ledger state metadata does not match genesis".to_string(),
+                "checkpoint embedded ledger state metadata does not match its authenticated header"
+                    .to_string(),
             ));
         }
         if self.height == 0 || self.state.height != self.height {
@@ -202,6 +204,17 @@ impl CertifiedCheckpoint {
         if self.proposal_digest.len() != 64 || self.parent_commitment.trim().is_empty() {
             return Err(EvechainError::Storage(
                 "checkpoint missing full proposal_digest or parent_commitment".to_string(),
+            ));
+        }
+
+        // The checkpoint's active protocol may be newer than genesis. Accept it only
+        // when the complete event history deterministically replays the quorum-approved
+        // upgrade activation and produces the exact embedded state commitment.
+        let replay_report = crate::replay::verify_replay_equivalence(&self.state, genesis)?;
+        if !replay_report.valid {
+            return Err(EvechainError::Storage(
+                "checkpoint ledger state does not match deterministic replay from genesis"
+                    .to_string(),
             ));
         }
 
@@ -226,7 +239,24 @@ impl CertifiedCheckpoint {
             )));
         }
 
-        let ctx = genesis.consensus_context_for_epoch(self.signer_set_epoch)?;
+        // Signer history remains rooted in the original genesis context. The
+        // activation block itself is certified under the pre-upgrade protocol;
+        // checkpoints at later heights use the newly active protocol version.
+        let membership_ctx = genesis.consensus_context_for_epoch(self.signer_set_epoch)?;
+        let qc_protocol_version = self
+            .state
+            .protocol_upgrade_history
+            .iter()
+            .find(|record| record.activated_height == self.height)
+            .map(|record| record.schedule.from_protocol_version.as_str())
+            .unwrap_or(self.protocol_version.as_str());
+        let qc_ctx = ConsensusVerificationContext::new(
+            self.network_id.clone(),
+            expected_genesis_commitment.clone(),
+            qc_protocol_version,
+            Some(self.signer_set_epoch),
+            self.consensus_parameters.clone(),
+        )?;
         if self.signer_epoch_chain != self.state.signer_membership_history {
             return Err(EvechainError::Consensus(
                 "checkpoint signer_epoch_chain diverges from embedded ledger membership history"
@@ -238,7 +268,7 @@ impl CertifiedCheckpoint {
         let proven_signers = verify_membership_chain_from_genesis(
             &genesis.initial_signers,
             genesis.genesis_epoch,
-            &ctx,
+            &membership_ctx,
             &self.signer_epoch_chain,
             self.signer_set_epoch,
             &self.signer_set_hash,
@@ -246,7 +276,7 @@ impl CertifiedCheckpoint {
         )?;
 
         // Verify QuorumCertificate against proven epoch signers and checkpoint commitments
-        verify_quorum_certificate_strict(&self.quorum_certificate, &proven_signers, &ctx)?;
+        verify_quorum_certificate_strict(&self.quorum_certificate, &proven_signers, &qc_ctx)?;
 
         let qc = &self.quorum_certificate;
         if qc.height != self.height

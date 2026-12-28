@@ -139,7 +139,7 @@ genesis = {
     "network_id": network_id,
     "network_name": "Vector Local Sandbox",
     "profile": "SANDBOX",
-    "protocol_version": "vector-network/2.1.0",
+    "protocol_version": "vector-network/2.2.0",
     "web4_enabled": True,
     "genesis_timestamp_ms": 1764150000000,
     "initial_signers": signers,
@@ -172,7 +172,7 @@ for i in range(1, 5):
     toml_cfg = f'''network_id = "{network_id}"
 network_name = "Vector Local Sandbox"
 profile = "SANDBOX"
-protocol_version = "vector-network/2.1.0"
+protocol_version = "vector-network/2.2.0"
 web4_enabled = true
 node_name = "vn-dev-node-{i}"
 node_kind = "SIGNER_NODE"

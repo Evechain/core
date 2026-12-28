@@ -9,7 +9,11 @@ use evechain_types::NetworkOperation;
 
 pub async fn list_contracts(State(app): State<ApiAppState>) -> Json<serde_json::Value> {
     let state = app.backend.state_snapshot().await;
-    let contracts: Vec<_> = state.contracts.values().collect();
+    let contracts: Vec<_> = state
+        .contracts
+        .values()
+        .filter(|contract| super::wallets::contract_is_public(&state, contract))
+        .collect();
     Json(serde_json::json!({ "contracts": contracts, "count": contracts.len() }))
 }
 
@@ -53,6 +57,13 @@ pub async fn get_contract(
                 "contract not found",
             )
         })?;
+    if !super::wallets::contract_is_public(&state, &c) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "CONTRACT_NOT_FOUND",
+            "contract not found",
+        ));
+    }
     serde_json::to_value(c).map(Json).map_err(|e| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

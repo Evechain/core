@@ -189,14 +189,12 @@ fn verify_wallet_economic_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = state
-        .wallets
-        .get(wallet_id)
-        .ok_or_else(|| EvechainError::NotFound(format!("wallet {wallet_id} not found")))?;
-    wallet.verify_permission(
+    crate::economy::verify_asset_permission(
+        state,
+        &EconomicAsset::Token(token_id.to_string()),
+        wallet_id,
         actor_pubkey,
         WalletPermission::ContractInteract,
-        Some(token_id),
         amount,
         timestamp_ms,
     )
@@ -517,6 +515,16 @@ pub fn apply_deeco_trade(
     state: &mut NetworkLedgerState,
     params: DeEcoTradeParams<'_>,
 ) -> EResult<(DeEcoTradeRecord, Vec<LedgerEvent>)> {
+    let mut staged = state.clone();
+    let result = apply_deeco_trade_inner(&mut staged, params)?;
+    *state = staged;
+    Ok(result)
+}
+
+fn apply_deeco_trade_inner(
+    state: &mut NetworkLedgerState,
+    params: DeEcoTradeParams<'_>,
+) -> EResult<(DeEcoTradeRecord, Vec<LedgerEvent>)> {
     let DeEcoTradeParams {
         economy_id,
         trade_id,
@@ -765,6 +773,29 @@ fn economy_local_money_supply(
 }
 
 pub fn apply_deeco_open_market(
+    state: &mut NetworkLedgerState,
+    economy_id: &str,
+    action: &str,
+    wallet_id: &str,
+    amount: u128,
+    actor_pubkey: &str,
+    timestamp_ms: u64,
+) -> EResult<Vec<LedgerEvent>> {
+    let mut staged = state.clone();
+    let events = apply_deeco_open_market_inner(
+        &mut staged,
+        economy_id,
+        action,
+        wallet_id,
+        amount,
+        actor_pubkey,
+        timestamp_ms,
+    )?;
+    *state = staged;
+    Ok(events)
+}
+
+fn apply_deeco_open_market_inner(
     state: &mut NetworkLedgerState,
     economy_id: &str,
     action: &str,
@@ -1141,6 +1172,7 @@ pub fn compute_deeco_macro_report(
         let debt = loan
             .disbursed_amount
             .saturating_sub(loan.repaid_amount)
+            .saturating_sub(loan.obligations_recovered)
             .saturating_add(loan.accrued_interest);
         outstanding_credit = checked_add(outstanding_credit, debt, "outstanding credit")?;
         if loan.defaulted {

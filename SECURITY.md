@@ -1,107 +1,82 @@
-# Security policy
+# Security Policy
 
-Evechain handles network identities, signed operations, economic state and durable consensus history. Security is therefore a property of the complete deployment: protocol implementation, signer operation, key custody, node configuration, API exposure, storage, monitoring and recovery.
-
-This file documents the security boundaries visible in this repository. It is not an independent audit, formal verification report, warranty or guarantee that a deployed network is secure.
+Evechain Core handles signed operations, wallet authorization, economic balances and consensus messages. Treat changes to these paths as security-sensitive even when the code change appears local.
 
 ## Reporting a vulnerability
 
-Please do not disclose an exploitable vulnerability in a public issue, pull request or discussion.
+Do not publish an exploit, private key, seed phrase, wallet proof, production endpoint credential or other sensitive material in a public issue.
 
-Use [GitHub's private vulnerability reporting for Evechain Core](https://github.com/Evechain/core/security/advisories/new). Include the affected release or commit, component, impact, reproduction conditions and any relevant logs with secrets removed. If the private reporting endpoint is unavailable, contact the maintainers privately through a verified project channel and request a secure reporting route.
+Use the repository's private GitHub Security Advisory reporting flow (Security → Advisories → Report a vulnerability) so maintainers can coordinate triage and a fix without exposing details. Include the affected commit or release, the affected component, the preconditions needed to reproduce the behavior, and a minimal non-destructive reproduction. Do not include real user secrets or production funds.
 
-Do not attach private keys, key envelopes with their passphrases, production genesis secrets, personal data or credentials unless the maintainers explicitly provide a secure transfer method. Coordinated disclosure should be agreed with the maintainers before publishing technical details.
+If private advisory reporting is unavailable, contact a repository maintainer through an existing trusted channel and request a private reporting route. Do not invent or assume a security contact address.
 
-## Security boundaries and assets
+## Security invariants
 
-The implementation separates several credentials and trust domains. They must not be treated as interchangeable.
+- An operation signature authenticates the actor and payload; it does not automatically authorize every wallet named by the operation.
+- Wallet permission, expiry, amount limits, receive policies and approval thresholds are checked by deterministic reducers.
+- A multisig wallet must fail closed when the operation type cannot carry and verify the required approvals. It must never silently downgrade to one key.
+- Contract and Web4 Compute charges name the payer in the signed operation. The reducer must not choose a wallet based on iteration order.
+- Economic transitions are staged and must preserve token and resource supply. Replay must apply the same authorization and conservation rules.
+- Projection payouts require a mandate from the payout wallet and a bounded destination/asset/amount/time window.
+- Stake slashing requires a reason and an evidence reference with a committed digest.
+- Gossip delivery is not authorization and must not itself trigger an economic state change.
+- The public wallet endpoints expose public on-ledger data. Private wallet-scoped application data needs a separate signed read path checked against View permission.
 
-| Asset / identity | Purpose | Security boundary |
-|---|---|---|
-| Participant key | Signs membership challenge responses and participant-authored operations | Identifies an enrolled participant actor |
-| Node/transport key | Identifies a node to the P2P network | Establishes node transport identity; does not confer signer authority |
-| Signer key | Signs consensus support and signer-bound messages | Must correspond to an active signer in committed membership |
-| Wallet key | Authorizes operations under a Wallet's permissions and policy | Does not imply Person, Entity or network signer ownership |
-| Agent key | Independently identifies an Agent actor | Requires enrollment proof-of-possession and active assignment/capabilities |
-| API administrator token | Protects configured administrative endpoints | Does not replace protocol signatures, authorization or consensus |
+## Production configuration
 
-A full node is not automatically a signer. A participant is not automatically an Agent. An Agent cannot own an Entity. Never reuse one private key across these roles merely to simplify deployment.
+Do not expose administrative or signing credentials through public routes, logs, metrics or example configuration. Keep validator and wallet signing material outside the repository and deployment images. Use a TLS-terminating, access-controlled production ingress; bind node administration to a private network; restrict upload and diagnostic endpoints; rotate credentials; and apply rate limits at both ingress and application layers.
 
-## Implemented protocol controls
+A deployment must explicitly configure its network identity, genesis commitment, protocol version, signer set, peer allowlist or discovery policy, persistent storage and backup/recovery process. Do not reuse sandbox keys or genesis data in a live network.
 
-### Request authentication and replay protection
+## Verification
 
-A signed write binds its request ID, network ID, actor public key, nonce, timestamp and canonical operation payload. Core rejects a mismatched network, a duplicate request ID or a nonce that does not advance the actor's accepted sequence. SDKs reserve and persist durable nonce values before sending writes so a lost response does not cause a restart to re-use a committed nonce.
+Security-sensitive changes require regression tests for unauthorized actors, revoked/expired keys, duplicate requests, replay, threshold failure, boundary amounts, malformed payloads, event tampering and conservation. Multi-node changes additionally require restart, retry, peer-isolation and malicious-message tests.
 
-A client must still query transaction/program status before retrying an uncertain write. Do not create a new request with an arbitrary nonce simply because the HTTP response was lost.
+A passing static-analysis or CI run is useful evidence, not a claim that the whole protocol has been independently audited. No audit or certification is implied by this policy.
 
-### Cryptography and canonical data
+## Wallet read privacy
 
-The shared types implement Ed25519 request and signer signatures, canonical public-key parsing and BLAKE3 commitments. The code rejects malformed/non-canonical Ed25519 public keys and known weak identity encodings. Event payloads, proposal data and state/commitment structures use canonical serialization before hashing or signing.
+Wallet list and balance endpoints are not a global private-ledger export.
+Unauthenticated GET reads are limited to wallets under explicitly public
+regions. Private wallet detail, account, reputation and vector projections
+require a signed `SignedWalletViewRequest` and an active `View` permission
+for that wallet. The signature is scoped to the network, wallet and exact
+read resource; stale, future-dated or cross-resource requests fail closed.
 
-The presence of cryptographic primitives does not make custom signing code safe by itself. Applications should use the version-matched SDK and must not reimplement canonical payload construction from prose.
 
-### Consensus and finality
+## Validator stake slashing evidence
 
-The default quorum threshold is 6,667 basis points of active signer weight. Proposals and quorum certificates bind the network ID, genesis commitment, protocol version, epoch, signer-set hash, consensus parameter hash, parent and state commitments, event ordering and signer supports. A signer verifies the proposed transition rather than trusting the proposer's claimed result.
+Under protocol `vector-network/2.2.0`, a `SlashStake` action must carry the
+complete typed `EquivocationEvidence`, not only a caller-supplied URI and
+digest. Every support in the proof is checked as an Ed25519 signature in the
+same network, genesis, protocol, signer epoch, height, round and support
+phase; the supports must conflict. The signer is resolved against the
+committed signer set for that historical epoch and both support signatures are
+verified against that member's key. Only Validator-class stake owned by the
+equivocating signer can be slashed. The evidence reference must be
+`equivocation://<blake3(canonical evidence)>`, and the digest is checked by
+the reducer. A malformed, altered, cross-network or wrong-owner proof rejects
+the staged action without changing balances or stake state.
 
-Live genesis validation enforces at least four active signers, distinct node identities and a maximum one-third share of active weight per signer. The current supplied deployment manifests are built around exactly four signers. These code-level checks do not prove that signer operators, machines, cloud accounts, administrators, power or network routes are independent. That is an external deployment responsibility.
+Legacy v2.1 events without a typed evidence field remain decodable and replay
+under their historical protocol rules; typed v2.2 evidence is not accepted
+before protocol activation. New v2.2 slash requests fail closed when the
+cryptographic proof is absent.
 
-### Storage integrity and recovery
+## Program and transaction read privacy
 
-The storage layer maintains event and consensus WALs, commit metadata and certified checkpoints. It verifies event continuity and cross-checks persisted events against certified proposals before replay. An uncertified legacy snapshot by itself is not accepted as a trusted checkpoint. Recovery fails closed on inconsistent committed history; it only quarantines a final, incomplete WAL fragment under a narrow trailing-write rule.
+Anonymous program and transaction lookup routes return metadata/commitment
+summaries only. Submitted source bytes, resolved imports, execution parameters,
+outputs, validation errors, event IDs, quorum certificates and the serialized
+operation are not exposed by a public identifier lookup. Full program or
+transaction records require a fresh Ed25519 request signed by the original
+submitter/actor and bound to the current network and exact record ID.
 
-Operators should use the supported startup/recovery and integrity-verification paths. Manual edits to WALs, event JSON, signer membership or genesis can invalidate the evidence needed to establish state.
 
-### Web4 authorization
+## Administrative and upload token boundaries
 
-Web4 v1 separates Person, Entity and Agent principals. Capabilities identify an exact ENTITY resource scope and one or more of READ, WRITE, OWN and ACT. Grants can allow or deny, constrain allowed operations, time windows, per-operation amounts and delegation. Explicit DENY overrides matching ALLOW, including implicit owner/controller READ, WRITE and OWN. ACT is never implicit.
+The administrative token is read from `EVECHAIN_ADMIN_TOKEN` and must contain at least 32 bytes after trimming. It currently protects the node-connect administrative route; it is not a general substitute for participant, Wallet or Agent signatures. IPFS upload uses a separate `EVECHAIN_IPFS_UPLOAD_TOKEN` with the same minimum length and constant-time comparison. Do not reuse either credential for another purpose.
 
-An Agent requires an independently enrolled key, an active assignment and relevant capability authority. A pending-key Agent cannot act. Revoked/expired parent grants invalidate delegated descendants. The current v1 resource-scope implementation does not support wildcards or arbitrary resource kinds.
+There is no in-API token-management or overlapping-key rotation endpoint. Rotate a token through the deployment secret manager: generate a new random value, update the secret, restart/redeploy the API with the new value, and verify the protected route before removing the old secret from the secret manager. The process accepts one configured value at a time, so plan a coordinated restart rather than assuming dual-token overlap.
 
-## Key storage and custody
-
-The Rust identity/key-envelope implementation supports Argon2id key derivation and AES-256-GCM authenticated encryption, with versioned envelopes and rotation metadata. Protected Rust key material is held in zeroizing containers. The default envelope KDF settings are parameters in the file format and are validated on load.
-
-Do not infer that every language SDK writes the same encrypted identity file. The Rust SDK exposes the Core encrypted envelope. JavaScript, TypeScript, Python and Go clients have their own identity and durable-nonce implementations; use an operating-system credential store, KMS, HSM or application secret manager for their long-term private-key custody. Browser keys remain subject to browser-origin, page and device security boundaries.
-
-For node operation, use encrypted node/signer key envelopes, restrict passphrase files and key-file permissions, mount secrets read-only where practical, and keep generated deployment directories out of source control. Plaintext legacy-key migration is a deliberate offline operation, not a supported production storage mode. allow_plaintext_key_fallback defaults to false and is forbidden in LIVE configuration.
-
-## API and infrastructure controls
-
-- Expose remote application traffic through HTTPS/WSS with verified certificates. TLS may terminate in the node or at a controlled reverse proxy configured for WebSocket upgrades.
-- Set explicit allowed CORS origins. Wildcard CORS is rejected by the current server configuration.
-- Keep API bind addresses, advertised URLs and P2P multiaddresses distinct. Do not expose signer node administration ports unnecessarily.
-- Request body limits and rate limiting are implemented in the API server. Proxy-derived client IPs are trusted only when NETWORK_TRUST_PROXY_HEADERS is explicitly enabled; configure that only behind a proxy whose forwarding behavior you control.
-- Configure EVECHAIN_ADMIN_TOKEN before exposing endpoints that require administrative access. Store it as a secret and send it only over TLS. The token is not a replacement for signed actor operations.
-- The standalone evechain-api process has no attached consensus backend. Use the API embedded in evechain-node for network RPC.
-- The node binary currently rejects unsupported relay-server and mDNS configuration paths; do not assume a configured feature is active merely because a sample TOML contains a related setting.
-
-The node uses network/profile/genesis checks to reject incompatible peers and local/private P2P destinations in Beta/Live unless explicitly overridden. Do not enable local-address overrides on a public network without an understood operational reason.
-
-## Economic and protocol invariants
-
-- Token vectors are exactly three dimensions: [token, auth_ratio_au, energy]. Only the token component is transferable; the other two are non-transferable during a transfer.
-- Drain rates are configured separately for each transfer scope. An unconfigured rate is a fail-closed validation error.
-- Request IDs and actor nonces are replay-protected.
-- Program submissions bind source, language/compiler versions, execution parameters and imported modules. Signers independently rebuild the compiled program and re-execute it before supporting the candidate state.
-- Network genesis commits the network's profile and operating parameters. New networks enable Web4. The historical web4_enabled field exists for legacy decode/replay; changing it in a running network's config is not a migration.
-
-## Deployment baseline
-
-Before operating a public Beta or Live network, document and test:
-
-1. Independent signer operators and failure domains, with a governance process for signer membership and upgrades.
-2. Private key generation, encrypted storage, passphrase custody, access logging and key-rotation/revocation procedures.
-3. Network DNS, P2P reachability, HTTPS certificates, CORS origins and firewall rules.
-4. Persistent storage, monitored disk capacity, protected backups and restore/recovery drills.
-5. Health/readiness monitoring, alert ownership, incident response, transaction status checks and a way to pause unsafe operations.
-6. Coordinated binary, protocol, genesis and SDK upgrades, including recovery/rollback procedures.
-
-The repository's preflight scripts and CI validate only the conditions they can observe. They cannot establish independent ownership of infrastructure, real-world key custody, actual public reachability, backup quality, governance legitimacy or incident readiness.
-
-## Scope and maintenance
-
-Security-sensitive changes include canonical serialization, signature domains, nonce/replay handling, identity derivation, Agent enrollment, capability delegation, signer membership, quorum calculation, event hashing, commit ordering and recovery logic. Such changes require focused tests, cross-language parity where applicable, a threat review and coordinated upgrade notes.
-
-For ordinary support requests, use [SUPPORT.md](SUPPORT.md). Do not use public issue trackers to report security vulnerabilities.
+The node's LIVE configuration rejects plaintext public API binds unless TLS is enabled or an explicit TLS-terminating reverse proxy is declared. The standalone API executable rejects a public plaintext bind in LIVE profile. Keep the default API bind loopback, allowlist CORS origins, trust forwarded client IPs only from configured proxy CIDRs, and retain application plus ingress rate limiting. IPFS uploads require the bearer token, `application/octet-stream`, a non-empty body and the configured content-size cap; non-local Kubo RPC endpoints require HTTPS.

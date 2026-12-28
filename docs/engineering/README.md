@@ -1,15 +1,10 @@
 # Engineering references
 
-This directory contains engineering documents that describe invariants, design decisions and verification approaches. The source code and current CI workflows remain authoritative for present behavior.
+These documents describe the current economic and accounting boundaries. The source code, protocol types, tests and completed GitHub Actions runs remain authoritative.
 
-- [Architecture decisions](ARCHITECTURE_DECISIONS.md)
-- [Consensus invariants](CONSENSUS_INVARIANTS.md)
-- [Consensus verification](CONSENSUS_VERIFICATION.md)
-- [Storage invariants](STORAGE_INVARIANTS.md)
-- [Ledger structure and Ghost commitments](../network/LEDGER_STRUCTURE.md)
-- [Storage and recovery verification](STORAGE_AND_RECOVERY_VERIFICATION.md)
-- [Testing strategy](TESTING_STRATEGY.md)
-- [Implementation roadmap](IMPLEMENTATION_ROADMAP.md)
-- [Decentralisation and security threat model](../security/DECENTRALIZATION_THREAT_MODEL.md)
+- [Economic action lifecycle](economic-action-lifecycle.md)
+- [Wallet accounting model](../architecture/wallet-accounting.md)
+- [Repository architecture](../../ARCHITECTURE.md)
+- [Contributor verification expectations](../../CONTRIBUTING.md)
 
-Historical audits, repair logs, defect registers and earlier acceptance snapshots are retained under [maintainer history](../maintainers/history/README.md). Their status descriptions and file paths reflect the revision at which they were written; they are not current release attestations.
+Unresolved items are tracked in the focused GitHub issues linked from pull request #23. Historical audit reports from prior branches are not carried forward as current status claims.

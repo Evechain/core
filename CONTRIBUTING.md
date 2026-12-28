@@ -1,73 +1,49 @@
-# Contributing to Evechain Core
+# Contributing
 
-Contributions should preserve the distinction between protocol authority, node coordination and client interfaces. The Rust protocol crates define accepted state transitions; SDKs, API routes, CLI commands and Explorer components must stay aligned with those rules.
+Evechain Core is a deterministic protocol implementation. A change is complete only when the code, serialized model, reducer, replay path, tests, API behavior and client-facing documentation agree.
 
 ## Before changing code
 
-Read [Architecture](ARCHITECTURE.md), [Security](SECURITY.md) and the relevant guide under [docs/](docs/README.md). Find the implementation and tests that own the behavior before changing a public interface.
+1. Identify the owning issue and acceptance criteria.
+2. Trace the operation from its wire type through request validation, authorization, reducer, ledger event, state root and replay.
+3. Identify every consumer: API, node gossip, SDKs, examples, storage, migration and operational tooling.
+4. Decide whether the change affects serialized data, signature bytes, economic supply or consensus behavior. If it does, define an explicit compatibility and activation plan before editing.
 
-Protocol-sensitive work includes changes to canonical encoding, IDs, signing domains, request nonces, genesis, operation schemas, state roots, signer membership, quorum certificates, storage/WAL formats, replay or reconstruction. Treat these as compatibility changes, not ordinary refactors.
+Prefer shared helpers and named types over duplicated validation. Keep authorization near the debit or state transition it protects. Avoid implicit wallet selection, unchecked arithmetic, hidden fallback behavior and ambiguous field names.
 
-## Development environment
+## Required tests
 
-The repository uses Rust 2021 for the core workspace, with Node.js/Bun, Python and Go tooling for SDKs, parity tests and the Explorer. Consult .github/workflows/ci.yml for the exact versions and complete validation matrix.
+For economic changes, test both successful and rejected operations. Include unauthorized actors, missing or revoked approvals, approval thresholds, amount limits, frozen/restricted receive policies, insufficient balance, overflow/underflow, duplicate IDs, expiry, replay and full state rollback on failure.
 
-A typical local setup is:
+For resource or token changes, assert all relevant supply invariants. Include user balances, reserve accounts, market escrows, stake/projection/loan/insurance escrows and consumed units. An API presentation change must not be mistaken for a change to the authoritative accounting model.
+
+For protocol changes, test:
+- old and new wire decoding;
+- unsupported version rejection;
+- pre-activation and post-activation behavior;
+- deterministic migration and migration failure atomicity;
+- replay across the activation boundary;
+- stale snapshots and mixed-version consensus behavior;
+- SDK signing-byte and serialization parity.
+
+For networking changes, test invalid signatures, wrong network/genesis identity, oversize messages, duplicate storms, backpressure, reconnect/retry, restart and peer isolation.
+
+## Formatting and checks
+
+Before pushing, run:
 
 ```sh
-bun install --frozen-lockfile
-
+cargo fmt --all -- --check
 cargo check --workspace --all-targets --all-features
 cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+scripts/test-all-sdks.sh
 ```
 
-The pinned compiler dependency is a separate Cargo package:
+Run the focused package/test first while iterating, then the full workspace and multi-node workflows. Do not silence a lint or relax an invariant merely to obtain a green build; explain and test any intentional exception.
 
-```sh
-cargo check --manifest-path vendor/evebook/Cargo.toml --all-targets
-cargo test --manifest-path vendor/evebook/Cargo.toml
-bash scripts/sync-evebook.sh --check
-```
+## Protocol and release discipline
 
-The root Cargo workspace also contains the Rust SDK. vendor/evebook and bindings/python are separate manifests and should be checked using their own manifest paths when relevant. Avoid cargo fmt --all if it changes the pinned vendored compiler; CI checks first-party workspace packages explicitly.
+Do not change a wire struct or canonical signing payload without checking every Rust, JavaScript, TypeScript, Python and Go representation. Domain-separate new signatures. Preserve old replay semantics until an explicitly scheduled migration takes effect. Update the embedded protocol release manifest and migration tests together. The migration digest must be the BLAKE3-256 digest of the exact reviewed migration descriptor.
 
-## Tests expected by change
-
-| Change | Minimum relevant validation |
-|---|---|
-| Rust protocol or node behavior | cargo check, focused tests, workspace tests and Clippy |
-| Canonical types/signatures | Rust tests plus cross-language parity vectors |
-| SDK behavior | Language-specific tests/build and shared parity tests |
-| Evebook grammar/compiler | Vendor compiler tests, compiler sync check, examples and signer re-execution tests |
-| Storage/recovery | WAL alignment, crash/failpoint, checkpoint and replay tests |
-| API changes | Route/handler tests, auth and middleware tests, SDK compatibility |
-| Explorer | TypeScript check, lint and production build |
-| Configuration/scripts | TOML parsing, shell syntax, safety tests and relevant deployment preflight |
-
-Before opening a pull request, run the checks that cover the affected surface. For broad changes, reproduce CI jobs locally as far as practical. A passing focused test is not a substitute for the full required workflow.
-
-## Protocol and cross-language rules
-
-- Keep canonical JSON, field names, signature domains and numeric semantics byte-compatible across Rust, JavaScript, TypeScript, Python and Go.
-- Do not convert protocol u128 values to imprecise JavaScript numbers. Current JavaScript/TypeScript clients reject unsafe numeric values; use Rust, Python or Go for amounts outside the safe integer range until a lossless JS/TS transport is implemented.
-- Do not add SDK-only authorization shortcuts. The node must remain authoritative for signature, membership, scope, capability and consensus checks.
-- Do not silently migrate old state, genesis or Token-vector dimensions. Introduce explicit, versioned migrations and replay coverage.
-- Keep .vdx imports content-pinned and available to every signer; do not add arbitrary network fetching to consensus execution.
-- Keep Web4 network primitives in Core. Device-side Agent runtime and model/tool integration belong in [Evechain Bots](https://github.com/Evechain/bots).
-
-## Pull requests
-
-A good pull request explains the behavior being changed, why the current implementation is insufficient, compatibility impact, tests run and operational consequences. Include a focused test for the regression or new invariant. Update the API, protocol, CLI, SDK and operator documentation affected by the change.
-
-Do not mix unrelated formatting, release, generated-file or dependency changes into a protocol fix. Do not claim a CI job passed until the run has completed successfully. If a check cannot be run locally, say so and identify the corresponding required workflow.
-
-Use the repository pull-request template. Keep secrets, node identities, signer material, passphrases, generated deployment directories, production genesis data and personal information out of commits and logs.
-
-## Generated and vendored material
-
-vendor/evebook is pinned source. Update it only through the documented synchronization procedure and review the resulting compiler/version changes. Generated artifacts should be reproducible from tracked source and workflow configuration. Do not commit private deployment output or local node data.
-
-## License
-
-By contributing, you agree that your contributions to Evechain-authored material are offered under the repository's dual MIT OR Apache-2.0 licensing. Third-party and vendored components retain their own license notices.
+A pull request should state the behavior changed, compatibility impact, tests run, risks and remaining limitations. Do not mark an issue complete or describe a feature as production-ready while its acceptance tests are missing or failing.

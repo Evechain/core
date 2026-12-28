@@ -24,6 +24,113 @@ CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/evechain-cli-XXXXXX")"
 export EVECHAIN_CLI_PASSPHRASE="${EVECHAIN_CLI_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 export EVECHAIN_KEY_PASSPHRASE="${EVECHAIN_KEY_PASSPHRASE:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 
+PAUSED_NODE_PIDS=()
+PAUSED_NODE_CONFIGS=()
+
+pause_verified_node() {
+  local node_idx="$1"
+  local pidfile="$SANDBOX_DIR/node${node_idx}/node.pid"
+  local cfg="$SANDBOX_DIR/node${node_idx}/node.toml"
+  [[ -f "$pidfile" ]] || { echo "Missing PID file for node $node_idx" >&2; return 1; }
+  local pid cmdline
+  pid="$(tr -d '[:space:]' < "$pidfile" || true)"
+  if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+    echo "Node $node_idx is not running; cannot pause it" >&2
+    return 1
+  fi
+  if [[ -r "/proc/${pid}/cmdline" ]]; then
+    cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+  else
+    cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+  fi
+  if [[ "$cmdline" != *"evechain-node"* || "$cmdline" != *"$cfg"* ]]; then
+    echo "Refusing to pause PID $pid: it is not the expected node $node_idx process" >&2
+    return 1
+  fi
+  kill -STOP "$pid"
+  PAUSED_NODE_PIDS+=("$pid")
+  PAUSED_NODE_CONFIGS+=("$cfg")
+  echo "Paused node $node_idx (pid $pid) without closing its P2P connection."
+}
+
+resume_verified_node() {
+  local node_idx="$1"
+  local pidfile="$SANDBOX_DIR/node${node_idx}/node.pid"
+  local cfg="$SANDBOX_DIR/node${node_idx}/node.toml"
+  [[ -f "$pidfile" ]] || { echo "Missing PID file for paused node $node_idx" >&2; return 1; }
+  local pid cmdline
+  pid="$(tr -d '[:space:]' < "$pidfile" || true)"
+  if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+    echo "Paused node $node_idx no longer has its original process" >&2
+    return 1
+  fi
+  if [[ -r "/proc/${pid}/cmdline" ]]; then
+    cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+  else
+    cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+  fi
+  if [[ "$cmdline" != *"evechain-node"* || "$cmdline" != *"$cfg"* ]]; then
+    echo "Refusing to resume PID $pid: it is not the expected node $node_idx process" >&2
+    return 1
+  fi
+  kill -CONT "$pid"
+  local -a remaining_pids=() remaining_configs=()
+  local index paused_pid paused_cfg
+  for index in "${!PAUSED_NODE_PIDS[@]}"; do
+    paused_pid="${PAUSED_NODE_PIDS[$index]}"
+    paused_cfg="${PAUSED_NODE_CONFIGS[$index]}"
+    if [[ "$paused_pid" != "$pid" ]]; then
+      remaining_pids+=("$paused_pid")
+      remaining_configs+=("$paused_cfg")
+    fi
+  done
+  PAUSED_NODE_PIDS=("${remaining_pids[@]}")
+  PAUSED_NODE_CONFIGS=("${remaining_configs[@]}")
+  echo "Resumed node $node_idx (pid $pid)."
+}
+
+resume_all_paused_nodes() {
+  local index pid cfg cmdline
+  for index in "${!PAUSED_NODE_PIDS[@]}"; do
+    pid="${PAUSED_NODE_PIDS[$index]}"
+    cfg="${PAUSED_NODE_CONFIGS[$index]}"
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    if [[ -r "/proc/${pid}/cmdline" ]]; then
+      cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+    else
+      cmdline="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+    fi
+    if [[ "$cmdline" == *"evechain-node"* && "$cmdline" == *"$cfg"* ]]; then
+      kill -CONT "$pid" 2>/dev/null || true
+    else
+      echo "Refusing cleanup resume for PID $pid: node identity no longer matches $cfg" >&2
+    fi
+  done
+  PAUSED_NODE_PIDS=()
+  PAUSED_NODE_CONFIGS=()
+}
+
+gossip_metric_total() {
+  python3 - "$@" <<'PY'
+import sys
+import urllib.request
+
+metric = sys.argv[1]
+node_indices = sys.argv[2:]
+total = 0
+for index in node_indices:
+    endpoint = f"http://127.0.0.1:{18080 + int(index)}/metrics"
+    with urllib.request.urlopen(endpoint, timeout=5) as response:
+        body = response.read().decode("utf-8")
+    for line in body.splitlines():
+        if line.startswith(metric + "{"):
+            total += int(line.rsplit(None, 1)[1])
+            break
+print(total)
+PY
+}
+
 stop_verified_node() {
   local node_idx="$1"
   local pidfile="$SANDBOX_DIR/node${node_idx}/node.pid"
@@ -53,6 +160,19 @@ stop_verified_node() {
 }
 
 cleanup() {
+  local exit_code="${1:-0}"
+  # A failed acceptance step must never leave a deliberately paused node stopped.
+  resume_all_paused_nodes
+  if [[ "$exit_code" -ne 0 ]]; then
+    echo "Acceptance scenario failed; collecting signer/proposal diagnostics before cleanup..." >&2
+    for i in 1 2 3 4; do
+      local node_log="$SANDBOX_DIR/node$i/node.log"
+      if [[ -f "$node_log" ]]; then
+        echo "----- node $i consensus/gossip diagnostics -----" >&2
+        grep -E "rejected invalid proposal|rejected proposal registration|failed or refused self-support|rejected incoming support|rejected invalid gossip before propagation|rejected malformed gossip|unbound peer identity|rejected direct proposal relay|direct gossip relay was rejected|disconnecting peer|direct gossip outbox is full|failed to create or broadcast round-change Support|consensus round advanced" "$node_log" | tail -n 80 >&2 || true
+      fi
+    done
+  fi
   echo "Stopping sandbox nodes..."
   # Early failures can occur before sandbox-up creates its ownership marker.
   # Only invoke the guarded shutdown script after this run initialized the directory.
@@ -67,7 +187,7 @@ cleanup() {
     rm -rf -- "$AUTO_TEMP_DIR"
   fi
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 
 echo "=================================================================="
 echo "STEP 1: Cargo workspace unit & integration tests"
@@ -788,6 +908,102 @@ for i in range(1, 5):
     assert proofs["chain_valid"] is True, f"node {i} has invalid proofs after signer failover"
 print("Recovered signer_1 caught up; all four nodes have identical height and state root.")
 PY
+
+echo "=================================================================="
+echo "STEP 11: Direct gossip retry after a peer stops responding"
+echo "=================================================================="
+PROPOSER_SIGNER="$(curl -fsS http://127.0.0.1:18081/v1/consensus/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["expected_proposer_signer_id"])')"
+FAULT_NODE=""
+for candidate in 4 3 2 1; do
+  if [[ "signer_${candidate}" != "$PROPOSER_SIGNER" ]]; then
+    FAULT_NODE="$candidate"
+    break
+  fi
+done
+if [[ -z "$FAULT_NODE" ]]; then
+  echo "Could not select a non-proposer peer for the gossip retry test." >&2
+  exit 1
+fi
+ACTIVE_NODES=()
+for candidate in 1 2 3 4; do
+  [[ "$candidate" == "$FAULT_NODE" ]] || ACTIVE_NODES+=("$candidate")
+done
+RETRIES_BEFORE="$(gossip_metric_total evechain_gossip_messages_retried "${ACTIVE_NODES[@]}")"
+DEAD_LETTERS_BEFORE="$(gossip_metric_total evechain_gossip_messages_dead_lettered "${ACTIVE_NODES[@]}")"
+pause_verified_node "$FAULT_NODE"
+
+cat > "$SANDBOX_DIR/gossip-direct-retry.vx" <<'VX'
+space create GossipDirectRetrySpace { name = "Gossip Direct Retry"; visibility = "public"; }
+VX
+GOSSIP_RETRY_RESULT="$SANDBOX_DIR/gossip-direct-retry.json"
+if ! HOME="$CLI_HOME" "$VN_BIN" program submit "$SANDBOX_DIR/gossip-direct-retry.vx" > "$GOSSIP_RETRY_RESULT"; then
+  resume_verified_node "$FAULT_NODE"
+  echo "Direct gossip retry acceptance operation failed." >&2
+  cat "$GOSSIP_RETRY_RESULT" >&2 || true
+  exit 1
+fi
+python3 - "$GOSSIP_RETRY_RESULT" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    submission = json.load(source)
+assert submission.get("status") == "COMMITTED", "three-live-signer retry scenario did not commit: " + repr(submission)
+assert submission.get("consensus_certificate"), "retry scenario commit is missing its quorum certificate"
+print("Retry scenario operation committed with a three-of-four quorum.")
+PY
+
+RETRY_OBSERVED=0
+for _ in $(seq 1 60); do
+  RETRIES_AFTER="$(gossip_metric_total evechain_gossip_messages_retried "${ACTIVE_NODES[@]}")"
+  if [[ "$RETRIES_AFTER" -gt "$RETRIES_BEFORE" ]]; then
+    RETRY_OBSERVED=1
+    break
+  fi
+  sleep 0.5
+done
+if [[ "$RETRY_OBSERVED" -ne 1 ]]; then
+  resume_verified_node "$FAULT_NODE"
+  echo "No direct gossip retry was observed while node $FAULT_NODE was paused." >&2
+  for i in "${ACTIVE_NODES[@]}"; do
+    echo "----- node $i retry metrics -----" >&2
+    curl -fsS "http://127.0.0.1:$((18080+i))/metrics" >&2 || true
+  done
+  exit 1
+fi
+echo "Observed direct gossip retry: count increased from $RETRIES_BEFORE to $RETRIES_AFTER."
+resume_verified_node "$FAULT_NODE"
+
+python3 - <<'PY'
+import json, time, urllib.request
+
+last = {}
+for attempt in range(120):
+    statuses = {}
+    for i in range(1, 5):
+        statuses[i] = json.loads(
+            urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/network/status", timeout=5).read().decode()
+        )
+    heights = {i: statuses[i]["height"] for i in range(1, 5)}
+    roots = {i: statuses[i]["state_root"] for i in range(1, 5)}
+    last = {"heights": heights, "roots": roots}
+    if len(set(heights.values())) == 1 and len(set(roots.values())) == 1:
+        break
+    time.sleep(0.25)
+else:
+    raise SystemExit(f"Paused peer did not catch up after direct gossip retry: {last!r}")
+for i in range(1, 5):
+    proofs = json.loads(
+        urllib.request.urlopen(f"http://127.0.0.1:{18080+i}/v1/ledger/proofs", timeout=5).read().decode()
+    )
+    assert proofs["chain_valid"] is True, f"node {i} has invalid proofs after gossip retry"
+print("Resumed peer caught up; all four nodes again have identical height and state root.")
+PY
+sleep 1
+DEAD_LETTERS_AFTER="$(gossip_metric_total evechain_gossip_messages_dead_lettered "${ACTIVE_NODES[@]}")"
+if [[ "$DEAD_LETTERS_AFTER" -gt "$DEAD_LETTERS_BEFORE" ]]; then
+  echo "Unexpected direct gossip dead-letter increase during successful retry recovery: $DEAD_LETTERS_BEFORE -> $DEAD_LETTERS_AFTER" >&2
+  exit 1
+fi
+echo "No direct gossip dead-letter increase during the successful retry scenario."
 
 echo "Checking node logs for secret/passphrase leakage..."
 for i in 1 2 3 4; do

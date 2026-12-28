@@ -4,7 +4,6 @@ version = "1.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Evebook deterministic language frontend for Evechain Web4 operations."
-readme = "README.md"
 
 [lib]
 name = "evebook_language"

@@ -48,6 +48,40 @@ pub fn execute_compiled_program_staged(
     // name can never resolve to the wrong entity kind.
     let mut token_aliases: BTreeMap<String, String> = BTreeMap::new();
     let mut generated_events = Vec::new();
+    let program_authorization = if let Some((actor, request_id, nonce)) = nonce_binding {
+        if actor != actor_pubkey {
+            return Err(ProgramFailure {
+                failed_operation_index: 0,
+                error: EvechainError::Authorization(
+                    "program nonce binding actor does not match the authenticated submitter"
+                        .to_string(),
+                ),
+                lifecycle_status: ProgramLifecycleStatus::Rejected,
+            });
+        }
+        let intent = crate::authorization::commit_program_authorization_intent_event(
+            &mut staged,
+            crate::authorization::ProgramAuthorizationIntentRequest {
+                actor_pubkey: actor,
+                request_id,
+                nonce,
+                compiled_program_hash: &compiled.program_hash,
+                language_version: &compiled.language_version,
+                compiler_version: &compiled.compiler_version,
+                timestamp_ms,
+            },
+        )
+        .map_err(|error| ProgramFailure {
+            failed_operation_index: 0,
+            error,
+            lifecycle_status: ProgramLifecycleStatus::Rejected,
+        })?;
+        generated_events.push(intent);
+        Some((actor, request_id, nonce))
+    } else {
+        None
+    };
+    let action_event_start = generated_events.len();
     let mut created_entities = Vec::new();
     let mut outputs = Vec::new();
 
@@ -85,7 +119,23 @@ pub fn execute_compiled_program_staged(
         }
     }
 
-    if let Some((actor, req_id, nonce)) = nonce_binding {
+    if let Some((actor, req_id, nonce)) = program_authorization {
+        let action_events = generated_events[action_event_start..].to_vec();
+        let decision_event = crate::authorization::commit_program_authorization_decision_event(
+            &mut staged,
+            actor,
+            req_id,
+            nonce,
+            &action_events,
+            timestamp_ms,
+        )
+        .map_err(|error| ProgramFailure {
+            failed_operation_index: compiled.ops.len().saturating_sub(1),
+            error,
+            lifecycle_status: ProgramLifecycleStatus::Rejected,
+        })?;
+        generated_events.push(decision_event);
+
         let nonce_event = crate::authorization::commit_request_nonce_event(
             &mut staged,
             req_id,
@@ -453,19 +503,19 @@ fn execute_single_compiled_op(
             // The ledger normalizes token symbols to uppercase. Register that
             // canonical symbol separately from the declaration identifier.
             let token_symbol_alias = symbol.trim().to_ascii_uppercase();
-            let dims = field_u128(&fields, "dimensions").unwrap_or(3) as usize;
-            if dims != 3 {
+            let dims = field_u128(&fields, "dimensions").unwrap_or(4) as usize;
+            if dims != 4 {
                 return Err(EvechainError::DimensionInvariant(format!(
-                    "token dimensions must be 3, got {dims}"
+                    "token dimensions must be 4, got {dims}"
                 )));
             }
 
-            let (initial_supply, auth_ratio_au, energy) = if let Some(arr) =
+            let (initial_supply, initial_compute, energy, auth_ratio_au) = if let Some(arr) =
                 fields.get("vector").and_then(|v| v.as_array())
             {
-                if arr.len() != 3 {
+                if arr.len() != 4 {
                     return Err(EvechainError::DimensionInvariant(
-                        "token vector must have 3 elements [token, authratio(au), energy]"
+                        "token vector must have 4 elements [token, compute, energy, authratio]"
                             .to_string(),
                     ));
                 }
@@ -483,21 +533,23 @@ fn execute_single_compiled_op(
                     parse_elem(&arr[0], 0)?,
                     parse_elem(&arr[1], 1)?,
                     parse_elem(&arr[2], 2)?,
+                    parse_elem(&arr[3], 3)?,
                 )
             } else {
-                let s = field_u128(&fields, "supply")
-                        .or_else(|| field_u128(&fields, "initial_supply"))
-                        .ok_or_else(|| {
-                            EvechainError::Validation(
-                                "token create requires explicit `vector = [token, authratio, energy]` or `initial_supply`"
-                                    .to_string(),
-                            )
-                        })?;
+                let token = field_u128(&fields, "supply")
+                    .or_else(|| field_u128(&fields, "initial_supply"))
+                    .ok_or_else(|| {
+                        EvechainError::Validation(
+                            "token create requires explicit `vector = [token, compute, energy, authratio]` or `initial_supply`"
+                                .to_string(),
+                        )
+                    })?;
+                let compute = field_u128(&fields, "compute").unwrap_or(0);
+                let en = field_u128(&fields, "energy").unwrap_or(0);
                 let au = field_u128(&fields, "authratio")
                     .or_else(|| field_u128(&fields, "auth_ratio_au"))
                     .unwrap_or(0);
-                let en = field_u128(&fields, "energy").unwrap_or(0);
-                (s, au, en)
+                (token, compute, en, au)
             };
 
             let unlimited_supply = fields
@@ -523,6 +575,7 @@ fn execute_single_compiled_op(
                 initial_supply,
                 max_supply,
                 unlimited_supply,
+                initial_compute,
                 auth_ratio_au,
                 energy,
                 drain_bps,

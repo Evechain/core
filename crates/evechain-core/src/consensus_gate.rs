@@ -495,6 +495,7 @@ pub fn commit_verified_proposal(
         apply_event_to_state(&mut staged, ev)?;
         executed_event_ids.push(ev.event_id.clone());
     }
+    crate::replay::verify_authorization_evidence_completeness(&proposal.events)?;
     if executed_event_ids != qc.ordered_event_ids {
         return Err(EvechainError::Consensus(
             "executed proposal event IDs diverge from certified QC".to_string(),

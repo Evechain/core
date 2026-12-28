@@ -1,4 +1,4 @@
-// End-to-end token transfer (ONLY Dimension 0 [token] transfers; authratio & energy are never transferred)
+// End-to-end Token transfer; other resource coordinates use their own vector-resource transfer operations.
 space create TransferSpace {
     name = "Transfer Demo Space";
     visibility = "public";
@@ -22,8 +22,8 @@ wallet create ReceiverWallet in "TransferRegion" {
 token create XTOK in "SenderWallet" {
     name = "Transfer Token";
     symbol = "XTOK";
-    dimensions = 3;
-    vector = [10000, 1000, 0];
+    dimensions = 4;
+    vector = [10000, 0, 0, 1000];
     max_supply = 10000;
     drain_bps = 100;
     purpose = "Transfer demonstration";

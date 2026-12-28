@@ -4,7 +4,7 @@
 network_id = "vector-beta-1"
 network_name = "Vector Beta"
 profile = "BETA" # SANDBOX | BETA | LIVE
-protocol_version = "vector-network/2.1.0"
+protocol_version = "vector-network/2.2.0"
 
 node_name = "eve-node-1"
 node_kind = "FULL_NODE" # LIGHT_PARTICIPANT | FULL_NODE | SIGNER_NODE | BOOTSTRAP_SEED

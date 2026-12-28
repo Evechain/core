@@ -189,11 +189,11 @@ pub fn validate_program_semantics(
                 let fields = field_map(&t.fields);
                 if let Some(dims) = fields.get("dimensions") {
                     match dims {
-                        Expr::Integer(3) => {}
+                        Expr::Integer(4) => {}
                         Expr::Integer(other) => {
                             return Err(RuntimeError::with_span(
                                 RuntimeErrorKind::TypeMismatch {
-                                    expected: "3 ([token, authratio(au), energy])".to_string(),
+                                    expected: "4 ([token, compute, energy, authratio(au)])".to_string(),
                                     found: format!("{other}"),
                                 },
                                 t.span,
@@ -202,7 +202,7 @@ pub fn validate_program_semantics(
                         other => {
                             return Err(RuntimeError::with_span(
                                 RuntimeErrorKind::TypeMismatch {
-                                    expected: "integer 3".to_string(),
+                                    expected: "integer 4".to_string(),
                                     found: format!("{other:?}"),
                                 },
                                 t.span,
@@ -212,11 +212,11 @@ pub fn validate_program_semantics(
                 }
                 if let Some(vec_expr) = fields.get("vector") {
                     match vec_expr {
-                        Expr::VectorLiteral(vals) if vals.len() == 3 => {}
+                        Expr::VectorLiteral(vals) if vals.len() == 4 => {}
                         Expr::VectorLiteral(vals) => {
                             return Err(RuntimeError::with_span(
                                 RuntimeErrorKind::TypeMismatch {
-                                    expected: "3-dimensional vector [token, authratio(au), energy]".to_string(),
+                                    expected: "4-dimensional vector [token, compute, energy, authratio(au)]".to_string(),
                                     found: format!("{}-dimensional vector", vals.len()),
                                 },
                                 t.span,
@@ -225,7 +225,7 @@ pub fn validate_program_semantics(
                         other => {
                             return Err(RuntimeError::with_span(
                                 RuntimeErrorKind::TypeMismatch {
-                                    expected: "3-element vector literal".to_string(),
+                                    expected: "4-element vector literal".to_string(),
                                     found: format!("{other:?}"),
                                 },
                                 t.span,
@@ -234,7 +234,7 @@ pub fn validate_program_semantics(
                     }
                 }
                 table.declare(&t.name, SymbolKind::Token, Some(t.span))?;
-                table.token_dimensions.insert(t.name.clone(), 3);
+                table.token_dimensions.insert(t.name.clone(), 4);
             }
             Statement::VectorDecl(v) => {
                 if v.components.is_empty() {
@@ -263,16 +263,16 @@ pub fn validate_program_semantics(
                     }
                     Expr::VectorLiteral(_) => {
                         return Err(RuntimeError::new(RuntimeErrorKind::ImmutableViolation(
-                            "ordinary token transfer cannot directly mutate multidimensional [token, authratio, energy] components; only Token amount is transferable".to_string(),
+                            "ordinary token transfer cannot directly mutate multidimensional [token, compute, energy, authratio] components; only Token amount is transferable by this statement".to_string(),
                         )));
                     }
                     _ => {}
                 }
                 if let Some(policy) = &t.policy {
                     let p = format!("{policy:?}").to_ascii_lowercase();
-                    if p.contains("authratio") || p.contains("energy") {
+                    if p.contains("compute") || p.contains("authratio") || p.contains("energy") {
                         return Err(RuntimeError::new(RuntimeErrorKind::ImmutableViolation(
-                            "transfer cannot target AuthRatio or Energy dimensions".to_string(),
+                            "ordinary token transfer is Token-only; Compute, Energy and AuthRatio require resource-specific operations".to_string(),
                         )));
                     }
                 }
@@ -363,5 +363,68 @@ fn validate_visibility(expr: &Expr, span: Span) -> Result<(), RuntimeError> {
             },
             span,
         )),
+    }
+}
+
+
+#[cfg(test)]
+mod four_dimensional_token_tests {
+    use super::*;
+    use crate::parser::parse;
+
+    #[test]
+    fn accepts_and_records_four_dimensional_token_vectors() {
+        let program = parse(
+            r#"
+token create VEC in "Wallet" {
+    name = "Vector";
+    symbol = "VEC";
+    dimensions = 4;
+    vector = [1, 2, 3, 4];
+}
+"#,
+        )
+        .unwrap();
+        let mut table = SymbolTable::new();
+        validate_program_semantics(&program, SourceFileKind::Vx, &mut table).unwrap();
+        assert_eq!(table.token_dimensions.get("VEC"), Some(&4));
+    }
+
+    #[test]
+    fn rejects_legacy_three_dimensional_token_vectors() {
+        let program = parse(
+            r#"
+token create OLD in "Wallet" {
+    name = "Legacy";
+    symbol = "OLD";
+    dimensions = 3;
+    vector = [1, 2, 3];
+}
+"#,
+        )
+        .unwrap();
+        let mut table = SymbolTable::new();
+        let error = validate_program_semantics(&program, SourceFileKind::Vx, &mut table)
+            .expect_err("three-dimensional tokens must be rejected");
+        assert!(format!("{error:?}").contains("4 ([token, compute, energy, authratio(au)])"));
+    }
+
+    #[test]
+    fn rejects_four_dimensional_declaration_with_short_vector() {
+        let program = parse(
+            r#"
+token create SHORT in "Wallet" {
+    name = "Short";
+    symbol = "SHORT";
+    dimensions = 4;
+    vector = [1, 2, 3];
+}
+"#,
+        )
+        .unwrap();
+        let mut table = SymbolTable::new();
+        let error = validate_program_semantics(&program, SourceFileKind::Vx, &mut table)
+            .expect_err("four-dimensional tokens require four vector elements");
+        assert!(format!("{error:?}").contains("4-dimensional vector"));
     }
 }
