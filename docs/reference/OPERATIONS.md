@@ -163,6 +163,40 @@ For signer rotation, the outgoing signer set's normal commit QC for the proposal
 
 Protocol upgrades have a minimum two-height delay. The runtime embeds `crates/evechain-types/protocol-release-manifest.json`; activation requires its exact BLAKE3 digest and an explicitly supported migration digest. The current manifest lists no future migration digests, so this build fails closed for migrations it does not implement. A compatible future binary must retain old protocol versions for historical replay and ship the deterministic migration before the network approves activation.
 
+## Wallet reputation evidence and authorization decisions
+
+The signed-operation pipeline emits a versioned `SIGNED_OPERATION_INTENT` before reducers execute and one `AUTHORIZATION_DECISION` after all reducers succeed. The decision commits the authenticated actor, request ID and nonce, network/protocol and policy versions, canonical operation hash, exact pre-state root, contiguous reducer event IDs and post-state root. Replay rejects a versioned intent without exactly one matching decision or with altered context/action-event bindings. Historical intents without the versioned context remain replay-compatible.
+
+Private wallet projections use `SignedWalletViewRequest`, which binds the network, wallet ID, projection name, actor, nonce and a five-minute request freshness window. The actor must have `WalletPermission::View` at the request's signed timestamp. Public wallet projections are explicitly filtered to public regions; missing visibility metadata fails closed.
+
+Wallet reputation is not an asset balance. The score starts at 10,000 basis points (100%), is clamped at 10,000, is derived from deterministic ledger evidence and uses a rolling 90-day decay window. Wallet owner identity is the public key, so evidence and counterparty deduplication are not bypassed by creating another wallet. Caller-supplied score or confidence values are not accepted.
+
+Only a participant with active Network-governance authority may record or resolve adjudicated evidence. The source must be an earlier event from this network signed by the affected wallet owner or an active wallet key. This intentionally rejects arbitrary peer reports and passive inbound transfers as score evidence. Evidence references are bounded strings accompanied by a 32-byte BLAKE3-style hex digest; the protocol commits to the digest but does not fetch or independently host arbitrary external evidence.
+
+| `WalletReputationEvidenceKind` | Fixed maximum weight |
+|---|---:|
+| `ConfirmedFraud` | 4,000 bps penalty |
+| `ConfirmedAbuse` | 2,000 bps penalty |
+| `ConfirmedSpam` | 1,500 bps penalty |
+| `MaliciousPayload` | 2,500 bps penalty |
+| `PolicyBypassAttempt` | 3,000 bps penalty |
+| `SuccessfulDisputeResolution` | 1,000 bps recovery |
+| `VerifiedServiceDelivery` | 500 bps recovery |
+
+The actual weight decays from its adjudication time across the same 90-day window. Negative and positive adjustments are independently capped. The scoring policy version is committed into the wallet snapshot and every counterparty reputation commitment. Evidence is deduplicated by evidence kind, source event and wallet owner key.
+
+The evidence operations are submitted through the ordinary signed transaction endpoint:
+
+| Operation | Required payload fields | Authority |
+|---|---|---|
+| `RecordWalletReputationEvidence` | `evidence_id`, `wallet_id`, `kind`, `source_event_id`, `evidence_ref`, `evidence_hash` | Active Network governance; the adjudicator cannot be the affected wallet owner. |
+| `AppealWalletReputationEvidence` | `evidence_id`, `reason`, `evidence_ref`, `evidence_hash` | Affected wallet owner. |
+| `ResolveWalletReputationEvidenceAppeal` | `evidence_id`, `upheld`, `reason`, `evidence_ref`, `evidence_hash` | Active Network governance. |
+
+A pending appeal does not erase evidence. An upheld appeal leaves the evidence active; a successful correction changes its status to `Corrected` while preserving its complete audit record and removing its score effect. The wallet reputation snapshot reports adjudicated, appealed and corrected evidence counts and includes the fixed evidence components in its score breakdown.
+
+The governance adjudication model depends on trusted Network-governance operators to validate external evidence references. It is not a decentralized court, and the Core does not claim to automatically prove arbitrary off-chain abuse or malicious payload claims.
+
 ## Which endpoint should receive the operation?
 
 For ordinary application code, use the SDK generic transaction method. The general `POST /v1/transactions` route accepts the signed `NetworkOperation` envelope. Some specialized routes accept only a restricted subset:
