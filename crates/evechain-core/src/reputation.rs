@@ -445,10 +445,10 @@ pub fn replay_wallet_reputation_event(
                 WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: &evidence.evidence_id,
                     upheld: appeal.upheld.ok_or_else(|| {
-                    EvechainError::Validation(
-                        "appeal resolution is missing its outcome".to_string(),
-                    )
-                })?,
+                            EvechainError::Validation(
+                                "appeal resolution is missing its outcome".to_string(),
+                            )
+                        })?,
                     reason: appeal.resolution_reason.as_deref().unwrap_or(""),
                     evidence_ref: appeal.resolution_ref.as_deref().unwrap_or(""),
                     evidence_hash: appeal.resolution_hash.as_deref().unwrap_or(""),
@@ -616,35 +616,35 @@ mod tests {
         assert!(state.wallet_reputation_evidence.is_empty());
 
         assert!(apply_record_wallet_reputation_evidence(
-                &mut state,
-                WalletReputationEvidenceRecordRequest {
-                    evidence_id: "evidence-1",
-                    wallet_id: "wallet-target",
-                    kind: WalletReputationEvidenceKind::ConfirmedAbuse,
-                    source_event_id: &source_id,
-                    evidence_ref: "evidence://case/1",
-                    evidence_hash: &"a".repeat(64),
-                    actor_pubkey: &reporter.public_key_hex,
-                    timestamp_ms: 20,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceRecordRequest {
+                evidence_id: "evidence-1",
+                wallet_id: "wallet-target",
+                kind: WalletReputationEvidenceKind::ConfirmedAbuse,
+                source_event_id: &source_id,
+                evidence_ref: "evidence://case/1",
+                evidence_hash: &"a".repeat(64),
+                actor_pubkey: &reporter.public_key_hex,
+                timestamp_ms: 20,
+            },
+        )
         .is_err());
         assert!(state.wallet_reputation_evidence.is_empty());
 
         let before_record = state.clone();
         let (evidence, record_event) = apply_record_wallet_reputation_evidence(
-                &mut state,
-                WalletReputationEvidenceRecordRequest {
-                    evidence_id: "evidence-1",
-                    wallet_id: "wallet-target",
-                    kind: WalletReputationEvidenceKind::ConfirmedAbuse,
-                    source_event_id: &source_id,
-                    evidence_ref: "evidence://case/1",
-                    evidence_hash: &"a".repeat(64),
-                    actor_pubkey: &governance.public_key_hex,
-                    timestamp_ms: 20,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceRecordRequest {
+                evidence_id: "evidence-1",
+                wallet_id: "wallet-target",
+                kind: WalletReputationEvidenceKind::ConfirmedAbuse,
+                source_event_id: &source_id,
+                evidence_ref: "evidence://case/1",
+                evidence_hash: &"a".repeat(64),
+                actor_pubkey: &governance.public_key_hex,
+                timestamp_ms: 20,
+            },
+        )
         .expect("governance adjudication");
         assert_eq!(evidence.status, WalletReputationEvidenceStatus::Active);
         let mut replayed = before_record;
@@ -682,18 +682,18 @@ mod tests {
 
         let injection_source_id = add_source_event(&mut state, "wallet-owner");
         apply_record_wallet_reputation_evidence(
-                &mut state,
-                WalletReputationEvidenceRecordRequest {
-                    evidence_id: "evidence-injection",
-                    wallet_id: "wallet-target",
-                    kind: WalletReputationEvidenceKind::SignedInjectionAttempt,
-                    source_event_id: &injection_source_id,
-                    evidence_ref: "evidence://injection/1",
-                    evidence_hash: &"e".repeat(64),
-                    actor_pubkey: &governance.public_key_hex,
-                    timestamp_ms: 20,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceRecordRequest {
+                evidence_id: "evidence-injection",
+                wallet_id: "wallet-target",
+                kind: WalletReputationEvidenceKind::SignedInjectionAttempt,
+                source_event_id: &injection_source_id,
+                evidence_ref: "evidence://injection/1",
+                evidence_hash: &"e".repeat(64),
+                actor_pubkey: &governance.public_key_hex,
+                timestamp_ms: 20,
+            },
+        )
         .expect("signed injection adjudication");
         let injection_score =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
@@ -701,18 +701,18 @@ mod tests {
         assert_eq!(injection_score.0, 5_100);
 
         apply_record_wallet_reputation_evidence(
-                &mut state,
-                WalletReputationEvidenceRecordRequest {
-                    evidence_id: "evidence-service",
-                    wallet_id: "wallet-target",
-                    kind: WalletReputationEvidenceKind::VerifiedServiceDelivery,
-                    source_event_id: &source_id,
-                    evidence_ref: "evidence://service/1",
-                    evidence_hash: &"e".repeat(64),
-                    actor_pubkey: &governance.public_key_hex,
-                    timestamp_ms: 20,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceRecordRequest {
+                evidence_id: "evidence-service",
+                wallet_id: "wallet-target",
+                kind: WalletReputationEvidenceKind::VerifiedServiceDelivery,
+                source_event_id: &source_id,
+                evidence_ref: "evidence://service/1",
+                evidence_hash: &"e".repeat(64),
+                actor_pubkey: &governance.public_key_hex,
+                timestamp_ms: 20,
+            },
+        )
         .expect("verified service evidence");
         let recovered =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
@@ -743,17 +743,17 @@ mod tests {
 
         let before_resolution = state.clone();
         let (corrected, correction_event) = apply_resolve_wallet_reputation_evidence_appeal(
-                &mut state,
-                WalletReputationEvidenceAppealResolutionRequest {
-                    evidence_id: "evidence-1",
-                    upheld: false,
-                    reason: "Review confirms mistaken attribution",
-                    evidence_ref: "resolution://case/1",
-                    evidence_hash: &"c".repeat(64),
-                    actor_pubkey: &governance.public_key_hex,
-                    timestamp_ms: 21,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceAppealResolutionRequest {
+                evidence_id: "evidence-1",
+                upheld: false,
+                reason: "Review confirms mistaken attribution",
+                evidence_ref: "resolution://case/1",
+                evidence_hash: &"c".repeat(64),
+                actor_pubkey: &governance.public_key_hex,
+                timestamp_ms: 21,
+            },
+        )
         .expect("governance correction");
         assert_eq!(corrected.status, WalletReputationEvidenceStatus::Corrected);
         assert_eq!(corrected.appeal.as_ref().unwrap().upheld, Some(false));
@@ -783,18 +783,18 @@ mod tests {
         let now_ms = 7_776_000_011;
 
         apply_record_wallet_reputation_evidence(
-                &mut state,
-                WalletReputationEvidenceRecordRequest {
-                    evidence_id: "stale-evidence",
-                    wallet_id: "wallet-target",
-                    kind: WalletReputationEvidenceKind::ConfirmedFraud,
-                    source_event_id: &source_id,
-                    evidence_ref: "evidence://stale/1",
-                    evidence_hash: &"a".repeat(64),
-                    actor_pubkey: &governance.public_key_hex,
-                    timestamp_ms: now_ms,
-                },
-            )
+            &mut state,
+            WalletReputationEvidenceRecordRequest {
+                evidence_id: "stale-evidence",
+                wallet_id: "wallet-target",
+                kind: WalletReputationEvidenceKind::ConfirmedFraud,
+                source_event_id: &source_id,
+                evidence_ref: "evidence://stale/1",
+                evidence_hash: &"a".repeat(64),
+                actor_pubkey: &governance.public_key_hex,
+                timestamp_ms: now_ms,
+            },
+        )
         .expect("old source can be adjudicated for audit");
 
         let score = crate::loans::compute_wallet_auth_ratio_score_confidence(
