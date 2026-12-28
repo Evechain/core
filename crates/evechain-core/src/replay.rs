@@ -2701,22 +2701,22 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 })?,
             )
             .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let signers: Vec<ConsensusSigner> = serde_json::from_value(
-                ev.payload.get("signers").cloned().ok_or_else(|| {
+            let signers: Vec<ConsensusSigner> =
+                serde_json::from_value(ev.payload.get("signers").cloned().ok_or_else(|| {
                     EvechainError::Serialization(
                         "consensus height commit is missing its signer set".to_string(),
                     )
-                })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
-            let committed_event_ids: Vec<String> = serde_json::from_value(
-                ev.payload.get("ordered_event_ids").cloned().ok_or_else(|| {
-                    EvechainError::Serialization(
-                        "consensus height commit is missing event ids".to_string(),
-                    )
-                })?,
-            )
-            .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+                })?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let committed_event_ids: Vec<String> =
+                serde_json::from_value(ev.payload.get("ordered_event_ids").cloned().ok_or_else(
+                    || {
+                        EvechainError::Serialization(
+                            "consensus height commit is missing event ids".to_string(),
+                        )
+                    },
+                )?)
+                .map_err(|error| EvechainError::Serialization(error.to_string()))?;
             let committed_event_hashes: Vec<String> = serde_json::from_value(
                 ev.payload.get("event_hashes").cloned().ok_or_else(|| {
                     EvechainError::Serialization(
@@ -2740,9 +2740,7 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                 .collect();
             let pre_height_root = state.compute_state_root()?;
             let expected_height = state.height.checked_add(1).ok_or_else(|| {
-                EvechainError::Validation(
-                    "consensus height overflow during replay".to_string(),
-                )
+                EvechainError::Validation("consensus height overflow during replay".to_string())
             })?;
             let signer_hash = validate_signer_set(&signers)?;
             let anchored_signer_hash = if certificate.epoch == state.signer_epoch {
