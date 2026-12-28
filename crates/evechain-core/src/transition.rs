@@ -1184,7 +1184,7 @@ fn apply_network_operation_inner(
         } => {
             let (evidence, event) = crate::reputation::apply_record_wallet_reputation_evidence(
 state,
-                apply_record_wallet_reputation_evidenceRequest {
+                WalletReputationEvidenceRecordRequest {
                     evidence_id: evidence_id,
                     wallet_id: wallet_id,
                     kind: *kind,
@@ -1232,7 +1232,7 @@ state,
             let (evidence, event) =
                 crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
 state,
-                apply_resolve_wallet_reputation_evidence_appealRequest {
+                WalletReputationEvidenceAppealResolutionRequest {
                     evidence_id: evidence_id,
                     upheld: *upheld,
                     reason: reason,
