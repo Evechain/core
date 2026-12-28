@@ -2049,11 +2049,13 @@ fn apply_create_loan_inner(
 
     if collateral > 0 {
         let escrow_id = loan_escrow_wallet_id(&loan_id);
-        move_loan_escrow_balance(
+        crate::economy::move_wallet_asset(
             state,
-            &token.token_id,
+            &EconomicAsset::Token(token.token_id.clone()),
             &borrower.wallet_id,
             &escrow_id,
+            actor_pubkey,
+            WalletPermission::LoanInteract,
             collateral,
             timestamp_ms,
         )?;

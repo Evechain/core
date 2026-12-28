@@ -3269,6 +3269,95 @@ mod tests {
     }
 
     #[test]
+    fn wallet_asset_debit_boundary_rechecks_delegate_scope_limits_and_expiry() {
+        let mut state = test_state();
+        let register = VectorEconomyAction::RegisterDimension {
+            dimension_id: "compute".to_string(),
+            kind: ResourceDimensionKind::Compute,
+            issuer_wallet_id: "wallet_a".to_string(),
+            max_supply: 1_000,
+            unit_value_base: 1,
+            transferable: true,
+        };
+        apply_vector_economy_action(&mut state, &register, "actor", 1).unwrap();
+        let issue = VectorEconomyAction::IssueResource {
+            dimension_id: "compute".to_string(),
+            to_wallet_id: "wallet_a".to_string(),
+            amount: 100,
+        };
+        apply_vector_economy_action(&mut state, &issue, "actor", 2).unwrap();
+
+        state
+            .wallets
+            .get_mut("wallet_a")
+            .unwrap()
+            .authorized_keys
+            .insert(
+                "limited-delegate".to_string(),
+                WalletKeyBinding {
+                    public_key_hex: "limited-delegate".to_string(),
+                    role: "delegate".to_string(),
+                    permissions: vec![WalletPermission::Send],
+                    allowed_token_ids: vec!["RESOURCE:compute".to_string()],
+                    max_amount_per_op: Some(10),
+                    expires_at_ms: Some(100),
+                    revoked: false,
+                    revoked_at_ms: None,
+                    pop_nonce: Some("debit-boundary-test".to_string()),
+                    added_by: "actor".to_string(),
+                    added_at_ms: 1,
+                },
+            );
+
+        let before = state.resource_balances["wallet_a"].clone();
+        assert!(matches!(
+            move_wallet_asset(
+                &mut state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "wallet_b",
+                "limited-delegate",
+                WalletPermission::Send,
+                11,
+                10,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+        assert_eq!(state.resource_balances["wallet_a"], before);
+        assert_eq!(state.resource_balances.get("wallet_b"), None);
+
+        move_wallet_asset(
+            &mut state,
+            &EconomicAsset::Resource("compute".to_string()),
+            "wallet_a",
+            "wallet_b",
+            "limited-delegate",
+            WalletPermission::Send,
+            10,
+            10,
+        )
+        .expect("authorized debit at shared boundary");
+        assert_eq!(state.resource_balances["wallet_a"].vector.get("compute"), 90);
+        assert_eq!(state.resource_balances["wallet_b"].vector.get("compute"), 10);
+
+        let before_expiry = state.resource_balances["wallet_a"].clone();
+        assert!(matches!(
+            move_wallet_asset(
+                &mut state,
+                &EconomicAsset::Resource("compute".to_string()),
+                "wallet_a",
+                "wallet_b",
+                "limited-delegate",
+                WalletPermission::Send,
+                1,
+                100,
+            ),
+            Err(EvechainError::Authorization(_))
+        ));
+        assert_eq!(state.resource_balances["wallet_a"], before_expiry);
+    }
+
+    #[test]
     fn common_asset_authorization_rejects_multisig_without_cosignatures() {
         let mut state = test_state();
         state
