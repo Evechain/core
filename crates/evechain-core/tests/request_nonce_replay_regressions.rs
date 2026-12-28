@@ -2,7 +2,7 @@ use evechain_core::authorization::{
     commit_authorization_decision_event, commit_request_nonce_event,
     commit_signed_operation_intent_event,
 };
-use evechain_core::replay::{apply_event_to_state, verify_replay_equivalence};
+use evechain_core::replay::{apply_event_to_state, replay_from_events, verify_replay_equivalence};
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
 
@@ -149,6 +149,15 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
             .get("authorization_context")
             .and_then(|context| context.get("pre_state_root"))
             .and_then(|value| value.as_str())
+    );
+
+    let mut missing_decision = state.clone();
+    missing_decision
+        .events
+        .retain(|event| event.operation != "AUTHORIZATION_DECISION");
+    assert!(
+        replay_from_events(&genesis, &missing_decision.events).is_err(),
+        "a versioned signed intent must not replay without its authorization decision evidence"
     );
 
     commit_request_nonce_event(
