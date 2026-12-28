@@ -421,6 +421,38 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         .stage_program_submission(&req2, None, "val_1", |b| val_kp.sign(b), 2_100)
         .unwrap()
         .unwrap();
+
+    assert_eq!(
+        staged
+            .proposal
+            .events
+            .iter()
+            .filter(|event| event.operation == "PROGRAM_AUTHORIZATION_INTENT")
+            .count(),
+        1,
+        "signed Evebook submissions must commit one authorization intent"
+    );
+    assert_eq!(
+        staged
+            .proposal
+            .events
+            .iter()
+            .filter(|event| event.operation == "PROGRAM_AUTHORIZATION_DECISION")
+            .count(),
+        1,
+        "successful Evebook submissions must commit one authorization decision"
+    );
+    evechain_core::replay::replay_from_events(&engine.genesis, &staged.proposal.events)
+        .expect("program authorization intent and decision must replay");
+    let mut missing_program_decision = staged.proposal.events.clone();
+    missing_program_decision
+        .retain(|event| event.operation != "PROGRAM_AUTHORIZATION_DECISION");
+    assert!(
+        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_decision)
+            .is_err(),
+        "program authorization evidence cannot be omitted from replay"
+    );
+
     let qc = single_val_qc(&staged.proposal, &val_kp, "qc_ok", 2_101);
     evechain_core::language::signer_verify_program_bundle(
         &engine.state,
