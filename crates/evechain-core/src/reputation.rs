@@ -1,4 +1,3 @@
-use crate::identity::require_network_governance_at;
 use crate::state::NetworkLedgerState;
 use evechain_types::*;
 
@@ -133,7 +132,13 @@ pub fn apply_record_wallet_reputation_evidence(
         actor_pubkey,
         timestamp_ms,
     } = request;
-    require_network_governance_at(state, actor_pubkey, timestamp_ms)?;
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::NetworkGovernance {
+            actor_pubkey,
+            timestamp_ms,
+        },
+    )?;
     if evidence_id.trim().is_empty()
         || evidence_id.len() > 128
         || wallet_id.trim().is_empty()
@@ -294,7 +299,13 @@ pub fn apply_resolve_wallet_reputation_evidence_appeal(
         actor_pubkey,
         timestamp_ms,
     } = request;
-    require_network_governance_at(state, actor_pubkey, timestamp_ms)?;
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::NetworkGovernance {
+            actor_pubkey,
+            timestamp_ms,
+        },
+    )?;
     validate_attestation(evidence_ref, evidence_hash, "reputation appeal resolution")?;
     if reason.trim().is_empty() || reason.len() > 2_048 {
         return Err(EvechainError::Validation(
