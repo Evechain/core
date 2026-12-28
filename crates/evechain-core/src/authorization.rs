@@ -157,11 +157,9 @@ pub fn authorize_core_request(
     request: CoreAuthorizationRequest<'_>,
 ) -> EResult<CoreAuthorizationDecision> {
     match request {
-        CoreAuthorizationRequest::Wallet(wallet_request) => {
-            Ok(CoreAuthorizationDecision::Wallet(
-                authorize_wallet_request(state, wallet_request)?,
-            ))
-        }
+        CoreAuthorizationRequest::Wallet(wallet_request) => Ok(CoreAuthorizationDecision::Wallet(
+            authorize_wallet_request(state, wallet_request)?,
+        )),
         CoreAuthorizationRequest::ParticipantScope {
             actor_pubkey,
             required_level,
@@ -221,7 +219,6 @@ pub fn authorize_core_request(
         }
     }
 }
-
 
 pub fn verify_non_replay(
     state: &NetworkLedgerState,

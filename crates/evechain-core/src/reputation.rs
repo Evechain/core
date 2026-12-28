@@ -426,8 +426,8 @@ pub fn replay_wallet_reputation_event(
 
 #[cfg(test)]
 mod tests {
-    use crate::state::GenesisConfig;
     use super::*;
+    use crate::state::GenesisConfig;
     use std::collections::{BTreeMap, BTreeSet};
 
     fn test_state() -> NetworkLedgerState {

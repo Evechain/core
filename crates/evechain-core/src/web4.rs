@@ -1266,7 +1266,6 @@ pub fn authorize_actor(
     }
 }
 
-
 pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> EResult<PrincipalRef> {
     if let Some(person) = state
         .persons
