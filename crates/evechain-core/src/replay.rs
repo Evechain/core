@@ -28,6 +28,31 @@ pub fn replay_from_events(
     for ev in events {
         apply_event_to_state(&mut state, ev)?;
     }
+
+    // New signed-operation intents cannot be replayed as accepted transactions
+    // without their unique authorization-decision evidence event. Legacy
+    // intents without the versioned context remain replay-compatible.
+    for intent in state.events.iter().filter(|event| {
+        event.operation == "SIGNED_OPERATION_INTENT"
+            && event.payload.get("authorization_context").is_some()
+    }) {
+        let matching_decisions = state
+            .events
+            .iter()
+            .filter(|event| {
+                event.operation == "AUTHORIZATION_DECISION"
+                    && event.entity_id == intent.entity_id
+                    && event.actor_pubkey == intent.actor_pubkey
+            })
+            .count();
+        if matching_decisions != 1 {
+            return Err(EvechainError::Validation(format!(
+                "signed operation intent '{}' must have exactly one authorization decision event",
+                intent.entity_id
+            )));
+        }
+    }
+
     state.event_history_root = state.compute_event_history_root();
 
     Ok(state)
@@ -225,7 +250,9 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
                     "logical_clock overflow during authorization replay".to_string(),
                 )
             })?;
-            if action_event_ids.is_empty()
+            if request_id != ev.entity_id
+                || ev.actor_pubkey != envelope.actor_pubkey
+                || action_event_ids.is_empty()
                 || action_event_ids != persisted_action_ids
                 || action_event_ids.iter().any(|id| id.trim().is_empty())
                 || ev.logical_clock != expected_clock
