@@ -497,10 +497,10 @@ fn apply_execute_contract_inner(
                     asset: &EconomicAsset::Token(token.token_id.clone()),
                     from_wallet_id: &from_wallet.wallet_id,
                     to_wallet_id: &escrow_id,
-                    actor_pubkey: actor_pubkey,
+                    actor_pubkey,
                     permission: WalletPermission::Send,
-                    amount: amount,
-                    timestamp_ms: timestamp_ms,
+                    amount,
+                    timestamp_ms,
                 },
             )?;
             let prev_escrow = contract
