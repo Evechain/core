@@ -2,7 +2,10 @@ use evechain_core::authorization::{
     commit_authorization_decision_event, commit_request_nonce_event,
     commit_signed_operation_intent_event,
 };
-use evechain_core::replay::{apply_event_to_state, replay_from_events, verify_replay_equivalence};
+use evechain_core::replay::{
+    apply_event_to_state, replay_from_events, verify_authorization_evidence_completeness,
+    verify_replay_equivalence,
+};
 use evechain_core::state::{GenesisConfig, NetworkLedgerState};
 use evechain_types::*;
 
@@ -156,7 +159,7 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
         .events
         .retain(|event| event.operation != "AUTHORIZATION_DECISION");
     assert!(
-        replay_from_events(&genesis, &missing_decision.events).is_err(),
+        verify_authorization_evidence_completeness(&missing_decision.events).is_err(),
         "a versioned signed intent must not replay without its authorization decision evidence"
     );
 
@@ -165,7 +168,7 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
         .events
         .retain(|event| event.operation != "REQUEST_NONCE_COMMIT");
     assert!(
-        replay_from_events(&genesis, &missing_nonce_commit.events).is_err(),
+        verify_authorization_evidence_completeness(&missing_nonce_commit.events).is_err(),
         "a versioned signed intent must not replay without its actor nonce commit"
     );
 
