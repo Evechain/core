@@ -128,6 +128,16 @@ pub enum CoreAuthorizationRequest<'a> {
         amount: Option<u128>,
         timestamp_ms: u64,
     },
+    ContractCapability {
+        contract_id: &'a str,
+        actor_pubkey: &'a str,
+        timestamp_ms: u64,
+    },
+    StorageProvider {
+        provider_node_id: &'a str,
+        owner_pubkey_hex: &'a str,
+        provider_pubkey_hex: &'a str,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +157,18 @@ pub enum CoreAuthorizationDecision {
         policy_version: u16,
         actor_pubkey: String,
         allowed: bool,
+    },
+    ContractCapability {
+        policy_version: u16,
+        actor_pubkey: String,
+        contract_id: String,
+    },
+    StorageProvider {
+        policy_version: u16,
+        owner_pubkey_hex: String,
+        provider_node_id: String,
+        provider_pubkey_hex: String,
+        participant_id: String,
     },
 }
 
@@ -215,6 +237,92 @@ pub fn authorize_core_request(
                 policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
                 actor_pubkey: actor_pubkey.to_string(),
                 allowed,
+            })
+        }
+        CoreAuthorizationRequest::ContractCapability {
+            contract_id,
+            actor_pubkey,
+            timestamp_ms,
+        } => {
+            let contract = state.contracts.get(contract_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("contract {contract_id} was not found"))
+            })?;
+            if !contract.active {
+                return Err(EvechainError::Authorization(
+                    "contract is inactive".to_string(),
+                ));
+            }
+            if contract.expires_at_ms.is_some_and(|expires| timestamp_ms >= expires) {
+                return Err(EvechainError::Authorization(
+                    "contract has expired".to_string(),
+                ));
+            }
+            if contract.max_executions.is_some_and(|maximum| contract.execution_count >= maximum) {
+                return Err(EvechainError::Authorization(
+                    "contract reached its maximum execution count".to_string(),
+                ));
+            }
+            let allow_public = contract
+                .rules
+                .get("allow_public_execution")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true);
+            if !allow_public
+                && contract.creator_pubkey != actor_pubkey
+                && !contract.authorized_actors.contains(actor_pubkey)
+            {
+                return Err(EvechainError::Authorization(format!(
+                    "actor {actor_pubkey} is not authorized to execute contract {}",
+                    contract.name
+                )));
+            }
+            Ok(CoreAuthorizationDecision::ContractCapability {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                actor_pubkey: actor_pubkey.to_string(),
+                contract_id: contract.contract_id.clone(),
+            })
+        }
+        CoreAuthorizationRequest::StorageProvider {
+            provider_node_id,
+            owner_pubkey_hex,
+            provider_pubkey_hex,
+        } => {
+            let participant = state
+                .participants
+                .values()
+                .find(|participant| {
+                    participant.public_key_hex == owner_pubkey_hex
+                        && participant.node_id == provider_node_id
+                        && participant.node_pubkey_hex == provider_pubkey_hex
+                        && participant.status == ParticipationStatus::Active
+                })
+                .ok_or_else(|| {
+                    EvechainError::Authorization(
+                        "storage provider must be an active enrolled participant bound to the declared node"
+                            .to_string(),
+                    )
+                })?;
+            let node = state.nodes.get(provider_node_id).ok_or_else(|| {
+                EvechainError::NotFound("storage provider node is not enrolled".to_string())
+            })?;
+            if node.node_id != provider_node_id
+                || node.participant_id.as_deref() != Some(participant.participant_id.as_str())
+                || node.node_pubkey_hex != provider_pubkey_hex
+                || node.node_kind != participant.node_kind
+                || !node.healthy
+                || node.node_kind == NodeKind::LightParticipant
+            {
+                return Err(EvechainError::Authorization(
+                    "storage agreement must be bound to an enrolled full node and participant"
+                        .to_string(),
+                ));
+            }
+            Ok(CoreAuthorizationDecision::StorageProvider {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                owner_pubkey_hex: owner_pubkey_hex.to_string(),
+                provider_node_id: provider_node_id.to_string(),
+                provider_pubkey_hex: provider_pubkey_hex.to_string(),
+                participant_id: participant.participant_id.clone(),
             })
         }
     }
