@@ -695,6 +695,7 @@ fn execute_transfer_internal_inner(
             WalletPermission::Send
         },
         amount,
+        &cosigner_refs,
         timestamp_ms,
     )?;
 
@@ -967,6 +968,7 @@ pub fn apply_drain_token(
             actor_pubkey,
             WalletPermission::Drain,
             amount,
+            &[],
             timestamp_ms,
         )?;
     }
