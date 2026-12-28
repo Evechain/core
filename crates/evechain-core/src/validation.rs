@@ -940,6 +940,73 @@ pub fn validate_operation_preconditions_with_policy(
             action.validate()?;
             Ok(())
         }
+        NetworkOperation::RecordWalletReputationEvidence {
+            evidence_id,
+            wallet_id,
+            source_event_id,
+            evidence_ref,
+            evidence_hash,
+            ..
+        } => {
+            if evidence_id.trim().is_empty()
+                || evidence_id.len() > 128
+                || wallet_id.trim().is_empty()
+                || source_event_id.trim().is_empty()
+                || evidence_ref.trim().is_empty()
+                || evidence_ref.len() > 2_048
+                || evidence_hash.len() != 64
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "reputation evidence requires bounded identifiers, a reference and a 32-byte hex digest"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::AppealWalletReputationEvidence {
+            evidence_id,
+            reason,
+            evidence_ref,
+            evidence_hash,
+        } => {
+            if evidence_id.trim().is_empty()
+                || reason.trim().is_empty()
+                || reason.len() > 2_048
+                || evidence_ref.trim().is_empty()
+                || evidence_ref.len() > 2_048
+                || evidence_hash.len() != 64
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "reputation appeal requires an evidence id, bounded reason, reference and digest"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
+        NetworkOperation::ResolveWalletReputationEvidenceAppeal {
+            evidence_id,
+            reason,
+            evidence_ref,
+            evidence_hash,
+            ..
+        } => {
+            if evidence_id.trim().is_empty()
+                || reason.trim().is_empty()
+                || reason.len() > 2_048
+                || evidence_ref.trim().is_empty()
+                || evidence_ref.len() > 2_048
+                || evidence_hash.len() != 64
+                || !evidence_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(EvechainError::Validation(
+                    "reputation appeal resolution requires an evidence id, bounded reason, reference and digest"
+                        .to_string(),
+                ));
+            }
+            Ok(())
+        }
         NetworkOperation::NodeHeartbeat {
             node_id,
             node_signature,

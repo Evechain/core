@@ -1174,6 +1174,76 @@ fn apply_network_operation_inner(
             ));
             events.push(event);
         }
+        NetworkOperation::RecordWalletReputationEvidence {
+            evidence_id,
+            wallet_id,
+            kind,
+            source_event_id,
+            evidence_ref,
+            evidence_hash,
+        } => {
+            let (evidence, event) = crate::reputation::apply_record_wallet_reputation_evidence(
+                state,
+                evidence_id,
+                wallet_id,
+                *kind,
+                source_event_id,
+                evidence_ref,
+                evidence_hash,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "wallet reputation evidence {} recorded for {} ({:?})",
+                evidence.evidence_id, evidence.wallet_id, evidence.kind
+            ));
+            events.push(event);
+        }
+        NetworkOperation::AppealWalletReputationEvidence {
+            evidence_id,
+            reason,
+            evidence_ref,
+            evidence_hash,
+        } => {
+            let (evidence, event) = crate::reputation::apply_appeal_wallet_reputation_evidence(
+                state,
+                evidence_id,
+                reason,
+                evidence_ref,
+                evidence_hash,
+                actor_pubkey,
+                timestamp_ms,
+            )?;
+            outputs.push(format!(
+                "wallet reputation evidence {} appealed",
+                evidence.evidence_id
+            ));
+            events.push(event);
+        }
+        NetworkOperation::ResolveWalletReputationEvidenceAppeal {
+            evidence_id,
+            upheld,
+            reason,
+            evidence_ref,
+            evidence_hash,
+        } => {
+            let (evidence, event) =
+                crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
+                    state,
+                    evidence_id,
+                    *upheld,
+                    reason,
+                    evidence_ref,
+                    evidence_hash,
+                    actor_pubkey,
+                    timestamp_ms,
+                )?;
+            outputs.push(format!(
+                "wallet reputation evidence {} appeal resolved (upheld={})",
+                evidence.evidence_id, upheld
+            ));
+            events.push(event);
+        }
         NetworkOperation::NodeHeartbeat {
             node_id,
             sync_height,

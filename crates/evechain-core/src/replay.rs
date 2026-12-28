@@ -2359,6 +2359,10 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
         | "STORAGE_CHALLENGE_EXPIRED" => {
             replay_storage_event(state, ev)?;
         }
+        operation if operation.starts_with("WALLET_REPUTATION_EVIDENCE_") => {
+            crate::reputation::replay_wallet_reputation_event(state, ev)?;
+            event_appended_by_domain_replayer = true;
+        }
         operation if operation.starts_with("VEC_ECONOMY_") => {
             crate::economy::replay_vector_economy_event(state, ev)?;
             event_appended_by_domain_replayer = true;
