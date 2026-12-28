@@ -18,20 +18,10 @@ pub struct ReplayVerificationReport {
     pub live_replay_hash: String,
 }
 
-pub fn replay_from_events(
-    genesis: &GenesisConfig,
-    events: &[LedgerEvent],
-) -> EResult<NetworkLedgerState> {
-    verify_event_chain(events)?;
-    let mut state = NetworkLedgerState::try_new(genesis)?;
-
-    for ev in events {
-        apply_event_to_state(&mut state, ev)?;
-    }
-
-    // New signed-operation intents cannot be replayed as accepted transactions
-    // without their unique authorization-decision evidence event. Legacy
-    // intents without the versioned context remain replay-compatible.
+/// Validate authorization records only at a finalized event-batch boundary.
+/// Partial prefixes are allowed during deterministic execution (for example,
+/// a program may reconstruct state before its final decision is committed).
+pub fn verify_authorization_evidence_completeness(events: &[LedgerEvent]) -> EResult<()> {
     for (intent_operation, decision_operation) in [
         ("SIGNED_OPERATION_INTENT", "AUTHORIZATION_DECISION"),
         (
@@ -39,7 +29,7 @@ pub fn replay_from_events(
             "PROGRAM_AUTHORIZATION_DECISION",
         ),
     ] {
-        for intent in state.events.iter().filter(|event| {
+        for intent in events.iter().filter(|event| {
             event.operation == intent_operation
                 && (intent_operation != "SIGNED_OPERATION_INTENT"
                     || event.payload.get("authorization_context").is_some())
@@ -57,8 +47,7 @@ pub fn replay_from_events(
                         "authorization intent is missing its actor nonce".to_string(),
                     )
                 })?;
-            let matching_decisions = state
-                .events
+            let matching_decisions = events
                 .iter()
                 .filter(|event| {
                     event.operation == decision_operation
@@ -66,8 +55,7 @@ pub fn replay_from_events(
                         && event.actor_pubkey == intent.actor_pubkey
                 })
                 .count();
-            let matching_nonce_commits = state
-                .events
+            let matching_nonce_commits = events
                 .iter()
                 .filter(|event| {
                     event.operation == "REQUEST_NONCE_COMMIT"
@@ -89,6 +77,19 @@ pub fn replay_from_events(
                 )));
             }
         }
+    }
+    Ok(())
+}
+
+pub fn replay_from_events(
+    genesis: &GenesisConfig,
+    events: &[LedgerEvent],
+) -> EResult<NetworkLedgerState> {
+    verify_event_chain(events)?;
+    let mut state = NetworkLedgerState::try_new(genesis)?;
+
+    for ev in events {
+        apply_event_to_state(&mut state, ev)?;
     }
 
     state.event_history_root = state.compute_event_history_root();
@@ -2652,6 +2653,7 @@ pub fn verify_replay_equivalence(
     live_state: &NetworkLedgerState,
     genesis: &GenesisConfig,
 ) -> EResult<ReplayVerificationReport> {
+    verify_authorization_evidence_completeness(&live_state.events)?;
     let mut replayed = replay_from_events(genesis, &live_state.events)?;
     verify_storage_proof_certificate_anchors(live_state)?;
     crate::governance::verify_governance_event_certificate_anchors(live_state)?;
