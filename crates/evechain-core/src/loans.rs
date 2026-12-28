@@ -251,7 +251,7 @@ pub fn compute_wallet_reputation_snapshot(
     let mut failed_projection_count = 0u32;
     let evidence_adjustment =
         wallet_reputation_evidence_adjustment(state, &wallet.owner_pubkey, timestamp_ms);
-    let mut security_incident_count = evidence_adjustment.negative_incident_count;
+    let mut security_incident_count = 0u32;
     let mut security_penalty_bps = evidence_adjustment.negative_penalty_bps as u16;
     let mut score_breakdown = BTreeMap::<String, u16>::from([
         (
@@ -308,7 +308,8 @@ pub fn compute_wallet_reputation_snapshot(
         early_unstake_count,
         successful_projection_count,
         failed_projection_count,
-        security_incident_count,
+        security_incident_count: security_incident_count
+            .saturating_add(evidence_adjustment.negative_incident_count),
         security_penalty_bps,
         score_breakdown,
         calculated_at_ms: timestamp_ms,
