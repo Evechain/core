@@ -1758,6 +1758,15 @@ pub(crate) fn apply_vector_economy_action_inner(
                     timestamp_ms,
                 )?;
             }
+            authorize_wallet_debit(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                from_wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                *amount,
+                timestamp_ms,
+            )?;
             debit_asset(
                 state,
                 &EconomicAsset::Resource(dimension_id.clone()),
@@ -1808,6 +1817,15 @@ pub(crate) fn apply_vector_economy_action_inner(
                 actor_pubkey,
                 WalletPermission::Send,
                 Some(*amount),
+                timestamp_ms,
+            )?;
+            authorize_wallet_debit(
+                state,
+                &EconomicAsset::Resource(dimension_id.clone()),
+                wallet_id,
+                actor_pubkey,
+                WalletPermission::Send,
+                *amount,
                 timestamp_ms,
             )?;
             debit_asset(

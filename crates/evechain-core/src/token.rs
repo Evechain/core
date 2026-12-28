@@ -682,6 +682,21 @@ fn execute_transfer_internal_inner(
             from_wallet.name, before_from.vector.token, token.symbol, amount
         )));
     }
+    // Re-evaluate spend consent at the shared balance mutation boundary.
+    // Multisig signatures, when required, were already verified above.
+    crate::economy::authorize_wallet_debit(
+        state,
+        &EconomicAsset::Token(token.token_id.clone()),
+        &from_wallet.wallet_id,
+        actor_pubkey,
+        if is_protocol_settlement {
+            WalletPermission::LoanInteract
+        } else {
+            WalletPermission::Send
+        },
+        amount,
+        timestamp_ms,
+    )?;
 
     let (before_to, _intermediate_from, _intermediate_to, before_hash, _intermediate_after_hash) =
         if same_wallet {
@@ -944,6 +959,17 @@ pub fn apply_drain_token(
     })?;
     let before_hash = blake3_hex(&canonical_json_bytes(&before)?);
 
+    if drain_wallet_id != expected_ghost_custody {
+        crate::economy::authorize_wallet_debit(
+            &staged,
+            &EconomicAsset::Token(token.token_id.clone()),
+            &drain_wallet_id,
+            actor_pubkey,
+            WalletPermission::Drain,
+            amount,
+            timestamp_ms,
+        )?;
+    }
     let mut after = before.clone();
     after.vector = before.vector.checked_sub_token(amount)?;
     after.updated_at_ms = timestamp_ms;
