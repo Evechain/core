@@ -686,17 +686,19 @@ fn execute_transfer_internal_inner(
     // Multisig signatures, when required, were already verified above.
     crate::economy::authorize_wallet_debit(
         state,
-        &EconomicAsset::Token(token.token_id.clone()),
-        &from_wallet.wallet_id,
-        actor_pubkey,
-        if is_protocol_settlement {
-            WalletPermission::LoanInteract
-        } else {
-            WalletPermission::Send
+        crate::economy::WalletDebitAuthorizationRequest {
+            asset: &EconomicAsset::Token(token.token_id.clone()),
+            wallet_id: &from_wallet.wallet_id,
+            actor_pubkey,
+            permission: if is_protocol_settlement {
+                WalletPermission::LoanInteract
+            } else {
+                WalletPermission::Send
+            },
+            amount,
+            verified_cosigner_pubkeys: &cosigner_refs,
+            timestamp_ms,
         },
-        amount,
-        &cosigner_refs,
-        timestamp_ms,
     )?;
 
     let (before_to, _intermediate_from, _intermediate_to, before_hash, _intermediate_after_hash) =
@@ -963,13 +965,15 @@ pub fn apply_drain_token(
     if drain_wallet_id != expected_ghost_custody {
         crate::economy::authorize_wallet_debit(
             &staged,
-            &EconomicAsset::Token(token.token_id.clone()),
-            &drain_wallet_id,
-            actor_pubkey,
-            WalletPermission::Drain,
-            amount,
-            &[],
-            timestamp_ms,
+            crate::economy::WalletDebitAuthorizationRequest {
+                asset: &EconomicAsset::Token(token.token_id.clone()),
+                wallet_id: &drain_wallet_id,
+                actor_pubkey,
+                permission: WalletPermission::Drain,
+                amount,
+                verified_cosigner_pubkeys: &[],
+                timestamp_ms,
+            },
         )?;
     }
     let mut after = before.clone();
