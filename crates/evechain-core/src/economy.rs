@@ -87,8 +87,17 @@ pub(crate) fn verify_wallet_receive_policy(
     from_wallet_id: &str,
     actor_pubkey: &str,
 ) -> EResult<()> {
-    let recipient = verify_wallet_exists(state, receiving_wallet_id)?;
-    recipient.verify_receive_allowed(from_wallet_id, actor_pubkey, &[])
+    crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::ReceivePolicy {
+            wallet_id: receiving_wallet_id,
+            from_wallet_id,
+            actor_pubkey,
+            cosigner_pubkeys: &[],
+            timestamp_ms: 0,
+        },
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn verify_wallet_permission(
@@ -100,13 +109,16 @@ pub(crate) fn verify_wallet_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = verify_wallet_exists(state, wallet_id)?;
-    wallet.verify_permission(
-        actor_pubkey,
-        permission,
-        asset_scope_id,
-        amount,
-        timestamp_ms,
+    let decision = crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id,
+            actor_pubkey,
+            permission,
+            asset_scope_id,
+            amount,
+            timestamp_ms,
+        },
     )?;
     if matches!(
         permission,
@@ -114,11 +126,11 @@ pub(crate) fn verify_wallet_permission(
             | WalletPermission::Drain
             | WalletPermission::LoanInteract
             | WalletPermission::ManageKeys
-    ) && wallet.approval_threshold > 1
+    ) && decision.required_approvals > 1
     {
         return Err(EvechainError::Authorization(format!(
             "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the operation",
-            wallet.wallet_id, wallet.approval_threshold
+            decision.wallet_id, decision.required_approvals
         )));
     }
     Ok(())
@@ -145,9 +157,19 @@ pub(crate) fn verify_asset_key_permission(
     amount: Option<u128>,
     timestamp_ms: u64,
 ) -> EResult<()> {
-    let wallet = verify_wallet_exists(state, wallet_id)?;
     let scope = asset_scope_id(asset);
-    wallet.verify_permission(actor_pubkey, permission, Some(&scope), amount, timestamp_ms)
+    crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id,
+            actor_pubkey,
+            permission,
+            asset_scope_id: Some(&scope),
+            amount,
+            timestamp_ms,
+        },
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn verify_asset_permission(
@@ -168,18 +190,28 @@ pub(crate) fn verify_asset_permission(
         amount,
         timestamp_ms,
     )?;
-    let wallet = verify_wallet_exists(state, wallet_id)?;
+    let decision = crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id,
+            actor_pubkey,
+            permission,
+            asset_scope_id: Some(&asset_scope_id(asset)),
+            amount,
+            timestamp_ms,
+        },
+    )?;
     if matches!(
         permission,
         WalletPermission::Send
             | WalletPermission::Drain
             | WalletPermission::LoanInteract
             | WalletPermission::ManageKeys
-    ) && wallet.approval_threshold > 1
+    ) && decision.required_approvals > 1
     {
         return Err(EvechainError::Authorization(format!(
             "wallet {} requires {} approvals; this economic action does not carry wallet cosignatures, refusing the operation",
-            wallet.wallet_id, wallet.approval_threshold
+            decision.wallet_id, decision.required_approvals
         )));
     }
     Ok(())

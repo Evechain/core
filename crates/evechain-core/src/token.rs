@@ -591,7 +591,16 @@ fn execute_transfer_internal_inner(
 
     // 3. Destination receive policy verification (both-side wallet authorization)
     let cosigner_refs: Vec<&str> = verified_cosigner_pks.iter().map(String::as_str).collect();
-    to_wallet.verify_receive_allowed(&from_wallet.wallet_id, actor_pubkey, &cosigner_refs)?;
+    crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::ReceivePolicy {
+            wallet_id: &to_wallet.wallet_id,
+            from_wallet_id: &from_wallet.wallet_id,
+            actor_pubkey,
+            cosigner_pubkeys: &cosigner_refs,
+            timestamp_ms,
+        },
+    )?;
 
     // 4. Derive transfer scope strictly from verified ledger hierarchy and compute integer drain
     let (scope, drain_bps, base_drain_fee, _) = if is_protocol_settlement || amount == 0 {

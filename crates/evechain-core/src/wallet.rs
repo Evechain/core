@@ -423,12 +423,16 @@ pub fn apply_authorize_wallet_key(
     // newly created multisig wallet. Wallet creation records the owner in
     // authorized_keys, so distinguish that bootstrap binding from an
     // additional active signer.
-    wallet.verify_permission(
-        actor_pubkey,
-        WalletPermission::ManageKeys,
-        None,
-        None,
-        timestamp_ms,
+    crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id: &wallet.wallet_id,
+            actor_pubkey,
+            permission: WalletPermission::ManageKeys,
+            asset_scope_id: None,
+            amount: None,
+            timestamp_ms,
+        },
     )?;
     let has_active_additional_signer =
         wallet.authorized_keys.iter().any(|(public_key, binding)| {
@@ -593,12 +597,16 @@ pub fn apply_revoke_wallet_key(
     // provide the wallet's normal approval threshold. The actor still needs
     // ManageKeys, but this operation has no wallet-cosignature field and must
     // not use the economic-action threshold guard.
-    wallet.verify_permission(
-        actor_pubkey,
-        WalletPermission::ManageKeys,
-        None,
-        None,
-        timestamp_ms,
+    crate::authorization::authorize_wallet_request(
+        state,
+        crate::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id: &wallet.wallet_id,
+            actor_pubkey,
+            permission: WalletPermission::ManageKeys,
+            asset_scope_id: None,
+            amount: None,
+            timestamp_ms,
+        },
     )?;
 
     let clean_target = target_pubkey.trim();

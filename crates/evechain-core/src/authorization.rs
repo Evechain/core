@@ -4,6 +4,106 @@ use evechain_types::*;
 /// Version of the replay-checked authorization-decision evidence envelope.
 pub const AUTHORIZATION_DECISION_POLICY_VERSION: u16 = 1;
 
+/// A single deterministic input shape for wallet authorization checks. The
+/// request is evaluated against the supplied ledger pre-state; it never trusts
+/// caller-supplied wallet roles, key status, permission grants or balances.
+#[derive(Debug, Clone, Copy)]
+pub enum WalletAuthorizationRequest<'a> {
+    Permission {
+        wallet_id: &'a str,
+        actor_pubkey: &'a str,
+        permission: WalletPermission,
+        asset_scope_id: Option<&'a str>,
+        amount: Option<u128>,
+        timestamp_ms: u64,
+    },
+    ReceivePolicy {
+        wallet_id: &'a str,
+        from_wallet_id: &'a str,
+        actor_pubkey: &'a str,
+        cosigner_pubkeys: &'a [&'a str],
+        timestamp_ms: u64,
+    },
+}
+
+/// Successful, pre-state-derived authorization result. Higher-level
+/// operations still validate transaction-specific signatures, multisig
+/// thresholds, source/destination invariants and economic state transitions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletAuthorizationDecision {
+    pub policy_version: u16,
+    pub wallet_id: String,
+    pub actor_pubkey: String,
+    pub permission: Option<WalletPermission>,
+    pub asset_scope_id: Option<String>,
+    pub amount: Option<u128>,
+    pub from_wallet_id: Option<String>,
+    pub required_approvals: u16,
+}
+
+/// The shared wallet authorization engine used by reducers and API read paths.
+/// Every authorization is evaluated against an immutable caller-supplied
+/// ledger snapshot and returns the active wallet's current approval threshold.
+pub fn authorize_wallet_request(
+    state: &NetworkLedgerState,
+    request: WalletAuthorizationRequest<'_>,
+) -> EResult<WalletAuthorizationDecision> {
+    match request {
+        WalletAuthorizationRequest::Permission {
+            wallet_id,
+            actor_pubkey,
+            permission,
+            asset_scope_id,
+            amount,
+            timestamp_ms,
+        } => {
+            let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("wallet {wallet_id} was not found"))
+            })?;
+            wallet.verify_permission(
+                actor_pubkey,
+                permission,
+                asset_scope_id,
+                amount,
+                timestamp_ms,
+            )?;
+            Ok(WalletAuthorizationDecision {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                wallet_id: wallet.wallet_id.clone(),
+                actor_pubkey: actor_pubkey.to_string(),
+                permission: Some(permission),
+                asset_scope_id: asset_scope_id.map(str::to_string),
+                amount,
+                from_wallet_id: None,
+                required_approvals: wallet.approval_threshold,
+            })
+        }
+        WalletAuthorizationRequest::ReceivePolicy {
+            wallet_id,
+            from_wallet_id,
+            actor_pubkey,
+            cosigner_pubkeys,
+            timestamp_ms: _,
+        } => {
+            let wallet = state.wallets.get(wallet_id).ok_or_else(|| {
+                EvechainError::NotFound(format!("wallet {wallet_id} was not found"))
+            })?;
+            wallet.verify_receive_allowed(from_wallet_id, actor_pubkey, cosigner_pubkeys)?;
+            Ok(WalletAuthorizationDecision {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                wallet_id: wallet.wallet_id.clone(),
+                actor_pubkey: actor_pubkey.to_string(),
+                permission: None,
+                asset_scope_id: None,
+                amount: None,
+                from_wallet_id: Some(from_wallet_id.to_string()),
+                required_approvals: wallet.approval_threshold,
+            })
+        }
+    }
+}
+
+
 pub fn verify_non_replay(
     state: &NetworkLedgerState,
     request_id: &str,

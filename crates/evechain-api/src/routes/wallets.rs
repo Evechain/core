@@ -250,15 +250,18 @@ pub(crate) fn authorize_wallet_view(
         )
         .map_err(ApiError::from)?;
     let wallet = resolve_wallet(state, wallet_ref)?;
-    wallet
-        .verify_permission(
-            &request.actor_pubkey,
-            WalletPermission::View,
-            None,
-            None,
-            request.timestamp_ms,
-        )
-        .map_err(ApiError::from)?;
+    evechain_core::authorization::authorize_wallet_request(
+        state,
+        evechain_core::authorization::WalletAuthorizationRequest::Permission {
+            wallet_id: &wallet.wallet_id,
+            actor_pubkey: &request.actor_pubkey,
+            permission: WalletPermission::View,
+            asset_scope_id: None,
+            amount: None,
+            timestamp_ms: request.timestamp_ms,
+        },
+    )
+    .map_err(ApiError::from)?;
     Ok(wallet.clone())
 }
 

@@ -614,7 +614,12 @@ fn apply_execute_contract_inner(
                     }
                 }
             }
-            to_wallet.verify_receive_allowed(&escrow_id, actor_pubkey, &[])?;
+            crate::economy::verify_wallet_receive_policy(
+                state,
+                &to_wallet.wallet_id,
+                &escrow_id,
+                actor_pubkey,
+            )?;
 
             move_loan_escrow_balance(
                 state,
