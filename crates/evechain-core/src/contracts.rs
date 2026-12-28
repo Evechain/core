@@ -290,40 +290,14 @@ fn apply_execute_contract_inner(
         .cloned()
         .ok_or_else(|| EvechainError::NotFound(format!("contract `{contract_ref}` not found")))?;
 
-    if !contract.active {
-        return Err(EvechainError::Validation(
-            "contract is inactive".to_string(),
-        ));
-    }
-    if let Some(exp) = contract.expires_at_ms {
-        if timestamp_ms >= exp {
-            return Err(EvechainError::Validation(format!(
-                "contract `{}` expired at {exp}",
-                contract.name
-            )));
-        }
-    }
-    if let Some(max_exec) = contract.max_executions {
-        if contract.execution_count >= max_exec {
-            return Err(EvechainError::Validation(format!(
-                "contract `{}` reached max_executions ({max_exec})",
-                contract.name
-            )));
-        }
-    }
-    let allow_public = contract
-        .rules
-        .get("allow_public_execution")
-        .and_then(|v| v.as_bool())
-        == Some(true);
-    let is_creator = contract.creator_pubkey == actor_pubkey;
-    let is_listed = contract.authorized_actors.contains(actor_pubkey);
-    if !allow_public && !is_creator && !is_listed {
-        return Err(EvechainError::Authorization(format!(
-            "actor `{actor_pubkey}` is not authorized to execute contract `{}`",
-            contract.name
-        )));
-    }
+    crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::ContractCapability {
+            contract_id: &contract.contract_id,
+            actor_pubkey,
+            timestamp_ms,
+        },
+    )?;
     if contract.min_auth_ratio_bps > 0 {
         let reg_id = contract.region_id.as_deref().ok_or_else(|| {
             EvechainError::Authorization(
