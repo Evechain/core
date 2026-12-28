@@ -636,12 +636,9 @@ mod tests {
             20,
         )
         .expect("signed injection adjudication");
-        let injection_score = crate::loans::compute_wallet_auth_ratio_score_confidence(
-            &state,
-            "wallet-target",
-            20,
-        )
-        .expect("injection penalty");
+        let injection_score =
+            crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
+                .expect("injection penalty");
         assert_eq!(injection_score.0, 5_100);
 
         apply_record_wallet_reputation_evidence(

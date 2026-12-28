@@ -220,7 +220,6 @@ pub fn authorize_core_request(
     }
 }
 
-
 /// Wallet-domain adapter routed through the common authorization dispatcher.
 /// All wallet consumers and API read paths use the same top-level evaluator
 /// as participant, governance and Web4 authorization.
@@ -235,7 +234,6 @@ pub fn authorize_wallet_request(
         )),
     }
 }
-
 
 pub fn verify_non_replay(
     state: &NetworkLedgerState,

@@ -509,7 +509,6 @@ pub(crate) fn move_wallet_asset(
     Ok(())
 }
 
-
 /// Protocol/pre-authorized settlement movement, used for escrow release,
 /// market matching, rewards, slashing and previously consented loan recovery.
 /// Ordinary wallet-originated outflows must use `move_wallet_asset` so the

@@ -454,8 +454,7 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
     let mut missing_program_nonce = staged.proposal.events.clone();
     missing_program_nonce.retain(|event| event.operation != "REQUEST_NONCE_COMMIT");
     assert!(
-        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_nonce)
-            .is_err(),
+        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_nonce).is_err(),
         "program authorization cannot replay without its actor nonce commit"
     );
 
