@@ -698,7 +698,8 @@ mod tests {
         let injection_score =
             crate::loans::compute_wallet_auth_ratio_score_confidence(&state, "wallet-target", 20)
                 .expect("injection penalty");
-        assert_eq!(injection_score.0, 5_100);
+        // Source-event age is incorporated with integer fixed-point decay.
+        assert_eq!(injection_score.0, 5_102);
 
         apply_record_wallet_reputation_evidence(
             &mut state,
