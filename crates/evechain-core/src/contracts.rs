@@ -517,11 +517,13 @@ fn apply_execute_contract_inner(
                 timestamp_ms,
             )?;
 
-            move_loan_escrow_balance(
+            crate::economy::move_wallet_asset(
                 state,
-                &token.token_id,
+                &EconomicAsset::Token(token.token_id.clone()),
                 &from_wallet.wallet_id,
                 &escrow_id,
+                actor_pubkey,
+                WalletPermission::Send,
                 amount,
                 timestamp_ms,
             )?;
