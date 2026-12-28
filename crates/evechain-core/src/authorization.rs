@@ -44,7 +44,7 @@ pub struct WalletAuthorizationDecision {
 /// The shared wallet authorization engine used by reducers and API read paths.
 /// Every authorization is evaluated against an immutable caller-supplied
 /// ledger snapshot and returns the active wallet's current approval threshold.
-pub fn authorize_wallet_request(
+fn evaluate_wallet_request(
     state: &NetworkLedgerState,
     request: WalletAuthorizationRequest<'_>,
 ) -> EResult<WalletAuthorizationDecision> {
@@ -158,7 +158,7 @@ pub fn authorize_core_request(
 ) -> EResult<CoreAuthorizationDecision> {
     match request {
         CoreAuthorizationRequest::Wallet(wallet_request) => Ok(CoreAuthorizationDecision::Wallet(
-            authorize_wallet_request(state, wallet_request)?,
+            evaluate_wallet_request(state, wallet_request)?,
         )),
         CoreAuthorizationRequest::ParticipantScope {
             actor_pubkey,
@@ -219,6 +219,23 @@ pub fn authorize_core_request(
         }
     }
 }
+
+
+/// Wallet-domain adapter routed through the common authorization dispatcher.
+/// All wallet consumers and API read paths use the same top-level evaluator
+/// as participant, governance and Web4 authorization.
+pub fn authorize_wallet_request(
+    state: &NetworkLedgerState,
+    request: WalletAuthorizationRequest<'_>,
+) -> EResult<WalletAuthorizationDecision> {
+    match authorize_core_request(state, CoreAuthorizationRequest::Wallet(request))? {
+        CoreAuthorizationDecision::Wallet(decision) => Ok(decision),
+        _ => Err(EvechainError::Validation(
+            "wallet authorization returned a non-wallet decision".to_string(),
+        )),
+    }
+}
+
 
 pub fn verify_non_replay(
     state: &NetworkLedgerState,
