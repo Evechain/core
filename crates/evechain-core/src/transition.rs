@@ -1231,17 +1231,17 @@ fn apply_network_operation_inner(
         } => {
             let (evidence, event) =
                 crate::reputation::apply_resolve_wallet_reputation_evidence_appeal(
-                state,
-                crate::reputation::WalletReputationEvidenceAppealResolutionRequest {
-                    evidence_id: evidence_id,
-                    upheld: *upheld,
-                    reason: reason,
-                    evidence_ref: evidence_ref,
-                    evidence_hash: evidence_hash,
-                    actor_pubkey: actor_pubkey,
-                    timestamp_ms: timestamp_ms,
-                },
-            )?;
+                    state,
+                    crate::reputation::WalletReputationEvidenceAppealResolutionRequest {
+                        evidence_id: evidence_id,
+                        upheld: *upheld,
+                        reason: reason,
+                        evidence_ref: evidence_ref,
+                        evidence_hash: evidence_hash,
+                        actor_pubkey: actor_pubkey,
+                        timestamp_ms: timestamp_ms,
+                    },
+                )?;
             outputs.push(format!(
                 "wallet reputation evidence {} appeal resolved (upheld={})",
                 evidence.evidence_id, upheld
