@@ -1377,11 +1377,15 @@ mod transfer_vector_approval_tests {
 
     #[test]
     fn delegated_limits_apply_to_each_vector_dimension() {
+        let mut state = state_with_authorization_test_token(1);
         let wallet = delegated_wallet(50);
+        let wallet_id = wallet.wallet_id.clone();
+        state.wallets.insert(wallet_id.clone(), wallet);
         let compute_only = TokenVector::new_four(0, 51, 0, 0);
 
         let result = verify_vector_transfer_permission(
-            &wallet,
+            &state,
+            &wallet_id,
             "delegate",
             WalletPermission::Send,
             "token-1",
@@ -1393,11 +1397,15 @@ mod transfer_vector_approval_tests {
 
     #[test]
     fn delegated_vector_limits_allow_each_component_within_cap() {
+        let mut state = state_with_authorization_test_token(1);
         let wallet = delegated_wallet(50);
+        let wallet_id = wallet.wallet_id.clone();
+        state.wallets.insert(wallet_id.clone(), wallet);
         let vector = TokenVector::new_four(50, 50, 50, 50);
 
         verify_vector_transfer_permission(
-            &wallet,
+            &state,
+            &wallet_id,
             "delegate",
             WalletPermission::Send,
             "token-1",

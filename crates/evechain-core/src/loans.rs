@@ -106,7 +106,11 @@ fn parse_payload_amount(payload: &serde_json::Value, key: &str) -> u128 {
                 .and_then(|value| value.as_u64())
                 .map(u128::from)
         })
-        .or_else(|| payload.get(key).and_then(|value| value.as_u128()))
+        .or_else(|| {
+            payload.get(key).filter(|value| value.is_number()).and_then(|value| {
+                value.to_string().parse::<u128>().ok()
+            })
+        })
         .unwrap_or(0)
 }
 
@@ -3352,10 +3356,9 @@ mod loan_obligation_tests {
         second_overdue_loan.loan_id = "overdue-resource-counterparty-2".to_string();
         second_overdue_loan.name = "overdue-resource-counterparty-2".to_string();
         second_overdue_loan.maturity_at_ms = Some(901);
-        state.loans.insert(
-            second_overdue_loan.loan_id.clone(),
-            second_overdue_loan,
-        );
+        state
+            .loans
+            .insert(second_overdue_loan.loan_id.clone(), second_overdue_loan);
 
         let timestamp_ms = 1_000;
         let commitment =
