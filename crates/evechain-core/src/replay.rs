@@ -32,24 +32,30 @@ pub fn replay_from_events(
     // New signed-operation intents cannot be replayed as accepted transactions
     // without their unique authorization-decision evidence event. Legacy
     // intents without the versioned context remain replay-compatible.
-    for intent in state.events.iter().filter(|event| {
-        event.operation == "SIGNED_OPERATION_INTENT"
-            && event.payload.get("authorization_context").is_some()
-    }) {
-        let matching_decisions = state
+    for (intent_operation, decision_operation) in [
+        ("SIGNED_OPERATION_INTENT", "AUTHORIZATION_DECISION"),
+        ("PROGRAM_AUTHORIZATION_INTENT", "PROGRAM_AUTHORIZATION_DECISION"),
+    ] {
+        for intent in state
             .events
             .iter()
-            .filter(|event| {
-                event.operation == "AUTHORIZATION_DECISION"
-                    && event.entity_id == intent.entity_id
-                    && event.actor_pubkey == intent.actor_pubkey
-            })
-            .count();
-        if matching_decisions != 1 {
-            return Err(EvechainError::Validation(format!(
-                "signed operation intent '{}' must have exactly one authorization decision event",
-                intent.entity_id
-            )));
+            .filter(|event| event.operation == intent_operation)
+        {
+            let matching_decisions = state
+                .events
+                .iter()
+                .filter(|event| {
+                    event.operation == decision_operation
+                        && event.entity_id == intent.entity_id
+                        && event.actor_pubkey == intent.actor_pubkey
+                })
+                .count();
+            if matching_decisions != 1 {
+                return Err(EvechainError::Validation(format!(
+                    "authorization intent '{}' must have exactly one matching decision event",
+                    intent.entity_id
+                )));
+            }
         }
     }
 
@@ -320,6 +326,155 @@ pub fn apply_event_to_state(state: &mut NetworkLedgerState, ev: &LedgerEvent) ->
             {
                 return Err(EvechainError::Validation(
                     "authorization decision does not match its signed intent, action events or replay state"
+                        .to_string(),
+                ));
+            }
+        }
+        "PROGRAM_AUTHORIZATION_INTENT" => {
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "request"
+                || ev.entity_id.trim().is_empty()
+                || ev.actor_pubkey.trim().is_empty()
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "program authorization intent belongs to another network or invalid request"
+                        .to_string(),
+                ));
+            }
+            let context = ev.payload.get("authorization_context").ok_or_else(|| {
+                EvechainError::Serialization(
+                    "program authorization intent is missing its context".to_string(),
+                )
+            })?;
+            let current_root = state.compute_state_root()?;
+            let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "logical_clock overflow during program authorization intent replay".to_string(),
+                )
+            })?;
+            let mut after_intent_state = state.clone();
+            after_intent_state.logical_clock = ev.logical_clock;
+            let expected_pre_state_root = after_intent_state.compute_state_root()?;
+            let actor = context.get("actor_pubkey").and_then(|value| value.as_str());
+            let request_id = context.get("request_id").and_then(|value| value.as_str());
+            let nonce = context.get("nonce").and_then(|value| value.as_u64());
+            let compiled_program_hash = context
+                .get("compiled_program_hash")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "program authorization context is missing compiled_program_hash".to_string(),
+                ))?;
+            let language_version = context
+                .get("language_version")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "program authorization context is missing language_version".to_string(),
+                ))?;
+            let compiler_version = context
+                .get("compiler_version")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| EvechainError::Serialization(
+                    "program authorization context is missing compiler_version".to_string(),
+                ))?;
+            let expected_operation_hash = blake3_hex(&canonical_json_bytes(
+                &serde_json::json!({
+                    "compiled_program_hash": compiled_program_hash,
+                    "compiler_version": compiler_version,
+                    "language_version": language_version,
+                }),
+            )?);
+            if ev.logical_clock != expected_clock
+                || ev.before_hash != current_root
+                || actor != Some(ev.actor_pubkey.as_str())
+                || request_id != Some(ev.entity_id.as_str())
+                || nonce.is_none_or(|value| value == 0)
+                || context.get("network_id").and_then(|value| value.as_str())
+                    != Some(state.network_id.as_str())
+                || context.get("protocol_version").and_then(|value| value.as_str())
+                    != Some(state.protocol_version.as_str())
+                || context.get("policy_version").and_then(|value| value.as_u64())
+                    != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                || context.get("operation_hash").and_then(|value| value.as_str())
+                    != Some(expected_operation_hash.as_str())
+                || context.get("pre_state_root").and_then(|value| value.as_str())
+                    != Some(expected_pre_state_root.as_str())
+                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            {
+                return Err(EvechainError::Validation(
+                    "program authorization intent does not match its signed request context or pre-state"
+                        .to_string(),
+                ));
+            }
+        }
+        "PROGRAM_AUTHORIZATION_DECISION" => {
+            if ev.network_id != state.network_id
+                || ev.entity_kind != "request"
+                || ev.entity_id.trim().is_empty()
+                || ev.actor_pubkey.trim().is_empty()
+            {
+                return Err(EvechainError::ProfileMismatch(
+                    "program authorization decision belongs to another network or invalid request"
+                        .to_string(),
+                ));
+            }
+            let intent_index = state.events.iter().rposition(|event| {
+                event.operation == "PROGRAM_AUTHORIZATION_INTENT"
+                    && event.entity_id == ev.entity_id
+                    && event.actor_pubkey == ev.actor_pubkey
+            }).ok_or_else(|| EvechainError::Validation(
+                "program authorization decision has no preceding intent".to_string()
+            ))?;
+            let context = state.events[intent_index]
+                .payload
+                .get("authorization_context")
+                .ok_or_else(|| EvechainError::Serialization(
+                    "program authorization intent is missing its context".to_string()
+                ))?;
+            let action_event_ids: Vec<String> = serde_json::from_value(
+                ev.payload.get("action_event_ids").cloned().ok_or_else(|| {
+                    EvechainError::Serialization(
+                        "program authorization decision is missing action event ids".to_string()
+                    )
+                })?
+            ).map_err(|error| EvechainError::Serialization(error.to_string()))?;
+            let persisted_action_ids: Vec<String> = state.events[intent_index + 1..]
+                .iter()
+                .map(|event| event.event_id.clone())
+                .collect();
+            let post_state_root = state.compute_state_root()?;
+            let expected_clock = state.logical_clock.checked_add(1).ok_or_else(|| {
+                EvechainError::Validation(
+                    "logical_clock overflow during program authorization decision replay".to_string(),
+                )
+            })?;
+            if action_event_ids != persisted_action_ids
+                || ev.logical_clock != expected_clock
+                || ev.before_hash != post_state_root
+                || ev.payload.get("decision").and_then(|value| value.as_str()) != Some("ALLOW")
+                || ev.payload.get("actor_pubkey").and_then(|value| value.as_str())
+                    != Some(ev.actor_pubkey.as_str())
+                || ev.payload.get("request_id").and_then(|value| value.as_str())
+                    != Some(ev.entity_id.as_str())
+                || ev.payload.get("policy_version").and_then(|value| value.as_u64())
+                    != Some(crate::authorization::AUTHORIZATION_DECISION_POLICY_VERSION as u64)
+                || ev.payload.get("network_id").and_then(|value| value.as_str())
+                    != Some(state.network_id.as_str())
+                || ev.payload.get("protocol_version").and_then(|value| value.as_str())
+                    != Some(state.protocol_version.as_str())
+                || ev.payload.get("nonce").and_then(|value| value.as_u64())
+                    != context.get("nonce").and_then(|value| value.as_u64())
+                || ev.payload.get("compiled_program_hash").and_then(|value| value.as_str())
+                    != context.get("compiled_program_hash").and_then(|value| value.as_str())
+                || ev.payload.get("operation_hash").and_then(|value| value.as_str())
+                    != context.get("operation_hash").and_then(|value| value.as_str())
+                || ev.payload.get("pre_state_root").and_then(|value| value.as_str())
+                    != context.get("pre_state_root").and_then(|value| value.as_str())
+                || ev.payload.get("post_state_root").and_then(|value| value.as_str())
+                    != Some(post_state_root.as_str())
+                || ev.after_hash != blake3_hex(&canonical_json_bytes(&ev.payload)?)
+            {
+                return Err(EvechainError::Validation(
+                    "program authorization decision does not match its intent, action events or replay state"
                         .to_string(),
                 ));
             }

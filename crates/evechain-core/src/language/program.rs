@@ -48,6 +48,38 @@ pub fn execute_compiled_program_staged(
     // name can never resolve to the wrong entity kind.
     let mut token_aliases: BTreeMap<String, String> = BTreeMap::new();
     let mut generated_events = Vec::new();
+    let program_authorization = if let Some((actor, request_id, nonce)) = nonce_binding {
+        if actor != actor_pubkey {
+            return Err(ProgramFailure {
+                failed_operation_index: 0,
+                error: EvechainError::Authorization(
+                    "program nonce binding actor does not match the authenticated submitter"
+                        .to_string(),
+                ),
+                lifecycle_status: ProgramLifecycleStatus::Rejected,
+            });
+        }
+        let intent = crate::authorization::commit_program_authorization_intent_event(
+            &mut staged,
+            actor,
+            request_id,
+            nonce,
+            &compiled.program_hash,
+            &compiled.language_version,
+            &compiled.compiler_version,
+            timestamp_ms,
+        )
+        .map_err(|error| ProgramFailure {
+            failed_operation_index: 0,
+            error,
+            lifecycle_status: ProgramLifecycleStatus::Rejected,
+        })?;
+        generated_events.push(intent);
+        Some((actor, request_id, nonce))
+    } else {
+        None
+    };
+    let action_event_start = generated_events.len();
     let mut created_entities = Vec::new();
     let mut outputs = Vec::new();
 
@@ -85,7 +117,24 @@ pub fn execute_compiled_program_staged(
         }
     }
 
-    if let Some((actor, req_id, nonce)) = nonce_binding {
+    if let Some((actor, req_id, nonce)) = program_authorization {
+        let action_events = generated_events[action_event_start..].to_vec();
+        let decision_event =
+            crate::authorization::commit_program_authorization_decision_event(
+                &mut staged,
+                actor,
+                req_id,
+                nonce,
+                &action_events,
+                timestamp_ms,
+            )
+            .map_err(|error| ProgramFailure {
+                failed_operation_index: compiled.ops.len().saturating_sub(1),
+                error,
+                lifecycle_status: ProgramLifecycleStatus::Rejected,
+            })?;
+        generated_events.push(decision_event);
+
         let nonce_event = crate::authorization::commit_request_nonce_event(
             &mut staged,
             req_id,

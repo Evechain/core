@@ -456,6 +456,194 @@ pub fn commit_authorization_decision_event(
     Ok(event)
 }
 
+/// Commit the authenticated, compiled program context before its reducers run.
+/// The signed source bundle is independently checked by every consensus signer;
+/// this event binds the deterministic compiled program, actor nonce and exact
+/// execution pre-state into the ledger event stream.
+pub fn commit_program_authorization_intent_event(
+    state: &mut NetworkLedgerState,
+    actor_pubkey: &str,
+    request_id: &str,
+    nonce: u64,
+    compiled_program_hash: &str,
+    language_version: &str,
+    compiler_version: &str,
+    timestamp_ms: u64,
+) -> EResult<LedgerEvent> {
+    verify_non_replay(state, request_id, actor_pubkey, nonce, &state.network_id)?;
+    if compiled_program_hash.trim().is_empty()
+        || language_version.trim().is_empty()
+        || compiler_version.trim().is_empty()
+    {
+        return Err(EvechainError::Validation(
+            "program authorization intent requires compiled hash and compiler versions".to_string(),
+        ));
+    }
+
+    let before_hash = state.compute_state_root()?;
+    state.logical_clock = state
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    let pre_state_root = state.compute_state_root()?;
+    let operation_hash = blake3_hex(&canonical_json_bytes(&serde_json::json!({
+        "compiled_program_hash": compiled_program_hash,
+        "compiler_version": compiler_version,
+        "language_version": language_version,
+    }))?);
+    let payload = serde_json::json!({
+        "authorization_context": {
+            "actor_pubkey": actor_pubkey,
+            "compiled_program_hash": compiled_program_hash,
+            "compiler_version": compiler_version,
+            "language_version": language_version,
+            "network_id": state.network_id,
+            "nonce": nonce,
+            "operation_hash": operation_hash,
+            "policy_version": AUTHORIZATION_DECISION_POLICY_VERSION,
+            "pre_state_root": pre_state_root,
+            "protocol_version": state.protocol_version,
+            "request_id": request_id,
+        },
+    });
+    let after_hash = blake3_hex(&canonical_json_bytes(&payload)?);
+    let sequence = (state.events.len() as u64)
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let parents = state.latest_event_hash().into_iter().collect();
+    let event = LedgerEvent::build(
+        sequence,
+        parents,
+        &state.network_id,
+        "request",
+        request_id,
+        "PROGRAM_AUTHORIZATION_INTENT",
+        actor_pubkey,
+        state.logical_clock,
+        timestamp_ms,
+        payload,
+        before_hash,
+        after_hash,
+    )?;
+    state.events.push(event.clone());
+    Ok(event)
+}
+
+/// Record the successful result of an authenticated program execution. This
+/// binds every reducer event produced by the program to its signed request and
+/// the pre- and post-execution state roots before the request nonce is consumed.
+pub fn commit_program_authorization_decision_event(
+    state: &mut NetworkLedgerState,
+    actor_pubkey: &str,
+    request_id: &str,
+    nonce: u64,
+    action_events: &[LedgerEvent],
+    timestamp_ms: u64,
+) -> EResult<LedgerEvent> {
+    let intent_index = state
+        .events
+        .iter()
+        .rposition(|event| {
+            event.operation == "PROGRAM_AUTHORIZATION_INTENT"
+                && event.entity_id == request_id
+                && event.actor_pubkey == actor_pubkey
+        })
+        .ok_or_else(|| {
+            EvechainError::Validation(
+                "program authorization decision has no matching intent".to_string(),
+            )
+        })?;
+    let context = state.events[intent_index]
+        .payload
+        .get("authorization_context")
+        .ok_or_else(|| {
+            EvechainError::Serialization(
+                "program authorization intent is missing its context".to_string(),
+            )
+        })?;
+    let pre_state_root = context
+        .get("pre_state_root")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| {
+            EvechainError::Serialization(
+                "program authorization context is missing pre_state_root".to_string(),
+            )
+        })?;
+    let compiled_program_hash = context
+        .get("compiled_program_hash")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| {
+            EvechainError::Serialization(
+                "program authorization context is missing compiled_program_hash".to_string(),
+            )
+        })?;
+    let operation_hash = context
+        .get("operation_hash")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| {
+            EvechainError::Serialization(
+                "program authorization context is missing operation_hash".to_string(),
+            )
+        })?;
+    let action_event_ids: Vec<String> = action_events
+        .iter()
+        .map(|event| event.event_id.clone())
+        .collect();
+    let persisted_action_ids: Vec<String> = state.events[intent_index + 1..]
+        .iter()
+        .map(|event| event.event_id.clone())
+        .collect();
+    if action_event_ids != persisted_action_ids
+        || action_events.iter().any(|event| event.timestamp_ms != timestamp_ms)
+    {
+        return Err(EvechainError::Validation(
+            "program authorization actions are not the contiguous result of its intent"
+                .to_string(),
+        ));
+    }
+    let post_state_root = state.compute_state_root()?;
+    let payload = serde_json::json!({
+        "action_event_ids": action_event_ids,
+        "actor_pubkey": actor_pubkey,
+        "compiled_program_hash": compiled_program_hash,
+        "decision": "ALLOW",
+        "network_id": state.network_id,
+        "nonce": nonce,
+        "operation_hash": operation_hash,
+        "policy_version": AUTHORIZATION_DECISION_POLICY_VERSION,
+        "post_state_root": post_state_root,
+        "pre_state_root": pre_state_root,
+        "protocol_version": state.protocol_version,
+        "request_id": request_id,
+    });
+    let before_hash = post_state_root;
+    let after_hash = blake3_hex(&canonical_json_bytes(&payload)?);
+    state.logical_clock = state
+        .logical_clock
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("logical_clock overflow".to_string()))?;
+    let sequence = (state.events.len() as u64)
+        .checked_add(1)
+        .ok_or_else(|| EvechainError::Validation("event sequence overflow".to_string()))?;
+    let parents = state.latest_event_hash().into_iter().collect();
+    let event = LedgerEvent::build(
+        sequence,
+        parents,
+        &state.network_id,
+        "request",
+        request_id,
+        "PROGRAM_AUTHORIZATION_DECISION",
+        actor_pubkey,
+        state.logical_clock,
+        timestamp_ms,
+        payload,
+        before_hash,
+        after_hash,
+    )?;
+    state.events.push(event.clone());
+    Ok(event)
+}
+
 /// Commit an accepted actor nonce as an event so replay reconstructs anti-replay
 /// indexes from the ledger rather than trusting mutable live-state indexes.
 pub fn commit_request_nonce_event(
