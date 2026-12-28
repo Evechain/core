@@ -1175,7 +1175,7 @@ pub fn apply_revoke_capability(
     Ok((grant, event))
 }
 
-pub fn authorize_actor(
+pub(crate) fn check_actor_capability(
     state: &NetworkLedgerState,
     request: AuthorizationRequest<'_>,
 ) -> EResult<bool> {
@@ -1240,6 +1240,32 @@ pub fn authorize_actor(
         authorize_capability(&filtered, actor, scope, right, operation, amount, now_ms);
     Ok(implicit_owner_allow || explicit_allow)
 }
+
+pub fn authorize_actor(
+    state: &NetworkLedgerState,
+    request: AuthorizationRequest<'_>,
+) -> EResult<bool> {
+    match crate::authorization::authorize_core_request(
+        state,
+        crate::authorization::CoreAuthorizationRequest::Web4Capability {
+            actor: request.actor,
+            actor_pubkey: request.actor_pubkey,
+            scope: request.scope,
+            right: request.right,
+            operation: request.operation,
+            amount: request.amount,
+            timestamp_ms: request.now_ms,
+        },
+    )? {
+        crate::authorization::CoreAuthorizationDecision::Web4Capability { allowed, .. } => {
+            Ok(allowed)
+        }
+        _ => Err(EvechainError::Validation(
+            "Web4 authorization returned a non-capability decision".to_string(),
+        )),
+    }
+}
+
 
 pub fn resolve_actor(state: &NetworkLedgerState, actor_pubkey: &str) -> EResult<PrincipalRef> {
     if let Some(person) = state

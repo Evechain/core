@@ -103,6 +103,126 @@ pub fn authorize_wallet_request(
     }
 }
 
+/// All state-backed authorization domains enter through this typed
+/// dispatcher. Domain-specific evaluators remain authoritative for their own
+/// rules, but callers cannot bypass this common decision boundary.
+#[derive(Debug, Clone, Copy)]
+pub enum CoreAuthorizationRequest<'a> {
+    Wallet(WalletAuthorizationRequest<'a>),
+    ParticipantScope {
+        actor_pubkey: &'a str,
+        required_level: ParticipationLevel,
+        target_id: Option<&'a str>,
+        timestamp_ms: u64,
+    },
+    NetworkGovernance {
+        actor_pubkey: &'a str,
+        timestamp_ms: u64,
+    },
+    Web4Capability {
+        actor: &'a PrincipalRef,
+        actor_pubkey: &'a str,
+        scope: &'a ResourceScope,
+        right: Web4Right,
+        operation: &'a str,
+        amount: Option<u128>,
+        timestamp_ms: u64,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum CoreAuthorizationDecision {
+    Wallet(WalletAuthorizationDecision),
+    ParticipantScope {
+        policy_version: u16,
+        actor_pubkey: String,
+        required_level: ParticipationLevel,
+        target_id: Option<String>,
+    },
+    NetworkGovernance {
+        policy_version: u16,
+        actor_pubkey: String,
+    },
+    Web4Capability {
+        policy_version: u16,
+        actor_pubkey: String,
+        allowed: bool,
+    },
+}
+
+/// Evaluate wallet, participant, network-governance or Web4 capability
+/// authority against one immutable deterministic ledger pre-state.
+pub fn authorize_core_request(
+    state: &NetworkLedgerState,
+    request: CoreAuthorizationRequest<'_>,
+) -> EResult<CoreAuthorizationDecision> {
+    match request {
+        CoreAuthorizationRequest::Wallet(wallet_request) => {
+            Ok(CoreAuthorizationDecision::Wallet(
+                authorize_wallet_request(state, wallet_request)?,
+            ))
+        }
+        CoreAuthorizationRequest::ParticipantScope {
+            actor_pubkey,
+            required_level,
+            target_id,
+            timestamp_ms,
+        } => {
+            crate::identity::check_participant_scope_at(
+                state,
+                actor_pubkey,
+                required_level,
+                target_id,
+                timestamp_ms,
+            )?;
+            Ok(CoreAuthorizationDecision::ParticipantScope {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                actor_pubkey: actor_pubkey.to_string(),
+                required_level,
+                target_id: target_id.map(str::to_string),
+            })
+        }
+        CoreAuthorizationRequest::NetworkGovernance {
+            actor_pubkey,
+            timestamp_ms,
+        } => {
+            crate::identity::check_network_governance_at(state, actor_pubkey, timestamp_ms)?;
+            Ok(CoreAuthorizationDecision::NetworkGovernance {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                actor_pubkey: actor_pubkey.to_string(),
+            })
+        }
+        CoreAuthorizationRequest::Web4Capability {
+            actor,
+            actor_pubkey,
+            scope,
+            right,
+            operation,
+            amount,
+            timestamp_ms,
+        } => {
+            let allowed = crate::web4::check_actor_capability(
+                state,
+                crate::web4::AuthorizationRequest {
+                    actor,
+                    actor_pubkey,
+                    scope,
+                    right,
+                    operation,
+                    amount,
+                    now_ms: timestamp_ms,
+                },
+            )?;
+            Ok(CoreAuthorizationDecision::Web4Capability {
+                policy_version: AUTHORIZATION_DECISION_POLICY_VERSION,
+                actor_pubkey: actor_pubkey.to_string(),
+                allowed,
+            })
+        }
+    }
+}
+
+
 pub fn verify_non_replay(
     state: &NetworkLedgerState,
     request_id: &str,
