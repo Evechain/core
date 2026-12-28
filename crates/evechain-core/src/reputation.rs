@@ -439,7 +439,7 @@ mod tests {
             vec![ConsensusSigner {
                 signer_id: "signer-1".to_string(),
                 node_id: "node-1".to_string(),
-                signer_pubkey_hex: signer.public_key_hex,
+                signer_pubkey_hex: signer.public_key_hex.clone(),
                 weight: 100,
                 active: true,
                 joined_epoch: 1,
