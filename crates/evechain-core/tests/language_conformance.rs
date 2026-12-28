@@ -442,20 +442,27 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
         1,
         "successful Evebook submissions must commit one authorization decision"
     );
-    evechain_core::replay::replay_from_events(&engine.genesis, &staged.proposal.events)
+    let mut program_event_chain = engine.state.events.clone();
+    program_event_chain.extend(staged.proposal.events.clone());
+    evechain_core::replay::replay_from_events(&engine.genesis, &program_event_chain)
         .expect("program authorization intent and decision must replay");
-    let mut missing_program_decision = staged.proposal.events.clone();
+    evechain_core::replay::verify_authorization_evidence_completeness(&program_event_chain)
+        .expect("complete program authorization evidence");
+    let mut missing_program_decision = program_event_chain.clone();
     missing_program_decision.retain(|event| event.operation != "PROGRAM_AUTHORIZATION_DECISION");
     assert!(
-        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_decision)
-            .is_err(),
-        "program authorization evidence cannot be omitted from replay"
+        evechain_core::replay::verify_authorization_evidence_completeness(
+            &missing_program_decision,
+        )
+        .is_err(),
+        "program authorization evidence cannot be omitted from a finalized batch"
     );
-    let mut missing_program_nonce = staged.proposal.events.clone();
+    let mut missing_program_nonce = program_event_chain.clone();
     missing_program_nonce.retain(|event| event.operation != "REQUEST_NONCE_COMMIT");
     assert!(
-        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_nonce).is_err(),
-        "program authorization cannot replay without its actor nonce commit"
+        evechain_core::replay::verify_authorization_evidence_completeness(&missing_program_nonce)
+            .is_err(),
+        "program authorization cannot finalize without its actor nonce commit"
     );
 
     let qc = single_val_qc(&staged.proposal, &val_kp, "qc_ok", 2_101);
