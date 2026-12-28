@@ -160,6 +160,15 @@ fn authorization_decision_evidence_is_bound_to_intent_action_events_and_replay_s
         "a versioned signed intent must not replay without its authorization decision evidence"
     );
 
+    let mut missing_nonce_commit = state.clone();
+    missing_nonce_commit
+        .events
+        .retain(|event| event.operation != "REQUEST_NONCE_COMMIT");
+    assert!(
+        replay_from_events(&genesis, &missing_nonce_commit.events).is_err(),
+        "a versioned signed intent must not replay without its actor nonce commit"
+    );
+
     commit_request_nonce_event(
         &mut state,
         &envelope.request_id,

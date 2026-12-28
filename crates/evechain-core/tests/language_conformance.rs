@@ -451,6 +451,13 @@ transfer "OKTOK" from "OkWalletA" to "OkWalletB" amount 250;
             .is_err(),
         "program authorization evidence cannot be omitted from replay"
     );
+    let mut missing_program_nonce = staged.proposal.events.clone();
+    missing_program_nonce.retain(|event| event.operation != "REQUEST_NONCE_COMMIT");
+    assert!(
+        evechain_core::replay::replay_from_events(&engine.genesis, &missing_program_nonce)
+            .is_err(),
+        "program authorization cannot replay without its actor nonce commit"
+    );
 
     let qc = single_val_qc(&staged.proposal, &val_kp, "qc_ok", 2_101);
     evechain_core::language::signer_verify_program_bundle(
